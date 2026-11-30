@@ -1179,3 +1179,13 @@ needs = ["T101"]
 gate = "T2; screen gate; screen golden; the owner looks at the pictures"
 status = "merged"
 
+[[task]]
+id = "T105"
+wave = 16
+release = "0.2"
+name = "A real game launch is checked in the guest: one xtask command boots the development image in QEMU with game sets from a folder outside the repository, starts each game with the real core, reads the mode on the wire and compares the full modeline (sync values included) with the stored simulator case; a missing set skips its case; first cases Neo Geo from both folders and one arcade fall-back (the run by hand of 2026-11-30 is in OP-122)"
+owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
+needs = ["T104"]
+gate = "T1; the command passes with the sets present and skips with none"
+status = "pending"
+priority = 13
