@@ -38,8 +38,8 @@ pub use case::{
     Screen, Settings, Source, panel_mode, parse_arcade_table, rate_text, screen,
 };
 pub use consoles::{
-    Console, LINE_525_MHZ, LINE_625_MHZ, MEGA_DRIVE, NEO_GEO, NES, NES_PAL, PLAYSTATION, Region,
-    SNES, console_of,
+    Console, IN_ARCADE_SUFFIX, LINE_525_MHZ, LINE_625_MHZ, TimingKey, console_of,
+    console_timing_of, key_of, timing_of,
 };
 pub use fields::{
     Fields, FilterCheck, SourceLines, field_picture, flicker, line_card, pairing, source_lines,

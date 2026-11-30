@@ -152,15 +152,16 @@ A libretro core says "this frame is 4:3". A real console does not fill the 4:3 l
 
 **The card of the reference.** The card is drawn for the reference that judges the case, so the eye and the verdict agree: a case judged against (b) draws its circle with the pixel shape of the console on that screen (`test_pattern_for`, the shape of a pixel of the dot clock, as a real game of that system draws), and a case judged against (a) draws it with the display aspect of the core. **Round** then means: under (b), the circle is round on the glass when each pixel has the width that the dot clock of the console gives it; under (a), when the frame has exactly the aspect of the core. The measure does not become circular: it reads the width of the circle on the glass against its height, and compares that with the circle of the same card read in the frame, times the pixel shape of the reference. A picture squeezed by 5 % fails under either card. Under each picture the sheets print `ref: console` or `ref: core 4:3` and the verdict, and each sheet starts with a legend of the border, the circle and the corner mark. The golden pictures of `screen golden` keep the card of the core.
 
-The table is in the simulator (`screen/consoles.rs`), not in `data/systems`: no part of the product reads it yet. The owner decided that the console is the truth; whether and how the policy follows it is open in OP-122.
+The clocks are the console timing of `data/timing` (`data/timing/README.md` gives each value and its source), the data that the video policy reads, so the reference and the product cannot drift. `screen/consoles.rs` keeps no table: each source names its system, or its arcade set and folder (`neogeo` and `cps2` by their board; `neogeo_in_arcade` is the Neo Geo set in the `arcade` folder), and finds its timing with `Timings::for_game`, the function of the app. On a 625-line TV the PAL row counts; elsewhere the row of the game's rate (55.067 Hz or less is PAL). The line period is that of the standard, or `line_mhz` of the file (Neo Geo and CPS, 15.625 kHz).
 
-| System | Width | NTSC dot clock | PAL dot clock | Source |
-| --- | --- | --- | --- | --- |
-| NES | 256 | 5.369318 MHz (21.477272 / 4) | 5.320342 MHz (26.601712 / 5) | nesdev.org, Cycle reference chart |
-| SNES | 256, 512 | 5.369318, 10.738636 MHz | 5.320343, 10.640685 MHz (21.28137 / 4, / 2) | snes.nesdev.org Timing; pineight.com Dot clock rates |
-| Mega Drive | 320, 256 | 6.711647 MHz (53.693175 / 8), 5.369318 MHz (/ 10) | 6.650428, 5.320342 MHz (53.203424 / 8, / 10) | pineight.com Dot clock rates; the PAL master clock is from forum measures, not verified |
-| PlayStation | 256, 320, 368, 512, 640 | 53.693175 MHz / 10, 8, 7, 5, 4 | 53.203425 MHz / the same | psx-spx (nocash), GPU |
-| Neo Geo | 320 | 6 MHz (24 / 4) | 6 MHz, not verified | wiki.neogeodev.org, Display timing |
+| Timing | Widths | NTSC dot clock | PAL dot clock |
+| --- | --- | --- | --- |
+| NES | 256 | 5.369318 MHz | 5.320342 MHz |
+| SNES | 256, 512 | 5.369318, 10.738636 MHz | 5.320343, 10.640685 MHz |
+| Mega Drive | 320, 256 | 6.711647, 5.369318 MHz | 6.650428, 5.320342 MHz |
+| PlayStation | 256, 320, 368, 512, 640 | 53.693175 MHz / 10, 8, 7, 5, 4 | 53.203425 MHz / the same |
+| Neo Geo (board `neogeo/d_neogeo.cpp`) | 304, 320 | 6 MHz | 6 MHz |
+| CPS (boards `capcom/d_cps1.cpp`, `capcom/d_cps2.cpp`) | 384 | 8 MHz | 8 MHz |
 
 On an NTSC TV these clocks give the known pixel aspects: 8:7 at 5.37 MHz, 32:35 at 6.71 MHz, 16:35 at 13.42 MHz (a unit test holds this).
 
@@ -176,7 +177,7 @@ An interlaced mode is drawn and measured as two fields. Row `r` of the frame buf
 
 ## The gate
 
-`cargo xtask screen gate` runs every stored case: the golden cases (`GOLDEN_CASES`, `TATE_CASES`, `INTERLACED_CASES`, `WIDTH_CASES`) and `GATE_CASES` (a SNES, a PlayStation at 240p and 480i, and R-Type on the 25 kHz preset `arcade_25`; the flicker filter cases: the PlayStation at 480i with `display.flicker_filter=on` on `generic_15` with the Raspberry Pi 5, on `ntsc` and on a 1080p panel, and at 240p on `generic_15`; the six 60 Hz games of the PAL golden cases with `display.tv_60hz_games=50hz`, named `<source>-pal-50hz`, the picture of a PAL TV that did not keep the 60 Hz picture; and a 50 Hz game on PAL, `nes_pal-pal`). It measures the card on the glass of each and prints one table: case, display, mode, the glass shape against reference (a) and (b), fill, the lines cut (top, bottom, left, right), the dropped lines, the flicker (for a case with the filter on, also the flicker of the same case with the filter off), and the verdict. It exits with a failure when a case fails. It writes under `target/screen/gate/`: `gate.md` (the table), one contact sheet per screen type (`crt_15khz.png`, `crt_25khz.png`, `crt_31khz.png`, `ntsc.png`, `pal.png`, `panel.png`, by the line rate of the mode for a CRT: below 20 kHz, below 28 kHz, from 28 kHz), each picture 360x270 with the verdict and the case name, the mode, both shapes, the lines cut and dropped and the flicker under it; the field pictures; the TV option sheets; and the sequence strips. `screen golden` stays as it is: it compares the glass pictures with the goldens, and the gate does not.
+`cargo xtask screen gate` runs every stored case: the golden cases (`GOLDEN_CASES`, `TATE_CASES`, `INTERLACED_CASES`, `WIDTH_CASES`) and `GATE_CASES` (a SNES, a PlayStation at 240p and 480i, and R-Type on the 25 kHz preset `arcade_25`; the flicker filter cases: the PlayStation at 480i with `display.flicker_filter=on` on `generic_15` with the Raspberry Pi 5, on `ntsc` and on a 1080p panel, and at 240p on `generic_15`; the six 60 Hz games of the PAL golden cases with `display.tv_60hz_games=50hz`, named `<source>-pal-50hz`, the picture of a PAL TV that did not keep the 60 Hz picture; and a 50 Hz game on PAL, `nes_pal-pal`; the cases of the console's width on a 15 kHz CRT (`docs/spec/console-line-width.md`): the Neo Geo set from the `neogeo` and the `arcade` folder on `generic_15`, which must get one mode, the Neo Geo on the `ntsc` RGB preset, a CPS-2 board, the Mega Drive on the `ntsc` and `pal` RGB presets and on the Raspberry Pi, a PAL NES on the `pal` RGB preset, and R-Type on `generic_15`, a board with no timing that keeps the mode of Switchres). It measures the card on the glass of each and prints one table: case, display, mode, the glass shape against reference (a) and (b), fill, the lines cut (top, bottom, left, right), the dropped lines, the flicker (for a case with the filter on, also the flicker of the same case with the filter off), and the verdict. It exits with a failure when a case fails. It writes under `target/screen/gate/`: `gate.md` (the table), one contact sheet per screen type (`crt_15khz.png`, `crt_25khz.png`, `crt_31khz.png`, `ntsc.png`, `pal.png`, `panel.png`, by the line rate of the mode for a CRT: below 20 kHz, below 28 kHz, from 28 kHz), each picture 360x270 with the verdict and the case name, the mode, both shapes, the lines cut and dropped and the flicker under it; the field pictures; the TV option sheets; and the sequence strips. `screen golden` stays as it is: it compares the glass pictures with the goldens, and the gate does not.
 
 A case **fails** when:
 
@@ -193,7 +194,7 @@ An accepted value names what the product or the model gives today and does not s
 | Reason | Open point | Cases |
 | --- | --- | --- |
 | Whole samples for each game pixel on the fixed 13.5 MHz clock of a composite output | none | 6 cases on the 625-line system at -1.5 % against the console: 5 cases of 60 Hz games at `50hz`, and `nes_pal-pal` |
-| Tube model, to measure on the bench (`TUBE_15KHZ_FIELD_MHZ`) | none | 19 cases on `generic_15` and `arcade_15` |
+| Tube model, to measure on the bench (`TUBE_15KHZ_FIELD_MHZ`) | none | 4 arcade boards with no timing whose lines or rate differ from the 240 lines at 60 Hz of the tube: `ddonpach-generic_15-auto`, `ddonpach-arcade_15-o0`, `pwrinst2-arcade_15-o90`, `rtype-generic_15` |
 | On a CRT of 25 kHz or more and on a panel the policy gives the 4:3 of the core, not the width of the real console | OP-122 | 10 cases, +2.1 % to +9.5 % |
 | NTSC TV, Auto: a 384-pixel board is clamped to 704 samples and 16 of its 256 lines are cut | OP-122 | `rtype-ntsc-auto`, -6.3 % |
 

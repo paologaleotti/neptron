@@ -195,6 +195,7 @@ pub fn simulate(case: &Case, frame: &Rgb, options: &GlassOptions) -> Result<Outc
     let geometry = case.source.geometry;
     let settings = PolicySettings {
         horizontal: wide_strategy(case.source.widths),
+        console: consoles::console_timing_of(&case.source.name),
         ..case.settings.policy(case.source.arcade)?
     };
     let scanlines = case.settings.scanlines()?;
@@ -315,8 +316,8 @@ pub fn measure_card(
         0 => 1.0,
         a => f64::from(a) / 1000.0 * f64::from(g.height) / f64::from(g.width),
     };
-    let console = consoles::console_of(&case.source.name).and_then(|c| {
-        card::console_pixel_aspect(c, g.width, g.interlaced, &glass)
+    let console = consoles::console_of(&case.source.name, g.refresh_mhz).and_then(|c| {
+        card::console_pixel_aspect(&c, g.width, g.interlaced, &glass)
             .map(|(clock, par)| (c.name, clock, par))
     });
     let expected = card::Expected {
@@ -358,10 +359,10 @@ pub fn card_of(case: &Case) -> Rgb {
 /// nothing shows.
 pub fn console_pixel_shape(case: &Case, outcome: &Outcome) -> Option<f64> {
     let shown = outcome.wire.shown.as_ref()?;
-    let console = consoles::console_of(&case.source.name)?;
-    let glass = Glass::of(&case.screen.profile, &shown.mode, None);
     let g = case.source.geometry;
-    card::console_pixel_aspect(console, g.width, g.interlaced, &glass).map(|(_, par)| par)
+    let console = consoles::console_of(&case.source.name, g.refresh_mhz)?;
+    let glass = Glass::of(&case.screen.profile, &shown.mode, None);
+    card::console_pixel_aspect(&console, g.width, g.interlaced, &glass).map(|(_, par)| par)
 }
 
 /// Runs `case` with the card of the reference that judges it: the card of

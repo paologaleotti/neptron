@@ -61,7 +61,7 @@ pub const SPEED_MATCH_PPM: i64 = 1_000;
 /// progressive mode and on a flat panel; the 60 Hz games of the PAL golden
 /// cases with the answer 50 Hz, the picture of a PAL TV that did not keep
 /// the 60 Hz picture; and a 50 Hz game on a PAL TV.
-pub const GATE_CASES: [GoldenCase; 15] = [
+pub const GATE_CASES: [GoldenCase; 24] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
@@ -101,6 +101,27 @@ pub const GATE_CASES: [GoldenCase; 15] = [
     ("md_320-pal-50hz", "pal", None, "md_320", &[FIFTY_HZ]),
     ("md_256-pal-50hz", "pal", None, "md_256", &[FIFTY_HZ]),
     ("nes_pal-pal", "pal", None, "nes_pal", &[]),
+    ("neogeo-generic_15", "generic_15", None, "neogeo", &[]),
+    (
+        "neogeo_in_arcade-generic_15",
+        "generic_15",
+        None,
+        "neogeo_in_arcade",
+        &[],
+    ),
+    ("neogeo-preset_ntsc", "preset:ntsc", None, "neogeo", &[]),
+    ("cps2-generic_15", "generic_15", None, "cps2", &[]),
+    ("md_320-preset_ntsc", "preset:ntsc", None, "md_320", &[]),
+    ("md_320-preset_pal", "preset:pal", None, "md_320", &[]),
+    ("nes_pal-preset_pal", "preset:pal", None, "nes_pal", &[]),
+    (
+        "md_320-generic_15-pi",
+        "generic_15",
+        Some("pi_vc4_dpi"),
+        "md_320",
+        &[],
+    ),
+    ("rtype-generic_15", "generic_15", None, "rtype", &[]),
 ];
 
 /// The setting of a case on a PAL TV that did not keep the 60 Hz picture.
@@ -175,36 +196,20 @@ const fn open(case: &'static str, error_permille: i64, reason: &'static str) -> 
 /// The accepted values of the gate. They name what the product or the
 /// model gives today and do not say that the shape is right.
 pub const ACCEPTED: &[Accepted] = &[
-    limit("snes-generic_15-auto", 27, TUBE_MODEL),
     open("rtype-ntsc-auto", -63, TV_CLAMP),
     open("psx-pc_31_120-auto", 94, CORE_ASPECT),
     limit("ddonpach-generic_15-auto", -25, TUBE_MODEL),
     open("snes-panel_1080-auto", 21, CORE_ASPECT),
     limit("ddonpach-arcade_15-o0", -49, TUBE_MODEL),
     limit("pwrinst2-arcade_15-o90", -49, TUBE_MODEL),
-    limit("ps1_320-generic_15", 26, TUBE_MODEL),
-    limit("ps1_512-generic_15", 27, TUBE_MODEL),
-    limit("ps1_480i-generic_15", 29, TUBE_MODEL),
-    limit("ps1_480i-generic_15-pi5", 27, TUBE_MODEL),
-    limit("ps1_320-arcade_15", 26, TUBE_MODEL),
-    limit("ps1_480i-arcade_15", -12, TUBE_MODEL),
     open("ps1_320-pc_31_120", 94, CORE_ASPECT),
     open("ps1_480i-pc_31_120", 94, CORE_ASPECT),
     open("ps1_480i-panel_1080", 94, CORE_ASPECT),
-    limit("snes_256-generic_15", 27, TUBE_MODEL),
-    limit("snes_512-generic_15", 27, TUBE_MODEL),
-    limit("md_320-generic_15", 27, TUBE_MODEL),
-    limit("md_256-generic_15", 27, TUBE_MODEL),
-    limit("snes_256-arcade_15", 27, TUBE_MODEL),
-    limit("snes_512-arcade_15", 27, TUBE_MODEL),
-    limit("md_320-arcade_15", 27, TUBE_MODEL),
-    limit("md_256-arcade_15", 27, TUBE_MODEL),
     open("snes_256-arcade_25", 21, CORE_ASPECT),
     open("ps1_320-arcade_25", 95, CORE_ASPECT),
     open("ps1_480i-arcade_25", 92, CORE_ASPECT),
-    limit("ps1_480i-generic_15-pi5-flicker", 27, TUBE_MODEL),
-    limit("ps1_320-generic_15-flicker", 26, TUBE_MODEL),
     open("ps1_480i-panel_1080-flicker", 94, CORE_ASPECT),
+    limit("rtype-generic_15", -58, TUBE_MODEL),
     limit("ps1_320-pal-50hz", -15, PAL_SAMPLES),
     limit("ps1_480i-pal-50hz", -15, PAL_SAMPLES),
     limit("snes_256-pal-50hz", -15, PAL_SAMPLES),
@@ -239,7 +244,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "snes-generic_15-auto",
         [0, 0, 0, 0],
-        (1000, 932),
+        (967, 932),
         (500, 499),
         0,
         false,
@@ -447,7 +452,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "ps1_320-generic_15",
         [0, 0, 0, 0],
-        (1000, 995),
+        (971, 995),
         (500, 501),
         0,
         false,
@@ -455,7 +460,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "ps1_512-generic_15",
         [0, 0, 0, 0],
-        (1000, 995),
+        (971, 995),
         (500, 501),
         0,
         false,
@@ -463,7 +468,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "ps1_480i-generic_15",
         [0, 0, 0, 0],
-        (1000, 997),
+        (969, 997),
         (500, 499),
         0,
         false,
@@ -471,7 +476,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "ps1_480i-generic_15-pi5",
         [0, 0, 0, 0],
-        (1000, 995),
+        (971, 995),
         (500, 501),
         0,
         false,
@@ -479,7 +484,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "ps1_320-arcade_15",
         [0, 0, 0, 0],
-        (1000, 995),
+        (971, 995),
         (500, 501),
         0,
         false,
@@ -559,7 +564,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "snes_256-generic_15",
         [0, 0, 0, 0],
-        (1000, 932),
+        (967, 932),
         (500, 499),
         0,
         false,
@@ -567,7 +572,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "snes_512-generic_15",
         [0, 0, 0, 0],
-        (1000, 932),
+        (967, 932),
         (500, 499),
         0,
         false,
@@ -575,7 +580,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "md_320-generic_15",
         [0, 0, 0, 0],
-        (1000, 931),
+        (968, 931),
         (500, 499),
         0,
         false,
@@ -583,7 +588,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "md_256-generic_15",
         [0, 0, 0, 0],
-        (1000, 931),
+        (968, 931),
         (500, 499),
         0,
         false,
@@ -591,7 +596,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "snes_256-arcade_15",
         [0, 0, 0, 0],
-        (1000, 932),
+        (967, 932),
         (500, 499),
         0,
         false,
@@ -599,7 +604,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "snes_512-arcade_15",
         [0, 0, 0, 0],
-        (1000, 932),
+        (967, 932),
         (500, 499),
         0,
         false,
@@ -607,7 +612,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "md_320-arcade_15",
         [0, 0, 0, 0],
-        (1000, 931),
+        (968, 931),
         (500, 499),
         0,
         false,
@@ -615,7 +620,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "md_256-arcade_15",
         [0, 0, 0, 0],
-        (1000, 931),
+        (968, 931),
         (500, 499),
         0,
         false,
@@ -719,7 +724,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "ps1_480i-generic_15-pi5-flicker",
         [0, 0, 0, 0],
-        (1000, 995),
+        (971, 995),
         (500, 501),
         0,
         false,
@@ -735,7 +740,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "ps1_320-generic_15-flicker",
         [0, 0, 0, 0],
-        (1000, 995),
+        (971, 995),
         (500, 501),
         0,
         false,
@@ -802,6 +807,78 @@ pub const PINNED: &[Pinned] = &[
         (1000, 926),
         (500, 500),
         1459,
+        false,
+    ),
+    pin(
+        "neogeo-generic_15",
+        [0, 0, 0, 0],
+        (1000, 928),
+        (500, 505),
+        -16,
+        false,
+    ),
+    pin(
+        "neogeo_in_arcade-generic_15",
+        [0, 0, 0, 0],
+        (1000, 928),
+        (500, 505),
+        -16,
+        false,
+    ),
+    pin(
+        "neogeo-preset_ntsc",
+        [0, 0, 0, 0],
+        (960, 929),
+        (500, 502),
+        12842,
+        true,
+    ),
+    pin(
+        "cps2-generic_15",
+        [0, 0, 0, 0],
+        (979, 928),
+        (499, 501),
+        16,
+        false,
+    ),
+    pin(
+        "md_320-preset_ntsc",
+        [0, 0, 0, 0],
+        (903, 929),
+        (500, 502),
+        300,
+        true,
+    ),
+    pin(
+        "md_320-preset_pal",
+        [0, 0, 0, 0],
+        (916, 767),
+        (500, 502),
+        -165581,
+        true,
+    ),
+    pin(
+        "nes_pal-preset_pal",
+        [0, 0, 0, 0],
+        (924, 822),
+        (500, 502),
+        -139,
+        true,
+    ),
+    pin(
+        "md_320-generic_15-pi",
+        [0, 0, 0, 0],
+        (968, 931),
+        (500, 499),
+        -16,
+        false,
+    ),
+    pin(
+        "rtype-generic_15",
+        [0, 0, 0, 0],
+        (999, 984),
+        (500, 507),
+        0,
         false,
     ),
 ];
@@ -1511,6 +1588,7 @@ mod tests {
     const KHZ_25_CASES: usize = 4;
     /// The flicker cases, after the 25 kHz cases.
     const FLICKER_CASES: usize = 4;
+    const PAL_CASES: usize = 7;
 
     #[test]
     fn the_25_khz_cases_pass_the_gate() {
@@ -1573,7 +1651,7 @@ mod tests {
     #[test]
     fn the_pal_cases_at_50_hz_keep_the_picture_of_the_625_line_system() {
         let first = GOLDEN_COUNT + KHZ_25_CASES + FLICKER_CASES;
-        let run = assert_cases(first..GOLDEN_COUNT + GATE_CASES.len());
+        let run = assert_cases(first..first + PAL_CASES);
         let facts: Vec<_> = run
             .rows
             .iter()
@@ -1607,6 +1685,64 @@ mod tests {
             let case = tables.named_case_on(display, gpu, source, sets).unwrap();
             assert_eq!(case.screen.profile, TvStandard::Pal60.profile(), "{twin}");
         }
+    }
+
+    /// The cases of the console's width on a 15 kHz CRT
+    /// (`docs/spec/console-line-width.md`) pass, and the Neo Geo set gets
+    /// one mode from the `neogeo` and the `arcade` folder.
+    #[test]
+    fn the_console_width_cases_pass_and_a_board_has_one_mode_in_both_folders() {
+        let first = GOLDEN_COUNT + KHZ_25_CASES + FLICKER_CASES + PAL_CASES;
+        let run = assert_cases(first..GOLDEN_COUNT + GATE_CASES.len());
+        let mode = |name: &str| {
+            let row = run.rows.iter().find(|r| r.name == name).unwrap();
+            picture(&row.measures).mode
+        };
+        assert_eq!(
+            mode("neogeo-generic_15"),
+            mode("neogeo_in_arcade-generic_15")
+        );
+        let console = |name: &str| {
+            let row = run.rows.iter().find(|r| r.name == name).unwrap();
+            picture(&row.measures)
+                .glass_shape
+                .as_ref()
+                .and_then(|s| s.console.map(|c| c.name))
+        };
+        assert_eq!(console("neogeo-generic_15"), Some("Neo Geo"));
+        assert_eq!(console("cps2-generic_15"), Some("CPS"));
+        assert_eq!(console("rtype-generic_15"), None, "a board with no timing");
+    }
+
+    /// Every stored case whose source has a console timing finds a row
+    /// for the width and the rate of its frame, so no case that the gate
+    /// judges against the console falls to the reference of the core for
+    /// a missing row. A source with no key has no timing.
+    #[test]
+    fn every_case_of_a_console_source_finds_its_timing_row() {
+        let tables = Tables::load(&workspace_root()).unwrap();
+        let mut judged = 0;
+        for (name, display, gpu, source, sets) in gate_cases() {
+            let case = tables.named_case_on(display, gpu, source, sets).unwrap();
+            let g = case.source.geometry;
+            match super::super::consoles::key_of(source) {
+                Some(_) if source != "rtype" => {
+                    let console = super::super::consoles::console_of(source, g.refresh_mhz)
+                        .unwrap_or_else(|| panic!("{name}: no timing for {source}"));
+                    let width = g.width;
+                    assert!(
+                        console.dot_clock_hz(width, false).is_some(),
+                        "{name}: no row for {width}"
+                    );
+                    judged += 1;
+                }
+                _ => assert!(
+                    super::super::consoles::timing_of(source).is_none(),
+                    "{name}: {source} has a timing but no key"
+                ),
+            }
+        }
+        assert!(judged > 40, "{judged}");
     }
 
     /// Every accepted value names one stored case, once, and every stored

@@ -454,6 +454,17 @@ impl Source {
     ///
     /// [`CaseError::UnknownSource`] when neither has the name.
     pub fn named(name: &str, boards: &[Board]) -> Result<Self, CaseError> {
+        // The same set in the `arcade` folder: only its timing lookup
+        // changes, by the folder.
+        if let Some(bare) = name.strip_suffix(super::consoles::IN_ARCADE_SUFFIX) {
+            let set = Self::named(bare, boards)?;
+            if set.arcade {
+                return Ok(Self {
+                    name: name.to_owned(),
+                    ..set
+                });
+            }
+        }
         if let Some(i) = REFERENCE_NAMES.iter().position(|n| *n == name) {
             return Ok(Self {
                 name: REFERENCE_NAMES[i].to_owned(),

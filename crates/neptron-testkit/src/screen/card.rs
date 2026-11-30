@@ -466,19 +466,21 @@ mod tests {
     /// twice that for a frame line of an interlaced frame.
     #[test]
     fn the_console_pixel_aspect_on_a_tv_is_the_known_one() {
-        use super::super::consoles::{PLAYSTATION, SNES};
+        let snes_console = super::super::consoles::console_of("snes", 60_099).unwrap();
+        let ps_console = super::super::consoles::console_of("psx_480i", 59_940).unwrap();
+        let (snes_c, ps_c) = (&snes_console, &ps_console);
         let ntsc = Glass::Tube(Tube::tv(TvStandard::Ntsc, 50));
-        let (clock, snes) = console_pixel_aspect(&SNES, 256, false, &ntsc).unwrap();
+        let (clock, snes) = console_pixel_aspect(snes_c, 256, false, &ntsc).unwrap();
         assert_eq!(clock, 5_369_318);
         assert!((snes - 8.0 / 7.0).abs() < 2e-3, "{snes}");
-        let (_, psx) = console_pixel_aspect(&PLAYSTATION, 640, true, &ntsc).unwrap();
+        let (_, psx) = console_pixel_aspect(ps_c, 640, true, &ntsc).unwrap();
         assert!((psx - 32.0 / 35.0).abs() < 2e-3, "{psx}");
         let pal = Glass::Tube(Tube::tv(TvStandard::Pal, 50));
-        let (clock, snes) = console_pixel_aspect(&SNES, 256, false, &pal).unwrap();
+        let (clock, snes) = console_pixel_aspect(snes_c, 256, false, &pal).unwrap();
         assert_eq!(clock, 5_320_343);
         // 288 lines in the 4:3 height and 5.32 MHz: 1.384.
         assert!((snes - 1.384).abs() < 2e-3, "{snes}");
-        assert_eq!(console_pixel_aspect(&SNES, 320, false, &pal), None);
+        assert_eq!(console_pixel_aspect(snes_c, 320, false, &pal), None);
     }
 
     /// A circle twice as wide on the glass as the core asks is an error of

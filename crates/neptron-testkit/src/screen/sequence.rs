@@ -8,6 +8,7 @@ use neptron_types::{Frame, MonitorKind, Orientation, PixelFormat};
 use neptron_video::{Directive, Monitor, PolicySettings, VideoEngine, VideoError, wide_strategy};
 
 use super::case::Source;
+use super::consoles;
 use super::glass::Glass;
 use super::image::Rgb;
 use super::measure::{dropped_lines, milli_text, scan_letter};
@@ -117,6 +118,7 @@ pub fn run_sequence(
     let case = tables.named_case_on(spec.display, spec.gpu, first.trim_end_matches('!'), &[])?;
     let settings = PolicySettings {
         horizontal: wide_strategy(source_of(tables, first)?.widths),
+        console: consoles::console_timing_of(&case.source.name),
         ..case.settings.policy(case.source.arcade)?
     };
     let tv_standards = match &case.screen.profile.kind {
