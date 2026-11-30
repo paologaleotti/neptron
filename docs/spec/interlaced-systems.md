@@ -107,7 +107,9 @@ A setting, `display.flicker_filter`, label "Flicker filter", values `off` (defau
 | Help, `on` | Blends each line with its neighbours on an interlaced picture: less flicker, a softer picture. |
 | Disabled on a flat panel | A flat panel shows no interlaced picture. |
 
-**Blocked: a contract change.** The renderer reads only the `Scene`, and the `Scene` has no field that asks for a vertical blend. The filter needs a new field in `neptron_types::Scene`: `vertical_blend: VerticalBlend`, an append-only enum (`None`, `Flicker`), which `build_scene` sets to `Flicker` when the setting is `on` and the mode is interlaced. The alternative is a call on the `Display` trait (`Display::set_flicker_filter(bool)`), which keeps the `Scene` but adds a state outside the one value that a flip shows, so the preview and the run could differ. The recommendation is the `Scene` field. Until the owner of the contract approves it, the setting, its row and the renderer stage are not built.
+**The contract.** The renderer reads only the `Scene`. The `Scene` carries the blend in the field `vertical_blend: VerticalBlend`, an append-only enum (`None`, `Flicker`), with the pixel rule above (ADR 0023). `build_scene` sets `Flicker` when the setting is `on`, the mode is interlaced and the monitor is a CRT or a TV, and `None` everywhere else, for the run and the preview alike. The rejected alternative is a call on the `Display` trait (`Display::set_flicker_filter(bool)`): it keeps the `Scene` but adds a state outside the one value that a flip shows, so the preview and the run could differ.
+
+**What the screen simulator measures.** The gate measures the flicker of the fields that the product renders. A stored case with `display.flicker_filter=on` runs a second time with the filter off: on an interlaced mode of a CRT or a TV the flicker must drop, and on a progressive mode or a flat panel the frame buffer must not change (`docs/spec/screen-simulator.md`, Interlace).
 
 ## 6. Decision 5: the Intel limit on a 15 kHz CRT
 
