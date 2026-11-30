@@ -1213,3 +1213,15 @@ The state column is one line. The full entry below is the reference.
 - What settles it: the range that ReplayOS offers in its picture settings and the range of NEPTRON on the owner's monitors, both seen on the bench (`docs/hardware-checklist.md`).
 - Task: T106, release `later`.
 
+### OP-125: The pad model for 3D systems (task S03).
+
+- Raised by: the design step of task S03 (2026-11-30), `docs/spec/pad-model.md`
+- Status: decided
+- Decision: Owner, 2026-11-30: (1) the left stick acts as the D-pad in the menus and in each game of a system that has no stick; (2) on PlayStation the pad is a DualShock by default, which starts in digital mode as the real pad does, with a setting for each system and each game to choose "DualShock" or "Digital pad"; (3) on Dreamcast a pad with no L2 and R2 uses L and R as the triggers at full travel; (4) the guided mapping keeps its 20 steps, and a hold of 5 seconds skips the controls that remain; (5) the quick menu stays on Select and Start; (6) one fixed dead zone and no setting.
+
+### OP-126: Core options (task S05).
+
+- Raised by: the design step of task S05 (2026-11-30), `docs/spec/core-options.md`
+- Status: decided
+- Decision: Owner, 2026-11-30: (1) a short page "Game options" that NEPTRON curates, in the quick menu in a game and under each system in Settings; (2) a user value has the game level and the system level; (3) no page with every option of a core in release 0.2; (4) an option that needs a restart asks "Restart the game now?" with "Restart" and "Later", and the save RAM is written before the restart; (5) an option that NEPTRON owns is hidden; (6) the first list: PlayStation "Dithering", "Steady 3D" (PC only, off by default because the real console does not do it) and "Console logo at start"; Dreamcast "Game language"; Neo Geo "BIOS". The data of each core arrives with its system task (S10, S11); S05 builds the mechanism.
+
