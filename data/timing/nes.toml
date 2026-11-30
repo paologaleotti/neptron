@@ -1,0 +1,17 @@
+# Nintendo Entertainment System. See data/timing/README.md for the keys.
+format = 1
+name = "NES"
+systems = ["nes"]
+boards = []
+
+[[active]]
+region = "ntsc"
+widths = [256]
+dot_clock_hz = 5_369_318
+source = "nesdev.org, Cycle reference chart: 21.477272 MHz master clock, 4 per dot"
+
+[[active]]
+region = "pal"
+widths = [256]
+dot_clock_hz = 5_320_342
+source = "nesdev.org, Cycle reference chart: 26.601712 MHz master clock, 5 per dot"

@@ -1,0 +1,66 @@
+# Sony PlayStation. Its system file comes with its core (task S10); the
+# timing is ready for it. See data/timing/README.md for the keys.
+format = 1
+name = "PlayStation"
+systems = ["psx"]
+boards = []
+
+[[active]]
+region = "ntsc"
+widths = [256]
+dot_clock_hz = 5_369_318
+source = "psx-spx (nocash), GPU: video clock 53.693175 MHz / 10, rounded to the hertz"
+
+[[active]]
+region = "ntsc"
+widths = [320]
+dot_clock_hz = 6_711_647
+source = "psx-spx (nocash), GPU: video clock 53.693175 MHz / 8, rounded to the hertz"
+
+[[active]]
+region = "ntsc"
+widths = [368]
+dot_clock_hz = 7_670_454
+source = "psx-spx (nocash), GPU: video clock 53.693175 MHz / 7, rounded to the hertz"
+
+[[active]]
+region = "ntsc"
+widths = [512]
+dot_clock_hz = 10_738_635
+source = "psx-spx (nocash), GPU: video clock 53.693175 MHz / 5, rounded to the hertz"
+
+[[active]]
+region = "ntsc"
+widths = [640]
+dot_clock_hz = 13_423_294
+source = "psx-spx (nocash), GPU: video clock 53.693175 MHz / 4, rounded to the hertz"
+
+[[active]]
+region = "pal"
+widths = [256]
+dot_clock_hz = 5_320_343
+source = "psx-spx (nocash), GPU: video clock 53.203425 MHz / 10, rounded to the hertz"
+
+[[active]]
+region = "pal"
+widths = [320]
+dot_clock_hz = 6_650_428
+source = "psx-spx (nocash), GPU: video clock 53.203425 MHz / 8, rounded to the hertz"
+
+[[active]]
+region = "pal"
+widths = [368]
+dot_clock_hz = 7_600_489
+source = "psx-spx (nocash), GPU: video clock 53.203425 MHz / 7, rounded to the hertz"
+
+[[active]]
+region = "pal"
+widths = [512]
+dot_clock_hz = 10_640_685
+source = "psx-spx (nocash), GPU: video clock 53.203425 MHz / 5, rounded to the hertz"
+
+[[active]]
+region = "pal"
+widths = [640]
+dot_clock_hz = 13_300_856
+source = "psx-spx (nocash), GPU: video clock 53.203425 MHz / 4, rounded to the hertz"

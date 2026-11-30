@@ -1,0 +1,13 @@
+# Capcom CPS-1 and CPS-2 boards, by the board of the arcade index. See
+# data/timing/README.md for the keys.
+format = 1
+name = "CPS"
+systems = []
+boards = ["capcom/d_cps1.cpp", "capcom/d_cps2.cpp"]
+line_mhz = 15_625_000
+
+[[active]]
+region = "any"
+widths = [384]
+dot_clock_hz = 8_000_000
+source = "MAME src/mame/capcom/cps1.h: pixel clock 16 MHz / 2, 512 pixels per line; driver constants, not a measure"

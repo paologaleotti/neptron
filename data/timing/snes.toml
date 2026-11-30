@@ -1,0 +1,29 @@
+# Super Nintendo. See data/timing/README.md for the keys.
+format = 1
+name = "SNES"
+systems = ["snes"]
+boards = []
+
+[[active]]
+region = "ntsc"
+widths = [256]
+dot_clock_hz = 5_369_318
+source = "snes.nesdev.org, Timing: 21.477272 MHz master clock, 4 per dot"
+
+[[active]]
+region = "ntsc"
+widths = [512]
+dot_clock_hz = 10_738_636
+source = "snes.nesdev.org, Timing: the high resolution modes draw two dots in that time"
+
+[[active]]
+region = "pal"
+widths = [256]
+dot_clock_hz = 5_320_343
+source = "pineight.com, 50 Hz dot clock rates: 21.28137 MHz master clock, 4 per dot"
+
+[[active]]
+region = "pal"
+widths = [512]
+dot_clock_hz = 10_640_685
+source = "pineight.com, 50 Hz dot clock rates: 21.28137 MHz master clock, 2 per dot"

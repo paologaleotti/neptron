@@ -1,0 +1,29 @@
+# Sega Mega Drive. See data/timing/README.md for the keys.
+format = 1
+name = "Mega Drive"
+systems = ["megadrive"]
+boards = []
+
+[[active]]
+region = "ntsc"
+widths = [320]
+dot_clock_hz = 6_711_647
+source = "pineight.com, Dot clock rates: 53.693175 MHz MCLK / 8 in H40"
+
+[[active]]
+region = "ntsc"
+widths = [256]
+dot_clock_hz = 5_369_318
+source = "pineight.com, Dot clock rates: 53.693175 MHz MCLK / 10 in H32"
+
+[[active]]
+region = "pal"
+widths = [320]
+dot_clock_hz = 6_650_428
+source = "53.203424 MHz MCLK / 8; the PAL MCLK is from forum measures (gendev.spritesmind.net), not verified from a primary source"
+
+[[active]]
+region = "pal"
+widths = [256]
+dot_clock_hz = 5_320_342
+source = "53.203424 MHz MCLK / 10; the PAL MCLK is from forum measures, not verified from a primary source"

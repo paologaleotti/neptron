@@ -1,5 +1,5 @@
 //! Shared plain data: modeline, CRT range, monitor profile, GPU capabilities,
-//! output kind, TV standard, source geometry, frame, game picture, scene and backend events. Plain data with serde,
+//! output kind, TV standard, source geometry, console timing, frame, game picture, scene and backend events. Plain data with serde,
 //! no I/O.
 //!
 //! Every contract value is an integer: frequencies in millihertz (or hertz
@@ -19,6 +19,7 @@ mod rotation;
 mod scanline;
 mod scene;
 mod source;
+mod timing;
 mod tv;
 
 pub use event::{Control, FlipEvent, InputEvent};
@@ -38,4 +39,8 @@ pub use scene::{
     Filter, Frame, PixelFormat, Rect, Scene, VerticalBlend, ui_dest_fill, ui_dest_uniform,
 };
 pub use source::SourceGeometry;
+pub use timing::{
+    ActiveTime, CONSOLE_ROWS_MAX, ConsoleTiming, PAL_GAME_MAX_MHZ, TimingRegion, TimingRow,
+    TimingRowsError,
+};
 pub use tv::{TV_525_240P, TV_525_480I, TV_625_288P, TV_625_576I, TV_PCLOCK_HZ, TvStandard};

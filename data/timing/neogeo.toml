@@ -1,0 +1,13 @@
+# SNK Neo Geo MVS and AES boards, by the board of the arcade index. See
+# data/timing/README.md for the keys.
+format = 1
+name = "Neo Geo"
+systems = []
+boards = ["neogeo/d_neogeo.cpp"]
+line_mhz = 15_625_000
+
+[[active]]
+region = "any"
+widths = [304, 320]
+dot_clock_hz = 6_000_000
+source = "wiki.neogeodev.org, Display timing: 24 MHz / 4 per pixel, 384 pixels per line; one clock for every region, the PAL clock is not verified"

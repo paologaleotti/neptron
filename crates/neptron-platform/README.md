@@ -1,6 +1,6 @@
 # neptron-platform
 
-GPU and board detection from sysfs, the capability table, a monitor profile from an EDID (a CRT profile from its range limits, or a flat-panel profile from its listed modes), and the parse of the network status file of the image.
+GPU and board detection from sysfs, the capability table, the console timing, a monitor profile from an EDID (a CRT profile from its range limits, or a flat-panel profile from its listed modes), and the parse of the network status file of the image.
 
 ## Must never depend on
 
@@ -23,6 +23,7 @@ GPU and board detection from sysfs, the capability table, a monitor profile from
 - `panel_profile_from_edid(&[u8]) -> Result<EdidProfile, ProfileError>`: a flat-panel profile of the listed modes, preferred mode first, whatever the input type.
 - `EdidProfile::fit_panel(&GpuCaps, max_width, max_height) -> Option<PanelFit>`: the listed modes the GPU and the buffers can send. When the preferred mode does not fit, the largest mode of at least `GAME_RATE_MIN_MHZ` (50 Hz) that fits comes first (2160p30 would halve the speed of a 60 Hz game, so 1080p60 wins), then a slower one. `PanelFit::native_left_out` names the preferred mode for a notice.
 - `parse_network(&str) -> Result<NetworkStatus, NetworkError>`: the text of `/run/neptron/network.toml` ("The network file").
+- `Timings::builtin()`, `Timings::parse(&[(id, text)])`: the checked console timing of `data/timing` (`data/timing/README.md`). `for_game(system, board, boards_folder)` gives the `TimingFile` of a game: the board of the set in a folder of arcade boards, else the system. `TimingFile::timing` is the `ConsoleTiming` that the video policy reads.
 
 ## EDID rules
 
