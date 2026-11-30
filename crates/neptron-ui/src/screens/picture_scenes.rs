@@ -69,6 +69,11 @@ pub mod picture_texts {
     pub const NOT_USED_ON_A_TV: &str = "Not used on a TV";
     /// A row that the display does not read on a flat panel.
     pub const NOT_USED_ON_A_PANEL: &str = "Not used on a flat panel";
+    /// The help of the `off` option of the flicker filter.
+    pub const FLICKER_FILTER_OFF_HELP: &str = "Thin lines on an interlaced picture can flicker.";
+    /// The help of the `on` option of the flicker filter.
+    pub const FLICKER_FILTER_ON_HELP: &str =
+        "Blends each line with its neighbours: less flicker, a softer picture.";
     /// The tag of an option that some reference games do not get.
     pub const NOT_ALL_GAMES: &str = "Not all games";
     /// The message of the confirm dialog of a new picture, as the app

@@ -158,6 +158,11 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: LANDSCAPE,
     },
     SceneDef {
+        name: "screens/flicker-filter",
+        build: flicker_filter,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/display-safe-mode",
         build: display_safe_mode,
         forms: BOTH,
@@ -1002,6 +1007,16 @@ fn scanlines_crt(frame: &mut UiFrame, theme: &Theme, form: Form) {
         ),
     ];
     choice_scene(frame, theme, form, REFRESH, "Scanlines", options, 0);
+}
+
+/// The options of the flicker filter, On focused: its help is the longer
+/// one and fits the two lines of the help box.
+fn flicker_filter(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let options = vec![
+        ChoiceOption::new("Off").with_help(texts::FLICKER_FILTER_OFF_HELP),
+        ChoiceOption::new("On").with_help(texts::FLICKER_FILTER_ON_HELP),
+    ];
+    choice_scene(frame, theme, form, REFRESH, "Flicker filter", options, 1);
 }
 
 /// The longest picture notice: a declined stored pair, the speed change
