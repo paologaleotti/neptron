@@ -94,7 +94,7 @@ A setting, `display.flicker_filter`, label "Flicker filter", values `off` (defau
 
 **The blend.** On an interlaced mode, each line of the game picture, after the scale into `dest` and before the scanlines and the UI canvas, takes a quarter of the line above and a quarter of the line below: `out(y) = (in(y - 1) + 2 x in(y) + in(y + 1) + 2) / 4`, per 8-bit channel, with the edge lines of `dest` repeated outside it. The lines are the lines of the interlaced frame (both fields). A detail one line high then shows in both fields, at half its strength, so it does not flash at 30 Hz. The UI canvas is not filtered: it is line-doubled on an interlaced mode and does not flicker.
 
-**Where.** A CRT and a TV in an interlaced mode. On a progressive mode, on a flat panel and with `off` the picture does not change. The row shows on every display; on a flat panel it is disabled with "A flat panel shows no interlaced picture."
+**Where.** A CRT and a TV in an interlaced mode. On a progressive mode, on a flat panel and with `off` the picture does not change. The row shows on every display; on a flat panel it is disabled with "Not used on a flat panel" (the reason column of a row holds 24 characters).
 
 **What it costs.** Two more reads of the picture per pixel of `dest`: in the GLES renderer two more texture taps in the fragment shader of the game quad, in the reference renderer two more reads per pixel. A 1280x480 interlaced picture is 0.6 million pixels a frame.
 
@@ -104,8 +104,8 @@ A setting, `display.flicker_filter`, label "Flicker filter", values `off` (defau
 | --- | --- |
 | Label | Flicker filter |
 | Help, `off` | Thin lines on an interlaced picture can flicker. |
-| Help, `on` | Blends each line with its neighbours on an interlaced picture: less flicker, a softer picture. |
-| Disabled on a flat panel | A flat panel shows no interlaced picture. |
+| Help, `on` | Blends each line with its neighbours: less flicker, a softer picture. |
+| Disabled on a flat panel | Not used on a flat panel |
 
 **The contract.** The renderer reads only the `Scene`. The `Scene` carries the blend in the field `vertical_blend: VerticalBlend`, an append-only enum (`None`, `Flicker`), with the pixel rule above (ADR 0023). `build_scene` sets `Flicker` when the setting is `on`, the mode is interlaced and the monitor is a CRT or a TV, and `None` everywhere else, for the run and the preview alike. The rejected alternative is a call on the `Display` trait (`Display::set_flicker_filter(bool)`): it keeps the `Scene` but adds a state outside the one value that a flip shows, so the preview and the run could differ.
 
