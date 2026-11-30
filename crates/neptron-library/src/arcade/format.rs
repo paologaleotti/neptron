@@ -24,6 +24,22 @@ use super::{
     RomRecord, SetFlags, SetRecord,
 };
 
+/// The board field of the `set` line of `stem` in an index text, the
+/// name compared with no regard to ASCII case.
+pub(super) fn board_in<'a>(text: &'a str, stem: &str) -> Option<&'a str> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix("set\t"))
+        .map(|rest| rest.split('\t'))
+        .find_map(|mut fields| {
+            let name = fields.next()?;
+            if !name.eq_ignore_ascii_case(stem) {
+                return None;
+            }
+            // After the name: parent, romof, flags, year, maker, board.
+            fields.nth(5)
+        })
+}
+
 /// The field that stands for "none".
 const NONE: &str = "-";
 

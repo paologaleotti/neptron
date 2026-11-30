@@ -525,3 +525,48 @@ fn the_encoder_refuses_a_bad_disk() {
         })
     ));
 }
+
+#[test]
+fn the_board_of_one_set_is_read_with_no_full_parse() {
+    let mut index_with_boards = sample().sets().to_vec();
+    for set in &mut index_with_boards {
+        if set.name == "starpatj" {
+            set.board = "invented/d_star.cpp".to_owned();
+        }
+    }
+    let index = ArcadeIndex::from_sets(source(), index_with_boards).expect("valid sets");
+    let text = encode(&index).expect("encodes");
+    let dir = std::env::temp_dir().join(format!("neptron-board-of-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let path = dir.join("fbneo.idx");
+    std::fs::write(&path, &text).expect("write");
+    assert_eq!(
+        board_of(&path, "StarPatJ").expect("reads").as_deref(),
+        Some("invented/d_star.cpp"),
+        "a clone, any case"
+    );
+    assert_eq!(
+        board_of(&path, "starpat").expect("reads").as_deref(),
+        Some("invented/d_star.cpp")
+    );
+    assert_eq!(
+        board_of(&path, "starpa").expect("reads"),
+        None,
+        "no prefix match"
+    );
+    assert_eq!(board_of(&path, "nothere").expect("reads"), None);
+    for set in index.sets() {
+        assert_eq!(
+            format::board_in(&text, &set.name),
+            Some(set.board.as_str()),
+            "{}",
+            set.name
+        );
+    }
+    assert!(matches!(
+        board_of(&dir.join("missing.idx"), "starpat"),
+        Err(IndexError::Io { .. })
+    ));
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = std::fs::remove_dir_all(&dir);
+}

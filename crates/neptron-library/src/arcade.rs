@@ -353,6 +353,38 @@ pub fn read(path: &Path) -> Result<ArcadeIndex, IndexError> {
     decode(text)
 }
 
+/// The `board` of the set named `stem` in the index file at `path`, with
+/// no full parse: a launch needs one set, and a parse of every set takes a
+/// few hundred milliseconds. The match ignores ASCII case, as
+/// [`ArcadeIndex::find`] does. `None` when no set has that name.
+///
+/// # Errors
+///
+/// [`IndexError::Io`] when the file cannot be read, [`IndexError::TooLarge`]
+/// above [`MAX_INDEX_BYTES`] and [`IndexError::NotText`].
+pub fn board_of(path: &Path, stem: &str) -> Result<Option<String>, IndexError> {
+    let io_error = |source| IndexError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut bytes = Vec::new();
+    File::open(path)
+        .map_err(io_error)?
+        .take(MAX_INDEX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    if bytes.len() as u64 > MAX_INDEX_BYTES {
+        return Err(IndexError::TooLarge {
+            path: path.to_path_buf(),
+            limit: MAX_INDEX_BYTES,
+        });
+    }
+    let text = std::str::from_utf8(&bytes).map_err(|e| IndexError::NotText {
+        offset: e.valid_up_to(),
+    })?;
+    Ok(format::board_in(text, stem).map(str::to_owned))
+}
+
 /// The title and the details of a DAT description: the title is the
 /// description less its last bracket group, the details are the text in
 /// that group. A description that does not end with a bracket group, or
