@@ -10,6 +10,7 @@
 
 mod audio;
 mod content;
+mod controller;
 mod crc32;
 mod descriptor;
 mod error;
@@ -28,6 +29,7 @@ mod video;
 mod zip;
 
 pub use content::{ContentRequest, MAX_CONTENT_BYTES};
+pub use controller::{ControllerType, MAX_CONTROLLER_PORTS, MAX_CONTROLLER_TYPES};
 pub use descriptor::{InputDescriptor, MAX_INPUT_DESCRIPTORS};
 pub use error::{DiscError, LoadError, OpenError, RunError};
 pub use ffi::MAX_CORE_STRING_BYTES;

@@ -147,7 +147,7 @@ The session does not get a `SourceGeometry` from the host. The engine builds it 
 
 1. `Host::open`: claims the process, loads the library, checks the symbols and the API version, sets the six callbacks, calls `retro_init`, reads `retro_get_system_info`. The core declares its options here in most cases.
 2. The session calls `hold_options` with the default values of `data/cores` and the stored values, the stored ones last (ADR 0016). The host applies each value when its key is declared: at once for the keys that `Host::open` declared, at the `SET_VARIABLES` call for a core that declares its options later.
-3. `load_game`: prepares the content, calls `retro_load_game`, reads `retro_get_system_av_info`, makes the buffers, calls `retro_set_controller_port_device(port, RETRO_DEVICE_JOYPAD)` for ports 0 to 3, every port the host answers for (`MAX_PORTS`). Then the session reads `held_option_report()` and counts each entry in `Counters::refused_options`.
+3. `load_game`: prepares the content, calls `retro_load_game`, reads `retro_get_system_av_info`, makes the buffers, calls `retro_set_controller_port_device(port, device)` for ports 0 to 3, every port the host answers for (`MAX_PORTS`). The device is the one of `Host::set_pad_device` when the core lists it for the port in `SET_CONTROLLER_INFO`, else `RETRO_DEVICE_JOYPAD`, with one warning in the log of the load (ADR 0024). `Host::port_devices()` gives what each port got. Then the session reads `held_option_report()` and counts each entry in `Counters::refused_options`.
 4. The session calls `read_save_file` and `load_save_ram`.
 5. Each frame: `set_pad` for each port, then `run_frame`. The session uses the output before the next call.
 
@@ -314,7 +314,7 @@ An unknown call returns `false` and gets one log record (level warn) per command
 | `SET_CORE_OPTIONS`, `_INTL`, `_V2`, `_V2_INTL`, `SET_CORE_OPTIONS_DISPLAY`, `SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK` | `false`, logged once |
 | `GET_LOG_INTERFACE` | `true`, writes the log function (see Log) |
 | `SET_INPUT_DESCRIPTORS` | `true`, stores the list (see Input descriptors) |
-| `SET_CONTROLLER_INFO` | `true`, ignored |
+| `SET_CONTROLLER_INFO` | `true`; the host keeps the list (`ControllerType { port, id, description }`, at most `MAX_CONTROLLER_TYPES` (64) per port for `MAX_CONTROLLER_PORTS` (16) ports, a cut logged once). `Host::controllers()` gives it |
 | `GET_INPUT_BITMASKS` | `true` |
 | `SHUTDOWN` | `true`, `Event::Shutdown` |
 | `SET_GEOMETRY`, `SET_SYSTEM_AV_INFO` | see Geometry and timing |

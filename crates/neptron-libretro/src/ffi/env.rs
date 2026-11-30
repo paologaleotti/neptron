@@ -15,6 +15,7 @@ use super::{
     DiscCallbacks, HwCallback, c_str_bytes, core_av_info, hw_get_current_framebuffer,
     hw_get_proc_address, neptron_libretro_log_printf,
 };
+use crate::controller::{MAX_CONTROLLER_PORTS, MAX_CONTROLLER_TYPES, RawController};
 use crate::descriptor::{MAX_INPUT_DESCRIPTORS, RawDescriptor};
 use crate::hw::RawHwRender;
 use crate::options::MAX_OPTIONS;
@@ -130,7 +131,19 @@ pub(super) unsafe fn dispatch(state: &mut State, cmd: u32, data: *mut c_void) ->
             state.set_input_descriptors(cmd, &entries, cut);
             true
         }
-        RETRO_ENVIRONMENT_SET_CONTROLLER_INFO | RETRO_ENVIRONMENT_GET_INPUT_BITMASKS => true,
+        RETRO_ENVIRONMENT_SET_CONTROLLER_INFO => {
+            if data.is_null() {
+                return false;
+            }
+            // SAFETY: SET_CONTROLLER_INFO takes an array of
+            // `struct retro_controller_info`, one per port, that ends with
+            // null types; each `types` points to `num_types` descriptions
+            // with NUL-terminated strings, valid for the length of the call.
+            let (entries, cut) = unsafe { controller_types(data.cast()) };
+            state.set_controllers(cmd, &entries, cut);
+            true
+        }
+        RETRO_ENVIRONMENT_GET_INPUT_BITMASKS => true,
         RETRO_ENVIRONMENT_SHUTDOWN => {
             state.shutdown();
             true
@@ -309,6 +322,54 @@ unsafe fn input_descriptors<'a>(
                 id: entry.id,
                 description,
             });
+        }
+    }
+    (entries, true)
+}
+
+/// The controller types of each port up to the entry with null types, at
+/// most [`MAX_CONTROLLER_PORTS`] ports and [`MAX_CONTROLLER_TYPES`] types
+/// for each. The flag says that the core gave more. A type with an
+/// unterminated description is skipped.
+///
+/// # Safety
+///
+/// `array` points to `retro_controller_info` entries that end with null
+/// types; each `types` points to `num_types` descriptions, with
+/// NUL-terminated strings, valid for `'a`.
+unsafe fn controller_types<'a>(
+    array: *const retro_controller_info,
+) -> (Vec<RawController<'a>>, bool) {
+    let mut entries = Vec::new();
+    let mut cut = false;
+    for port in 0..=MAX_CONTROLLER_PORTS {
+        // SAFETY: the array goes on until the entry with null types, and
+        // the loop stops there, so entry `port` exists. The read needs no
+        // alignment.
+        let info = unsafe { array.add(port).read_unaligned() };
+        if info.types.is_null() {
+            return (entries, cut);
+        }
+        if port == MAX_CONTROLLER_PORTS {
+            break;
+        }
+        let count = usize::try_from(info.num_types).unwrap_or(usize::MAX);
+        for i in 0..count {
+            if i == MAX_CONTROLLER_TYPES {
+                cut = true;
+                break;
+            }
+            // SAFETY: `types` holds `num_types` entries, and `i` is below
+            // it. The read needs no alignment.
+            let entry = unsafe { info.types.add(i).read_unaligned() };
+            // SAFETY: the string is NUL-terminated and valid for `'a`.
+            if let Some(description) = unsafe { c_str_bytes(entry.desc) } {
+                entries.push(RawController {
+                    port: u32::try_from(port).unwrap_or(u32::MAX),
+                    id: entry.id,
+                    description,
+                });
+            }
         }
     }
     (entries, true)

@@ -13,7 +13,7 @@ Dependencies: `neptron-libretro-sys`, `neptron-types`, `neptron-backend` (the pl
 ## Public API
 
 - `Host::open(core, HostConfig)`: claims the process, loads the library, checks the 25 entry points and the API version, gives the callbacks, calls `retro_init`.
-- `system_info()`, `options()`, `set_option(key, value)`, `hold_options(values)`, `held_option_report()`, `input_descriptors()` (`SET_INPUT_DESCRIPTORS`, at most 256, for the remapping screen).
+- `system_info()`, `options()`, `set_option(key, value)`, `hold_options(values)`, `held_option_report()`, `input_descriptors()` (`SET_INPUT_DESCRIPTORS`, at most 256, for the remapping screen), `controllers()` (`SET_CONTROLLER_INFO`), `set_pad_device(Option<u32>)` before the load and `port_devices()` after it: the device of ports 0 to 3, the wanted one where the core lists it, else the joypad.
 - `load_game(Option<ContentRequest>) -> AvInfo`: a plain file, one entry of a `.zip` file, or no content.
 - `set_pad(port, Pad)` (`Pad`: the 16 buttons, the two sticks and the travel of the two triggers; `RETRO_DEVICE_INDEX_ANALOG_BUTTON` reads the travel of L2 and R2 and `ANALOG_BUTTON_DOWN` for another button that is down), then `run_frame() -> FrameOutput<'_>`: the video (`Frame`, `Hardware` with the size of a frame in the hardware framebuffer, `Duplicate` with the last frame, `Missing` or `Rejected`), the audio, the events (`Geometry`, `AvInfo`, `PixelFormat`, `Rotation`, `Shutdown`, `Message`, `Refused`), the log records and the drop counts.
 - `reset()`, `av_info()`, `pixel_format()`, `rotation()`, `logs()`, `error_logs()` (the first `ERROR_LOG_CAPACITY` error records of the last call, kept also when the `logs()` queue was full), `dropped_logs()`.

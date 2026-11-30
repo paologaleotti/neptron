@@ -10,6 +10,7 @@ use neptron_libretro_sys::{RETRO_API_VERSION, RETRO_DEVICE_JOYPAD};
 use neptron_types::{PixelFormat, Rotation};
 
 use crate::content::{ContentRequest, ContentRules, LoadedContent, c_path};
+use crate::controller::ControllerType;
 use crate::descriptor::InputDescriptor;
 use crate::error::{LoadError, OpenError, RunError};
 use crate::ffi::{self, Core, CoreSystemInfo, OpenFailure, Poisoned};
@@ -82,6 +83,10 @@ pub struct Host {
     /// The paths of the discs added with [`Host::add_disc`]. A core can
     /// keep the pointer, so each one lives as long as the host.
     disc_paths: Vec<CString>,
+    /// The device of [`Host::set_pad_device`].
+    pad_device: Option<u32>,
+    /// The device that each port got after the load.
+    port_devices: [u32; MAX_PORTS],
     _one_thread: PhantomData<*const ()>,
 }
 
@@ -128,6 +133,8 @@ impl Host {
             context_live: false,
             content: None,
             disc_paths: Vec::new(),
+            pad_device: None,
+            port_devices: [RETRO_DEVICE_JOYPAD; MAX_PORTS],
             _one_thread: PhantomData,
         };
         host.begin_call();
@@ -160,6 +167,28 @@ impl Host {
     /// cut and logged once.
     pub fn input_descriptors(&self) -> &[InputDescriptor] {
         self.state().map_or(&[], State::input_descriptors)
+    }
+
+    /// The controller types of the last `SET_CONTROLLER_INFO`: the devices
+    /// that each port can take. At most
+    /// [`MAX_CONTROLLER_TYPES`](crate::MAX_CONTROLLER_TYPES) per port; the
+    /// rest is cut and logged once.
+    pub fn controllers(&self) -> &[ControllerType] {
+        self.state().map_or(&[], State::controllers)
+    }
+
+    /// Names the device that ports 0 to 3 get after the load: `Some(id)`,
+    /// a device that the core lists in `SET_CONTROLLER_INFO` (its analog
+    /// pad), or `None` for `RETRO_DEVICE_JOYPAD`. A port whose list does
+    /// not hold the id gets `RETRO_DEVICE_JOYPAD`, with one warning in the
+    /// log of the load. Call it before [`Host::load_game`].
+    pub fn set_pad_device(&mut self, device: Option<u32>) {
+        self.pad_device = device;
+    }
+
+    /// The device that each port got after the load, by port.
+    pub fn port_devices(&self) -> [u32; MAX_PORTS] {
+        self.port_devices
     }
 
     /// Sets the value of a declared option. The core sees the change at its
@@ -247,12 +276,19 @@ impl Host {
             self.unload();
             return Err(LoadError::OutOfMemory { bytes });
         }
+        let mut devices = [RETRO_DEVICE_JOYPAD; MAX_PORTS];
+        if let Some(state) = self.state.as_deref_mut() {
+            for (port, device) in (0..JOYPAD_PORTS).zip(&mut devices) {
+                *device = state.port_device(port, self.pad_device);
+            }
+        }
         self.call(|core| {
-            for port in 0..JOYPAD_PORTS {
-                core.set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
+            for (port, device) in (0..JOYPAD_PORTS).zip(devices) {
+                core.set_controller_port_device(port, device);
             }
         })
         .map_err(poisoned_load)?;
+        self.port_devices = devices;
         Ok(av)
     }
 

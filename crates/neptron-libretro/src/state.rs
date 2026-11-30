@@ -10,6 +10,7 @@ use neptron_types::{PixelFormat, Rotation};
 
 use crate::audio::AudioBuffer;
 use crate::content::{ContentOverride, overrides_of};
+use crate::controller::{ControllerType, RawController};
 use crate::descriptor::{InputDescriptor, MAX_INPUT_DESCRIPTORS, RawDescriptor};
 use crate::ffi::{DiscCallbacks, HwCallback};
 use crate::geometry::{AvInfo, GameGeometry, Timing};
@@ -24,6 +25,11 @@ use crate::video::{FramePlan, VideoBuffer, check_size, pixel_format_from_core};
 pub const EVENT_CAPACITY: usize = 32;
 /// The most environment command numbers that get their one log record.
 pub const MAX_LOGGED_COMMANDS: usize = 64;
+
+/// The key of the once-only log of a wanted device that the core does not
+/// list, among the command numbers of `first_time`. No environment command
+/// has this number.
+const UNLISTED_DEVICE_LOG: u32 = u32::MAX;
 /// The longest `SET_MESSAGE` text kept, in bytes.
 pub const MESSAGE_MAX_BYTES: usize = 1024;
 /// The most `SET_CONTENT_INFO_OVERRIDE` entries that the host reads.
@@ -91,6 +97,7 @@ pub(crate) struct State {
     options: OptionStore,
     held_cut_logged: bool,
     descriptors: Vec<InputDescriptor>,
+    controllers: Vec<ControllerType>,
     overrides: Vec<ContentOverride>,
     /// The content of the loaded game for `GET_GAME_INFO_EXT`, or null. The
     /// host owns the pointee and clears this before it drops it.
@@ -124,6 +131,7 @@ impl State {
             options: OptionStore::default(),
             held_cut_logged: false,
             descriptors: Vec::new(),
+            controllers: Vec::new(),
             overrides: Vec::new(),
             game_info_ext: std::ptr::null(),
             disc: None,
@@ -407,6 +415,54 @@ impl State {
                 ),
             );
         }
+    }
+
+    pub(crate) fn controllers(&self) -> &[ControllerType] {
+        &self.controllers
+    }
+
+    /// `SET_CONTROLLER_INFO`: replaces the list. `cut` says that the core
+    /// gave more ports or types than the host keeps; that is logged once.
+    pub(crate) fn set_controllers(&mut self, cmd: u32, entries: &[RawController<'_>], cut: bool) {
+        self.controllers = entries.iter().map(ControllerType::from_raw).collect();
+        if cut && self.first_time(cmd) {
+            self.logs.push_fmt(
+                LogLevel::Warn,
+                LogSource::Host,
+                format_args!(
+                    "the core declares more controller types than the host keeps; the host keeps {MAX_CONTROLLER_TYPES} for each of {MAX_CONTROLLER_PORTS} ports",
+                    MAX_CONTROLLER_TYPES = crate::MAX_CONTROLLER_TYPES,
+                    MAX_CONTROLLER_PORTS = crate::MAX_CONTROLLER_PORTS,
+                ),
+            );
+        }
+    }
+
+    /// The device for `port` after the load: `wanted` when the core lists
+    /// it for the port, else `RETRO_DEVICE_JOYPAD`. A wanted device that the
+    /// core does not list is logged once.
+    pub(crate) fn port_device(&mut self, port: u32, wanted: Option<u32>) -> u32 {
+        let joypad = neptron_libretro_sys::RETRO_DEVICE_JOYPAD;
+        let Some(id) = wanted else {
+            return joypad;
+        };
+        if self
+            .controllers
+            .iter()
+            .any(|c| c.port == port && c.id == id)
+        {
+            return id;
+        }
+        if self.first_time(UNLISTED_DEVICE_LOG) {
+            self.logs.push_fmt(
+                LogLevel::Warn,
+                LogSource::Host,
+                format_args!(
+                    "the core lists no controller type {id} for port {port}; the port gets the joypad"
+                ),
+            );
+        }
+        joypad
     }
 
     pub(crate) fn content_overrides(&self) -> &[ContentOverride] {
@@ -821,6 +877,59 @@ mod tests {
             s.input_descriptors().is_empty(),
             "a new list replaces the old"
         );
+    }
+
+    fn controller(port: u32, id: u32, description: &[u8]) -> RawController<'_> {
+        RawController {
+            port,
+            id,
+            description,
+        }
+    }
+
+    #[test]
+    fn controller_types_are_kept_and_a_cut_is_logged_once() {
+        let mut s = state();
+        s.begin_call();
+        s.set_controllers(
+            35,
+            &[controller(0, 1, b"Pad"), controller(0, 261, b"DualShock")],
+            false,
+        );
+        assert_eq!(
+            s.controllers()[1],
+            ControllerType {
+                port: 0,
+                id: 261,
+                description: "DualShock".to_owned()
+            }
+        );
+        assert!(s.logs().is_empty());
+        for _ in 0..2 {
+            s.set_controllers(35, &[controller(2, 1, b"Pad")], true);
+        }
+        assert_eq!(s.controllers().len(), 1, "a new list replaces the old");
+        assert_eq!(s.logs().len(), 1);
+        assert_eq!(s.logs()[0].level, LogLevel::Warn);
+    }
+
+    #[test]
+    fn a_port_gets_the_wanted_device_only_when_the_core_lists_it() {
+        let joypad = neptron_libretro_sys::RETRO_DEVICE_JOYPAD;
+        let mut s = state();
+        s.begin_call();
+        s.set_controllers(
+            35,
+            &[controller(0, 261, b"DualShock"), controller(1, 1, b"Pad")],
+            false,
+        );
+        assert_eq!(s.port_device(0, None), joypad);
+        assert_eq!(s.port_device(0, Some(261)), 261);
+        assert!(s.logs().is_empty());
+        assert_eq!(s.port_device(1, Some(261)), joypad);
+        assert_eq!(s.port_device(2, Some(261)), joypad);
+        assert_eq!(s.logs().len(), 1, "one warning for the load");
+        assert!(s.logs()[0].text.contains("261"), "{:?}", s.logs()[0]);
     }
 
     #[test]

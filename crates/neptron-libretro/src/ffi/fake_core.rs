@@ -784,6 +784,114 @@ fn a_rotation_at_load_is_kept_with_no_event() {
     assert_eq!(host.rotation(), Rotation::R270);
 }
 
+fn controller_type(desc: &'static std::ffi::CStr, id: u32) -> retro_controller_description {
+    retro_controller_description {
+        desc: desc.as_ptr(),
+        id,
+    }
+}
+
+/// The ports of the controller test: port 0 lists a pad and a subclass of
+/// the analog device, port 1 only the pad, and the list ends after them.
+static PORT0_TYPES: std::sync::LazyLock<SyncTypes<2>> = std::sync::LazyLock::new(|| {
+    SyncTypes([
+        controller_type(c"Pad", RETRO_DEVICE_JOYPAD),
+        controller_type(c"Test DualShock", DUALSHOCK),
+    ])
+});
+static PORT1_TYPES: std::sync::LazyLock<SyncTypes<1>> =
+    std::sync::LazyLock::new(|| SyncTypes([controller_type(c"Pad", RETRO_DEVICE_JOYPAD)]));
+
+/// `RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0)`.
+const DUALSHOCK: u32 = (1 << RETRO_DEVICE_TYPE_SHIFT) | RETRO_DEVICE_ANALOG;
+
+/// Controller types that the hooks of the fake core share. The pointers
+/// point to static strings, so the list can live in a static.
+struct SyncTypes<const N: usize>([retro_controller_description; N]);
+// SAFETY: the descriptions point only to static C strings, which never
+// change, so a shared reference from any thread is sound.
+unsafe impl<const N: usize> Sync for SyncTypes<N> {}
+// SAFETY: as for `Sync`: the pointers are to static data.
+unsafe impl<const N: usize> Send for SyncTypes<N> {}
+
+fn give_controller_types(cb: &Callbacks) {
+    let mut info = [
+        retro_controller_info {
+            types: PORT0_TYPES.0.as_ptr(),
+            num_types: 2,
+        },
+        retro_controller_info {
+            types: PORT1_TYPES.0.as_ptr(),
+            num_types: 1,
+        },
+        retro_controller_info {
+            types: std::ptr::null(),
+            num_types: 0,
+        },
+    ];
+    assert!(cb.env(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, info.as_mut_ptr()));
+    assert!(!cb.env(
+        RETRO_ENVIRONMENT_SET_CONTROLLER_INFO,
+        std::ptr::null_mut::<retro_controller_info>()
+    ));
+}
+
+#[test]
+fn the_ports_get_the_wanted_device_where_the_core_lists_it() {
+    script(|s| {
+        s.on_set_environment = Some(|cb| {
+            let mut yes = true;
+            assert!(cb.env(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &raw mut yes));
+            give_controller_types(cb);
+        });
+    });
+    let mut host = open().unwrap();
+    let list: Vec<_> = host
+        .controllers()
+        .iter()
+        .map(|c| (c.port, c.id, c.description.as_str()))
+        .collect();
+    assert_eq!(
+        list,
+        [
+            (0, RETRO_DEVICE_JOYPAD, "Pad"),
+            (0, DUALSHOCK, "Test DualShock"),
+            (1, RETRO_DEVICE_JOYPAD, "Pad"),
+        ]
+    );
+    host.set_pad_device(Some(DUALSHOCK));
+    host.load_game(None).unwrap();
+    let j = RETRO_DEVICE_JOYPAD;
+    assert_eq!(host.port_devices(), [DUALSHOCK, j, j, j]);
+    let calls = seen().calls;
+    assert!(
+        calls.contains(&format!("port 0 device {DUALSHOCK}")),
+        "{calls:?}"
+    );
+    assert!(calls.contains(&"port 1 device 1".to_owned()), "{calls:?}");
+    let warnings: Vec<_> = host
+        .logs()
+        .iter()
+        .filter(|r| r.text.contains("lists no controller type"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{:?}", host.logs());
+}
+
+#[test]
+fn with_no_wanted_device_every_port_gets_the_joypad() {
+    script(|s| {
+        s.on_set_environment = Some(|cb| {
+            let mut yes = true;
+            assert!(cb.env(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &raw mut yes));
+            give_controller_types(cb);
+        });
+    });
+    let mut host = open().unwrap();
+    host.load_game(None).unwrap();
+    assert_eq!(host.port_devices(), [RETRO_DEVICE_JOYPAD; crate::MAX_PORTS]);
+    assert!(host.logs().is_empty(), "{:?}", host.logs());
+}
+
 fn descriptor(id: u32, description: *const c_char) -> retro_input_descriptor {
     retro_input_descriptor {
         port: 0,
