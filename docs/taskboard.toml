@@ -1043,7 +1043,7 @@ name = "Picture adjustment for a CRT: horizontal and vertical position and horiz
 owns = ["crates/neptron-modeline", "crates/neptron-video", "crates/neptron-settings", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a review of monitor safety"
-status = "pending"
+status = "in_progress"
 priority = 1
 
 [[task]]
