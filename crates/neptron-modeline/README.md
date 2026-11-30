@@ -130,6 +130,8 @@ Other aspects, `aspect`, sharp bilinear: Game Boy 160x144 (10:9) 352 NTSC, 293 P
 
 The Neo Geo draws 320 pixels at 6.000 MHz, 720 samples. Its core gives 4:3 at 224 lines, so it gets the console width, 640 samples, 11 % narrower. A per-system picture width would correct it (OP-099).
 
+**The standard of a game** (`standard_for_game`, `policy/tv/standard.rs`). On `pal` with `SixtyHzGames::Sixty` (the setting `display.tv_60hz_games`), a game faster than `TV_60HZ_GAME_MIN_MHZ` (55 067 mHz, the middle of the field rates of 240p and 288p) gets `pal_60`: the 525-line modes with PAL colour. Every other standard, and every slower game, keeps the standard of the TV. The caller builds the profile of that standard (`TvStandard::profile`), so the plan above runs unchanged ([raspberry-pi.md, "60 Hz games on a PAL TV"](../../docs/spec/raspberry-pi.md)).
+
 **The rates.** The field rates are exact millihertz from the table modes (`Modeline::field_rate_mhz`): 240p 60 054, 288p 50 080, 480i 59 940, 576i 50 000. The difference is in ppm of the field rate; an alert shows above 5000 ppm. Every 60 Hz console in the test table is silent on NTSC except CPS1 (+6 944) and the Neo Geo (+14 454); on PAL only the 50 Hz NES and SNES are silent (+1 458), and the Mega Drive PAL shows the alert (+7 568, 0.76 % fast). `every_console_of_the_spec_gets_its_mode_and_its_speed_result` in `tests/integration/policy_tv.rs` holds the mode, the ppm and the alert of each console on NTSC and PAL.
 
 ### What the engine does

@@ -1,4 +1,7 @@
+mod standard;
 mod width;
+
+pub use standard::{SixtyHzGames, TV_60HZ_GAME_MIN_MHZ, standard_for_game};
 
 pub use width::{
     TV_525_CONSOLE_WIDTH_SAMPLES, TV_525_PICTURE_LINES, TV_625_CONSOLE_WIDTH_SAMPLES,

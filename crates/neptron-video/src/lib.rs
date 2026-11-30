@@ -59,8 +59,9 @@ pub use neptron_modeline::policy::{
     CableSignal, DeclineReason, Declined, Dropped, GameWidths, HorizontalStrategy, Notice,
     NoticeReason, Offer, Offered, PanelScale, PictureChoices, PictureStyle, Placement, PolicyError,
     PolicySettings, Proposal, REFERENCE_SOURCES, RefreshKind, RefreshPolicy, RefreshTarget,
-    Refused, RowAnswer, RowChoice, Rung, ScanlineOutcome, SoftReason, SomeGames,
-    TV_525_CONSOLE_WIDTH_SAMPLES, TV_525_PICTURE_LINES, TV_625_CONSOLE_WIDTH_SAMPLES,
-    TV_625_PICTURE_LINES, TV_CONSOLE_LINES_MIN, TV_SAFE_WIDTH_SAMPLES, TV_SPEED_SILENT_PPM, Timing,
-    TvWidth, VerticalMode, WholeReason, cable_signal, for_every_game,
+    Refused, RowAnswer, RowChoice, Rung, ScanlineOutcome, SixtyHzGames, SoftReason, SomeGames,
+    TV_60HZ_GAME_MIN_MHZ, TV_525_CONSOLE_WIDTH_SAMPLES, TV_525_PICTURE_LINES,
+    TV_625_CONSOLE_WIDTH_SAMPLES, TV_625_PICTURE_LINES, TV_CONSOLE_LINES_MIN,
+    TV_SAFE_WIDTH_SAMPLES, TV_SPEED_SILENT_PPM, Timing, TvWidth, VerticalMode, WholeReason,
+    cable_signal, for_every_game, standard_for_game,
 };
