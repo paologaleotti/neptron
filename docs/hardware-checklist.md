@@ -1230,3 +1230,4 @@ The checks of `docs/spec/picture-position.md` that only a real screen can prove.
   - Do: Settings, Display, Picture position. Press Right 3 times and Down 2 times, then L and R. Press A, then start a game.
   - Expect: the menu and the game move 4 samples a press across and one line a press down. L and R change nothing, and the screen shows no width. The TV keeps its picture.
   - Record: a photo of the menu and the game at 0 and after the presses.
+- [ ] `needs-hardware` Picture position (OP-124): on each bench monitor, the room that NEPTRON gives in each direction against what the picture needs; on a Pi with ReplayOS, the range of its picture size and shift settings and whether it warns.
