@@ -1,4 +1,4 @@
-use neptron_types::{Filter, Rect, Rotation};
+use neptron_types::{Filter, Rect, Rotation, VerticalBlend};
 
 use super::GlesError;
 use super::shader::Variant;
@@ -50,18 +50,23 @@ pub(super) struct Quad {
     /// scanlines), the first dark line of a period, the percent that a dark
     /// line keeps, then the inverse of the period.
     pub(super) scan: [f32; 4],
+    /// The destination lines whose sample is inside the frame, `[start,
+    /// end)`, then 0 and 0. With the vertical blend the quad covers one
+    /// more line on each side, inside `dest`, and the shader reads a line
+    /// outside this range as black.
+    pub(super) lines: [f32; 4],
 }
 
 /// The draw that maps `crop` of a frame of `frame` pixels (width, height),
 /// turned by `rotation`, to `dest` on an output of `out_width` by
-/// `out_height`, with the scanline `pattern` of the destination lines, or
-/// `None` when it shows nothing.
+/// `out_height`, with the scanline `pattern` of the destination lines and
+/// the vertical `blend`, or `None` when it shows nothing.
 pub(super) fn quad(
     frame: (u16, u16),
     (crop, dest): (Rect, Rect),
     rotation: Rotation,
     filter: Filter,
-    pattern: Option<Pattern>,
+    (pattern, blend): (Option<Pattern>, VerticalBlend),
     kind: RectKind,
     (out_width, out_height): (u32, u32),
 ) -> Result<Option<Quad>, GlesError> {
@@ -86,8 +91,9 @@ pub(super) fn quad(
             });
         }
     }
-    let x = Axis::of(&columns, dest.x, dest.w, filter, out_width);
-    let y = Axis::of(&lines, dest.y, dest.h, filter, out_height);
+    let vblend = blend == VerticalBlend::Flicker;
+    let x = Axis::of(&columns, dest.x, dest.w, filter, out_width, false);
+    let y = Axis::of(&lines, dest.y, dest.h, filter, out_height, vblend);
     let (Some(x), Some(y)) = (x, y) else {
         return Ok(None);
     };
@@ -108,6 +114,7 @@ pub(super) fn quad(
         variant: Variant {
             blend_x: x.blends,
             blend_y: y.blends,
+            vblend,
         },
         // A period is at most dest.h and the percent at most 100, so the
         // floats are exact.
@@ -119,6 +126,7 @@ pub(super) fn quad(
                 1.0 / p.period as f32,
             ]
         }),
+        lines: [y.inside.0, y.inside.1, 0.0, 0.0],
     }))
 }
 
@@ -149,24 +157,35 @@ struct Axis {
     offset: f32,
     sign: f32,
     blends: bool,
+    /// The destination indices `[start, end)` whose sample is inside the
+    /// frame.
+    inside: (f32, f32),
 }
 
 impl Axis {
     /// One axis of the draw, or `None` when no output pixel of it shows a
-    /// source pixel. The caller checked that both lengths are not 0.
+    /// source pixel. With `spread`, the axis also covers one pixel of
+    /// `dest` before and after the pixels that sample inside the frame,
+    /// for the vertical blend. The caller checked that both lengths are not
+    /// 0.
     fn of(
         turned: &TurnedAxis,
         dest_pos: i32,
         dest_len: u32,
         filter: Filter,
         out_len: u32,
+        spread: bool,
     ) -> Option<Self> {
         let map = turned.map(dest_len, filter);
         let (inside_start, inside_end) = map.inside();
+        if inside_start >= inside_end {
+            return None;
+        }
         let (out_start, out_end) = visible(dest_pos, dest_len, out_len);
         let dest_pos = i64::from(dest_pos);
-        let start = i64::from(out_start).max(dest_pos + i64::from(inside_start));
-        let end = i64::from(out_end).min(dest_pos + i64::from(inside_end));
+        let margin = i64::from(spread);
+        let start = i64::from(out_start).max(dest_pos + i64::from(inside_start) - margin);
+        let end = i64::from(out_end).min(dest_pos + i64::from(inside_end) + margin);
         if start >= end {
             return None;
         }
@@ -193,6 +212,7 @@ impl Axis {
             sign: if turned.reversed { -1.0 } else { 1.0 },
             // At a whole scale every weight of the axis is 0.
             blends: filter == Filter::SharpBilinear && !dest_len.is_multiple_of(crop_len),
+            inside: (inside_start as f32, inside_end as f32),
         })
     }
 }
@@ -217,7 +237,7 @@ mod tests {
             (crop, dest),
             Rotation::R0,
             filter,
-            None,
+            (None, VerticalBlend::None),
             RectKind::Dest,
             OUT,
         )
@@ -250,7 +270,7 @@ mod tests {
             rects,
             rotation,
             Filter::SharpBilinear,
-            None,
+            (None, VerticalBlend::None),
             RectKind::Dest,
             OUT,
         )
@@ -299,7 +319,7 @@ mod tests {
             rects,
             Rotation::R90,
             Filter::Nearest,
-            None,
+            (None, VerticalBlend::None),
             RectKind::Dest,
             OUT,
         )
@@ -321,7 +341,7 @@ mod tests {
             rects,
             Rotation::R0,
             Filter::Nearest,
-            Some(pattern),
+            (Some(pattern), VerticalBlend::None),
             RectKind::Dest,
             OUT,
         )
@@ -355,7 +375,7 @@ mod tests {
                 (rect(0, 0, 8, 6), rect(0, 0, 8, 6)),
                 Rotation::R0,
                 Filter::Nearest,
-                None,
+                (None, VerticalBlend::None),
                 RectKind::Dest,
                 OUT,
             );
@@ -385,6 +405,55 @@ mod tests {
         let q = game(rect(6, 3, 8, 6), rect(0, 0, 8, 6)).unwrap().unwrap();
         assert_eq!(q.visible, [0.0, 0.0, 4.0, 5.0]);
         assert_eq!(q.bounds, [6.0, 3.0, 9.0, 7.0]);
+    }
+
+    fn flicker(crop: Rect, dest: Rect, blend: VerticalBlend) -> Quad {
+        quad(
+            FRAME,
+            (crop, dest),
+            Rotation::R0,
+            Filter::Nearest,
+            (None, blend),
+            RectKind::Dest,
+            OUT,
+        )
+        .unwrap()
+        .unwrap()
+    }
+
+    /// Two lines of the crop are above the frame: with the flicker filter
+    /// the quad covers the last black line above the picture too, and the
+    /// shader reads lines 0 and 1 as black.
+    #[test]
+    fn the_flicker_filter_covers_one_more_line_inside_dest() {
+        let (crop, dest) = (rect(0, -2, 8, 8), rect(0, 0, 8, 8));
+        let plain = flicker(crop, dest, VerticalBlend::None);
+        assert_eq!(plain.visible, [0.0, 2.0, 8.0, 6.0]);
+        assert_eq!(plain.lines, [2.0, 8.0, 0.0, 0.0]);
+        assert!(!plain.variant.vblend);
+        let blended = flicker(crop, dest, VerticalBlend::Flicker);
+        assert_eq!(blended.visible, [0.0, 1.0, 8.0, 7.0]);
+        assert_eq!(blended.dest[..2], [0.0, 1.0]);
+        assert_eq!(blended.lines, [2.0, 8.0, 0.0, 0.0]);
+        assert!(blended.variant.vblend);
+        assert_eq!(blended.variant.index(), 4);
+    }
+
+    /// The spread stays inside dest and inside the output, and the columns
+    /// do not spread.
+    #[test]
+    fn the_flicker_spread_stays_inside_dest_and_the_output() {
+        let whole = flicker(rect(0, 0, 8, 6), rect(4, 3, 8, 6), VerticalBlend::Flicker);
+        assert_eq!(whole.visible, [4.0, 3.0, 8.0, 6.0]);
+        let clipped = flicker(
+            rect(0, 0, 8, 6),
+            rect(-2, -3, 16, 12),
+            VerticalBlend::Flicker,
+        );
+        assert_eq!(clipped.visible, [0.0, 0.0, 14.0, 9.0]);
+        assert_eq!(clipped.dest[..2], [2.0, 3.0]);
+        let left = flicker(rect(-2, 0, 8, 6), rect(0, 0, 8, 6), VerticalBlend::Flicker);
+        assert_eq!(left.visible, [2.0, 0.0, 6.0, 6.0]);
     }
 
     /// A flip of the rows maps frame line `y` to row `height - 1 - y` on
@@ -438,7 +507,7 @@ mod tests {
             (whole, dest),
             rotation,
             filter,
-            None,
+            (None, VerticalBlend::None),
             kind,
             (720, 480),
         )
@@ -459,7 +528,8 @@ mod tests {
             q.variant,
             Variant {
                 blend_x: false,
-                blend_y: true
+                blend_y: true,
+                vblend: false,
             }
         );
         assert_eq!(q.scan, [0.0; 4], "the canvas has no scanlines");
@@ -513,7 +583,7 @@ mod tests {
                 rects,
                 Rotation::R0,
                 filter,
-                None,
+                (None, VerticalBlend::None),
                 RectKind::Dest,
                 OUT,
             )
@@ -521,7 +591,11 @@ mod tests {
             .unwrap();
             assert_eq!(
                 q.variant,
-                Variant { blend_x, blend_y },
+                Variant {
+                    blend_x,
+                    blend_y,
+                    vblend: false
+                },
                 "{filter:?} {dest:?}"
             );
         }

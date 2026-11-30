@@ -1022,6 +1022,70 @@ fn extra_cases() -> Vec<Case> {
             Nearest,
             (32, 24),
         ),
+        // The flicker filter on the pictures of an interlaced mode: a
+        // 320x480 frame 2x across, as on 640x480i; a 240-line frame pressed
+        // into 448 lines with sharp bilinear; a turned picture with a crop
+        // outside the frame; 3x scanlines; a dest with lines below the
+        // mode; and every 8-bit value next to its neighbours.
+        Case::game(
+            "flicker_480i_2x_across",
+            pattern(320, 480, Xrgb8888),
+            rect(0, 0, 320, 480),
+            rect(0, 0, 640, 480),
+            Nearest,
+            (640, 480),
+        )
+        .with_flicker(),
+        Case::game(
+            "flicker_sharp_bilinear_240_to_448",
+            pattern(256, 240, Rgb565),
+            rect(0, 0, 256, 240),
+            rect(64, 16, 1280, 448),
+            SharpBilinear,
+            (1408, 480),
+        )
+        .with_flicker(),
+        Case::game(
+            "flicker_r270_crop_outside_the_frame",
+            pattern(12, 9, Xrgb1555),
+            rect(-3, -2, 15, 11),
+            rect(1, 0, 22, 31),
+            SharpBilinear,
+            (24, 32),
+        )
+        .turned(Rotation::R270)
+        .with_flicker(),
+        Case::game(
+            "flicker_scanlines_3x",
+            pattern(8, 6, Xrgb8888),
+            rect(0, 0, 8, 6),
+            rect(0, 0, 24, 18),
+            Nearest,
+            (24, 18),
+        )
+        .with_black_lines(70)
+        .with_flicker(),
+        Case::game(
+            "flicker_dest_below_the_mode",
+            pattern(8, 6, Xrgb8888),
+            rect(0, 0, 8, 6),
+            rect(2, 10, 16, 12),
+            Nearest,
+            (20, 16),
+        )
+        .with_flicker(),
+        Case::game(
+            "flicker_xrgb8888_every_byte",
+            Source::from_fn(256, 256, Xrgb8888, |x, y| {
+                let (x, y) = (u32::from(x), u32::from(y));
+                (x << 16) | (((y * 37) & 0xFF) << 8) | ((x * y) & 0xFF)
+            }),
+            full,
+            full,
+            Nearest,
+            (256, 256),
+        )
+        .with_flicker(),
     ]
 }
 

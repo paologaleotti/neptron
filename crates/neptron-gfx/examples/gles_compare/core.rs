@@ -147,6 +147,15 @@ fn cases() -> Vec<Case> {
             Filter::SharpBilinear,
             (w * 3 / 2, h * 3 / 2),
         ),
+        Case::game(
+            "flicker_1x",
+            card_source(),
+            full,
+            full,
+            Filter::Nearest,
+            (w, h),
+        )
+        .with_flicker(),
     ]
 }
 

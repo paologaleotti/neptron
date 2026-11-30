@@ -1,7 +1,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use neptron_types::{Frame, FrameOrigin, GamePicture, GpuFrame, Rect, Scene};
+use neptron_types::{Frame, FrameOrigin, GamePicture, GpuFrame, Rect, Scene, VerticalBlend};
 
 use super::changed::Shown;
 use super::cover::{Area, outside};
@@ -62,6 +62,15 @@ use crate::{Image, OutputBuffer, RectKind};
 /// pixel the shader darkens with exact integer steps, so it equals the
 /// reference. On a blended pixel it scales the float blend before its one
 /// rounding, so a channel can differ by 1.
+///
+/// The flicker filter (`scene.vertical_blend`) is a constant of the
+/// program too: its programs compute the scaled picture on the line above,
+/// the line and the line below, each rounded once, and blend them with the
+/// exact integer rule of the reference. The game quad then covers one more
+/// line of `dest` above and below the lines that sample inside the frame,
+/// as a black line next to the picture takes a quarter of it. A nearest
+/// picture equals the reference; a blended pixel of sharp bilinear can
+/// differ by 1, as its three lines can.
 ///
 /// The renderer refuses what the reference refuses, with
 /// [`GlesError::Scene`]. It also refuses a scene that the shader cannot
@@ -269,9 +278,9 @@ impl GlesRenderer {
         gl.require_extension(BGRA_EXTENSION)?;
         // On an error below, dropping the context deletes every object
         // made in it.
-        let [a, b, c, d] =
+        let [a, b, c, d, e, f, g, h] =
             Variant::ALL.map(|v| gl.program(v.name(), shader::VERTEX, &v.fragment()));
-        let programs = [a?, b?, c?, d?].map(|p| (p, Uniforms::of(&gl, p)));
+        let programs = [a?, b?, c?, d?, e?, f?, g?, h?].map(|p| (p, Uniforms::of(&gl, p)));
         let corners = gl.corner_buffer()?;
         let game = SourceTexture::new(&gl)?;
         let ui = SourceTexture::new(&gl)?;
@@ -374,7 +383,8 @@ impl GlesRenderer {
                 let (rects, kind) = ((whole, scene.ui_dest), RectKind::UiDest);
                 let (rotation, filter) = (scene.ui_rotation, scene.ui_filter);
                 let picture = (frame.width, frame.height);
-                quad(picture, rects, rotation, filter, None, kind, size)?.map(|quad| Draw {
+                let effects = (None, VerticalBlend::None);
+                quad(picture, rects, rotation, filter, effects, kind, size)?.map(|quad| Draw {
                     picture: Picture::Memory(*frame),
                     quad,
                 })
@@ -480,7 +490,7 @@ impl GlesRenderer {
             rects,
             rotation,
             filter,
-            pattern,
+            (pattern, scene.vertical_blend),
             RectKind::Dest,
             size,
         )
@@ -799,6 +809,7 @@ struct Uniforms {
     turn: Option<Uniform>,
     swap: Option<Uniform>,
     scan: Option<Uniform>,
+    lines: Option<Uniform>,
     texture: Option<Uniform>,
 }
 
@@ -815,6 +826,7 @@ impl Uniforms {
             turn: gl.uniform(program, "u_turn"),
             swap: gl.uniform(program, "u_swap"),
             scan: gl.uniform(program, "u_scan"),
+            lines: gl.uniform(program, "u_lines"),
             texture: gl.uniform(program, "u_texture"),
         }
     }
@@ -845,6 +857,7 @@ impl Uniforms {
         gl.set_vec4(self.turn.as_ref(), quad.turn);
         gl.set_vec4(self.swap.as_ref(), quad.swap);
         gl.set_vec4(self.scan.as_ref(), quad.scan);
+        gl.set_vec4(self.lines.as_ref(), quad.lines);
         gl.set_int(self.texture.as_ref(), 0);
     }
 }
