@@ -14,7 +14,7 @@ use neptron_testkit::{
 };
 use neptron_types::{
     Filter, Frame, FrameOrigin, GamePicture, GpuFrame, GpuImageId, Modeline, PixelFormat, Rect,
-    Rotation, Scanlines, Scene,
+    Rotation, Scanlines, Scene, VerticalBlend,
 };
 
 const GL_FRAMEBUFFER: u32 = 0x8D40;
@@ -69,6 +69,7 @@ fn scene(game: GamePicture<'_>) -> Scene<'_> {
         },
         filter: Filter::Nearest,
         scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
         ui: None,
         ui_dest: Rect {
             x: 0,

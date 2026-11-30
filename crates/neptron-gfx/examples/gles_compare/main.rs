@@ -18,8 +18,8 @@ use std::process::ExitCode;
 use neptron_gfx::gles::{GlesError, GlesRenderer};
 use neptron_gfx::{Image, OutputBuffer, RectKind, ReferenceRenderer, RenderError};
 use neptron_types::{
-    Filter, GamePicture, PixelFormat, Rect, Rotation, ScanlineKind, Scanlines, Scene, ui_dest_fill,
-    ui_dest_uniform,
+    Filter, GamePicture, PixelFormat, Rect, Rotation, ScanlineKind, Scanlines, Scene,
+    VerticalBlend, ui_dest_fill, ui_dest_uniform,
 };
 
 mod core;
@@ -1371,6 +1371,7 @@ fn error_checks(gles: &mut GlesRenderer) -> Vec<(&'static str, bool)> {
         dest: rect(0, 0, 8, 6),
         filter: Filter::Nearest,
         scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
         ui: None,
         ui_dest: rect(0, 0, 0, 0),
         rotation: Rotation::R0,
@@ -1505,6 +1506,7 @@ fn texture_limit(gles: &mut GlesRenderer, untouched: &mut bool) -> bool {
         dest: rect(0, 0, 1, 1),
         filter: Filter::Nearest,
         scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
         ui: None,
         ui_dest: rect(0, 0, 0, 0),
         rotation: Rotation::R0,
@@ -1542,6 +1544,7 @@ fn ui_turned_scale(gles: &mut GlesRenderer, out: &mut OutputBuffer<'_>) -> bool 
         dest: rect(0, 0, 0, 0),
         filter: Filter::Nearest,
         scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
         ui: Some(canvas.frame()),
         ui_dest: rect(0, 0, 4097, 6),
         rotation: Rotation::R0,
@@ -1587,6 +1590,7 @@ fn ui_texture_limit(gles: &mut GlesRenderer, untouched: &mut bool) -> bool {
         dest: rect(0, 0, 0, 0),
         filter: Filter::Nearest,
         scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
         ui: Some(canvas.frame()),
         ui_dest: rect(0, 0, 1, 6),
         rotation: Rotation::R0,
@@ -1623,6 +1627,7 @@ fn output_limit(gles: &mut GlesRenderer, untouched: &mut bool) -> bool {
         dest: rect(0, 0, 0, 0),
         filter: Filter::Nearest,
         scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
         ui: None,
         ui_dest: rect(0, 0, 0, 0),
         rotation: Rotation::R0,

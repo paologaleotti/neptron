@@ -13,7 +13,7 @@ use std::path::Path;
 use neptron_backend::{Display, InputSource};
 use neptron_types::{
     Control, Filter, Frame, GamePicture, InputEvent, Modeline, MonitorProfile, PixelFormat, Rect,
-    Rotation, Scanlines, Scene,
+    Rotation, Scanlines, Scene, VerticalBlend,
 };
 use neptron_window::{KEYBOARD_DEVICE_ID, KeyboardPad, WindowDisplay};
 use sdl3::event::Event;
@@ -133,6 +133,7 @@ fn run_frames(
             },
             filter: Filter::Nearest,
             scanlines: Scanlines::NONE,
+            vertical_blend: VerticalBlend::None,
             ui: None,
             ui_dest: Rect {
                 x: 0,

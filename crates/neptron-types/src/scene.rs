@@ -69,6 +69,44 @@ pub enum Filter {
     SharpBilinear,
 }
 
+/// A blend across the lines of the game picture, after its scale into
+/// `dest`.
+///
+/// # Pixel rule of [`VerticalBlend::Flicker`]
+///
+/// Let `in(j)` be line `j` of the game picture in `dest`, after the turn,
+/// the scale and the filter, with its own rounding to 8 bits, and before
+/// the scanlines. `j` counts output lines from `dest.y`, so the lines of
+/// both fields of an interlaced mode. Line `j` becomes
+/// `(in(j - 1) + 2 * in(j) + in(j + 1) + 2) / 4` in integer division, per
+/// 8-bit channel. Line `-1` is line 0 and line `dest.h` is line
+/// `dest.h - 1`: the edge lines of `dest` repeat outside it.
+///
+/// A pixel of `dest` whose sample is outside the frame is black in `in`
+/// and takes part in the blend as black. A line of `dest` outside the
+/// output takes part in the blend; only the visible lines are written.
+/// The scanlines then darken the blended 8-bit value `c` of a dark line to
+/// `(c * keep + 50) / 100`, with `keep = 100 - strength_percent`. The UI
+/// canvas is never blended.
+///
+/// [`VerticalBlend::None`] gives the same output, byte for byte, as a
+/// renderer with no blend. The renderer does not know whether the mode is
+/// interlaced: the video side gives `Flicker` only on an interlaced mode
+/// of a CRT or a TV.
+///
+/// The names are snake_case on the wire, and the list is append-only. The
+/// enum is exhaustive on purpose: a new variant stops the build of every
+/// renderer that does not handle it yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerticalBlend {
+    /// No blend.
+    None,
+    /// The flicker filter of an interlaced mode: a quarter of the line
+    /// above and a quarter of the line below.
+    Flicker,
+}
+
 /// Everything one flip shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Scene<'a> {
@@ -107,6 +145,9 @@ pub struct Scene<'a> {
     /// The scanlines over the game picture. [`Scanlines::NONE`] leaves the
     /// picture as it is. The UI canvas is never darkened.
     pub scanlines: Scanlines,
+    /// The blend across the lines of the game picture, after the scale
+    /// into `dest` and before the scanlines. See [`VerticalBlend`].
+    pub vertical_blend: VerticalBlend,
     /// The UI canvas, upright for the player, drawn over the game, or
     /// `None` for no UI. The canvas has the size of its `Frame`: the canvas
     /// of a [`Form`](crate::Form), 320x240 or 240x320. A renderer draws a
@@ -189,6 +230,13 @@ mod tests {
 
     fn rect(x: i32, y: i32, w: u32, h: u32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn a_vertical_blend_is_snake_case_on_the_wire() {
+        let names = [VerticalBlend::None, VerticalBlend::Flicker]
+            .map(|b| serde_json::to_string(&b).unwrap());
+        assert_eq!(names, ["\"none\"", "\"flicker\""]);
     }
 
     #[test]

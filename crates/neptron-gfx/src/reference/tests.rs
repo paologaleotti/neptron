@@ -1,6 +1,6 @@
 use neptron_types::{
     Filter, Frame, FrameOrigin, GamePicture, GpuFrame, GpuImageId, PixelFormat, Rect, Rotation,
-    ScanlineKind, Scanlines, Scene,
+    ScanlineKind, Scanlines, Scene, VerticalBlend,
 };
 
 use super::{Image, MAX_RECT_SIDE_PX, OutputBuffer, RectKind, ReferenceRenderer, RenderError};
@@ -33,6 +33,7 @@ fn scene<'a>(game: Option<Frame<'a>>, crop: Rect, dest: Rect, filter: Filter) ->
         dest,
         filter,
         scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
         ui: None,
         ui_dest: rect(0, 0, 0, 0),
         rotation: Rotation::R0,

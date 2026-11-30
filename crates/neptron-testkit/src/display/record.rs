@@ -3,7 +3,7 @@
 use neptron_backend::DisplayError;
 use neptron_types::{
     Filter, FlipEvent, FrameOrigin, GamePicture, Modeline, PixelFormat, Rect, Rotation, Scene,
-    TvStandard,
+    TvStandard, VerticalBlend,
 };
 
 use super::FakeDisplay;
@@ -64,6 +64,8 @@ pub struct SceneSummary {
     pub filter: Filter,
     /// The turn of the game picture.
     pub rotation: Rotation,
+    /// The blend across the lines of the game picture.
+    pub vertical_blend: VerticalBlend,
     /// Width and height of the UI canvas, if any.
     pub ui: Option<(u16, u16)>,
     /// The UI destination rectangle.
@@ -130,6 +132,7 @@ impl SceneSummary {
             dest: scene.dest,
             filter: scene.filter,
             rotation: scene.rotation,
+            vertical_blend: scene.vertical_blend,
             ui: scene.ui.map(|f| (f.width, f.height)),
             ui_dest: scene.ui_dest,
             ui_rotation: scene.ui_rotation,

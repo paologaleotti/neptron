@@ -4,7 +4,9 @@
 //! tests use it. It adds no code path to the product.
 
 use neptron_gfx::{OutputBuffer, ReferenceRenderer};
-use neptron_types::{Filter, Frame, GamePicture, Modeline, PixelFormat, Rect, Rotation, Scene};
+use neptron_types::{
+    Filter, Frame, GamePicture, Modeline, PixelFormat, Rect, Rotation, Scene, VerticalBlend,
+};
 
 use super::image::Rgb;
 use super::wire::{SceneFacts, WireError};
@@ -30,6 +32,7 @@ pub fn draw(mode: &Modeline, frame: &Rgb, facts: &SceneFacts) -> Result<Rgb, Wir
         rotation: facts.rotation,
         filter: facts.filter,
         scanlines: facts.scanlines,
+        vertical_blend: VerticalBlend::None,
         ui: None,
         ui_dest: Rect {
             x: 0,

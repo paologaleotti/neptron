@@ -1,7 +1,7 @@
 use neptron_modeline::policy::{Placement, ui_placement, whole_multiple};
 use neptron_types::{
     Filter, Form, Frame, GamePicture, Modeline, MonitorKind, Rect, Rotation, Scene, ScreenClass,
-    SourceGeometry, scanlines_for,
+    SourceGeometry, VerticalBlend, scanlines_for,
 };
 
 use crate::ScanlineSettings;
@@ -132,6 +132,7 @@ pub fn build_scene<'a>(
         ui_rotation: inputs.ui_turn,
         ui_filter,
         scanlines,
+        vertical_blend: VerticalBlend::None,
     }
 }
 

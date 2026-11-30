@@ -4,6 +4,7 @@
 
 use neptron_types::{
     Filter, Frame, GamePicture, Modeline, PixelFormat, Rect, Rotation, Scanlines, Scene,
+    VerticalBlend,
 };
 
 /// The widest texture side that every supported GPU takes, in texels:
@@ -85,6 +86,7 @@ impl Pattern {
             dest: full(self.mode_width, self.mode_height),
             filter: Filter::Nearest,
             scanlines: Scanlines::NONE,
+            vertical_blend: VerticalBlend::None,
             ui: None,
             ui_dest: full(0, 0),
             rotation: Rotation::R0,

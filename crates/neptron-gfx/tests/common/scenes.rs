@@ -4,7 +4,7 @@
 
 use neptron_types::{
     Filter, Frame, GamePicture, PixelFormat, Rect, Rotation, ScanlineKind, Scanlines, Scene,
-    ui_dest_fill, ui_dest_uniform,
+    VerticalBlend, ui_dest_fill, ui_dest_uniform,
 };
 
 /// Extra bytes at the end of each source row, so that the scenes also
@@ -209,6 +209,7 @@ impl Case {
             dest: self.dest,
             filter: self.filter,
             scanlines: self.scanlines,
+            vertical_blend: VerticalBlend::None,
             ui: self.ui.as_ref().map(Source::frame),
             ui_dest: self.ui_dest,
             rotation: self.rotation,

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use neptron_gfx::{OutputBuffer, ReferenceRenderer, RenderError};
 use neptron_types::{
     Filter, Frame, FrameOrigin, GamePicture, Modeline, PixelFormat, Rect, Rotation, ScanlineKind,
-    Scanlines, Scene,
+    Scanlines, Scene, VerticalBlend,
 };
 
 use crate::{RgbImage, frame_hash};
@@ -151,7 +151,9 @@ enum Which {
 /// the destination and the UI destination, the filter, the scanline kind and
 /// strength, the rotation, the turn and the filter of the UI canvas, and
 /// the kind, size and format of each frame, then the
-/// rows of the game frame and of the UI canvas with no padding. The kind
+/// rows of the game frame and of the UI canvas with no padding, then one
+/// byte for the vertical blend when it is not `None` (1 for `Flicker`),
+/// so the hash of a scene with no blend does not change. The kind
 /// byte is 0 for no frame, 1 for a frame in memory, and 2 for a GPU
 /// picture, followed by a byte for its origin. All values
 /// are little-endian. The hash of [`Render::Scene`] is the hash of these
@@ -164,6 +166,7 @@ struct OwnedScene {
     ui_dest: Option<Rect>,
     filter: Option<Filter>,
     scanlines: Option<Scanlines>,
+    vertical_blend: Option<VerticalBlend>,
     rotation: Option<Rotation>,
     ui_rotation: Option<Rotation>,
     ui_filter: Option<Filter>,
@@ -239,11 +242,16 @@ impl OwnedScene {
         }
         self.game = game.as_ref().map(|f| copy_rows(bytes, f));
         self.ui = scene.ui.as_ref().map(|f| copy_rows(bytes, f));
+        match scene.vertical_blend {
+            VerticalBlend::None => {}
+            VerticalBlend::Flicker => bytes.push(1),
+        }
         self.crop = Some(scene.crop);
         self.dest = Some(scene.dest);
         self.ui_dest = Some(scene.ui_dest);
         self.filter = Some(scene.filter);
         self.scanlines = Some(scene.scanlines);
+        self.vertical_blend = Some(scene.vertical_blend);
         self.rotation = Some(scene.rotation);
         self.ui_rotation = Some(scene.ui_rotation);
         self.ui_filter = Some(scene.ui_filter);
@@ -276,6 +284,7 @@ impl OwnedScene {
             dest: self.dest.unwrap_or(empty),
             filter: self.filter.unwrap_or(Filter::Nearest),
             scanlines: self.scanlines.unwrap_or(Scanlines::NONE),
+            vertical_blend: self.vertical_blend.unwrap_or(VerticalBlend::None),
             ui: self.ui.as_ref().map(frame),
             ui_dest: self.ui_dest.unwrap_or(empty),
             rotation: self.rotation.unwrap_or(Rotation::R0),

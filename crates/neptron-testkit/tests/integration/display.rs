@@ -14,7 +14,7 @@ use neptron_testkit::{
 use neptron_types::{
     Filter, FlipEvent, Frame, GamePicture, GpuCaps, Modeline, MonitorKind, MonitorProfile,
     PixelFormat, Rect, Rotation, ScanlineKind, Scanlines, Scene, TV_525_240P, TV_625_576I,
-    TvStandard,
+    TvStandard, VerticalBlend,
 };
 
 /// One period of 240p at 60.029 Hz, in nanoseconds: 10^12 / 60 029,
@@ -69,6 +69,7 @@ fn scene(data: &[u8]) -> Scene<'_> {
         },
         filter: Filter::Nearest,
         scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
         ui: None,
         ui_dest: Rect {
             x: 0,
@@ -99,6 +100,7 @@ fn empty() -> Scene<'static> {
         },
         filter: Filter::Nearest,
         scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
         ui: None,
         ui_dest: Rect {
             x: 0,
@@ -873,6 +875,26 @@ fn the_scene_hash_includes_the_scanlines() {
     assert_eq!(hash(black(50)), hash(black(50)));
     assert_ne!(hash(Scanlines::NONE), hash(black(50)));
     assert_ne!(hash(black(50)), hash(black(100)));
+}
+
+#[test]
+fn the_scene_hash_includes_the_vertical_blend() {
+    let hash = |vertical_blend| {
+        let clock = SimClock::new();
+        let mut display =
+            FakeDisplay::with_options(clock, CAPS_LOW_CLOCK, DisplayOptions::default());
+        display.set_mode(&mode(MODE_240P)).unwrap();
+        let data = bytes(&PIXELS);
+        let s = Scene {
+            vertical_blend,
+            ..scene(&data)
+        };
+        display.present(&s).unwrap();
+        assert_eq!(display.frames()[0].scene.vertical_blend, vertical_blend);
+        display.frames()[0].hash.unwrap()
+    };
+    assert_eq!(hash(VerticalBlend::Flicker), hash(VerticalBlend::Flicker));
+    assert_ne!(hash(VerticalBlend::None), hash(VerticalBlend::Flicker));
 }
 
 #[test]

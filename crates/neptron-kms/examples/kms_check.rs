@@ -92,7 +92,7 @@ mod linux {
         CrtRange, Filter, FlipEvent, Frame, FrameOrigin, GamePicture, GpuCaps, GpuFrame,
         GpuImageId, Modeline, MonitorKind, MonitorProfile, PixelFormat, Rect, Rotation,
         ScanlineKind, Scanlines, Scene, TV_525_240P, TV_525_480I, TV_625_288P, TV_625_576I,
-        TvStandard,
+        TvStandard, VerticalBlend,
     };
 
     /// The device the shell opened on descriptor 3.
@@ -626,6 +626,7 @@ mod linux {
             },
             filter: Filter::Nearest,
             scanlines: Scanlines {
+                vertical_blend: VerticalBlend::None,
                 kind: ScanlineKind::Black,
                 strength_percent: SCANLINE_STRENGTH_PERCENT,
             },
@@ -1367,6 +1368,7 @@ mod linux {
                     h: h / 2,
                 },
                 scanlines: Scanlines::NONE,
+                vertical_blend: VerticalBlend::None,
                 rotation: Rotation::R0,
                 ui_rotation: Rotation::R0,
                 ui_filter: Filter::Nearest,

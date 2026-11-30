@@ -13,6 +13,7 @@ use neptron_testkit::{
 };
 use neptron_types::{
     Control, Filter, Frame, GamePicture, InputEvent, PixelFormat, Rect, Rotation, Scanlines, Scene,
+    VerticalBlend,
 };
 
 const WIDTH: u16 = 320;
@@ -152,6 +153,7 @@ fn run(render: Render, frames: u64) -> Outcome {
             },
             filter: Filter::Nearest,
             scanlines: Scanlines::NONE,
+            vertical_blend: VerticalBlend::None,
             ui: None,
             ui_dest: Rect {
                 x: 0,
