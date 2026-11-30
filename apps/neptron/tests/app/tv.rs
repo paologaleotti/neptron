@@ -915,7 +915,7 @@ fn a_pick_of_60_hz_in_the_menu_asks_again_at_the_next_game() {
             let mut rig = composite_rig(dir);
             write_global(&rig, "[display]\ntv = \"pal\"\ntv_60hz_games = \"50hz\"\n");
             rig.boot(None);
-            rig.frames(2);
+            rig.scanned();
             open_options(&mut rig, "60 Hz games on a PAL TV");
             rig.focus("60 Hz");
             rig.tap(&[Control::A]);
