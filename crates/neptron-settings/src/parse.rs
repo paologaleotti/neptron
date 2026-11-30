@@ -3,8 +3,8 @@ use std::fmt;
 use toml_edit::{Document, Item, TableLike};
 
 use crate::builtin::VERSION_KEY;
-use crate::layer::{Layer, SetError};
-use crate::schema::{Entry, Invalid, Level, Schema, Value, is_segment};
+use crate::layer::{CORE_TABLE, Layer, SetError};
+use crate::schema::{Entry, Invalid, Level, Schema, Value, ValueType, is_segment};
 
 /// The result of reading one settings file: the valid values, and a report of everything
 /// else. Parsing never fails: a problem drops only the value it touches.
@@ -165,6 +165,8 @@ impl Parser<'_> {
             };
             if prefix.is_none() && name == VERSION_KEY {
                 self.version(item, line);
+            } else if let (None, CORE_TABLE, Some(cores)) = (prefix, name, item.as_table_like()) {
+                self.core(cores);
             } else if !is_segment(name) {
                 self.issue(line, path, IssueKind::UnknownKey);
             } else if let Some(entry) = self.schema.get(&path) {
@@ -207,11 +209,54 @@ impl Parser<'_> {
                     Err(SetError::LevelNotAllowed { level, .. }) => {
                         IssueKind::LevelNotAllowed { level }
                     }
-                    Err(SetError::UnknownKey { .. }) => IssueKind::UnknownKey,
+                    Err(SetError::UnknownKey { .. })
+                    | Err(SetError::CoreLevelNotAllowed { .. })
+                    | Err(SetError::CoreInvalid { .. }) => IssueKind::UnknownKey,
                 },
             }
         };
         self.issue(line, entry.key.to_owned(), kind);
+    }
+
+    /// The `[core.<core id>]` tables: each string value goes into the
+    /// layer when its form fits; anything else is an issue.
+    fn core(&mut self, cores: &dyn TableLike) {
+        for (core, item) in cores.iter() {
+            let line = self.line_of(cores, core, item);
+            let Some(values) = item.as_table_like() else {
+                self.issue(line, format!("{CORE_TABLE}.{core}"), IssueKind::UnknownKey);
+                continue;
+            };
+            for (key, item) in values.iter() {
+                let line = self.line_of(values, key, item);
+                let path = format!("{CORE_TABLE}.{core}.{key}");
+                let Some(value) = item.as_str() else {
+                    let reason = Invalid::WrongType {
+                        expected: ValueType::Text,
+                        found: item.type_name(),
+                    };
+                    self.issue(line, path, IssueKind::Invalid { reason });
+                    continue;
+                };
+                let kind = match self.parsed.layer.set_core(core, key, value) {
+                    Ok(_) => continue,
+                    Err(SetError::CoreLevelNotAllowed { level }) => {
+                        IssueKind::LevelNotAllowed { level }
+                    }
+                    Err(SetError::CoreInvalid { reason, .. }) => IssueKind::Invalid { reason },
+                    Err(_) => IssueKind::UnknownKey,
+                };
+                self.issue(line, path, kind);
+            }
+        }
+    }
+
+    fn line_of(&self, table: &dyn TableLike, name: &str, item: &Item) -> Option<usize> {
+        table
+            .key(name)
+            .and_then(|k| k.span())
+            .or_else(|| item.span())
+            .map(|s| self.lines.line(s.start))
     }
 
     fn issue(&mut self, line: Option<usize>, key: String, kind: IssueKind) {
@@ -338,7 +383,13 @@ mod tests {
                 issue(3, "display.shader", IssueKind::UnknownKey),
                 issue(6, "network.wifi_ssid", IssueKind::UnknownKey),
                 issue(7, "network.odd.key", IssueKind::UnknownKey),
-                issue(9, "core.fceumm.fceumm_palette", IssueKind::UnknownKey),
+                issue(
+                    9,
+                    "core.fceumm.fceumm_palette",
+                    IssueKind::LevelNotAllowed {
+                        level: Level::Global
+                    }
+                ),
             ]
         );
     }

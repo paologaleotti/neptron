@@ -59,6 +59,14 @@ impl<'a> Layers<'a> {
         })
     }
 
+    /// The user value of the core option `key` of `core`: the game level,
+    /// then the system level. The global level holds none.
+    pub fn core_value(&self, core: &str, key: &str) -> Option<(&'a str, Source)> {
+        [(self.game, Source::Game), (self.system, Source::System)]
+            .into_iter()
+            .find_map(|(layer, source)| Some((layer?.core_value(core, key)?, source)))
+    }
+
     /// The layer for `level`.
     pub fn get(&self, level: Level) -> Option<&'a Layer> {
         match level {

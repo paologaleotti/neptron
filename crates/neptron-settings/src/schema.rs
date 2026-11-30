@@ -406,6 +406,17 @@ pub enum Invalid {
         /// The longest allowed text, in bytes.
         max_len: usize,
     },
+    /// The value of a core option is empty, longer than the limit, or holds
+    /// a `|`, a `;` or a control character.
+    #[error(
+        "{value:?} is not a core option value of 1 to {max_len} bytes with no '|', ';' or control character"
+    )]
+    BadCoreValue {
+        /// The value found.
+        value: String,
+        /// The longest allowed value, in bytes.
+        max_len: usize,
+    },
 }
 
 /// One setting: everything the resolution, the files and the UI crawler need.

@@ -40,7 +40,7 @@ pub use builtin::{
     TV_60HZ_GAMES, TV_STANDARDS, TV_WIDTHS, VERSION_KEY, VERTICAL_MODES,
 };
 pub use edit::{Change, EditError, edit};
-pub use layer::{Layer, SetError};
+pub use layer::{CORE_KEY_MAX_LEN, CORE_TABLE, CORE_VALUE_MAX_LEN, Layer, SetError};
 pub use parse::{Issue, IssueKind, Parsed, parse_layer};
 pub use resolve::{LayerMismatch, Layers, Resolved, resolve, resolve_key};
 pub use schema::{

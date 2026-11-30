@@ -1,7 +1,7 @@
 use toml_edit::{DocumentMut, InlineTable, Item, Table, TableLike};
 
 use crate::builtin::{SCHEMA_VERSION, VERSION_KEY};
-use crate::layer::{Layer, SetError};
+use crate::layer::{CORE_TABLE, Layer, SetError, check_core};
 use crate::parse::{LineIndex, strip_bom};
 use crate::schema::{Level, Schema, Value};
 
@@ -18,6 +18,22 @@ pub enum Change<'a> {
     /// Removes the key, so the value is inherited from the level below.
     Unset {
         /// The dotted key.
+        key: &'a str,
+    },
+    /// Sets the user value of a core option in `[core.<core>]` (ADR 0025).
+    SetCore {
+        /// The core id.
+        core: &'a str,
+        /// The key of the core option.
+        key: &'a str,
+        /// The value.
+        value: &'a str,
+    },
+    /// Removes the user value of a core option, so the level below applies.
+    UnsetCore {
+        /// The core id.
+        core: &'a str,
+        /// The key of the core option.
         key: &'a str,
     },
 }
@@ -77,6 +93,12 @@ pub fn edit(
         match change {
             Change::Set { key, value } => set(doc.as_table_mut(), key, value)?,
             Change::Unset { key } => unset(doc.as_table_mut(), key)?,
+            Change::SetCore { core, key, value } => set(
+                doc.as_table_mut(),
+                &core_path(core, key),
+                &Value::Text((*value).to_owned()),
+            )?,
+            Change::UnsetCore { core, key } => unset(doc.as_table_mut(), &core_path(core, key))?,
         }
     }
     record_version(doc.as_table_mut())?;
@@ -96,7 +118,16 @@ fn check(schema: &Schema, level: Level, change: &Change<'_>) -> Result<(), SetEr
             .ok_or_else(|| SetError::UnknownKey {
                 key: (*key).to_owned(),
             }),
+        Change::SetCore { core, key, value } => check_core(level, core, key, value),
+        // A removal needs only a path that a set could have written.
+        Change::UnsetCore { core, key } => check_core(Level::Game, core, key, "x"),
     }
+}
+
+/// The dotted path of a core option: its key holds no `.`, as `check_core`
+/// proves.
+fn core_path(core: &str, key: &str) -> String {
+    format!("{CORE_TABLE}.{core}.{key}")
 }
 
 fn set(root: &mut Table, key: &str, value: &Value) -> Result<(), EditError> {

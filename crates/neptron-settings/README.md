@@ -17,6 +17,7 @@ Typed settings schema, resolution over the levels game, system, global and defau
 
 - `Schema`: `Schema::from_entries(entries)` checks a list of entries. `Schema::builtin()` holds every NEPTRON setting. `Schema::entries()` lists them in menu order for the UI crawler. Each `Entry` has a key, a label, a `Kind` (type, allowed values, default), the `Levels` where it may be set, a `live` flag, a `Safety` class, `applies_to` and `expert`.
 - `Layer`: the valid values of one file. `Layer::set` checks key, level and value.
+- Core option values (ADR 0025): a game or a system file holds the user values of a core in `[core.<core id>]`. `Layer::set_core`, `core_value`, `core_values` and `remove_core` check the form only: a core id as a key segment, a key of ASCII letters, digits, `_` and `-`, a value of 1 to 255 bytes with no `|`, `;` or control character. The global file holds none: its `[core]` values are reported as a level that is not allowed. `Layers::core_value` gives the game value, then the system value. `Change::SetCore` and `Change::UnsetCore` edit them. The app checks a value against the core file when it uses it.
 - `Layers::try_new(global, system, game)` checks that each layer has the level of its slot.
 - `resolve(schema, layers)` and `resolve_key(schema, layers, key)`: pure. Each `Resolved` has the value and its `Source` (game, system, global or default).
 - `parse_layer(schema, level, text) -> Parsed`: pure, never fails. It returns the valid values and a list of `Issue`s with line and key.
