@@ -1,6 +1,7 @@
 //! The navigation of the menus: RetroPad buttons to UI actions, with key
 //! repeat for the directions.
 
+use neptron_input::StickDpad;
 use neptron_types::{Control, InputEvent};
 use neptron_ui::UiAction;
 
@@ -42,9 +43,28 @@ pub fn action_of(control: Control) -> Option<UiAction> {
 /// frame. [`Navigator::hold_back`] stops every repeat and ignores the
 /// controls held at that moment until their release (OP-048): a key held
 /// when a confirmation appears never reaches it.
+///
+/// The left stick of each device moves as the D-pad (OP-125): its
+/// directions ([`StickDpad`]) are held and repeat as D-pad presses of
+/// their own, so a stick and a D-pad held together do not release each
+/// other.
 #[derive(Debug, Clone, Default)]
 pub struct Navigator {
     held: Vec<Held>,
+    sticks: Vec<Stick>,
+}
+
+/// The bit that marks the directions of a left stick in [`Held`]: device
+/// ids are far below it.
+const STICK_DEVICE_BIT: u32 = 1 << 31;
+
+/// The left stick of one device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stick {
+    device: u32,
+    x: i16,
+    y: i16,
+    dpad: StickDpad,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,35 +80,102 @@ impl Navigator {
     pub fn new() -> Self {
         Self {
             held: Vec::with_capacity(HELD_MAX),
+            sticks: Vec::with_capacity(HELD_MAX),
         }
     }
 
     /// Takes the events of one frame at `now_ns` and appends the actions.
     pub fn update(&mut self, events: &[InputEvent], now_ns: u64, out: &mut Vec<UiAction>) {
         for event in events {
-            let Some(action) = action_of(event.control) else {
-                continue;
-            };
-            let at = self
-                .held
-                .iter()
-                .position(|h| h.device == event.device && h.control == event.control);
-            match (event.value != 0, at) {
-                (true, None) if self.held.len() < HELD_MAX => {
-                    self.held.push(Held {
-                        device: event.device,
-                        control: event.control,
-                        next_repeat_ns: now_ns.saturating_add(REPEAT_DELAY_NS),
-                        ignored: false,
-                    });
-                    out.push(action);
-                }
-                (false, Some(i)) => {
-                    self.held.swap_remove(i);
-                }
-                _ => {}
+            match event.control {
+                Control::LeftX | Control::LeftY => self.stick(event, now_ns, out),
+                _ => self.press(event, now_ns, out),
             }
         }
+        self.repeat(now_ns, out);
+    }
+
+    /// Stops every repeat and ignores every control held now until it is
+    /// released.
+    pub fn hold_back(&mut self) {
+        for held in &mut self.held {
+            held.ignored = true;
+        }
+    }
+
+    /// Follows a move of a left stick: each direction that changes is a
+    /// press or a release of its own.
+    fn stick(&mut self, event: &InputEvent, now_ns: u64, out: &mut Vec<UiAction>) {
+        let at = self.sticks.iter().position(|s| s.device == event.device);
+        let index = match at {
+            Some(i) => i,
+            None if event.value != 0 && self.sticks.len() < HELD_MAX => {
+                self.sticks.push(Stick {
+                    device: event.device,
+                    x: 0,
+                    y: 0,
+                    dpad: StickDpad::new(),
+                });
+                self.sticks.len() - 1
+            }
+            None => return,
+        };
+        let stick = &mut self.sticks[index];
+        if event.control == Control::LeftX {
+            stick.x = event.value;
+        } else {
+            stick.y = event.value;
+        }
+        let before = stick.dpad.directions();
+        let after = stick.dpad.update(stick.x, stick.y);
+        let device = stick.device | STICK_DEVICE_BIT;
+        if stick.x == 0 && stick.y == 0 && after.iter().all(|(_, down)| !down) {
+            self.sticks.swap_remove(index);
+        }
+        for ((control, was), (_, down)) in before.into_iter().zip(after) {
+            if was != down {
+                let value = i16::from(down);
+                self.press(
+                    &InputEvent {
+                        device,
+                        control,
+                        value,
+                    },
+                    now_ns,
+                    out,
+                );
+            }
+        }
+    }
+
+    /// Follows the press or the release of a button.
+    fn press(&mut self, event: &InputEvent, now_ns: u64, out: &mut Vec<UiAction>) {
+        let Some(action) = action_of(event.control) else {
+            return;
+        };
+        let at = self
+            .held
+            .iter()
+            .position(|h| h.device == event.device && h.control == event.control);
+        match (event.value != 0, at) {
+            (true, None) if self.held.len() < HELD_MAX => {
+                self.held.push(Held {
+                    device: event.device,
+                    control: event.control,
+                    next_repeat_ns: now_ns.saturating_add(REPEAT_DELAY_NS),
+                    ignored: false,
+                });
+                out.push(action);
+            }
+            (false, Some(i)) => {
+                self.held.swap_remove(i);
+            }
+            _ => {}
+        }
+    }
+
+    /// Repeats each direction held past its time.
+    fn repeat(&mut self, now_ns: u64, out: &mut Vec<UiAction>) {
         for held in self.held.iter_mut().filter(|h| !h.ignored) {
             let repeats = matches!(
                 held.control,
@@ -100,14 +187,6 @@ impl Navigator {
                     out.push(action);
                 }
             }
-        }
-    }
-
-    /// Stops every repeat and ignores every control held now until it is
-    /// released.
-    pub fn hold_back(&mut self) {
-        for held in &mut self.held {
-            held.ignored = true;
         }
     }
 }
@@ -183,6 +262,56 @@ mod tests {
             [UiAction::Right],
             "a new press after the release counts"
         );
+    }
+
+    #[test]
+    fn the_left_stick_moves_as_the_d_pad_and_repeats() {
+        let mut nav = Navigator::new();
+        assert!(step(&mut nav, &[event(Control::LeftX, 16_383)], 0).is_empty());
+        assert_eq!(
+            step(&mut nav, &[event(Control::LeftX, 20_000)], 10 * MS),
+            [UiAction::Right]
+        );
+        assert!(
+            step(&mut nav, &[event(Control::LeftX, 9_000)], 20 * MS).is_empty(),
+            "held above the release limit"
+        );
+        assert_eq!(
+            step(&mut nav, &[], 410 * MS),
+            [UiAction::Right],
+            "it repeats"
+        );
+        assert!(step(&mut nav, &[event(Control::LeftX, 0)], 420 * MS).is_empty());
+        assert!(step(&mut nav, &[], 2_000 * MS).is_empty(), "released");
+        assert_eq!(
+            step(&mut nav, &[event(Control::LeftY, -30_000)], 2_100 * MS),
+            [UiAction::Up]
+        );
+        assert!(
+            step(&mut nav, &[event(Control::RightY, -30_000)], 2_200 * MS).is_empty(),
+            "the right stick moves nothing"
+        );
+    }
+
+    #[test]
+    fn a_stick_and_a_d_pad_held_together_do_not_release_each_other() {
+        let mut nav = Navigator::new();
+        assert_eq!(
+            step(
+                &mut nav,
+                &[event(Control::Down, 1), event(Control::LeftY, 30_000)],
+                0
+            ),
+            [UiAction::Down, UiAction::Down]
+        );
+        let _ = step(&mut nav, &[event(Control::LeftY, 0)], 10 * MS);
+        assert_eq!(
+            step(&mut nav, &[], 400 * MS),
+            [UiAction::Down],
+            "the D-pad still repeats"
+        );
+        nav.hold_back();
+        assert!(step(&mut nav, &[event(Control::LeftY, 30_000)], 500 * MS).len() == 1);
     }
 
     #[test]
