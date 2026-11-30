@@ -162,7 +162,20 @@ pub const DISPLAY_ROTATION: &str = "display.rotation";
 /// The choices of [`DISPLAY_ROTATION`], in menu order.
 pub const GAME_ORIENTATIONS: &[&str] = &["auto", "0", "90", "180", "270"];
 
-static BUILTIN: [Entry; 17] = [
+/// The key of the flicker filter: one of [`FLICKER_FILTERS`]. On an interlaced mode of a
+/// CRT or a TV, `on` blends each line of the game picture with its neighbours, so a detail
+/// one line high does not flash at the frame rate.
+///
+/// Help text of `off`: "Thin lines on an interlaced picture can flicker." Help text of `on`:
+/// "Blends each line with its neighbours on an interlaced picture: less flicker, a softer
+/// picture." On a flat panel the row is disabled: "A flat panel shows no interlaced
+/// picture."
+pub const DISPLAY_FLICKER_FILTER: &str = "display.flicker_filter";
+
+/// The choices of [`DISPLAY_FLICKER_FILTER`], in menu order.
+pub const FLICKER_FILTERS: &[&str] = &["off", "on"];
+
+static BUILTIN: [Entry; 18] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Output",
@@ -386,6 +399,20 @@ static BUILTIN: [Entry; 17] = [
         applies_to: AppliesTo::Every,
         expert: false,
     },
+    // The filter changes the scene only, never the mode, so it has no safety class.
+    Entry {
+        key: DISPLAY_FLICKER_FILTER,
+        label: "Flicker filter",
+        kind: Kind::Choice {
+            choices: FLICKER_FILTERS,
+            default: "off",
+        },
+        levels: Levels::ALL,
+        live: true,
+        safety: Safety::None,
+        applies_to: AppliesTo::Crt,
+        expert: false,
+    },
 ];
 
 impl Schema {
@@ -466,6 +493,23 @@ mod tests {
         assert_eq!(default(DISPLAY_SCREENSAVER_MINUTES), "5");
         assert_eq!(default(DISPLAY_ORIENTATION), "0");
         assert_eq!(default(DISPLAY_ROTATION), "auto");
+        assert_eq!(default(DISPLAY_FLICKER_FILTER), "off");
+    }
+
+    #[test]
+    fn the_flicker_filter_is_live_at_every_level_and_does_nothing_on_a_panel() {
+        let schema = Schema::builtin();
+        let entry = schema.get(DISPLAY_FLICKER_FILTER).unwrap();
+        assert_eq!(entry.label, "Flicker filter");
+        assert_eq!(entry.levels, Levels::ALL);
+        assert_eq!(entry.safety, Safety::None);
+        assert!(entry.live && !entry.expert);
+        assert!(entry.applies_to.applies(DisplayClass::Crt));
+        assert!(entry.applies_to.applies(DisplayClass::Tv));
+        assert!(!entry.applies_to.applies(DisplayClass::FlatPanel));
+        for class in [DisplayClass::Crt, DisplayClass::Tv, DisplayClass::FlatPanel] {
+            assert!(entry.applies_to.shown(class), "{class:?}: the row shows");
+        }
     }
 
     #[test]
@@ -988,13 +1032,13 @@ mod tests {
     }
 
     #[test]
-    fn only_the_refresh_policy_applies_to_a_crt_alone() {
+    fn only_the_refresh_policy_and_the_flicker_filter_skip_a_flat_panel() {
         let schema = Schema::builtin();
         for entry in schema.entries() {
             if [AppliesTo::Tv, AppliesTo::FlatPanel].contains(&entry.applies_to) {
                 continue;
             }
-            let crt_only = entry.key == DISPLAY_REFRESH_POLICY;
+            let crt_only = [DISPLAY_REFRESH_POLICY, DISPLAY_FLICKER_FILTER].contains(&entry.key);
             assert!(entry.applies_to.applies(DisplayClass::Crt), "{}", entry.key);
             assert_eq!(
                 entry.applies_to.applies(DisplayClass::FlatPanel),

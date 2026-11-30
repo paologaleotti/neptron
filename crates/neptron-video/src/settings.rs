@@ -313,6 +313,11 @@ mod tests {
     fn the_flicker_filter_is_on_or_off() {
         assert_eq!(flicker_filter("off"), Ok(false));
         assert_eq!(flicker_filter("on"), Ok(true));
+        let on: Vec<bool> = neptron_settings::FLICKER_FILTERS
+            .iter()
+            .map(|v| flicker_filter(v).unwrap())
+            .collect();
+        assert_eq!(on, [false, true], "every choice of the schema, off first");
         for value in ["", "true", "On"] {
             assert_eq!(
                 flicker_filter(value),
