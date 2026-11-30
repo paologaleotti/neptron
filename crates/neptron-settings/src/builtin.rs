@@ -174,7 +174,22 @@ pub const DISPLAY_FLICKER_FILTER: &str = "display.flicker_filter";
 /// The choices of [`DISPLAY_FLICKER_FILTER`], in menu order.
 pub const FLICKER_FILTERS: &[&str] = &["off", "on"];
 
-static BUILTIN: [Entry; 18] = [
+/// The key of what a 60 Hz game gets on a PAL TV: one of [`TV_60HZ_GAMES`]. With `60hz` a
+/// game of 60 Hz on the standard `pal` gets the 525-line modes at 60 Hz with PAL colour
+/// (`pal_60`); with `50hz` it gets the 50 Hz modes of `pal`. The menu always stays at 50 Hz.
+/// The value applies at the next start of a game. No value in the global file means that the
+/// TV has not answered yet: the first 60 Hz game asks with the keep prompt, and the answer is
+/// written here (`docs/spec/raspberry-pi.md`, "60 Hz games on a PAL TV").
+///
+/// Help text of `60hz`: "Games made for 60 Hz run at full speed and full height. The TV must
+/// show 60 Hz." Help text of `50hz`: "Every game uses 50 Hz. A 60 Hz game runs slower, with
+/// black bars." With another TV standard the row is disabled: "Only with PAL".
+pub const DISPLAY_TV_60HZ_GAMES: &str = "display.tv_60hz_games";
+
+/// The choices of [`DISPLAY_TV_60HZ_GAMES`], in menu order.
+pub const TV_60HZ_GAMES: &[&str] = &["60hz", "50hz"];
+
+static BUILTIN: [Entry; 19] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Output",
@@ -412,6 +427,21 @@ static BUILTIN: [Entry; 18] = [
         applies_to: AppliesTo::Crt,
         expert: false,
     },
+    // Global only, as the TV standard: it belongs to the TV. It changes no mode of the menu,
+    // and a game asks with the keep prompt before its first 60 Hz picture stays.
+    Entry {
+        key: DISPLAY_TV_60HZ_GAMES,
+        label: "60 Hz games on a PAL TV",
+        kind: Kind::Choice {
+            choices: TV_60HZ_GAMES,
+            default: "60hz",
+        },
+        levels: Levels::GLOBAL,
+        live: false,
+        safety: Safety::None,
+        applies_to: AppliesTo::Tv,
+        expert: false,
+    },
 ];
 
 impl Schema {
@@ -493,6 +523,7 @@ mod tests {
         assert_eq!(default(DISPLAY_ORIENTATION), "0");
         assert_eq!(default(DISPLAY_ROTATION), "auto");
         assert_eq!(default(DISPLAY_FLICKER_FILTER), "off");
+        assert_eq!(default(DISPLAY_TV_60HZ_GAMES), "60hz");
     }
 
     #[test]
@@ -649,6 +680,39 @@ mod tests {
     }
 
     #[test]
+    fn the_60_hz_games_row_is_global_on_a_tv_and_applies_at_the_next_game() {
+        let schema = Schema::builtin();
+        let entry = schema.get(DISPLAY_TV_60HZ_GAMES).unwrap();
+        assert_eq!(entry.label, "60 Hz games on a PAL TV");
+        assert_eq!(entry.levels, Levels::GLOBAL);
+        assert_eq!(entry.safety, Safety::None);
+        assert!(!entry.live && !entry.expert);
+        assert_eq!(entry.applies_to, AppliesTo::Tv);
+        let Kind::Choice { choices, default } = entry.kind else {
+            panic!("a choice");
+        };
+        assert_eq!(choices, ["60hz", "50hz"]);
+        assert_eq!(default, "60hz");
+        let text = "[display]\ntv_60hz_games = \"50hz\"\n";
+        let global = parse_layer(&schema, Level::Global, text);
+        assert_eq!(global.issues, []);
+        assert_eq!(
+            global.layer.get(DISPLAY_TV_60HZ_GAMES),
+            Some(&Value::Text("50hz".into()))
+        );
+        let system = parse_layer(&schema, Level::System, text);
+        assert_eq!(system.layer.get(DISPLAY_TV_60HZ_GAMES), None);
+        assert_eq!(system.issues.len(), 1, "a system file cannot set it");
+        let bad = parse_layer(
+            &schema,
+            Level::Global,
+            "[display]\ntv_60hz_games = \"55hz\"\n",
+        );
+        assert_eq!(bad.layer.get(DISPLAY_TV_60HZ_GAMES), None);
+        assert_eq!(bad.issues.len(), 1);
+    }
+
+    #[test]
     fn the_tv_standard_is_global_and_the_width_is_at_every_level() {
         let schema = Schema::builtin();
         let tv = schema.get(DISPLAY_TV).unwrap();
@@ -697,7 +761,8 @@ mod tests {
     fn a_tv_setting_shows_only_on_a_tv_and_the_monitor_and_the_rate_never_apply_there() {
         let schema = Schema::builtin();
         for entry in schema.entries() {
-            let tv_only = [DISPLAY_TV, DISPLAY_TV_WIDTH].contains(&entry.key);
+            let tv_only =
+                [DISPLAY_TV, DISPLAY_TV_WIDTH, DISPLAY_TV_60HZ_GAMES].contains(&entry.key);
             // The row of an expert key never shows; this test reads where a row would show.
             let panel_only = entry.key == DISPLAY_PANEL_SCALE;
             for class in [DisplayClass::Crt, DisplayClass::FlatPanel] {

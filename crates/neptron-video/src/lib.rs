@@ -40,7 +40,7 @@ pub use odren::{
 pub use scene::{SceneInputs, build_scene};
 pub use settings::{
     ScanlineSettings, SettingsError, flicker_filter, policy_settings, scanline_settings,
-    wide_strategy, with_display_choices,
+    tv_60hz_games, wide_strategy, with_display_choices,
 };
 pub use status::{
     PANEL_SPEED_SILENT_PPM, STATUS_COLUMN_CHARS, StatusInputs, VideoStatusText, tv_standard_name,

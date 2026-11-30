@@ -1,6 +1,6 @@
 use neptron_modeline::policy::{
     GameWidths, HorizontalStrategy, PanelScale, PictureStyle, PolicySettings, RefreshPolicy,
-    TvWidth, VerticalMode,
+    SixtyHzGames, TvWidth, VerticalMode,
 };
 
 /// The scanline settings the engine applies to each scene: the resolved
@@ -57,6 +57,12 @@ pub enum SettingsError {
         /// The value that was given.
         value: String,
     },
+    /// The value of `display.tv_60hz_games` is not `60hz` or `50hz`.
+    #[error("display.tv_60hz_games {value:?} is not one of 60hz, 50hz")]
+    UnknownSixtyHzGames {
+        /// The value that was given.
+        value: String,
+    },
     /// The value of `display.scanline_strength` is outside 0 to 100.
     #[error("display.scanline_strength {value} is outside 0 to {max}")]
     ScanlineStrength {
@@ -108,6 +114,23 @@ pub fn flicker_filter(value: &str) -> Result<bool, SettingsError> {
         "off" => Ok(false),
         "on" => Ok(true),
         _ => Err(SettingsError::UnknownFlickerFilter {
+            value: value.to_owned(),
+        }),
+    }
+}
+
+/// What a 60 Hz game gets on a PAL TV, for the resolved value of
+/// `display.tv_60hz_games`.
+///
+/// # Errors
+///
+/// [`SettingsError::UnknownSixtyHzGames`] for a value that is not `60hz`
+/// or `50hz`. The schema already refuses it.
+pub fn tv_60hz_games(value: &str) -> Result<SixtyHzGames, SettingsError> {
+    match value {
+        "60hz" => Ok(SixtyHzGames::Sixty),
+        "50hz" => Ok(SixtyHzGames::Fifty),
+        _ => Err(SettingsError::UnknownSixtyHzGames {
             value: value.to_owned(),
         }),
     }
@@ -322,6 +345,27 @@ mod tests {
             assert_eq!(
                 flicker_filter(value),
                 Err(SettingsError::UnknownFlickerFilter {
+                    value: value.to_owned()
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn the_60_hz_games_are_sixty_or_fifty() {
+        let all: Vec<SixtyHzGames> = neptron_settings::TV_60HZ_GAMES
+            .iter()
+            .map(|v| tv_60hz_games(v).unwrap())
+            .collect();
+        assert_eq!(
+            all,
+            [SixtyHzGames::Sixty, SixtyHzGames::Fifty],
+            "every choice of the schema, 60 Hz first"
+        );
+        for value in ["", "60", "60Hz"] {
+            assert_eq!(
+                tv_60hz_games(value),
+                Err(SettingsError::UnknownSixtyHzGames {
                     value: value.to_owned()
                 })
             );
