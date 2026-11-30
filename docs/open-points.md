@@ -53,7 +53,7 @@ The state column is one line. The full entry below is the reference.
 | OP-019 | Rails are the union of a class | No rails per monitor type |
 | OP-020 | Bindings and test core on Linux | Real cores load on Linux; test core not run on Linux |
 | OP-021 | Test core has no save states | Absent |
-| OP-022 | Core options as schema entries | Kept as unknown keys |
+| OP-022 | Core options as schema entries | Closed by S05 (OP-126) |
 | OP-023 | `gamelist.xml` import | Absent |
 | OP-027 | Window backend is always 4:3 | 4:3 |
 | OP-029 | No tier compiles the SDL3 code | Manual checks |
