@@ -297,6 +297,26 @@ fn ui_turned_r90_sharp_bilinear_below_1() {
     golden("ui_turned_r90_sharp_bilinear_below_1");
 }
 
+#[test]
+fn flicker_nearest_2x_across() {
+    golden("flicker_nearest_2x_across");
+}
+
+#[test]
+fn flicker_sharp_bilinear_clipped() {
+    golden("flicker_sharp_bilinear_clipped");
+}
+
+#[test]
+fn flicker_turn_r90_crop_outside_the_frame() {
+    golden("flicker_turn_r90_crop_outside_the_frame");
+}
+
+#[test]
+fn flicker_scanlines_under_the_ui() {
+    golden("flicker_scanlines_under_the_ui");
+}
+
 /// Renders the case `name` of the scene list and compares it with its
 /// golden.
 fn golden(name: &str) {

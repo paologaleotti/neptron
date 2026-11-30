@@ -814,5 +814,6 @@ fn a_gpu_picture_is_refused() {
     assert_eq!(render_err(&s, &mut out, 2, 2, 8), RenderError::NoPixels);
 }
 
+mod blend;
 mod turn;
 mod ui_turn;

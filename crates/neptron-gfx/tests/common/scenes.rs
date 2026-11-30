@@ -119,6 +119,8 @@ pub struct Case {
     pub filter: Filter,
     /// The scanlines over the game.
     pub scanlines: Scanlines,
+    /// The blend across the lines of the game.
+    pub vertical_blend: VerticalBlend,
     /// The turn of the game picture.
     pub rotation: Rotation,
     /// The UI canvas.
@@ -152,6 +154,7 @@ impl Case {
             dest,
             filter,
             scanlines: Scanlines::NONE,
+            vertical_blend: VerticalBlend::None,
             rotation: Rotation::R0,
             ui: None,
             ui_dest: rect(0, 0, 0, 0),
@@ -178,6 +181,14 @@ impl Case {
                 kind: ScanlineKind::Black,
                 strength_percent,
             },
+            ..self
+        }
+    }
+
+    /// This case with the flicker filter.
+    pub fn with_flicker(self) -> Self {
+        Self {
+            vertical_blend: VerticalBlend::Flicker,
             ..self
         }
     }
@@ -209,7 +220,7 @@ impl Case {
             dest: self.dest,
             filter: self.filter,
             scanlines: self.scanlines,
-            vertical_blend: VerticalBlend::None,
+            vertical_blend: self.vertical_blend,
             ui: self.ui.as_ref().map(Source::frame),
             ui_dest: self.ui_dest,
             rotation: self.rotation,
@@ -487,5 +498,53 @@ pub fn golden_cases() -> Vec<Case> {
         )
         .with_ui(pattern(16, 12, Xrgb8888), rect(2, 0, 9, 12))
         .with_ui_turned(Rotation::R90, SharpBilinear),
+        // The flicker filter on a picture 2x across and 1x down, as a
+        // 640x480 interlaced mode shows a 320x480 frame. The green
+        // checkerboard changes on each line, so every line blends.
+        Case::game(
+            "flicker_nearest_2x_across",
+            pattern(8, 6, Xrgb8888),
+            rect(0, 0, 8, 6),
+            rect(4, 2, 16, 6),
+            Nearest,
+            (24, 10),
+        )
+        .with_flicker(),
+        // Sharp bilinear on both axes, with dest two lines above the
+        // output: the top visible line blends with a line outside it.
+        Case::game(
+            "flicker_sharp_bilinear_clipped",
+            pattern(10, 7, Rgb565),
+            rect(0, 0, 10, 7),
+            rect(1, -2, 29, 19),
+            SharpBilinear,
+            (32, 16),
+        )
+        .with_flicker(),
+        // The black lines of a crop outside the frame take a quarter of
+        // the picture next to them, after the turn.
+        Case::game(
+            "flicker_turn_r90_crop_outside_the_frame",
+            pattern(8, 6, Xrgb1555),
+            rect(-2, -1, 10, 8),
+            rect(0, 0, 16, 20),
+            SharpBilinear,
+            (16, 20),
+        )
+        .turned(Rotation::R90)
+        .with_flicker(),
+        // Scanlines darken the blended lines; the canvas over the game is
+        // not blended.
+        Case::game(
+            "flicker_scanlines_under_the_ui",
+            pattern(16, 12, Xrgb8888),
+            rect(0, 0, 16, 12),
+            rect(0, 0, 32, 24),
+            Nearest,
+            (32, 24),
+        )
+        .with_black_lines(50)
+        .with_ui(pattern(16, 12, Xrgb1555), rect(8, 6, 16, 12))
+        .with_flicker(),
     ]
 }

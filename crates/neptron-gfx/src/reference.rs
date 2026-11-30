@@ -17,7 +17,7 @@ pub(crate) use pixel::{from_rgb565, from_xrgb1555};
 pub(crate) use scanline::Pattern;
 pub(crate) use turn::{Turn, TurnedAxis};
 
-use neptron_types::{Frame, GamePicture, Scene};
+use neptron_types::{Frame, GamePicture, Scene, VerticalBlend};
 
 use axis::Tap;
 use scanline::FULL_PERCENT;
@@ -124,6 +124,19 @@ pub struct OutputBuffer<'a> {
 /// blend before its one rounding. Borders, pixels outside the frame and the
 /// UI canvas do not change.
 ///
+/// # Vertical blend
+///
+/// `scene.vertical_blend` blends the lines of the game picture in `dest`,
+/// with the rule that the doc comment of
+/// [`VerticalBlend`](neptron_types::VerticalBlend) states. With `Flicker`,
+/// the renderer first computes each line of `dest` that a visible line
+/// needs, with the rules above and no scanlines, each channel rounded once;
+/// then line `j` becomes `(in(j - 1) + 2 * in(j) + in(j + 1) + 2) / 4` per
+/// channel, the edge lines of `dest` repeated; then a dark scanline keeps
+/// `(c * (100 - strength) + 50) / 100` of the blended channel `c`. A line
+/// of `dest` above or below the output takes part in the blend. The UI
+/// canvas is not blended.
+///
 /// # UI canvas
 ///
 /// The UI canvas is drawn after the game, over it, and is opaque: every
@@ -150,13 +163,17 @@ pub struct OutputBuffer<'a> {
 /// # Allocation
 ///
 /// It keeps two tables of sample positions, one entry per output column and
-/// one per output line. The first call to [`render`](Self::render) grows
-/// them, and so does a call with a larger output. Other calls allocate
-/// nothing.
+/// one per output line (two more lines with a vertical blend), and with a
+/// vertical blend three scaled lines of the visible width. The first call
+/// to [`render`](Self::render) grows them, and so does a call with a
+/// larger output. Other calls allocate nothing.
 #[derive(Debug, Default)]
 pub struct ReferenceRenderer {
     columns: Vec<Tap>,
     lines: Vec<Tap>,
+    /// Three scaled lines of the visible width, one after the other, for
+    /// the vertical blend.
+    blend_rows: Vec<Rgb>,
 }
 
 impl ReferenceRenderer {
@@ -218,24 +235,165 @@ impl ReferenceRenderer {
         let y_map = turn.lines.map(dest.h, scene.filter);
         let (x0, x1) = visible(dest.x, dest.w, out.width);
         let (y0, y1) = visible(dest.y, dest.h, out.height);
+        // The visible lines of dest, counted from dest.y.
+        let first = (i64::from(y0) - i64::from(dest.y)) as u32;
+        let end = (i64::from(y1) - i64::from(dest.y)) as u32;
+        let lines = match scene.vertical_blend {
+            VerticalBlend::None => (first, end),
+            // A visible line blends the line above and the line below,
+            // which can be outside the output.
+            VerticalBlend::Flicker if first < end => {
+                (first.saturating_sub(1), end.saturating_add(1).min(dest.h))
+            }
+            VerticalBlend::Flicker => (first, end),
+        };
         fill_taps(&mut self.columns, &x_map, x0, x1, dest.x);
-        fill_taps(&mut self.lines, &y_map, y0, y1, dest.y);
+        self.lines.clear();
+        self.lines.extend((lines.0..lines.1).map(|j| y_map.tap(j)));
         to_frame(&mut self.columns, &turn.columns);
         to_frame(&mut self.lines, &turn.lines);
 
-        let den = (x_map.denominator(), y_map.denominator());
+        let source = Source {
+            frame: game,
+            swap: turn.swap,
+            den: (x_map.denominator(), y_map.denominator()),
+        };
         let pattern = Pattern::of(scene.scanlines, turn.lines.crop_len, dest.h);
-        for (y, line) in (y0..y1).zip(&self.lines) {
-            let j = (i64::from(y) - i64::from(dest.y)) as u32;
-            let keep = pattern.map_or(FULL_PERCENT, |p| p.keep(j));
-            let Some(row) = output_row(out, y, x0, x1) else {
-                continue;
-            };
-            for (px, column) in row.chunks_exact_mut(4).zip(&self.columns) {
-                let rgb = sample(game, (*column, *line), turn.swap, den, keep);
-                px.copy_from_slice(&rgb.to_xrgb8888_le());
+        let target = Target {
+            dest_y: dest.y,
+            columns: (x0, x1),
+            pattern,
+        };
+        match scene.vertical_blend {
+            VerticalBlend::None => {
+                for (j, line) in (first..end).zip(&self.lines) {
+                    let keep = pattern.map_or(FULL_PERCENT, |p| p.keep(j));
+                    let Some(row) = target.row(out, j) else {
+                        continue;
+                    };
+                    for (px, column) in row.chunks_exact_mut(4).zip(&self.columns) {
+                        let rgb = source.sample((*column, *line), keep);
+                        px.copy_from_slice(&rgb.to_xrgb8888_le());
+                    }
+                }
+            }
+            VerticalBlend::Flicker => {
+                let visible_lines = (first, end);
+                self.draw_blended(&source, &target, lines, visible_lines, dest.h, out);
             }
         }
+    }
+
+    /// Draws the visible lines `visible` of `dest` with the flicker blend,
+    /// from the scaled lines `lines` (the visible lines and their
+    /// neighbours inside `dest`), whose taps are in `self.lines`.
+    fn draw_blended(
+        &mut self,
+        source: &Source<'_, '_>,
+        target: &Target,
+        (start, end): (u32, u32),
+        (first, last_end): (u32, u32),
+        dest_h: u32,
+        out: &mut OutputBuffer<'_>,
+    ) {
+        let width = self.columns.len();
+        let Self {
+            columns,
+            lines,
+            blend_rows,
+        } = self;
+        blend_rows.clear();
+        blend_rows.resize(3 * width, Rgb::BLACK);
+        let slot = |r: u32| ((r - start) % 3) as usize * width;
+        let rows: &mut [Rgb] = blend_rows;
+        let mut emit = |rows: &[Rgb], j: u32, below: u32| {
+            if j < first || j >= last_end {
+                return;
+            }
+            let above = if j == 0 { j } else { j - 1 };
+            let keep = target.pattern.map_or(FULL_PERCENT, |p| p.keep(j));
+            let Some(row) = target.row(out, j) else {
+                return;
+            };
+            let (a, b, c) = (slot(above), slot(j), slot(below));
+            for (i, px) in row.chunks_exact_mut(4).enumerate() {
+                let rgb = flicker(rows[a + i], rows[b + i], rows[c + i]);
+                px.copy_from_slice(&darken(rgb, keep).to_xrgb8888_le());
+            }
+        };
+        for (r, line) in (start..end).zip(lines.iter()) {
+            let s = slot(r);
+            for (px, column) in rows[s..s + width].iter_mut().zip(columns.iter()) {
+                *px = source.sample((*column, *line), FULL_PERCENT);
+            }
+            if r > start {
+                emit(rows, r - 1, r);
+            }
+        }
+        // The last line of dest repeats below itself.
+        if end == dest_h && end > start {
+            emit(rows, end - 1, end - 1);
+        }
+    }
+}
+
+/// The game frame of a draw, and how its taps read it.
+struct Source<'f, 'a> {
+    frame: &'f Frame<'a>,
+    /// The column tap reads the lines of the frame and the line tap its
+    /// columns.
+    swap: bool,
+    /// The denominators of the column and the line taps.
+    den: (u64, u64),
+}
+
+impl Source<'_, '_> {
+    fn sample(&self, taps: (Tap, Tap), keep_percent: u32) -> Rgb {
+        sample(self.frame, taps, self.swap, self.den, keep_percent)
+    }
+}
+
+/// Where the lines of `dest` go in the output.
+struct Target {
+    dest_y: i32,
+    /// The visible output columns `[start, end)`.
+    columns: (u32, u32),
+    pattern: Option<Pattern>,
+}
+
+impl Target {
+    /// The visible bytes of line `j` of `dest`. The caller gives a visible
+    /// line, so `None` never happens.
+    fn row<'b>(&self, out: &'b mut OutputBuffer<'_>, j: u32) -> Option<&'b mut [u8]> {
+        let y = u32::try_from(i64::from(self.dest_y) + i64::from(j)).ok()?;
+        output_row(out, y, self.columns.0, self.columns.1)
+    }
+}
+
+/// The flicker blend of a line `b` with the line above `a` and the line
+/// below `c`, per channel: `(a + 2b + c + 2) / 4`.
+fn flicker(a: Rgb, b: Rgb, c: Rgb) -> Rgb {
+    // At most 4 * 255 + 2 before the division, so the quotient fits a u8.
+    let blend =
+        |x: u8, y: u8, z: u8| ((u16::from(x) + 2 * u16::from(y) + u16::from(z) + 2) / 4) as u8;
+    Rgb {
+        r: blend(a.r, b.r, c.r),
+        g: blend(a.g, b.g, c.g),
+        b: blend(a.b, b.b, c.b),
+    }
+}
+
+/// `c` with each channel times `keep_percent / 100`, rounded half up.
+fn darken(c: Rgb, keep_percent: u32) -> Rgb {
+    if keep_percent == FULL_PERCENT {
+        return c;
+    }
+    // keep is at most 100, so the quotient is at most 255.
+    let scale = |v: u8| ((u32::from(v) * keep_percent + 50) / 100) as u8;
+    Rgb {
+        r: scale(c.r),
+        g: scale(c.g),
+        b: scale(c.b),
     }
 }
 
