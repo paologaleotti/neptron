@@ -36,6 +36,7 @@ mod scripted;
 mod sdl;
 mod silent;
 mod state;
+mod stick_dpad;
 
 pub use device::{
     DeviceIdentity, GAMEPAD_DEVICE_BASE, KEYBOARD_DEVICE_BASE, MAX_KEYBOARDS, MAX_PORTS, port_of,
@@ -84,3 +85,4 @@ pub use sdl::{SCAN_INTERVAL_POLLS, SdlGamepads, SdlInputError};
 pub use silent::{
     PadActivity, PadSignal, SILENT_PAD_AFTER_NS, SILENT_PAD_OTHER_PRESSES, SilentPad, SilentPads,
 };
+pub use stick_dpad::{STICK_DPAD_PRESS, STICK_DPAD_RELEASE, StickDpad};
