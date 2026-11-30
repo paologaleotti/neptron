@@ -10,3 +10,8 @@ licence = "LicenseRef-Snes9x"
 # lines (tests/traces/snes9x.trace).
 [options]
 snes9x_overscan = "auto"
+
+[[option]]
+key = "snes9x_overscan"
+class = "owned"
+rule = "fixed"

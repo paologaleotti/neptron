@@ -40,9 +40,9 @@ values = { 1 = "1x", 2 = "2x", 4 = "4x" }
 | `fceumm` | `fceumm_overscan_v_top = "0"`, `fceumm_overscan_v_bottom = "0"` | The full 256x240 picture. The core crops 8 lines at each edge by default |
 | `snes9x` | `snes9x_overscan = "auto"` | 224 or 239 lines as the game asks. The default crops to 224 |
 | `genesis_plus_gx` | `genesis_plus_gx_overscan = "disabled"` | No border. This is also the core's default |
-| `fbneo` | `fbneo-vertical-mode = "disabled"` | The core's own default, pinned. The renderer turns a vertical game by the rotation that the core asks for, and the rotation and the aspect that the core reports depend on this mode |
+| `fbneo` | `fbneo-vertical-mode = "disabled"`, `fbneo-force-60hz = "disabled"` | The core's own defaults, pinned. The renderer turns a vertical game by the rotation that the core asks for, and the rotation and the aspect that the core reports depend on the vertical mode. The mode follows the true rate of the game, so the core does not force 60 Hz |
 
-The policy crops overscan itself where the mode needs it, so the cores give the whole picture.
+The policy crops overscan itself where the mode needs it, so the cores give the whole picture. Every option of this table is owned (`class = "owned"`, `rule = "fixed"`): a user value for it in a settings file is ignored. No core of today has a shown option: the BIOS of the Neo Geo (`fbneo-neogeo-mode`) waits for a trace of a Neo Geo set that declares it (`docs/spec/core-options.md`, section 6.4).
 
 FinalBurn Neo declares its options in `retro_load_game`, and the list depends on the game: it holds the DIP switches of the game. `docs/spec/arcade.md` proposes `fbneo-diagnostic-input = "Start + L + R"`, but the core does not declare that key for `robby` (and not for `gridlee`, tried first), so no trace shows its values and the file does not set it.
 

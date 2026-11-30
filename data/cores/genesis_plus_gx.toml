@@ -11,3 +11,8 @@ licence = "LicenseRef-GenesisPlusGX"
 # picture (tests/traces/genesis_plus_gx.trace).
 [options]
 genesis_plus_gx_overscan = "disabled"
+
+[[option]]
+key = "genesis_plus_gx_overscan"
+class = "owned"
+rule = "fixed"

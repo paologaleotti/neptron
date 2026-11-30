@@ -748,3 +748,30 @@ fn a_bad_pad_device_is_refused() {
         Err(CatalogError::Parse { .. })
     ));
 }
+
+#[test]
+fn the_picture_options_of_the_cores_of_today_are_owned() {
+    let catalog = Catalog::builtin().expect("the built-in definitions are valid");
+    for (core, key) in [
+        ("fceumm", "fceumm_overscan_v_top"),
+        ("fceumm", "fceumm_overscan_v_bottom"),
+        ("snes9x", "snes9x_overscan"),
+        ("genesis_plus_gx", "genesis_plus_gx_overscan"),
+        ("fbneo", "fbneo-vertical-mode"),
+        ("fbneo", "fbneo-force-60hz"),
+    ] {
+        let def = catalog
+            .cores()
+            .iter()
+            .find(|c| c.id == core)
+            .expect("the core");
+        assert!(def.owns(key), "{core} owns {key}");
+        let resolved = def.resolve_options(
+            &def.systems[0],
+            MachineClass::Pc,
+            &[(key.to_owned(), "other".to_owned())],
+            &[],
+        );
+        assert_eq!(resolved.ignored.len(), 1, "{core}: a user value is ignored");
+    }
+}

@@ -11,3 +11,13 @@ licence = "GPL-2.0-or-later"
 [options]
 fceumm_overscan_v_top = "0"
 fceumm_overscan_v_bottom = "0"
+
+[[option]]
+key = "fceumm_overscan_v_top"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "fceumm_overscan_v_bottom"
+class = "owned"
+rule = "fixed"

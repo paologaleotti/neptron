@@ -11,3 +11,15 @@ licence = "LicenseRef-FBNeo"
 # (tests/traces/fbneo.trace).
 [options]
 fbneo-vertical-mode = "disabled"
+# The mode follows the true rate of the game.
+fbneo-force-60hz = "disabled"
+
+[[option]]
+key = "fbneo-vertical-mode"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "fbneo-force-60hz"
+class = "owned"
+rule = "fixed"
