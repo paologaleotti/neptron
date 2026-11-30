@@ -732,3 +732,63 @@ fn in_a_game_the_first_scan_keeps_the_held_ports() {
     assert_eq!(port(&mapper, ids[0].unwrap()), Some(1));
     assert_eq!(seats(&mapper)[0], Some(("Pad 1".to_owned(), false)));
 }
+
+#[test]
+fn with_the_shoulder_rule_l_and_r_press_the_triggers_of_a_pad_with_none() {
+    let mut mapper = Mapper::new();
+    let mut out = Vec::new();
+    let plain = mapper.connect_gamepad(pad(1)).unwrap();
+    let full = mapper.connect_gamepad(pad(2)).unwrap();
+    mapper.mark_no_triggers(plain);
+    assert!(mapper.lacks_triggers(plain));
+    assert!(!mapper.lacks_triggers(full));
+    let (one, two) = (
+        mapper.device_of(plain).unwrap(),
+        mapper.device_of(full).unwrap(),
+    );
+
+    mapper
+        .apply(one, press(PadButton::LeftShoulder), &mut out)
+        .unwrap();
+    assert_eq!(out, [ev(one, Control::L, 1)], "the rule is off");
+    out.clear();
+    mapper
+        .apply(one, release(PadButton::LeftShoulder), &mut out)
+        .unwrap();
+    out.clear();
+
+    mapper.set_shoulder_triggers(true);
+    for device in [one, two] {
+        mapper
+            .apply(device, press(PadButton::RightShoulder), &mut out)
+            .unwrap();
+    }
+    mapper
+        .apply(one, release(PadButton::RightShoulder), &mut out)
+        .unwrap();
+    assert_eq!(
+        out,
+        [
+            ev(one, Control::R, 1),
+            ev(one, Control::R2, 1),
+            ev(one, Control::R2Analog, i16::MAX),
+            ev(two, Control::R, 1),
+            ev(one, Control::R, 0),
+            ev(one, Control::R2, 0),
+            ev(one, Control::R2Analog, 0),
+        ],
+        "a pad with triggers keeps R alone"
+    );
+}
+
+#[test]
+fn a_new_connect_forgets_a_mark_of_no_triggers() {
+    let mut mapper = Mapper::new();
+    let mut out = Vec::new();
+    let first = mapper.connect_gamepad(pad(1)).unwrap();
+    mapper.mark_no_triggers(first);
+    let device = mapper.device_of(first).unwrap();
+    mapper.disconnect(device, &mut out).unwrap();
+    let again = mapper.connect_gamepad(pad(1)).unwrap();
+    assert!(!mapper.lacks_triggers(again));
+}

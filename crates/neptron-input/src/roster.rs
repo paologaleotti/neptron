@@ -147,6 +147,13 @@ pub trait PadRoster {
     fn pad_map(&self, _pad: PadKey) -> Option<PadMap> {
         None
     }
+
+    /// Turns on the rule of a system whose pads have analog triggers: on
+    /// a pad with no L2 and no R2, L and R also press L2 and R2 at full
+    /// travel ([`Mapper::set_shoulder_triggers`](crate::Mapper::set_shoulder_triggers)).
+    /// A game sets it before its first poll. A source with no pad ignores
+    /// it.
+    fn set_shoulder_triggers(&mut self, _on: bool) {}
 }
 
 impl Roster {

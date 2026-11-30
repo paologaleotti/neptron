@@ -92,6 +92,17 @@ impl ScriptedPads {
         self.add(info, PadLayout::Gamepad(GAMEPAD_COUNTS))
     }
 
+    /// Adds a gamepad with the standard layout whose mapping has no L2 and
+    /// no R2, as an SNES-style pad, plugged in at the next `poll`. Its
+    /// triggers read nothing.
+    pub fn plug_without_triggers(&self, info: PadInfo) -> ScriptedPad {
+        let pad = self.add(info, PadLayout::Gamepad(GAMEPAD_COUNTS));
+        if let Some(fake) = self.lock().pads.get_mut(pad.0) {
+            fake.no_triggers = true;
+        }
+        pad
+    }
+
     /// Adds a plain joystick with `counts` and no gamepad mapping, plugged
     /// in at the next `poll`.
     pub fn plug_joystick(&self, info: PadInfo, counts: JoystickCounts) -> ScriptedPad {
@@ -182,6 +193,7 @@ impl ScriptedPads {
             link: Link::Waiting,
             cycle: false,
             joy: Joy::default(),
+            no_triggers: false,
         });
         ScriptedPad(state.pads.len() - 1)
     }
@@ -242,6 +254,10 @@ impl PadRoster for ScriptedPads {
     fn pad_map(&self, pad: PadKey) -> Option<PadMap> {
         self.lock().mapper.map_by_key(pad)
     }
+
+    fn set_shoulder_triggers(&mut self, on: bool) {
+        self.lock().mapper.set_shoulder_triggers(on);
+    }
 }
 
 #[derive(Debug)]
@@ -268,6 +284,8 @@ struct Fake {
     /// Set by a replug: the next poll disconnects the pad first.
     cycle: bool,
     joy: Joy,
+    /// A gamepad whose standard layout has no L2 and no R2.
+    no_triggers: bool,
 }
 
 /// The raw state of a scripted pad. A gamepad keeps the buttons of
@@ -332,6 +350,9 @@ impl State {
         for opened in scan.opened {
             if let Some(fake) = pads.get_mut(opened.handle) {
                 fake.link = Link::Open(opened.id, opened.map);
+                if fake.no_triggers {
+                    mapper.mark_no_triggers(opened.id);
+                }
             }
         }
         for refused in scan.refused {
@@ -441,6 +462,12 @@ impl Fake {
                     });
                 }
                 for (axis, value) in PAD_AXES.iter().zip(self.joy.pad_axes) {
+                    let trigger = matches!(axis, PadAxis::LeftTrigger | PadAxis::RightTrigger);
+                    let value = if trigger && self.no_triggers {
+                        0
+                    } else {
+                        value
+                    };
                     apply(RawInput::Axis { axis: *axis, value });
                 }
             }

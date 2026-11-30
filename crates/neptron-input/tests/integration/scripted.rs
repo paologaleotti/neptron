@@ -156,3 +156,33 @@ fn a_scripted_gamepad_gives_its_sticks_and_the_travel_of_its_triggers() {
     assert!(released.contains(&ev(0x100, Control::L2Analog, 0)));
     assert!(released.contains(&ev(0x100, Control::R2Analog, 0)));
 }
+
+#[test]
+fn a_scripted_pad_with_no_triggers_presses_them_with_l_under_the_rule() {
+    let mut pads = ScriptedPads::new(PortRule::Game, &Roster::new());
+    pads.set_shoulder_triggers(true);
+    let test = pads.clone();
+    let snes = test.plug_without_triggers(pad(1));
+    poll(&mut pads);
+    test.set_axis(snes, PadAxis::LeftTrigger, i16::MAX);
+    assert!(poll(&mut pads).is_empty(), "its trigger reads nothing");
+    test.set(snes, PadButton::LeftShoulder, true);
+    assert_eq!(
+        poll(&mut pads),
+        [
+            ev(0x100, Control::L, 1),
+            ev(0x100, Control::L2, 1),
+            ev(0x100, Control::L2Analog, i16::MAX),
+        ]
+    );
+    assert!(poll(&mut pads).is_empty(), "the next full state holds it");
+    test.set(snes, PadButton::LeftShoulder, false);
+    assert_eq!(
+        poll(&mut pads),
+        [
+            ev(0x100, Control::L, 0),
+            ev(0x100, Control::L2, 0),
+            ev(0x100, Control::L2Analog, 0),
+        ]
+    );
+}

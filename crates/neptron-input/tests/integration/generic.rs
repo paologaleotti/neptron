@@ -268,3 +268,16 @@ fn a_scripted_joystick_gives_its_notices_and_reads_by_index() {
     );
     assert_eq!(pads.activity().ports[0].map(|s| s.heard), Some(true));
 }
+
+#[test]
+fn a_generic_pad_with_no_trigger_button_lacks_triggers() {
+    let mut mapper = Mapper::new();
+    let small = mapper
+        .connect_gamepad_with(joystick(1), generic(6, 1, 0))
+        .unwrap();
+    let full = mapper
+        .connect_gamepad_with(joystick(2), generic(12, 1, 0))
+        .unwrap();
+    assert!(mapper.lacks_triggers(small));
+    assert!(!mapper.lacks_triggers(full));
+}

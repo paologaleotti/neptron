@@ -62,6 +62,12 @@ pub struct Mapper {
     heard: [bool; MAX_PORTS as usize],
     /// The plug number of each connected gamepad, by its [`PadId`].
     plugs: [u32; MAX_PORTS as usize],
+    /// A gamepad of the standard layout whose mapping has no trigger, by
+    /// its [`PadId`]. Its backend says it ([`Mapper::mark_no_triggers`]).
+    no_triggers: [bool; MAX_PORTS as usize],
+    /// L and R also press L2 and R2 on a pad with no trigger
+    /// ([`Mapper::set_shoulder_triggers`]).
+    shoulder_triggers: bool,
     plug_count: u32,
     keyboards: [Slot; MAX_KEYBOARDS as usize],
     changes: u64,
@@ -149,6 +155,9 @@ impl Mapper {
         }
         if let Some(slot) = self.plugs.get_mut(index) {
             *slot = self.plug_count;
+        }
+        if let Some(slot) = self.no_triggers.get_mut(index) {
+            *slot = false;
         }
         self.changes = self.changes.wrapping_add(1);
         Ok(id)
@@ -280,6 +289,42 @@ impl Mapper {
         }
     }
 
+    /// Records that the connected gamepad `pad` has no L2 and no R2 in
+    /// its standard layout, as its backend reads the mapping. A backend
+    /// calls it after the connect; a new connect forgets it.
+    pub fn mark_no_triggers(&mut self, pad: PadId) {
+        if self.ports.port(pad).is_some()
+            && let Some(slot) = self.no_triggers.get_mut(pad_index(pad))
+        {
+            *slot = true;
+        }
+    }
+
+    /// Turns on or off the rule of a system whose pads have analog
+    /// triggers: on a pad with no L2 and no R2, L and R also press L2 and
+    /// R2 at full travel. A keyboard has no trigger. The rule applies from
+    /// the next input; a run sets it once, before its first poll.
+    pub fn set_shoulder_triggers(&mut self, on: bool) {
+        self.shoulder_triggers = on;
+    }
+
+    /// True when the connected pad `pad` has neither L2 nor R2: a gamepad
+    /// that its backend marked, a generic layout with neither button, or
+    /// a map of the player that binds neither.
+    pub fn lacks_triggers(&self, pad: PadId) -> bool {
+        let index = pad_index(pad);
+        match self.maps.get(index) {
+            Some(PadMap::Known) => self.no_triggers.get(index).copied().unwrap_or(false),
+            Some(PadMap::Generic(layout)) => {
+                !layout.has_button(Control::L2) && !layout.has_button(Control::R2)
+            }
+            Some(PadMap::Player(map)) => {
+                map.get(Control::L2).is_none() && map.get(Control::R2).is_none()
+            }
+            None => false,
+        }
+    }
+
     /// The map of the connected pad `pad`.
     pub fn map_of(&self, pad: PadId) -> Option<PadMap> {
         self.ports.port(pad)?;
@@ -332,6 +377,7 @@ impl Mapper {
         let device = self
             .device_of(pad)
             .ok_or(MapperError::PadNotConnected { pad })?;
+        let shoulders = self.shoulder_triggers && self.lacks_triggers(pad);
         let index = pad_index(pad);
         let (Some(state), Some(pad_map), Some(heard)) = (
             self.pads.get_mut(index),
@@ -341,7 +387,7 @@ impl Mapper {
             return Err(MapperError::PadNotConnected { pad });
         };
         let first = out.len();
-        map(state, pad_map, device, input, out);
+        map(state, pad_map, device, input, shoulders, out);
         if out
             .get(first..)
             .is_some_and(|new| new.iter().any(|e| e.value != 0))
@@ -436,11 +482,12 @@ impl Mapper {
         if let Some(pad) = self.pad_of(device) {
             return self.apply_gamepad(pad, input, out);
         }
+        let shoulders = self.shoulder_triggers;
         let state = &mut self
             .keyboard_mut(device)
             .ok_or(MapperError::NotConnected { device })?
             .state;
-        map(state, &PadMap::Known, device, input, out);
+        map(state, &PadMap::Known, device, input, shoulders, out);
         Ok(())
     }
 
@@ -471,15 +518,22 @@ impl Mapper {
 
 /// Maps one raw input into `state` with `pad_map`, and appends an event
 /// for each control that changed. The raw indices of a joystick drive a
-/// control only through a generic map or a map of the player.
+/// control only through a generic map or a map of the player. With
+/// `shoulders`, L and R also press L2 and R2 at full travel.
 fn map(
     state: &mut ControlState,
     pad_map: &PadMap,
     device: u32,
     input: RawInput,
+    shoulders: bool,
     out: &mut Vec<InputEvent>,
 ) {
-    let mut emit = Emit { state, out, device };
+    let mut emit = Emit {
+        state,
+        out,
+        device,
+        shoulders,
+    };
     match input {
         RawInput::Button { button, pressed } => {
             if let Some(control) = pad_control(button) {
@@ -488,6 +542,9 @@ fn map(
         }
         RawInput::Axis { axis, value } => match axis_target(axis) {
             AxisTarget::Stick(control) => emit.set(control, stick_value(value)),
+            // A pad under the shoulder rule has no trigger: its trigger
+            // axes read a constant 0 that would release what L and R hold.
+            AxisTarget::Trigger(_) if emit.shoulders => {}
             AxisTarget::Trigger(control) => {
                 emit.trigger(control, trigger_value(value), trigger_travel(value));
             }
@@ -584,6 +641,8 @@ struct Emit<'a> {
     state: &'a mut ControlState,
     out: &'a mut Vec<InputEvent>,
     device: u32,
+    /// L and R also press L2 and R2.
+    shoulders: bool,
 }
 
 impl Emit<'_> {
@@ -613,6 +672,17 @@ impl Emit<'_> {
         self.set(control, digital);
         if let Some(axis) = trigger_axis(control) {
             self.set(axis, travel);
+        }
+        let shoulder = match control {
+            Control::L => Some(Control::L2),
+            Control::R => Some(Control::R2),
+            _ => None,
+        };
+        if let Some(trigger) = shoulder.filter(|_| self.shoulders) {
+            self.set(trigger, digital);
+            if let Some(axis) = trigger_axis(trigger) {
+                self.set(axis, if digital != 0 { TRIGGER_FULL } else { 0 });
+            }
         }
     }
 }

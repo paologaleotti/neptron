@@ -422,3 +422,18 @@ fn a_map_with_no_b_is_not_used_and_the_pad_keeps_its_builtin_map() {
     test.set(one, PadButton::South, true);
     assert_eq!(poll(&mut pads), [(PAD0, Control::B, 1)], "South is still B");
 }
+
+#[test]
+fn a_map_of_the_player_with_no_trigger_lacks_triggers() {
+    let mut mapper = Mapper::new();
+    let none = mapper
+        .connect_gamepad_with(pad(1, 1), PadMap::Player(map(&PAD_DPAD)))
+        .unwrap();
+    let mut with_r2 = map(&PAD_DPAD);
+    with_r2.set(Control::R2, Some(Binding::Button(7))).unwrap();
+    let one = mapper
+        .connect_gamepad_with(pad(2, 2), PadMap::Player(with_r2))
+        .unwrap();
+    assert!(mapper.lacks_triggers(none));
+    assert!(!mapper.lacks_triggers(one));
+}

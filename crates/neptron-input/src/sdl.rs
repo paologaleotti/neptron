@@ -199,6 +199,12 @@ impl SdlGamepads {
             .extend(scan.refused.into_iter().map(|(joystick, ..)| joystick));
         for opened in scan.opened {
             let (joystick, pending, layout, info) = opened.handle;
+            if let Pending::Gamepad(pad, _) = &pending
+                && !pad.has_axis(Axis::TriggerLeft)
+                && !pad.has_axis(Axis::TriggerRight)
+            {
+                self.mapper.mark_no_triggers(opened.id);
+            }
             match Device::with_map(pending, opened.map) {
                 Some(device) => self.open.push(OpenPad {
                     device,
@@ -416,6 +422,10 @@ impl PadRoster for SdlGamepads {
 
     fn pad_map(&self, pad: PadKey) -> Option<PadMap> {
         self.mapper.map_by_key(pad)
+    }
+
+    fn set_shoulder_triggers(&mut self, on: bool) {
+        self.mapper.set_shoulder_triggers(on);
     }
 }
 
