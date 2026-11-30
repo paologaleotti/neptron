@@ -56,8 +56,9 @@ pub(super) enum PageEvent {
     Pick(SettingKey, Crumb),
     /// A menu action that the UI carries out itself.
     Reserved(ActionId),
-    /// The player wants to see this page, from the row with this label.
-    Open(PageId, Crumb),
+    /// The player wants to see this page, from the row with this label, at
+    /// the level that the row names, or else at the level of this page.
+    Open(PageId, Crumb, Option<Level>),
 }
 
 pub(super) struct Page {
@@ -182,7 +183,7 @@ impl Page {
             SettingsEvent::Open(i) => match rows.get(i) {
                 Some(row) => match row.value {
                     SettingValue::Page(page) | SettingValue::Link { page, .. } => {
-                        PageEvent::Open(page, crumb(&row.label))
+                        PageEvent::Open(page, crumb(&row.label), row.opens_at)
                     }
                     _ => PageEvent::Stay,
                 },
@@ -208,9 +209,9 @@ impl Page {
                 level: self.level,
                 label,
             }),
-            PageEvent::Open(page, label) => Nav::Open(Target::Page {
+            PageEvent::Open(page, label, opens_at) => Nav::Open(Target::Page {
                 page,
-                level: self.level,
+                level: opens_at.unwrap_or(self.level),
                 label,
             }),
             PageEvent::Reserved(_) | PageEvent::Stay => Nav::Stay,

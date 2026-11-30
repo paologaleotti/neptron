@@ -263,6 +263,7 @@ mod tests {
                         live: true,
                         unavailable: None,
                         confirm: None,
+                        opens_at: None,
                     })
                     .collect();
                 let mut settings = SettingsList::new(rng.rect(), rng.u32());

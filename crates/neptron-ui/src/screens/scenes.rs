@@ -17,6 +17,7 @@ use crate::snapshot::{
 use crate::theme::Theme;
 
 use super::game_list::WINDOW_ROWS;
+use super::option_scenes;
 use super::picture_scenes::{
     SceneDisplay, picture_texts as texts, quick_dos_modes, quick_reset_modes, settings_modes,
     settings_rates,
@@ -325,6 +326,26 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: BOTH,
     },
     SceneDef {
+        name: "screens/systems",
+        build: option_scenes::systems,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/system-page",
+        build: option_scenes::system_page,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/game-options",
+        build: option_scenes::game_options,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/restart-notice",
+        build: option_scenes::restart_notice,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/audio-output",
         build: audio_output,
         forms: LANDSCAPE,
@@ -515,8 +536,8 @@ pub(super) const TO_INPUT: [UiAction; 9] = [
     UiAction::Accept,
 ];
 
-/// The path from home to the Library panel with the fixture systems.
-pub(super) const TO_LIBRARY: [UiAction; 10] = [
+/// The path from home to the Systems panel with the fixture systems.
+pub(super) const TO_SYSTEMS: [UiAction; 10] = [
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
@@ -529,14 +550,30 @@ pub(super) const TO_LIBRARY: [UiAction; 10] = [
     UiAction::Accept,
 ];
 
-/// The path from home to the Network panel with the fixture systems.
-pub(super) const TO_NETWORK: [UiAction; 11] = [
+/// The path from home to the Library panel with the fixture systems.
+pub(super) const TO_LIBRARY: [UiAction; 11] = [
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Accept,
+    UiAction::Down,
+    UiAction::Down,
+    UiAction::Down,
+    UiAction::Down,
+    UiAction::Accept,
+];
+
+/// The path from home to the Network panel with the fixture systems.
+pub(super) const TO_NETWORK: [UiAction; 12] = [
+    UiAction::Down,
+    UiAction::Down,
+    UiAction::Down,
+    UiAction::Down,
+    UiAction::Down,
+    UiAction::Accept,
+    UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
@@ -545,13 +582,14 @@ pub(super) const TO_NETWORK: [UiAction; 11] = [
 ];
 
 /// The path from home to the System panel with the fixture systems.
-pub(super) const TO_SYSTEM: [UiAction; 12] = [
+pub(super) const TO_SYSTEM: [UiAction; 13] = [
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Accept,
+    UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,

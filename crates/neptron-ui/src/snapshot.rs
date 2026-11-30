@@ -214,6 +214,10 @@ pub struct MenuItem {
     /// The question an action row asks before the UI sends its action.
     /// `None` sends the action at once.
     pub confirm: Option<Confirmation>,
+    /// The level that the page of a page row writes at. `None`: the level
+    /// of the page of the row. The Settings page writes at the global level,
+    /// and the page of a system below it writes at the system level.
+    pub opens_at: Option<Level>,
 }
 
 /// The question that an action row asks before the UI sends its action: a
@@ -453,6 +457,12 @@ pub struct Notice {
     /// [`crate::Intent::AcceptNotice`]. `None` for a notice that only
     /// informs.
     pub choice: Option<String>,
+    /// The title of the dialog, for example `Restart the game now?`. `None`:
+    /// the name of its kind (`Note`, `Warning`, `Error`).
+    pub title: Option<String>,
+    /// The label of the first button of a notice with a choice, which has
+    /// the focus and dismisses it, for example `Later`. `None`: `Cancel`.
+    pub cancel: Option<String>,
 }
 
 /// How serious a notice is.
@@ -589,7 +599,14 @@ impl MenuItem {
             live: false,
             unavailable: None,
             confirm: None,
+            opens_at: None,
         }
+    }
+
+    /// The same page row, whose page writes at `level`.
+    pub fn with_opens_at(mut self, level: Level) -> Self {
+        self.opens_at = Some(level);
+        self
     }
 
     /// The same row, with a confirm question before its action, and the
@@ -781,7 +798,23 @@ impl Notice {
             text: text.into(),
             kind,
             choice: None,
+            title: None,
+            cancel: None,
         }
+    }
+
+    /// The same notice with the title `title` in place of the name of its
+    /// kind.
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// The same notice with `label` on its first button in place of
+    /// `Cancel`.
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Self {
+        self.cancel = Some(label.into());
+        self
     }
 
     /// The same notice with a second button labelled `label`.

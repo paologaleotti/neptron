@@ -2555,6 +2555,7 @@ fn the_library_panel_is_a_page_of_the_settings_page() {
             ("Display", page),
             ("Audio", page),
             ("Input", page),
+            ("Systems", page),
             ("Library", page),
             ("Network", page),
             ("System", page)
@@ -3422,4 +3423,61 @@ fn the_same_form_lays_nothing_out_again() {
     run.screens.set_form(Form::Landscape);
     run.step(&snap, &[]);
     assert_eq!(run.frame.scene, before);
+}
+
+#[test]
+fn a_system_page_opens_at_the_system_level_from_the_global_settings() {
+    use super::option_scenes::{BIOS, NEO_GEO_PAGE, neo_geo_rows, with_systems_panel};
+    use super::scenes::TO_SYSTEMS;
+    let mut run = Run::new();
+    let mut snap = with_systems_panel();
+    run.step(&snap, &TO_SYSTEMS);
+    assert!(
+        run.labels().ends_with(&["Neo Geo", "PlayStation"]),
+        "{:?}",
+        run.labels()
+    );
+    run.step(&snap, &[Accept]);
+    assert_eq!(run.intents(), [Intent::LoadSettings { page: NEO_GEO_PAGE }]);
+    snap.settings = SettingsPage::new(NEO_GEO_PAGE, "Neo Geo", neo_geo_rows());
+    run.step(&snap, &[]);
+    assert!(
+        run.labels().ends_with(&["Controller", "BIOS"]),
+        "{:?}",
+        run.labels()
+    );
+    run.step(&snap, &[Down, Accept]);
+    assert_eq!(run.screen(), "options");
+    run.step(&snap, &[Up, Accept]);
+    assert_eq!(
+        run.intents(),
+        [Intent::SetValue {
+            key: BIOS,
+            level: Level::System,
+            value: Value::Choice(3),
+        }],
+        "a page row that names the system level writes there"
+    );
+}
+
+#[test]
+fn the_restart_notice_offers_later_first_and_restart_second() {
+    use super::option_scenes::restart_notice_of;
+    let (mut run, mut snap) = snes_list();
+    snap.notices = vec![
+        restart_notice_of(NoticeId(7)),
+        restart_notice_of(NoticeId(8)),
+    ];
+    run.step(&snap, &[]);
+    assert_eq!(run.screen(), "notice");
+    let labels = run.labels();
+    assert!(
+        labels.contains(&"Later") && labels.contains(&"Restart"),
+        "{labels:?}"
+    );
+    assert_eq!(run.focused(), Some("Later"));
+    run.step(&snap, &[Accept]);
+    assert_eq!(run.intents(), [Intent::DismissNotice(NoticeId(7))]);
+    run.step(&snap, &[Right, Accept]);
+    assert_eq!(run.intents(), [Intent::AcceptNotice(NoticeId(8))]);
 }

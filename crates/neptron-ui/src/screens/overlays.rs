@@ -235,11 +235,12 @@ impl Notices {
         metrics: &Metrics,
         frame: &mut UiFrame,
     ) {
-        let (title, tone) = match notice.kind {
+        let (kind_title, tone) = match notice.kind {
             NoticeKind::Info => ("Note", DialogTone::Normal),
             NoticeKind::Warning => ("Warning", DialogTone::Warning),
             NoticeKind::Error => ("Error", DialogTone::Error),
         };
+        let title = notice.title.as_deref().unwrap_or(kind_title);
         let Some(choice) = notice.choice.as_deref() else {
             let content = DialogContent {
                 title,
@@ -254,7 +255,7 @@ impl Notices {
         let content = DialogContent {
             title,
             message: &notice.text,
-            buttons: &["Cancel", choice],
+            buttons: &[notice.cancel.as_deref().unwrap_or("Cancel"), choice],
             tone,
         };
         draw_dialog(&self.dialog, &content, &[], theme, metrics, frame);

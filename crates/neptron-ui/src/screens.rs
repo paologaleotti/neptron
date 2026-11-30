@@ -13,6 +13,7 @@ mod chrome;
 mod display;
 mod game_list;
 mod home;
+mod option_scenes;
 mod options;
 mod overlays;
 mod pad_mapping;
@@ -112,6 +113,14 @@ pub const POSITION_GAME_PAGE: PageId = PageId(RESERVED_ID_MIN + 13);
 /// The screen id of the picture position screen in the tree.
 pub const POSITION_SCREEN: &str = "pattern/position";
 
+/// The Systems panel: a page row of the app for each system that has
+/// something to set (the controller, the shown core options), which opens
+/// the page of that system at the system level.
+pub const SYSTEMS_PAGE: PageId = PageId(RESERVED_ID_MIN + 14);
+
+/// The screen id of the Systems panel in the tree.
+pub const SYSTEMS_SCREEN: &str = "systems";
+
 /// The text of the help line after a press that stopped at a limit.
 pub const LIMIT_TEXT: &str = "Limit of this monitor";
 
@@ -141,6 +150,10 @@ pub static SETTINGS_PANELS: &[Panel] = &[
     Panel {
         label: "Input",
         page: INPUT_PAGE,
+    },
+    Panel {
+        label: "Systems",
+        page: SYSTEMS_PAGE,
     },
     Panel {
         label: "Library",

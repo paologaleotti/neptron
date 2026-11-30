@@ -798,6 +798,7 @@ mod tests {
             live: true,
             unavailable: None,
             confirm: None,
+            opens_at: None,
         }
     }
 
