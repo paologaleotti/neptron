@@ -11,6 +11,7 @@ use neptron_video::{PolicySettings, wide_strategy};
 
 use super::card;
 use super::case::{self, Board, CaseError, DisplaySpec, Screen, Settings, Source};
+use super::columns;
 use super::consoles;
 use super::fields;
 use super::glass::Glass;
@@ -253,6 +254,21 @@ pub fn finish(
     let mut measures = measure::measure(names, view, &wire, glass.as_ref().zip(bare.as_ref()));
     if let (Some(p), Some(shown), true) = (&mut measures.picture, &wire.shown, pattern) {
         p.border_on_wire = Some(card::border_seen(&shown.frame_buffer));
+        let rotation = shown.scene.rotation;
+        let card = columns::column_card(geometry.width, geometry.height, rotation);
+        let across = matches!(rotation, Rotation::R0 | Rotation::R180);
+        // The scene drew a frame of this size, so the renderer takes the
+        // column card too; a refusal leaves the columns unread.
+        // Scanlines and the flicker blend change the light of a line, not
+        // the column a pixel shows, so the card reads with neither.
+        let plain = SceneFacts {
+            scanlines: neptron_types::Scanlines::NONE,
+            vertical_blend: VerticalBlend::None,
+            ..shown.scene
+        };
+        p.columns = redraw::draw(&shown.mode, &card, &plain)
+            .ok()
+            .map(|fb| columns::source_columns(&fb, shown.scene.dest, across));
         if let Some(f) = &mut p.fields {
             let lines = fields::line_card(geometry.width, geometry.height, shown.scene.rotation);
             // The flicker filter mixes the lines by design, so the card

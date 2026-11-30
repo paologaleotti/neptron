@@ -61,7 +61,7 @@ pub const SPEED_MATCH_PPM: i64 = 1_000;
 /// progressive mode and on a flat panel; the 60 Hz games of the PAL golden
 /// cases with the answer 50 Hz, the picture of a PAL TV that did not keep
 /// the 60 Hz picture; and a 50 Hz game on a PAL TV.
-pub const GATE_CASES: [GoldenCase; 24] = [
+pub const GATE_CASES: [GoldenCase; 29] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
@@ -122,6 +122,41 @@ pub const GATE_CASES: [GoldenCase; 24] = [
         &[],
     ),
     ("rtype-generic_15", "generic_15", None, "rtype", &[]),
+    (
+        "snes_256-generic_15-left3",
+        "generic_15",
+        None,
+        "snes_256",
+        &["picture_h=-3"],
+    ),
+    (
+        "snes_256-generic_15-up2",
+        "generic_15",
+        None,
+        "snes_256",
+        &["picture_v=-2"],
+    ),
+    (
+        "snes_256-generic_15-wider5",
+        "generic_15",
+        None,
+        "snes_256",
+        &["picture_width=5"],
+    ),
+    (
+        "snes_256-generic_15-right-limit",
+        "generic_15",
+        None,
+        "snes_256",
+        &["picture_h=20"],
+    ),
+    (
+        "gb-ntsc-right2-down3",
+        "ntsc",
+        None,
+        "gb",
+        &["picture_h=2", "picture_v=3"],
+    ),
 ];
 
 /// The setting of a case on a PAL TV that did not keep the 60 Hz picture.
@@ -171,6 +206,8 @@ const PAL_SAMPLES: &str =
 const TUBE_MODEL: &str = "tube model, to measure on the bench";
 const TV_CLAMP: &str =
     "NTSC TV, Auto: a 384-pixel board is clamped to 704 samples and 16 of its 256 lines are cut";
+const PLAYER_WIDTH: &str =
+    "the player made the picture 5 width steps wider by the timing of the line (OP-123)";
 const CORE_ASPECT: &str = "on a CRT of 25 kHz or more and on a panel the policy gives the 4:3 of the core, not the width of the real console";
 
 /// An accepted value with no open point.
@@ -216,6 +253,12 @@ pub const ACCEPTED: &[Accepted] = &[
     limit("md_320-pal-50hz", -15, PAL_SAMPLES),
     limit("md_256-pal-50hz", -15, PAL_SAMPLES),
     limit("nes_pal-pal", -15, PAL_SAMPLES),
+    Accepted {
+        case: "snes_256-generic_15-wider5",
+        error_permille: 17,
+        reason: PLAYER_WIDTH,
+        open_point: Some("OP-123"),
+    },
 ];
 
 /// A stored case.
@@ -241,6 +284,51 @@ const fn pin(
 /// The values of every stored case, read from the run that a person
 /// looked at.
 pub const PINNED: &[Pinned] = &[
+    // The picture position of the player, against `snes_256-generic_15`
+    // at (967, 932) and (500, 499): one step is 5 per mille of the glass
+    // across, one line 1/240 down, a width step 5 per mille wider. The
+    // limit stops at 4 steps right and the glass cuts the right edge.
+    pin(
+        "snes_256-generic_15-left3",
+        [0, 0, 0, 0],
+        (967, 932),
+        (485, 499),
+        0,
+        false,
+    ),
+    pin(
+        "snes_256-generic_15-up2",
+        [0, 0, 0, 0],
+        (967, 932),
+        (500, 491),
+        0,
+        false,
+    ),
+    pin(
+        "snes_256-generic_15-wider5",
+        [0, 0, 0, 0],
+        (991, 932),
+        (501, 499),
+        0,
+        false,
+    ),
+    pin(
+        "snes_256-generic_15-right-limit",
+        [0, 0, 0, 0],
+        (963, 932),
+        (518, 499),
+        0,
+        false,
+    ),
+    // 8 samples right and 3 lines down on a TV, against (500, 500).
+    pin(
+        "gb-ntsc-right2-down3",
+        [0, 0, 0, 0],
+        (556, 667),
+        (513, 514),
+        5458,
+        true,
+    ),
     pin(
         "snes-generic_15-auto",
         [0, 0, 0, 0],
@@ -1113,6 +1201,17 @@ pub fn verdict(name: &str, m: &Measures, accepted: &[Accepted], pinned: &[Pinned
     if p.dropped_lines > 0 {
         why.push(format!("{} lines dropped", p.dropped_lines));
     }
+    // A CRT shows each game pixel at a whole number of mode pixels with the
+    // nearest filter: a width from the timing keeps it, a scale does not.
+    if let Some(c) = p
+        .columns
+        .filter(|c| m.class == "crt" && p.filter == "nearest" && !c.even)
+    {
+        why.push(format!(
+            "uneven columns: {} to {} mode pixels a source column",
+            c.narrowest, c.widest
+        ));
+    }
     if p.player.upright == Some(false) {
         why.push("not upright".into());
     }
@@ -1882,6 +1981,50 @@ mod tests {
                 "{name}: {why:?}"
             );
         }
+    }
+
+    /// A width made by a scale of the picture, not by the timing of the
+    /// line: 2.5 % wider with the nearest filter on a 15 kHz CRT. Some
+    /// source columns get one mode pixel more, and the gate fails.
+    #[test]
+    fn a_width_that_scales_the_pixels_fails_the_gate() {
+        let name = "snes_256-generic_15";
+        let m = mutated(name, true, |s, _| {
+            let d = s.scene.dest;
+            let w = d.w * 1025 / 1000;
+            s.scene.dest.x -= i32::try_from((w - d.w) / 2).unwrap();
+            s.scene.dest.w = w;
+            s.scene.filter = Filter::Nearest;
+        });
+        let columns = picture(&m).columns.unwrap();
+        assert!(!columns.even, "{columns:?}");
+        let Verdict::Fail(why) = judged(name, &m) else {
+            panic!("passes");
+        };
+        assert!(
+            why.iter().any(|w| w.starts_with("uneven columns")),
+            "{why:?}"
+        );
+        // The same case as the engine places it has even columns.
+        let m = mutated(name, true, |_, _| {});
+        assert!(picture(&m).columns.unwrap().even);
+        assert_eq!(judged(name, &m), Verdict::Pass);
+    }
+
+    /// A position step that also changes the width: the clock 3 % faster
+    /// at the same totals makes the picture 3 % narrower, and the fill of
+    /// the stored position case fails.
+    #[test]
+    fn a_position_step_that_changes_the_width_fails_the_gate() {
+        let name = "snes_256-generic_15-left3";
+        assert_eq!(judged(name, &mutated(name, true, |_, _| {})), Verdict::Pass);
+        let m = mutated(name, true, |s, _| {
+            s.mode.pclock_hz = s.mode.pclock_hz / 1000 * 1030;
+        });
+        let Verdict::Fail(why) = judged(name, &m) else {
+            panic!("passes");
+        };
+        assert!(why.iter().any(|w| w.starts_with("fill")), "{why:?}");
     }
 
     #[test]

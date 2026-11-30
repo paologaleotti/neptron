@@ -14,6 +14,7 @@
 mod card;
 mod case;
 pub mod cli;
+mod columns;
 mod consoles;
 mod fields;
 mod gate;
@@ -37,6 +38,7 @@ pub use case::{
     Board, CaseError, DEFAULT_GPU, DEFAULT_TV_GPU, DisplaySpec, REFERENCE_NAMES, SETTING_KEYS,
     Screen, Settings, Source, panel_mode, parse_arcade_table, rate_text, screen,
 };
+pub use columns::{SourceColumns, column_card, source_columns};
 pub use consoles::{
     Console, IN_ARCADE_SUFFIX, LINE_525_MHZ, LINE_625_MHZ, TimingKey, console_of,
     console_timing_of, key_of, timing_of,

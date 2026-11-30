@@ -6,14 +6,15 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use neptron_platform::Matrix;
-use neptron_settings::Schema;
+use neptron_settings::{PICTURE_STEPS_MAX, Schema};
 use neptron_types::{
     GpuCaps, Modeline, MonitorKind, MonitorProfile, Orientation, Rotation, SourceGeometry,
     TvStandard,
 };
 use neptron_video::{
-    PolicySettings, REFERENCE_SOURCES, ScanlineSettings, SettingsError, flicker_filter,
-    policy_settings, scanline_settings, standard_for_game, tv_60hz_games, with_display_choices,
+    PictureAdjust, PolicySettings, REFERENCE_SOURCES, ScanlineSettings, SettingsError,
+    flicker_filter, policy_settings, scanline_settings, standard_for_game, tv_60hz_games,
+    with_display_choices,
 };
 
 /// The GPU entry of `data/hardware/matrix.toml` for a CRT and a panel:
@@ -128,8 +129,9 @@ const REFERENCE_BOARDS: [&str; 3] = ["neogeo", "mk", "ddonpach"];
 
 /// The display settings the tool reads, by their key in the settings
 /// schema: the settings of the policy, then the screen orientation and the
-/// game orientation, which the engine reads.
-pub const SETTING_KEYS: [&str; 11] = [
+/// game orientation, which the engine reads, and the picture position, one
+/// value for the sum of the levels.
+pub const SETTING_KEYS: [&str; 14] = [
     "display.style",
     "display.refresh_policy",
     "display.tv_width",
@@ -141,6 +143,9 @@ pub const SETTING_KEYS: [&str; 11] = [
     "display.rotation",
     "display.flicker_filter",
     "display.tv_60hz_games",
+    "display.picture_h",
+    "display.picture_v",
+    "display.picture_width",
 ];
 
 /// The horizontal blank of a panel mode, in pixels: the 80 pixels of CVT
@@ -274,6 +279,17 @@ pub enum CaseError {
     BadRotation {
         /// The text that was given.
         text: String,
+    },
+    /// A picture position value is not a whole number of steps of the
+    /// schema.
+    #[error("{key} {text:?} is not a whole number of steps from -{max} to {max}")]
+    BadStep {
+        /// The key.
+        key: &'static str,
+        /// The text that was given.
+        text: String,
+        /// The most steps either way.
+        max: i64,
     },
 }
 
@@ -637,7 +653,37 @@ impl Settings {
             self.get("display.vertical"),
             self.get("display.panel_scale"),
         )?;
-        Ok(PolicySettings { arcade, ..settings })
+        Ok(PolicySettings {
+            arcade,
+            picture: self.picture()?,
+            ..settings
+        })
+    }
+
+    /// The picture position of the case, by the range of the schema.
+    ///
+    /// # Errors
+    ///
+    /// [`CaseError::BadStep`] for a value that is not a whole number of
+    /// steps of the schema.
+    pub fn picture(&self) -> Result<PictureAdjust, CaseError> {
+        let step = |key: &'static str| {
+            let text = self.get(key);
+            text.parse::<i64>()
+                .ok()
+                .filter(|v| v.abs() <= PICTURE_STEPS_MAX)
+                .and_then(|v| i16::try_from(v).ok())
+                .ok_or_else(|| CaseError::BadStep {
+                    key,
+                    text: text.to_owned(),
+                    max: PICTURE_STEPS_MAX,
+                })
+        };
+        Ok(PictureAdjust {
+            h: step("display.picture_h")?,
+            v: step("display.picture_v")?,
+            width: step("display.picture_width")?,
+        })
     }
 
     /// The scanline settings.
@@ -907,6 +953,32 @@ mod tests {
         assert_eq!(s.caps.pclock_max_hz, 533_250_000, "DisplayPort");
         let err = screen(&panel, "voodoo", &matrix, none).unwrap_err();
         assert!(matches!(err, CaseError::UnknownGpu { .. }));
+    }
+
+    #[test]
+    fn the_picture_position_is_whole_steps_of_the_schema() {
+        let schema = Schema::builtin();
+        let defaults = Settings::defaults(&schema);
+        assert_eq!(defaults.picture().unwrap(), PictureAdjust::ZERO);
+        let mut s = defaults.clone();
+        s.set("picture_h=-3").unwrap();
+        s.set("display.picture_width=20").unwrap();
+        assert_eq!(
+            s.policy(false).unwrap().picture,
+            PictureAdjust {
+                h: -3,
+                v: 0,
+                width: 20
+            }
+        );
+        for bad in ["picture_v=21", "picture_v=1.5", "picture_v=up"] {
+            let mut s = defaults.clone();
+            s.set(bad).unwrap();
+            assert!(
+                matches!(s.policy(false), Err(CaseError::BadStep { .. })),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

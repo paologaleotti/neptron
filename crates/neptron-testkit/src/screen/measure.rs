@@ -9,6 +9,7 @@ use neptron_video::{
 };
 
 use super::card::GlassShape;
+use super::columns::SourceColumns;
 use super::fields::{self, Fields, FilterCheck};
 use super::glass::{Glass, Tube, TubeClass};
 use super::image::Rgb;
@@ -205,6 +206,9 @@ pub struct Picture {
     /// What the flicker filter changes against the same case with it off;
     /// `None` until the gate checks it, for a case with the filter on.
     pub filter_check: Option<FilterCheck>,
+    /// The source columns of the game area, read from the light of the
+    /// column card; `None` when the frame is not the test card.
+    pub columns: Option<SourceColumns>,
 }
 
 /// The measures of one case.
@@ -454,6 +458,7 @@ fn picture(
         glass_centre_permille: None,
         fields: fields::fields(glass, mode, &shown.frame_buffer, dest),
         filter_check: None,
+        columns: None,
     }
 }
 
@@ -922,6 +927,18 @@ impl Picture {
                     .into(),
             ),
             ("fields", self.fields.as_ref().map(fields_json).into()),
+            (
+                "columns",
+                self.columns
+                    .map(|c| {
+                        object([
+                            ("even", c.even.into()),
+                            ("narrowest", c.narrowest.into()),
+                            ("widest", c.widest.into()),
+                        ])
+                    })
+                    .into(),
+            ),
             (
                 "filter_check",
                 self.filter_check

@@ -673,6 +673,7 @@ pub(crate) mod tests {
             glass_centre_permille: None,
             fields: None,
             filter_check: None,
+            columns: None,
         }
     }
 
