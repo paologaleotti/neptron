@@ -63,7 +63,38 @@ pub struct CoreDef {
     /// The core option that sets the internal resolution of a GL core.
     /// `None` when the file has no `internal_resolution` table.
     pub internal_resolution: Option<InternalResolution>,
+    /// The analog pad of the core, which the setting `input.pad_type`
+    /// chooses. `None` when the file has no `pad_device` table: every port
+    /// gets the joypad.
+    pub pad_device: Option<PadDevice>,
+    /// The pad of the consoles of the core has an analog stick. With none,
+    /// the left stick of a player also moves the D-pad in its games. False
+    /// when the file has no `stick` key.
+    pub stick: bool,
+    /// The pad of the consoles of the core has analog triggers: on a pad
+    /// with no L2 and no R2, L and R also press them. False when the file
+    /// has no `shoulder_triggers` key.
+    pub shoulder_triggers: bool,
 }
+
+/// The analog pad of a core: a device that the core announces in
+/// `SET_CONTROLLER_INFO` (ADR 0024).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PadDevice {
+    /// The device id, as the core announces it: not 0 (no device) and not
+    /// 1 (the joypad, which every port gets without this table).
+    pub id: u32,
+    /// The name of the pad in the menus, at most [`PAD_NAME_MAX_CHARS`]
+    /// characters.
+    pub name: String,
+}
+
+/// The longest name of a pad device, in characters: an option of a menu
+/// row.
+pub const PAD_NAME_MAX_CHARS: usize = 16;
+
+/// `RETRO_DEVICE_JOYPAD` of libretro.h, which a `pad_device` cannot name.
+const JOYPAD_DEVICE: u32 = 1;
 
 /// The core option of a GL core that draws its picture at a whole multiple
 /// `k` of its native size (`docs/spec/hw-render.md`, section 4).
@@ -383,6 +414,19 @@ struct CoreFile {
     options: BTreeMap<String, String>,
     #[serde(default)]
     internal_resolution: Option<InternalResolutionFile>,
+    #[serde(default)]
+    pad_device: Option<PadDeviceFile>,
+    #[serde(default)]
+    stick: bool,
+    #[serde(default)]
+    shoulder_triggers: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PadDeviceFile {
+    id: u32,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -578,6 +622,10 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         .internal_resolution
         .map(|table| parse_internal_resolution(source, table))
         .transpose()?;
+    let pad_device = file
+        .pad_device
+        .map(|table| parse_pad_device(source, table))
+        .transpose()?;
     Ok(CoreDef {
         id: file.id,
         name: file.name,
@@ -586,6 +634,32 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         licence: file.licence,
         options: file.options.into_iter().collect(),
         internal_resolution,
+        pad_device,
+        stick: file.stick,
+        shoulder_triggers: file.shoulder_triggers,
+    })
+}
+
+fn parse_pad_device(source: &Source<'_>, table: PadDeviceFile) -> Result<PadDevice, CatalogError> {
+    if table.id == 0 || table.id == JOYPAD_DEVICE {
+        return Err(bad_name(
+            source,
+            &table.id.to_string(),
+            "pad device id (not 0, not the joypad 1)",
+        ));
+    }
+    check_not_empty(source, "pad_device.name", &table.name)?;
+    let printable = table.name.chars().all(|c| c.is_ascii_graphic() || c == ' ');
+    if !printable || table.name.chars().count() > PAD_NAME_MAX_CHARS {
+        return Err(bad_name(
+            source,
+            &table.name,
+            "pad device name (ASCII, at most 16 characters)",
+        ));
+    }
+    Ok(PadDevice {
+        id: table.id,
+        name: table.name,
     })
 }
 

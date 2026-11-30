@@ -6,9 +6,9 @@ A statement about libretro comes from `libretro.h`. A statement about a core is 
 
 ## 0. The owner's decisions
 
-- Q1 (b): the left stick acts as the D-pad in the menus, and in each game of a system that has no stick. The system file says it (key `stick`).
+- Q1 (b): the left stick acts as the D-pad in the menus, and in each game of a system that has no stick. The core file says it (key `stick`).
 - Q2 (b): on PlayStation the pad is a DualShock by default. It starts in digital mode, as the real pad does. A setting for each system and each game chooses "DualShock" or "Digital pad".
-- Q3 (b): on Dreamcast and Naomi, a pad with no L2 and no R2 uses L and R as the triggers at full travel. The system file says it (key `shoulder_triggers`).
+- Q3 (b): on Dreamcast and Naomi, a pad with no L2 and no R2 uses L and R as the triggers at full travel. The core file says it (key `shoulder_triggers`).
 - Q4 (b): the guided mapping keeps its 20 steps. A hold of 5 s skips the controls that remain.
 - Q5 (a): the quick menu stays on Select and Start.
 - Q6 (a): one fixed dead zone, no setting.
@@ -65,7 +65,7 @@ The stick keeps the dead zone of today (Q6). A radial dead zone is a later choic
 
 ### 2.3 Pads with fewer controls
 
-A control that the map does not bind is always neutral, with one exception: on a system with `shoulder_triggers`, a pad with no L2 and no R2 binding presses L2 and R2 at full travel with L and R (Q3). L and R still give L and R, so the menus keep them.
+A control that the map does not bind is always neutral, with one exception: on a core with `shoulder_triggers`, a pad with no L2 and no R2 binding presses L2 and R2 at full travel with L and R (Q3). L and R still give L and R, so the menus keep them.
 
 | Pad | Sticks | L2, R2 | L3, R3 | What a 3D game gets |
 | --- | --- | --- | --- | --- |
@@ -106,7 +106,7 @@ The controller device of a port:
 - A disconnect releases every control of the device, the trigger axes included (`ControlState::release_all` covers the new values).
 - The device of a port is set once, after the load. A pad that joins later plays on it. A digital pad on a DualShock port gives centred sticks.
 - The quick menu mask of `neptron-session` holds back L2Analog with L2 and R2Analog with R2.
-- A pad that connects in a game of a system with `shoulder_triggers` gets the rule at its connect, as every other pad.
+- A pad that connects in a game of a core with `shoulder_triggers` gets the rule at its connect, as every other pad.
 
 ## 3. Contracts that change
 
@@ -118,8 +118,7 @@ All changes are additions. **An ADR is needed** (rule 18: a contract change): on
 | `InputEvent.value` doc | Add the range of a trigger axis | none |
 | Control protocol (`neptron-ipc`) | `input_send` and `input_script` take the new controls | `PROTOCOL_VERSION` 4 to 5. A request of version 4 or lower with a new name is refused, as the envelope rule says |
 | `neptron-libretro::Pad` | New field `triggers` | API of a crate, not a format |
-| `data/cores/*.toml` | New optional key `pad_device` (`id`, `name`) | `format` stays 1 (a new key with a default) |
-| `data/systems/*.toml` | New optional keys `stick` and `shoulder_triggers`, default `false` | `format` stays 1 |
+| `data/cores/*.toml` | New optional keys `pad_device` (`id`, `name`), `stick` and `shoulder_triggers` (default `false`) | `format` stays 1 (a new key with a default) |
 | `config/input/pads.toml` | none: `a4+full` already binds an analog trigger | stays 1 |
 | Settings schema | New key `input.pad_type` | append; the schema version stays 1 |
 | `neptron-testcore` script | Version 7, setup line `controllers` | append |
@@ -138,7 +137,7 @@ The 20 steps stay. The L2 and R2 steps already take a half axis, so a trigger ma
 
 - `StickDpad` in `neptron-input` turns the left stick into the four directions. Each axis is its own: a direction starts at `STICK_DPAD_PRESS` (16384) and ends below `STICK_DPAD_RELEASE` (8192). A diagonal gives two directions, as a hat.
 - **Menus**: the navigator reads the left stick of each device with it. A direction repeats as the D-pad.
-- **Games**: on a system with no `stick` key, the session adds the directions of the left stick of each port to its D-pad. The core still gets the stick values. On a system with a stick the core gets the stick only.
+- **Games**: with a core whose file has no `stick` key, the session adds the directions of the left stick of each port to its D-pad. The core still gets the stick values. With `stick` the core gets the stick only.
 - The right stick and the trigger axes give no menu action.
 - The quick menu stays Select and Start held for 0.5 s, on every pad (Q5). L3 and R3 open nothing.
 - **The Controller row**: the first page of the quick menu shows `Controller` after the volume, at the game level. Its options are the `name` of `pad_device` (`DualShock`) and `Digital pad`. The help of each option:
@@ -181,7 +180,7 @@ New section "Input: 3D pads (S03)" in `docs/hardware-checklist.md` (`needs-hardw
 | 8 | `feat(libretro): the analog value of a button` | S |
 | 9 | `feat(libretro): keep the controller list and set the pad device` | M |
 | 10 | `feat(testcore): a controller list and the report of its reads` | M |
-| 11 | `feat(library): the pad keys of a system and a core file` | S |
+| 11 | `feat(library): the pad keys of a core file` | S |
 | 12 | `feat(settings): the controller type` | S |
 | 13 | `feat(session): the pad of a game` | M |
 | 14 | `feat(app): the pad of a game and the Controller row` | M |

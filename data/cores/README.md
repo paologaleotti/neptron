@@ -15,6 +15,10 @@ One TOML file per libretro core. `neptron-library` embeds these files at build t
 | `options` | table of strings, optional | Default core options, `key = "value"`. The frontend passes them to the core at launch. A key is ASCII letters, digits, `_` and `-`; a value is not empty and holds no `\|` or `;`. Each key and value must be one that the core announces: check it against the `option` lines of `tests/traces`. |
 | `internal_resolution` | table, optional | The core option of a GL core that sets its internal resolution: `option` (the key), `native_lines` (the lines of the native picture of its systems, 1 to 1024) and `values` (a table from each whole scale `k`, 1 to 16, to the option value for it; it must hold `1`). The frontend sets the option at launch to the `k` of the rule of `docs/spec/hw-render.md`, section 4: 1 on a CRT and a TV, on a Raspberry Pi and with scanlines on; on a flat panel of a PC the largest `k` of the table with `k * native_lines` at most the panel lines, at most 4. A core with no table runs at its own default. |
 
+| `pad_device` | table, optional | The analog pad of the core (ADR 0024): `id`, the device id that the core announces in `SET_CONTROLLER_INFO` (not 0, not 1, the joypad), and `name`, its name in the menus (printable ASCII, 1 to 16 characters). The setting `input.pad_type` chooses it (`analog`) or the joypad (`digital`). A core with no table gives every port the joypad. |
+| `stick` | boolean, optional, default `false` | The pad of the consoles of the core has an analog stick. With `false`, the left stick of each player also moves the D-pad in a game, as it moves the menus. |
+| `shoulder_triggers` | boolean, optional, default `false` | The pad of the consoles of the core has analog triggers: a pad with no L2 and no R2 presses them at full travel with L and R. |
+
 The format is append-only. A new key gets a default, or a new `format` value.
 
 An example of the `internal_resolution` table, for a core whose option `core_internal_resolution` takes `1x`, `2x` and `4x`:

@@ -676,3 +676,60 @@ fn bad_disc_and_bios_keys_are_refused() {
         assert!(disc_catalog(&text).is_err(), "{to} must be refused");
     }
 }
+
+#[test]
+fn the_pad_keys_of_a_core_default_to_false() {
+    let c = catalog(&ok_systems(), &ok_cores()).unwrap();
+    let core = c.core_for("nes").unwrap();
+    assert!(!core.stick && !core.shoulder_triggers);
+    let text = format!("{CORE_NES}stick = true\nshoulder_triggers = true\n");
+    let c = catalog(&[src("nes", NES)], &[src("nescore", &text)]).unwrap();
+    let core = c.core_for("nes").unwrap();
+    assert!(core.stick && core.shoulder_triggers);
+    let text = format!("{CORE_NES}stick = 1\n");
+    assert!(matches!(
+        catalog(&[src("nes", NES)], &[src("nescore", &text)]),
+        Err(CatalogError::Parse { .. })
+    ));
+}
+
+#[test]
+fn a_core_names_its_analog_pad() {
+    let c = catalog(&ok_systems(), &ok_cores()).unwrap();
+    assert_eq!(c.core_for("nes").unwrap().pad_device, None);
+    let text = format!("{CORE_NES}pad_device = {{ id = 261, name = \"DualShock\" }}\n");
+    let c = catalog(&[src("nes", NES)], &[src("nescore", &text)]).unwrap();
+    assert_eq!(
+        c.core_for("nes").unwrap().pad_device,
+        Some(PadDevice {
+            id: 261,
+            name: "DualShock".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_bad_pad_device_is_refused() {
+    for (table, field) in [
+        ("{ id = 0, name = \"Pad\" }", "id"),
+        ("{ id = 1, name = \"Pad\" }", "id"),
+        ("{ id = 261, name = \" \" }", "empty"),
+        ("{ id = 261, name = \"A name far too long\" }", "long"),
+        ("{ id = 261, name = \"Pad\\u0007\" }", "control"),
+    ] {
+        let text = format!("{CORE_NES}pad_device = {table}\n");
+        let result = catalog(&[src("nes", NES)], &[src("nescore", &text)]);
+        assert!(
+            matches!(
+                result,
+                Err(CatalogError::BadName { .. } | CatalogError::Empty { .. })
+            ),
+            "{field}: {result:?}"
+        );
+    }
+    let text = format!("{CORE_NES}pad_device = {{ id = 261 }}\n");
+    assert!(matches!(
+        catalog(&[src("nes", NES)], &[src("nescore", &text)]),
+        Err(CatalogError::Parse { .. })
+    ));
+}

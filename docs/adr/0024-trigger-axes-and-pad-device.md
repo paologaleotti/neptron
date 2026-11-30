@@ -21,9 +21,7 @@ The contracts of today:
 2. The control protocol goes to version 5 (`TRIGGER_AXES_VERSION`). A request of version 4 or lower that names `l2_analog` or `r2_analog` is refused with `invalid_arguments`. Versions 1 to 4 stay served as they are.
 3. `neptron-libretro::Pad` gets the field `triggers: [i16; 2]`. `RETRO_DEVICE_ANALOG` with `RETRO_DEVICE_INDEX_ANALOG_BUTTON` gives the trigger travel for L2 and R2, and 32767 or 0 for every other button. `input_state` reads the device through `RETRO_DEVICE_MASK`.
 4. The host keeps the controller list of the core (`ControllerType`: port, id, description), at most `MAX_CONTROLLER_TYPES` per port. Before the load the frontend names the device it wants (`Host::set_pad_device`). After the load each of ports 0 to 3 gets that device when the core lists its id for the port, else `RETRO_DEVICE_JOYPAD` with one warning.
-5. The data files get optional keys, with no new `format`:
-   - a core file: `pad_device = { id, name }`, the analog pad of the core and its name in the menus;
-   - a system file: `stick` (the console pad has an analog stick) and `shoulder_triggers` (a pad with no L2 and no R2 presses them with L and R).
+5. A core file in `data/cores` gets optional keys, with no new `format`: `pad_device = { id, name }`, the analog pad of the core and its name in the menus; `stick` (the pads of its consoles have an analog stick); `shoulder_triggers` (a pad with no L2 and no R2 presses them with L and R). The core file holds them, not the system file: a system plays on the pad of its core, and the keys stay with the other facts of the core.
 6. The settings schema gets the key `input.pad_type` (`analog`, `digital`; levels game and system; default `analog`). It picks the device of rule 4: `analog` the `pad_device` of the core, `digital` `RETRO_DEVICE_JOYPAD`.
 
 ## Consequences

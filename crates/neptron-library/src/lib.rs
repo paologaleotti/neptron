@@ -19,7 +19,7 @@ mod worker;
 
 pub use catalog::{
     Catalog, CatalogError, CoreDef, DEFINITION_FORMAT, INTERNAL_SCALE_MAX, InternalResolution,
-    NATIVE_LINES_MAX, Source, SystemDef,
+    NATIVE_LINES_MAX, PAD_NAME_MAX_CHARS, PadDevice, Source, SystemDef,
 };
 pub use changes::{Changes, changes};
 pub use folders::{FolderStamp, MTIME_TRUST_WINDOW_NS, Mtime, trusted};
