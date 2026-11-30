@@ -112,6 +112,12 @@ impl<D: Display> VideoEngine<D> {
         self.odren.set_scanlines(scanlines);
     }
 
+    /// The setting `display.flicker_filter`. The next scene takes it, with
+    /// no modeset. See [`Odren::set_flicker_filter`].
+    pub fn set_flicker_filter(&mut self, on: bool) {
+        self.odren.set_flicker_filter(on);
+    }
+
     /// The screen orientation and the game override, for this engine and
     /// for a test harness with no app. The default is
     /// [`Orientation::NORMAL`], with which every picture is the picture of

@@ -31,6 +31,10 @@ pub struct SceneInputs<'p> {
     /// core that draws at its native size. A GL core that draws above it
     /// sends a picture `picture_scale` times the source.
     pub picture_scale: u16,
+    /// The setting `display.flicker_filter` is on. The scene blends the
+    /// lines of the game picture ([`VerticalBlend::Flicker`]) only when the
+    /// mode is interlaced and the monitor is a CRT or a TV.
+    pub flicker_filter: bool,
     /// The game frame comes from an interlaced source. A frame of another
     /// size that is taller than a whole-step destination then shows all
     /// its lines pressed in, smoothed, by the rule of Fit, in place of its
@@ -72,6 +76,11 @@ pub struct SceneInputs<'p> {
 /// turn, of the size of its frame, in the mode of the scene, with the
 /// filter of that function at every turn: nearest when each axis scales
 /// by 1 or more, sharp bilinear when an axis is below 1.
+///
+/// The vertical blend is [`VerticalBlend::Flicker`] when the flicker filter
+/// is on (`inputs.flicker_filter`), the mode is interlaced and the monitor
+/// is a CRT or a TV, else [`VerticalBlend::None`]: a progressive mode and a
+/// flat panel show no interlaced picture, so nothing flickers there.
 ///
 /// The scanlines come from `neptron_types::scanlines_for` with the
 /// settings, the whole vertical multiple from the lines of the turned
@@ -121,6 +130,7 @@ pub fn build_scene<'a>(
         inputs.mode.interlace,
     );
     let (ui_dest, ui_filter) = ui_place(inputs, ui.as_ref());
+    let vertical_blend = vertical_blend(inputs);
     Scene {
         game,
         crop,
@@ -132,7 +142,17 @@ pub fn build_scene<'a>(
         ui_rotation: inputs.ui_turn,
         ui_filter,
         scanlines,
-        vertical_blend: VerticalBlend::None,
+        vertical_blend,
+    }
+}
+
+/// The vertical blend of the scene: see [`build_scene`].
+fn vertical_blend(inputs: &SceneInputs<'_>) -> VerticalBlend {
+    let panel = matches!(inputs.monitor, MonitorKind::FlatPanel { .. });
+    if inputs.flicker_filter && inputs.mode.interlace && !panel {
+        VerticalBlend::Flicker
+    } else {
+        VerticalBlend::None
     }
 }
 
@@ -303,6 +323,7 @@ mod tests {
     use neptron_modeline::policy::ScaleClaim;
     use neptron_types::{
         FrameOrigin, GpuFrame, GpuImageId, PixelFormat, ScanlineKind, ScanlineMode, Scanlines,
+        TvStandard,
     };
 
     use super::*;
@@ -392,6 +413,7 @@ mod tests {
             ui_turn: Rotation::R0,
             form: Form::Landscape,
             picture_scale: 1,
+            flicker_filter: false,
             frame_interlaced: false,
         };
         build_scene(&inputs, game.map(GamePicture::Memory), ui)
@@ -420,6 +442,7 @@ mod tests {
                 Form::Landscape
             },
             picture_scale: 1,
+            flicker_filter: false,
             frame_interlaced: false,
         };
         build_scene(&inputs, Some(GamePicture::Memory(frame(256, 224))), ui)
@@ -619,6 +642,7 @@ mod tests {
             ui_turn: Rotation::R0,
             form: Form::Landscape,
             picture_scale: k,
+            flicker_filter: false,
             frame_interlaced: false,
         };
         let gpu = GpuFrame {
@@ -773,6 +797,7 @@ mod tests {
             ui_turn: Rotation::R0,
             form: Form::Landscape,
             picture_scale: 1,
+            flicker_filter: false,
             frame_interlaced: true,
         };
         let held = frame(640, 480);
@@ -786,6 +811,64 @@ mod tests {
         };
         let scene = build_scene(&progressive, Some(GamePicture::Memory(held)), None);
         assert_eq!(scene.crop, rect(0, 120, 640, 240), "the middle lines");
+    }
+
+    /// The flicker filter blends only an interlaced mode on a CRT or a
+    /// TV with the setting on; everything else stays as it is.
+    #[test]
+    fn the_flicker_filter_blends_only_an_interlaced_mode_of_a_tube() {
+        let p = placement();
+        let tv = MonitorKind::Tv {
+            standard: TvStandard::Ntsc,
+        };
+        let panel = MonitorKind::FlatPanel { modes: Vec::new() };
+        let interlaced = mode(1_280, 480, true);
+        let progressive = mode(1_280, 480, false);
+        let cases = [
+            (crt(), &interlaced, true, VerticalBlend::Flicker),
+            (tv.clone(), &interlaced, true, VerticalBlend::Flicker),
+            (panel.clone(), &interlaced, true, VerticalBlend::None),
+            (crt(), &progressive, true, VerticalBlend::None),
+            (tv, &progressive, true, VerticalBlend::None),
+            (panel, &progressive, true, VerticalBlend::None),
+            (crt(), &interlaced, false, VerticalBlend::None),
+        ];
+        for (monitor, mode, flicker_filter, expected) in cases {
+            let inputs = SceneInputs {
+                placement: &p,
+                source: &SOURCE,
+                monitor: &monitor,
+                mode,
+                scanlines: ScanlineSettings::OFF,
+                ui_turn: Rotation::R0,
+                form: Form::Landscape,
+                picture_scale: 1,
+                flicker_filter,
+                frame_interlaced: false,
+            };
+            let scene = build_scene(&inputs, Some(GamePicture::Memory(frame(256, 224))), None);
+            assert_eq!(
+                scene.vertical_blend, expected,
+                "{monitor:?} interlace {} filter {flicker_filter}",
+                mode.interlace
+            );
+            let plain = build_scene(
+                &SceneInputs {
+                    flicker_filter: false,
+                    ..inputs
+                },
+                Some(GamePicture::Memory(frame(256, 224))),
+                None,
+            );
+            assert_eq!(
+                Scene {
+                    vertical_blend: plain.vertical_blend,
+                    ..scene
+                },
+                plain,
+                "the filter changes nothing else"
+            );
+        }
     }
 
     /// A fit keeps the whole frame in its destination, smoothed.

@@ -107,6 +107,8 @@ pub struct Odren {
     answers_generation: u64,
     /// Scanlines change the scene only, never the mode.
     scanlines: ScanlineSettings,
+    /// The setting `display.flicker_filter`: it changes the scene only.
+    flicker_filter: bool,
     /// The screen orientation and the game override.
     orientation: Orientation,
     /// What the engine shows: games, or the menu.
@@ -183,6 +185,7 @@ impl Odren {
             generation: 0,
             answers_generation: 0,
             scanlines: ScanlineSettings::OFF,
+            flicker_filter: false,
             orientation: Orientation::NORMAL,
             content: Content::Game,
             cache: Cache::new(),
@@ -271,6 +274,19 @@ impl Odren {
     /// The scanline settings.
     pub fn scanlines(&self) -> ScanlineSettings {
         self.scanlines
+    }
+
+    /// The setting `display.flicker_filter`, off until it is set. The next
+    /// scene takes it, with no modeset and no new decision: the filter
+    /// changes no mode. The scene blends only an interlaced mode on a CRT
+    /// or a TV ([`build_scene`]).
+    pub fn set_flicker_filter(&mut self, on: bool) {
+        self.flicker_filter = on;
+    }
+
+    /// The setting `display.flicker_filter`.
+    pub fn flicker_filter(&self) -> bool {
+        self.flicker_filter
     }
 
     /// The screen orientation and the game override. From the next frame
@@ -382,6 +398,7 @@ impl Odren {
             ui_turn: self.orientation.ui_turn(),
             form: self.form(),
             picture_scale,
+            flicker_filter: self.flicker_filter,
             frame_interlaced: self
                 .request
                 .as_ref()
@@ -411,6 +428,7 @@ impl Odren {
             ui_turn: self.orientation.ui_turn(),
             form: self.form(),
             picture_scale: 1,
+            flicker_filter: self.flicker_filter,
             frame_interlaced: source.interlaced,
         };
         build_scene(&inputs, game.map(GamePicture::Memory), ui)

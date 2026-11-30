@@ -51,6 +51,12 @@ pub enum SettingsError {
         /// The value that was given.
         value: String,
     },
+    /// The value of `display.flicker_filter` is not `off` or `on`.
+    #[error("display.flicker_filter {value:?} is not one of off, on")]
+    UnknownFlickerFilter {
+        /// The value that was given.
+        value: String,
+    },
     /// The value of `display.scanline_strength` is outside 0 to 100.
     #[error("display.scanline_strength {value} is outside 0 to {max}")]
     ScanlineStrength {
@@ -88,6 +94,23 @@ pub fn scanline_settings(
         mode,
         strength_percent,
     })
+}
+
+/// The flicker filter for the resolved value of `display.flicker_filter`:
+/// true for `on`.
+///
+/// # Errors
+///
+/// [`SettingsError::UnknownFlickerFilter`] for a value that is not `off` or
+/// `on`. The schema already refuses it.
+pub fn flicker_filter(value: &str) -> Result<bool, SettingsError> {
+    match value {
+        "off" => Ok(false),
+        "on" => Ok(true),
+        _ => Err(SettingsError::UnknownFlickerFilter {
+            value: value.to_owned(),
+        }),
+    }
 }
 
 /// The horizontal strategy of a system whose games draw `widths` in play
@@ -284,6 +307,20 @@ mod tests {
             neptron_settings::SCANLINE_STRENGTH_MAX_PERCENT,
             i64::from(Scanlines::MAX_STRENGTH_PERCENT)
         );
+    }
+
+    #[test]
+    fn the_flicker_filter_is_on_or_off() {
+        assert_eq!(flicker_filter("off"), Ok(false));
+        assert_eq!(flicker_filter("on"), Ok(true));
+        for value in ["", "true", "On"] {
+            assert_eq!(
+                flicker_filter(value),
+                Err(SettingsError::UnknownFlickerFilter {
+                    value: value.to_owned()
+                })
+            );
+        }
     }
 
     #[test]
