@@ -47,6 +47,7 @@ Typed settings schema, resolution over the levels game, system, global and defau
 | `display.flicker_filter` (Flicker filter) | `off`, `on` | game, system, global | `off` | none | CRT (a TV included) | yes |
 | `display.tv_60hz_games` (60 Hz games on a PAL TV) | `60hz`, `50hz` | global | `60hz` | none | TV | no (the next game) |
 | `display.picture_h`, `display.picture_v`, `display.picture_width` (expert, the picture position) | -20 to 20 steps | game, system, global (the file of the monitor profile) | `0` | validated | CRT (a TV has no width) | yes |
+| `input.pad_type` (Controller) | `analog`, `digital` | game, system | `analog` | none | every | no (the next game) |
 
 The help texts of the menus are in the doc comments of the key constants: the schema has no help text field.
 
@@ -71,6 +72,7 @@ The help texts of the menus are in the doc comments of the key constants: the sc
 - **`display.tv`** is the broadcast standard of a composite output (`docs/spec/raspberry-pi.md`). Its choices are the keys of `TvStandard` in `neptron-types`, in the same order. It is global only, as `display.monitor` is: the standard is the monitor of a TV, and the guard keeps the monitor of the boot for every game. **`display.tv_width`** sets the width of the game on a TV: `aspect` the console's own shape, `integer` a whole factor of the game width, `fill` the full 4:3 width. It changes only the placement, so every level may set it.
 - **Screensaver** (`docs/spec/screensaver.md`): the minutes are a choice, so a file holds them as a string (`screensaver_minutes = "10"`). The safety class is none, because the screensaver changes no mode.
 - **Audio** (`docs/spec/audio-settings.md`): `audio.volume` applies with a short ramp in the audio pipeline. `audio.output` applies at the next start of the frontend; an absent named device falls back to the default device with a notice, and the file keeps the name.
+- **`input.pad_type`** (ADR 0024, `docs/spec/pad-model.md`): `analog` gives each port of a game the analog pad that the data file of its core names (`pad_device`; on PlayStation the DualShock, which starts in digital mode as the real pad does), `digital` the plain pad. A core that names no analog pad plays on the plain pad at both values. A pad belongs to a console, so the key has no global level. The core gets its device at the load, so a game reads the value at its start.
 - **`Kind::Text`** holds a name that the `name` kind cannot: 1 to `max_len` bytes of UTF-8 with no control character, such as an ALSA device name with spaces and a colon. In a file it is a TOML string.
 
 The schema checks only the form of a name. The consumer checks that the connector or the profile exists, and every mode still passes the safety validator.

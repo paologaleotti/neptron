@@ -189,6 +189,15 @@ pub const DISPLAY_TV_60HZ_GAMES: &str = "display.tv_60hz_games";
 /// The choices of [`DISPLAY_TV_60HZ_GAMES`], in menu order.
 pub const TV_60HZ_GAMES: &[&str] = &["60hz", "50hz"];
 
+/// The key of the pad that a game plays on (ADR 0024): one of [`PAD_TYPES`]. `analog` is the
+/// analog pad that the data file of the core names (on PlayStation the DualShock, which starts
+/// in digital mode as the real pad does), `digital` the plain pad of the console. A core that
+/// names no analog pad always plays on the plain pad. A game reads it at its start.
+pub const INPUT_PAD_TYPE: &str = "input.pad_type";
+
+/// The choices of [`INPUT_PAD_TYPE`], in menu order.
+pub const PAD_TYPES: &[&str] = &["analog", "digital"];
+
 /// The key of the horizontal picture position, in steps to the right. The levels add
 /// (OP-123). The global level lives in the file of the monitor profile
 /// ([`crate::Target::Monitor`]); a value in `global.toml` is not read. An expert key: the
@@ -207,7 +216,7 @@ pub const PICTURE_KEYS: [&str; 3] = [DISPLAY_PICTURE_H, DISPLAY_PICTURE_V, DISPL
 /// The most steps of a picture key at one level, either way.
 pub const PICTURE_STEPS_MAX: i64 = 20;
 
-static BUILTIN: [Entry; 22] = [
+static BUILTIN: [Entry; 23] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Output",
@@ -463,6 +472,21 @@ static BUILTIN: [Entry; 22] = [
     picture_entry(DISPLAY_PICTURE_H, "Picture position, horizontal"),
     picture_entry(DISPLAY_PICTURE_V, "Picture position, vertical"),
     picture_entry(DISPLAY_PICTURE_WIDTH, "Picture width"),
+    // A pad belongs to a console, so the key has the game and the system levels and no
+    // global one. The core gets its device at the load, so a change waits for the next game.
+    Entry {
+        key: INPUT_PAD_TYPE,
+        label: "Controller",
+        kind: Kind::Choice {
+            choices: PAD_TYPES,
+            default: "analog",
+        },
+        levels: Levels::new(true, true, false),
+        live: false,
+        safety: Safety::None,
+        applies_to: AppliesTo::Every,
+        expert: false,
+    },
 ];
 
 /// A picture position key: a whole number of steps at every level, applied at once, by
@@ -597,6 +621,22 @@ mod tests {
         assert!(!entry.applies_to.applies(DisplayClass::FlatPanel));
         for class in [DisplayClass::Crt, DisplayClass::Tv, DisplayClass::FlatPanel] {
             assert!(entry.applies_to.shown(class), "{class:?}: the row shows");
+        }
+    }
+
+    #[test]
+    fn the_pad_type_belongs_to_a_game_or_a_system_and_waits_for_the_next_game() {
+        let schema = Schema::builtin();
+        let entry = schema.get(INPUT_PAD_TYPE).unwrap();
+        assert_eq!(entry.label, "Controller");
+        assert!(entry.levels.allows(Level::Game));
+        assert!(entry.levels.allows(Level::System));
+        assert!(!entry.levels.allows(Level::Global));
+        assert!(!entry.live && !entry.expert);
+        assert_eq!(entry.safety, Safety::None);
+        assert_eq!(entry.kind.default_value().to_string(), "analog");
+        for class in [DisplayClass::Crt, DisplayClass::Tv, DisplayClass::FlatPanel] {
+            assert!(entry.shown(class), "{class:?}");
         }
     }
 

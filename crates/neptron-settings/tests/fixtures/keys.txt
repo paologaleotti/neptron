@@ -26,3 +26,4 @@ display.tv_60hz_games global choice 60hz|50hz
 display.picture_h game,system,global int
 display.picture_v game,system,global int
 display.picture_width game,system,global int
+input.pad_type game,system choice analog|digital
