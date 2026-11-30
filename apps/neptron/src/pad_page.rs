@@ -171,6 +171,8 @@ pub fn control_name(control: Control) -> &'static str {
         Control::LeftY => "Left stick Y",
         Control::RightX => "Right stick X",
         Control::RightY => "Right stick Y",
+        Control::L2Analog => "L2 travel",
+        Control::R2Analog => "R2 travel",
     }
 }
 
@@ -189,8 +191,8 @@ pub fn prompt_text(control: Control) -> &'static str {
         Control::Select => "Press Select",
         Control::L => "Press L (left shoulder)",
         Control::R => "Press R (right shoulder)",
-        Control::L2 => "Press L2 (left trigger)",
-        Control::R2 => "Press R2 (right trigger)",
+        Control::L2 | Control::L2Analog => "Press L2 (left trigger)",
+        Control::R2 | Control::R2Analog => "Press R2 (right trigger)",
         Control::L3 => "Press L3 (left stick press)",
         Control::R3 => "Press R3 (right stick press)",
         Control::LeftX => "Move the left stick right",
@@ -331,8 +333,8 @@ fn known_binding_text(control: Control) -> &'static str {
         Control::Start => "Start",
         Control::L => "Left shoulder",
         Control::R => "Right shoulder",
-        Control::L2 => "Left trigger",
-        Control::R2 => "Right trigger",
+        Control::L2 | Control::L2Analog => "Left trigger",
+        Control::R2 | Control::R2Analog => "Right trigger",
         Control::L3 => "Left stick press",
         Control::R3 => "Right stick press",
         Control::Up => "D-pad up",

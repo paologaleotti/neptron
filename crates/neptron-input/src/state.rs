@@ -3,11 +3,15 @@
 use neptron_types::{Control, InputEvent};
 
 /// The number of RetroPad controls.
-pub(crate) const CONTROL_COUNT: usize = 20;
+pub(crate) const CONTROL_COUNT: usize = 22;
 
-/// Every RetroPad control, in the order of the libretro button ids, then
-/// the four axes.
-pub(crate) const ALL_CONTROLS: [Control; CONTROL_COUNT] = [
+/// The number of controls that a map binds: every control but the trigger
+/// axes, which follow the binding of their button.
+pub(crate) const MAPPED_COUNT: usize = 20;
+
+/// The controls that a map binds, in the order of the libretro button
+/// ids, then the four stick axes.
+pub(crate) const MAPPED_CONTROLS: [Control; MAPPED_COUNT] = [
     Control::B,
     Control::Y,
     Control::Select,
@@ -29,6 +33,19 @@ pub(crate) const ALL_CONTROLS: [Control; CONTROL_COUNT] = [
     Control::RightX,
     Control::RightY,
 ];
+
+/// Every RetroPad control: the mapped ones, then the two trigger axes.
+pub(crate) const ALL_CONTROLS: [Control; CONTROL_COUNT] = {
+    let mut all = [Control::B; CONTROL_COUNT];
+    let mut i = 0;
+    while i < MAPPED_COUNT {
+        all[i] = MAPPED_CONTROLS[i];
+        i += 1;
+    }
+    all[MAPPED_COUNT] = Control::L2Analog;
+    all[MAPPED_COUNT + 1] = Control::R2Analog;
+    all
+};
 
 /// The values of all controls of one device. A new state is neutral: no
 /// button down, every axis centred.
@@ -92,6 +109,8 @@ pub(crate) fn index(control: Control) -> usize {
         Control::LeftY => 17,
         Control::RightX => 18,
         Control::RightY => 19,
+        Control::L2Analog => 20,
+        Control::R2Analog => 21,
     }
 }
 
@@ -124,6 +143,7 @@ mod tests {
         state.set(Control::Start, 1);
         state.set(Control::B, 1);
         state.set(Control::LeftX, -20_000);
+        state.set(Control::R2Analog, 9_000);
         let mut out = Vec::new();
         state.release_all(0x100, &mut out);
         let released: Vec<_> = out.iter().map(|e| (e.device, e.control, e.value)).collect();
@@ -133,6 +153,7 @@ mod tests {
                 (0x100, Control::B, 0),
                 (0x100, Control::Start, 0),
                 (0x100, Control::LeftX, 0),
+                (0x100, Control::R2Analog, 0),
             ]
         );
         assert!(state.is_neutral());

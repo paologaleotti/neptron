@@ -207,6 +207,8 @@ fn enum_wire_names_are_pinned() {
         (Control::LeftY, "left_y"),
         (Control::RightX, "right_x"),
         (Control::RightY, "right_y"),
+        (Control::L2Analog, "l2_analog"),
+        (Control::R2Analog, "r2_analog"),
     ]);
 }
 

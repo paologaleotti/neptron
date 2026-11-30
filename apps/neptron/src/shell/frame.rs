@@ -608,7 +608,8 @@ const MOVED_GAME_MARGIN_ROWS: usize = 64;
 const NO_CHANGE: &str = "No games added or removed.";
 
 /// The button presses among `events`: a value that is not 0 on a control
-/// that is not a stick axis.
+/// that is not a stick or trigger axis. A trigger press counts once, by its
+/// button.
 fn button_presses(events: &[neptron_types::InputEvent]) -> u32 {
     let count = events
         .iter()
@@ -616,7 +617,12 @@ fn button_presses(events: &[neptron_types::InputEvent]) -> u32 {
         .filter(|e| {
             !matches!(
                 e.control,
-                Control::LeftX | Control::LeftY | Control::RightX | Control::RightY
+                Control::LeftX
+                    | Control::LeftY
+                    | Control::RightX
+                    | Control::RightY
+                    | Control::L2Analog
+                    | Control::R2Analog
             )
         })
         .count();

@@ -10,7 +10,7 @@ use crate::generic_layout::JoystickCounts;
 use crate::pad_map::stick_value;
 use crate::raw::HatState;
 use crate::raw_state::{MAX_RAW_AXES, MAX_RAW_BUTTONS, MAX_RAW_HATS, RawReads, RawState};
-use crate::state::{ALL_CONTROLS, CONTROL_COUNT, index};
+use crate::state::{MAPPED_CONTROLS, MAPPED_COUNT, index};
 
 /// The travel of an axis from its centre, in axis units, at which a half
 /// axis counts as a press: half travel.
@@ -29,7 +29,7 @@ pub const MENU_CONTROLS: [Control; 6] = [
 
 /// Each control and its key in the file of the maps, in the order of the
 /// libretro ids.
-pub const CONTROL_KEYS: [(Control, &str); CONTROL_COUNT] = [
+pub const CONTROL_KEYS: [(Control, &str); MAPPED_COUNT] = [
     (Control::B, "b"),
     (Control::Y, "y"),
     (Control::Select, "select"),
@@ -104,7 +104,7 @@ pub enum Binding {
 /// with no binding is never down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct PlayerMap {
-    bindings: [Option<Binding>; CONTROL_COUNT],
+    bindings: [Option<Binding>; MAPPED_COUNT],
 }
 
 /// Why a binding is not used.
@@ -316,7 +316,7 @@ impl PlayerMap {
     pub fn set(&mut self, control: Control, binding: Option<Binding>) -> Result<(), BindingError> {
         if let Some(binding) = binding {
             binding.check_index()?;
-            if !binding.fits(control) {
+            if !binding.fits(control) || index(control) >= MAPPED_COUNT {
                 return Err(BindingError::WrongKind {
                     control,
                     binding: binding.to_string(),
@@ -331,7 +331,7 @@ impl PlayerMap {
 
     /// Each control with a binding, in the order of the libretro ids.
     pub fn bindings(&self) -> impl Iterator<Item = (Control, Binding)> + '_ {
-        ALL_CONTROLS
+        MAPPED_CONTROLS
             .iter()
             .zip(&self.bindings)
             .filter_map(|(control, binding)| binding.map(|b| (*control, b)))
@@ -527,7 +527,12 @@ mod tests {
             map.set(Control::LeftX, Some(Binding::Button(1))),
             Err(BindingError::WrongKind { .. })
         ));
+        assert!(matches!(
+            map.set(Control::L2Analog, Some(Binding::Button(1))),
+            Err(BindingError::WrongKind { .. })
+        ));
         assert!(map.is_empty());
+        assert_eq!(map.get(Control::R2Analog), None);
         map.set(Control::LeftX, Some(stick)).unwrap();
         map.set(Control::A, Some(Binding::Button(2))).unwrap();
         assert_eq!(map.get(Control::A), Some(Binding::Button(2)));
@@ -645,7 +650,7 @@ mod tests {
 
     #[test]
     fn every_control_has_one_key_and_reads_back() {
-        for control in ALL_CONTROLS {
+        for control in MAPPED_CONTROLS {
             let key = control_key(control);
             assert!(!key.is_empty(), "{control:?}");
             assert_eq!(control_of_key(key), Some(control));

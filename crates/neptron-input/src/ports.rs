@@ -105,10 +105,16 @@ impl Default for PortStates {
 /// keyboards.
 const TRACKED_DEVICES: usize = 2 * MAX_PORTS as usize + MAX_KEYBOARDS as usize;
 
+/// True for the stick and trigger axes, whose values are not 0 or 1.
 fn is_axis(control: Control) -> bool {
     matches!(
         control,
-        Control::LeftX | Control::LeftY | Control::RightX | Control::RightY
+        Control::LeftX
+            | Control::LeftY
+            | Control::RightX
+            | Control::RightY
+            | Control::L2Analog
+            | Control::R2Analog
     )
 }
 
@@ -158,6 +164,18 @@ mod tests {
         assert!(ports.is_held(1, Control::B));
         ports.apply(&[ev(1, Control::B, 0)]);
         assert_eq!(ports.value(1, Control::B), 0);
+    }
+
+    #[test]
+    fn a_trigger_axis_keeps_its_travel_and_takes_the_deepest_device() {
+        let mut ports = PortStates::new();
+        ports.apply(&[ev(0x100, Control::L2Analog, 9_000)]);
+        assert_eq!(ports.value(0, Control::L2Analog), 9_000);
+        ports.apply(&[ev(0, Control::L2Analog, 20_000)]);
+        assert_eq!(ports.value(0, Control::L2Analog), 20_000);
+        ports.apply(&[ev(0, Control::L2Analog, 0)]);
+        assert_eq!(ports.value(0, Control::L2Analog), 9_000);
+        assert_eq!(ports.value(0, Control::R2Analog), 0);
     }
 
     #[test]

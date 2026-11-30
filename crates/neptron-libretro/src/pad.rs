@@ -99,7 +99,12 @@ fn button_id(control: Control) -> Option<u32> {
         Control::R2 => 13,
         Control::L3 => 14,
         Control::R3 => 15,
-        Control::LeftX | Control::LeftY | Control::RightX | Control::RightY => return None,
+        Control::LeftX
+        | Control::LeftY
+        | Control::RightX
+        | Control::RightY
+        | Control::L2Analog
+        | Control::R2Analog => return None,
     })
 }
 

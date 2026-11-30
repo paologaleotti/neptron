@@ -19,8 +19,9 @@ pub struct InputEvent {
     pub device: u32,
     /// The control that changed.
     pub control: Control,
-    /// The new value: 0 or 1 for a button, -32768 to 32767 for an axis, as
-    /// in libretro.
+    /// The new value: 0 or 1 for a button, -32768 to 32767 for a stick
+    /// axis, as in libretro, and 0 (rest) to 32767 (full travel) for a
+    /// trigger axis.
     pub value: i16,
 }
 
@@ -68,4 +69,10 @@ pub enum Control {
     RightX,
     /// Right stick, vertical axis. Negative is up.
     RightY,
+    /// The travel of the left trigger, 0 at rest to 32767 at full travel.
+    /// [`Control::L2`] is down from half travel.
+    L2Analog,
+    /// The travel of the right trigger, 0 at rest to 32767 at full travel.
+    /// [`Control::R2`] is down from half travel.
+    R2Analog,
 }
