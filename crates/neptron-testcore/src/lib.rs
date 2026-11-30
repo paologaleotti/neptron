@@ -18,6 +18,7 @@ mod frame;
 mod gl_card;
 mod model;
 mod options;
+mod pads;
 mod script;
 
 pub use audio::{frames_after, max_frames_per_run, sample};
@@ -32,10 +33,11 @@ pub use options::{
     declaration, option, option_index, scale_of, value_code,
 };
 
+pub use pads::{CONTROLLER_PORTS, CONTROLLER_TYPES, InputReport, TEST_DUALSHOCK};
 pub use script::{
-    Action, AudioMode, AvInfo, DISCS_VERSION, Event, Geometry, HEADER_KEYWORD, HW_RENDER_VERSION,
-    HwContext, HwRender, LOAD_LINES_VERSION, LoadError, LoadOutcome, LogLevel, MAX_ASPECT_MILLI,
-    MAX_DIMENSION_PX, MAX_DISCS, MAX_FPS_MHZ, MAX_GL_VERSION, MAX_SAMPLE_RATE_HZ,
+    Action, AudioMode, AvInfo, CONTROLLERS_VERSION, DISCS_VERSION, Event, Geometry, HEADER_KEYWORD,
+    HW_RENDER_VERSION, HwContext, HwRender, LOAD_LINES_VERSION, LoadError, LoadOutcome, LogLevel,
+    MAX_ASPECT_MILLI, MAX_DIMENSION_PX, MAX_DISCS, MAX_FPS_MHZ, MAX_GL_VERSION, MAX_SAMPLE_RATE_HZ,
     MAX_SAVE_RAM_BYTES, MIN_FPS_MHZ, OptionTiming, PATTERN_VERSION, Pattern, PixelFormat,
     SCRIPT_ENV, SCRIPT_VERSION, Script, ScriptError, Size, TEXT_ACTIONS_VERSION, Timing,
 };

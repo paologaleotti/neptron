@@ -15,7 +15,7 @@ A libretro core that follows a script, for tests. It reads its script from the f
 
 A script is a UTF-8 text file. A byte sequence that is not UTF-8 is an error, reported with its line. Each line holds one keyword and its arguments, separated by spaces. A `#` starts a comment to the end of the line. Blank lines do not count. Every number is an unsigned decimal integer, ASCII digits only (no sign, no separators): frequencies in millihertz or hertz, sizes in pixels, aspect ratios in thousandths.
 
-The first line is the header `neptron-testcore <version>`, version 1 to 6. Version 2 adds the setup lines `load` and `load_error`. Version 3 adds the actions `log` and `message`. Version 4 adds the setup line `pattern`. Version 5 adds the setup line `hw_render` and the actions `hw_null`, `hw_none`, `hw_dirty` and `hw_fbo0`. Version 6 adds the setup line `discs`. A script of an older version that has one of them is an error.
+The first line is the header `neptron-testcore <version>`, version 1 to 7. Version 2 adds the setup lines `load` and `load_error`. Version 3 adds the actions `log` and `message`. Version 4 adds the setup line `pattern`. Version 5 adds the setup line `hw_render` and the actions `hw_null`, `hw_none`, `hw_dirty` and `hw_fbo0`. Version 6 adds the setup line `discs`. Version 7 adds the setup line `controllers`. A script of an older version that has one of them is an error.
 
 The setup lines come next. Each one is optional and can appear once.
 
@@ -33,6 +33,7 @@ The setup lines come next. Each one is optional and can appear once.
 | `load <ok\|refuse\|shutdown>` | Version 2. What `retro_load_game` does last: return true; return false, as a core that refuses the content; or call `RETRO_ENVIRONMENT_SHUTDOWN` and return true, as a core that shows its own error screen | `ok` |
 | `hw_render <type> <major> <minor> [depth] [stencil] [bottom_left]` | Version 5. The core draws with GL (see GL core). `<type>` is `gles2`, `gles3`, `gles` (`OPENGLES_VERSION`), `gl` (`OPENGL`) or `glcore` (`OPENGL_CORE`); the version is 0 to 255. Each flag at most once, in any order | none: the core draws in memory |
 | `discs <count>` | Version 6. The core holds `<count>` discs (1 to 16) and gives the extended disc control interface in `retro_load_game` (see Discs) | none: no disc control interface |
+| `controllers` | Version 7. The core announces its controller types in `retro_load_game` and reports what it reads (see Controllers) | none: no controller types, no report |
 | `pattern <noise\|shape>` | Version 4. What the frames show. `noise`: a hash of the frame number, the buttons and the position (`pixel`), so every frame differs. `shape`: the same test card in every frame (`shape_pixel`), drawn on the upright picture: a white border, a green diagonal from the top-left to the bottom-right corner, a red circle that is round on the glass, a yellow arrow that points to the top and a blue top-left corner. The card takes the turn of the `rotation` setup line and the reported aspect as the shape of the upright picture (0: square pixels). A `rotation` action does not change it | `noise` |
 
 Event lines follow: `at <frame> <action>`. Frame 0 is the first `retro_run` after `retro_load_game` or `retro_reset`. The frame numbers must not go down. Events of one frame run in file order, before the core sends that frame.
@@ -93,6 +94,10 @@ With `hw_render`, `retro_load_game` calls `SET_HW_RENDER` after the rotation, wi
 `context_reset` looks up the eight functions of the card with `get_proc_address` (`GL_FUNCTIONS`: `glBindFramebuffer`, `glViewport`, `glEnable`, `glDisable`, `glScissor`, `glClearColor`, `glClear`, `glGetError`) and logs an error for each one the frontend does not have. `context_destroy` drops them. These functions exist in every context type, need no shader, and show shape and direction.
 
 Each frame draws the card into the framebuffer that `get_current_framebuffer` names, then sends `RETRO_HW_FRAME_BUFFER_VALID` with the frame size. The card is the `shape` card without its circle, drawn with scissored `glClear` calls only (`gl_card`): a white border, a blue top-left corner, a green staircase from the top-left to the bottom-right corner, and a yellow arrow of stacked rectangles that points to the top, on the upright picture after the turn of the `rotation` line. With `bottom_left` the core draws line 0 of the frame at GL row `height - 1`; without it at GL row 0. `gl_card_pixel(size, rotation, x, y)` gives the colour of each pixel of the frame, line 0 at the top, so a test checks the picture whatever the origin. The draw ends with the scissor test off, and a `glGetError` that is not `GL_NO_ERROR` gives a log line at warn level. A `dupe` sends `NULL` when the frontend allows it; the frame buffer in memory is not used.
+
+## Controllers
+
+With `controllers`, `retro_load_game` calls `SET_CONTROLLER_INFO` for ports 0 to 3 (`CONTROLLER_PORTS`), each with two types (`CONTROLLER_TYPES`): `Test pad` (`RETRO_DEVICE_JOYPAD`) and `Test DualShock` (`TEST_DUALSHOCK`, 261: `RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0)`). `retro_set_controller_port_device` keeps the device of each port. Each frame the core reads port 0 through `RETRO_DEVICE_ANALOG`: the travel of L2 and R2 (`RETRO_DEVICE_INDEX_ANALOG_BUTTON`) and the left stick. When the device or a value differs from the last frame, it logs one line at info level (`InputReport`): `input device 261 l2 9000 r2 0 lx 0 ly -20000`. The first frame always logs. A test reads the line from the log of the frame. The frames do not change.
 
 ## Core options
 

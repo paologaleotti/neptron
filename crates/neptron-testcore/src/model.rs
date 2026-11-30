@@ -206,6 +206,12 @@ pub struct Core {
 }
 
 impl Core {
+    /// True when the script asks the core to report what it reads on
+    /// port 0 (`controllers`).
+    pub fn reports_input(&self) -> bool {
+        self.script.controllers
+    }
+
     /// Makes the core for a script and allocates every buffer. `can_dupe` is
     /// the answer of the frontend to `GET_CAN_DUPE`.
     pub fn new(script: Script, can_dupe: bool) -> Self {

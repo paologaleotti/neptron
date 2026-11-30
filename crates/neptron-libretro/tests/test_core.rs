@@ -884,3 +884,45 @@ fn a_test_core_with_no_discs_line_has_no_disc_interface() {
     assert_eq!(host.disc_state(), None);
     assert_eq!(host.set_disc_tray(true), Err(DiscError::NoInterface));
 }
+
+#[test]
+fn the_test_core_gets_its_analog_pad_and_reports_the_triggers_and_the_stick() {
+    let dir = temp_dir("controllers");
+    let content = use_script(&dir, "neptron-testcore 7\ncontrollers\n");
+    let mut host = open(&dir);
+    host.set_pad_device(Some(neptron_testcore::TEST_DUALSHOCK));
+    load(&mut host, &content);
+    let ids: Vec<_> = host
+        .controllers()
+        .iter()
+        .filter(|c| c.port == 0)
+        .map(|c| (c.id, c.description.as_str()))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            (1, "Test pad"),
+            (neptron_testcore::TEST_DUALSHOCK, "Test DualShock")
+        ]
+    );
+    assert_eq!(host.port_devices()[0], neptron_testcore::TEST_DUALSHOCK);
+
+    let mut pad = Pad::default();
+    pad.apply(Control::L2Analog, 9_000);
+    pad.apply(Control::LeftY, -20_000);
+    host.set_pad(0, pad).unwrap();
+    let report = |host: &Host| -> Vec<String> {
+        host.logs()
+            .iter()
+            .filter(|r| r.source == LogSource::Core && r.text.starts_with("input "))
+            .map(|r| r.text.clone())
+            .collect()
+    };
+    host.run_frame().unwrap();
+    assert_eq!(
+        report(&host),
+        ["input device 261 l2 9000 r2 0 lx 0 ly -20000"]
+    );
+    host.run_frame().unwrap();
+    assert!(report(&host).is_empty(), "no change, no line");
+}

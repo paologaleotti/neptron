@@ -38,6 +38,7 @@ use crate::gl_card::{
 };
 use crate::model::{Core, Request, Step, UNKNOWN_ENVIRONMENT_COMMAND, Video};
 use crate::options::{CORE_OPTIONS, VALUE_NOT_LISTED, VALUE_NOT_SET, scale_of, value_code};
+use crate::pads::{CONTROLLER_PORTS, CONTROLLER_TYPES, InputReport};
 use crate::script::{
     AudioMode, AvInfo, Geometry, HwContext, HwRender, LoadOutcome, LogLevel, OptionTiming,
     PixelFormat, Script, Size,
@@ -136,6 +137,10 @@ struct Global {
     callbacks: Callbacks,
     core: Option<Core>,
     drive: Drive,
+    /// The device of each port, from `retro_set_controller_port_device`.
+    devices: [c_uint; CONTROLLER_PORTS],
+    /// The last report of a script with `controllers`.
+    report: Option<InputReport>,
 }
 
 /// The discs of the disc control interface: how many, the one in the
@@ -158,6 +163,8 @@ static GLOBAL: Mutex<Global> = Mutex::new(Global {
         index: 0,
         open: false,
     },
+    devices: [RETRO_DEVICE_JOYPAD; CONTROLLER_PORTS],
+    report: None,
 });
 
 static FAILED: AtomicBool = AtomicBool::new(false);
@@ -375,9 +382,22 @@ pub unsafe extern "C" fn retro_get_system_av_info(info: *mut retro_system_av_inf
     unsafe { info.write_unaligned(value) };
 }
 
-/// Ignores the device choice: the core reads a joypad on port 0.
+/// Keeps the device of each of the first ports, for the report of a
+/// script with `controllers`. The frames read a joypad on port 0 whatever
+/// the device.
 #[unsafe(no_mangle)]
-pub extern "C" fn retro_set_controller_port_device(_port: c_uint, _device: c_uint) {}
+pub extern "C" fn retro_set_controller_port_device(port: c_uint, device: c_uint) {
+    guarded((), || {
+        update(|g| {
+            if let Some(slot) = usize::try_from(port)
+                .ok()
+                .and_then(|p| g.devices.get_mut(p))
+            {
+                *slot = device;
+            }
+        });
+    });
+}
 
 /// Starts the script again at frame 0.
 #[unsafe(no_mangle)]
@@ -398,6 +418,9 @@ pub extern "C" fn retro_run() {
             return;
         };
         let buttons = read_buttons(&callbacks);
+        if with_global(|g| g.core.as_ref().is_some_and(Core::reports_input)) == Some(true) {
+            report_input(&callbacks);
+        }
         let Some(Some(step)) = with_global(|g| g.core.as_mut().map(|core| core.step(buttons)))
         else {
             return;
@@ -528,6 +551,9 @@ pub extern "C" fn retro_load_game(_game: *const retro_game_info) -> bool {
                     "the frontend refused the disc control interface",
                 );
             }
+        }
+        if script.controllers {
+            announce_controllers(&callbacks);
         }
         if let Some(text) = &script.load_error {
             log(&callbacks, RETRO_LOG_ERROR, text);
@@ -907,6 +933,54 @@ fn log(callbacks: &Callbacks, level: retro_log_level, message: &str) {
             // Nothing else can report the error; a closed stderr loses it.
             let _ = writeln!(std::io::stderr(), "neptron-testcore: {message}");
         }
+    }
+}
+
+/// Calls `SET_CONTROLLER_INFO` with [`CONTROLLER_TYPES`] for each of the
+/// first [`CONTROLLER_PORTS`] ports.
+fn announce_controllers(callbacks: &Callbacks) {
+    let types = CONTROLLER_TYPES.map(|(name, id)| retro_controller_description {
+        desc: name.as_ptr(),
+        id,
+    });
+    let port = retro_controller_info {
+        types: types.as_ptr(),
+        num_types: c_uint::try_from(types.len()).unwrap_or(0),
+    };
+    let mut info = [port; CONTROLLER_PORTS + 1];
+    info[CONTROLLER_PORTS] = retro_controller_info {
+        types: ptr::null(),
+        num_types: 0,
+    };
+    // The frontend may refuse; the core then plays on the joypad.
+    let _accepted = env(
+        callbacks,
+        RETRO_ENVIRONMENT_SET_CONTROLLER_INFO,
+        info.as_mut_ptr(),
+    );
+}
+
+/// Reads the device, the triggers and the left stick of port 0, and logs
+/// them at info level when they differ from the last frame.
+fn report_input(callbacks: &Callbacks) {
+    let Some(state) = callbacks.input_state else {
+        return;
+    };
+    // SAFETY: `state` came through `retro_set_input_state`, whose caller
+    // promises that it conforms to libretro.h while the core is loaded.
+    // The arguments are plain integers.
+    let read = |index, id| unsafe { state(0, RETRO_DEVICE_ANALOG, index, id) };
+    let device = with_global(|g| g.devices[0]).unwrap_or(RETRO_DEVICE_JOYPAD);
+    let report = InputReport {
+        device,
+        l2: read(RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_L2),
+        r2: read(RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_R2),
+        left_x: read(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X),
+        left_y: read(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y),
+    };
+    let changed = with_global(|g| g.report.replace(report) != Some(report)) == Some(true);
+    if changed {
+        log(callbacks, RETRO_LOG_INFO, &report.to_string());
     }
 }
 
