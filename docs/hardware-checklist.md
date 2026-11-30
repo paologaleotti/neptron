@@ -1252,3 +1252,14 @@ The checks of `docs/spec/picture-position.md` that only a real screen can prove.
   - Expect: the menu and the game move 4 samples a press across and one line a press down. L and R change nothing, and the screen shows no width. The TV keeps its picture.
   - Record: a photo of the menu and the game at 0 and after the presses.
 - [ ] `needs-hardware` Picture position (OP-124): on each bench monitor, the room that NEPTRON gives in each direction against what the picture needs; on a Pi with ReplayOS, the range of its picture size and shift settings and whether it warns.
+
+## Core options (S05)
+
+- [ ] `needs-hardware` **The machine class of each board.** A Pi 3 B+, a Pi 4 B and a Pi 5, each with the image of `docs/spec/raspberry-pi.md`.
+  - Do: start a game. Read the `OF_COMPATIBLE_*` lines of `/sys/class/drm/card*/device/uevent`, and the log line of the launch.
+  - Expect: the Pi 3 GPU names `brcm,bcm2835-vc4`, the Pi 4 GPU `brcm,bcm2711-vc5`, the Pi 5 GPU `brcm,bcm2712-vc6` or an RP1 output with the driver `drm-rp1-dpi` or `drm-rp1-vec` (`apps/neptron/src/machine.rs`). The defaults of `[machine.pi3]`, `[machine.pi4]` and `[machine.pi5]` apply on each.
+  - Record: the uevent lines of each board. A string that differs is an error in `machine.rs`.
+- [ ] `needs-hardware` **A restart from the Game options page.** Any machine, a game whose core has an option with `apply = "restart"` (S10, S11).
+  - Do: open the quick menu, Game options, change that option, choose Restart.
+  - Expect: the game starts again within a few seconds, with the new value, and its save RAM of before the restart is in the save folder.
+  - Record: the time from Restart to the first picture, and the save file time.

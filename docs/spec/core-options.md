@@ -40,7 +40,7 @@ The host answers `GET_CORE_OPTIONS_VERSION` with 2 (ADR 0025).
 | `SET_CORE_OPTIONS_DISPLAY` | `true`. Sets the visible flag of the key. An unknown key is ignored. |
 | `SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK` | `true`. The host keeps the callback and calls it after each change that `Host::set_option` makes. A null struct or callback removes it. |
 
-A default value that is not in the list of its option makes the first value the default. A value list longer than `RETRO_NUM_CORE_OPTION_VALUES_MAX` (128) is cut. The held values of ADR 0016 apply to each form.
+A default value that is not in the list of its option makes the first value the default. A value list longer than `RETRO_NUM_CORE_OPTION_VALUES_MAX` (128) is cut. The held values of ADR 0016 apply to each form. A new declaration keeps the value of a key only when the frontend chose it (a held value that applied, or `set_option`); a value that nobody chose takes the new default, as a core that declares again at load with another default expects.
 
 ## 3. The model
 
@@ -104,6 +104,8 @@ None of these stops a launch. Each gives one line in the log at the launch.
 - A key that the core does not declare by the end of the load (a new core version removed it): the host reports it, as for any held value. The page shows the row disabled with `Not used by this game`.
 - A core file value that the core does not declare fails the data test against `tests/traces` at build time, as before.
 
+The lines, as built (`core_pages::launch_lines`): `core option <key> = <value> at the game level is ignored: NEPTRON sets this option` (or `the option is not on the Game options page`, or `the page does not offer this value`), and `core option not used: the core has no option <key>`.
+
 ## 4. The core data format
 
 `format` stays 1: every new key is optional and has a default (`data/cores/README.md`). The parser still rejects an unknown key.
@@ -148,7 +150,9 @@ Data tests: every key and every value of `[options]`, `[machine.*]` and `[[optio
 
 **The restart notice.** Title `Restart the game now?`. Text: `<label> takes effect when the game starts again. The game writes its save first.` Buttons `Later` and `Restart`.
 
-**The crawler.** It reaches every row of both pages with a test system whose core shows options, and finds no clipped text.
+**Ids, as built.** The Game options page is `PageId(0x0203)`; the page of the system at place `n` of the catalog is `PageId(0x0300 + n)`. The Systems panel is `SYSTEMS_PAGE` (`RESERVED_ID_MIN + 14`), screen `systems`. A row of the Game options page has the key `0x0002_0000` plus its place; a row of the page of a system has `0x0003_0000 + 0x100 n` (Controller) plus 1 and the place of the option. A page row names the level of its page with `MenuItem::with_opens_at`; a notice names its title and its first button with `Notice::with_title` and `Notice::with_cancel`.
+
+**The crawler.** It reaches every row of both pages with a test system whose core shows options, and finds no clipped text (`every_row_of_the_core_option_pages_is_reachable`).
 
 ## 6. The options of the 0.2 cores
 
@@ -233,17 +237,16 @@ The overscan keys of FCEUmm, Snes9x and Genesis Plus GX in their `[options]` bec
 2. `data/cores`: `[machine.<class>]` and `[[option]]`, format 1.
 3. Settings files: `[core.<core id>]` at the game and the system level.
 4. `neptron-ui`: `MenuItem::opens_at` (the level of the page that a row opens), and a `title` and a cancel label for a notice with a choice; the panel `Systems`.
-5. `neptron-testcore`: script version 8, setup line `options_v2`.
+. `neptron-session` re-exports `CoreOption`, `OptionError`, `LogLevel` and `LogSource` of the host for the app.
+7. The app: `Runtime::machine`.
 
-**Tests.**
+**Tests, as built.** The app tests of `apps/neptron/tests/app/core_options.rs` run the test core with `options_v2` on a test system whose core file owns the mode, shows the level (live, with a Pi 4 default), the restart option and an option that the test core does not declare.
 
 - `neptron-libretro`: each call of section 2 with a fake core; a default that is not in the list; the display callback after `set_option`.
 - `neptron-library`: the parser of the new keys and every refused form; each step of the resolution; the data test against the traces.
 - `neptron-settings`: the `[core]` values at each level, their edit and the refused forms.
 - The test core (`options_v2`) declares with version 2, hides one option, gives a display callback, declares `neptron_testcore_restart` that it reads only at load, and logs `option <key> = <value>` at load and after each update.
 - App, through the rig: the default of each machine class; a user value at the game and at the system level; a live change in a game; a restart change with Restart and with Later; an owned key in a user file; a removed option; the crawler on both pages; scenes and goldens of the page in landscape and portrait.
-
-**Work, in commit order.** ADR and spec; libretro; test core; library; settings; UI; app; data; the spec as built.
 
 ## 8. Questions for the owner
 
