@@ -9,8 +9,8 @@ use neptron_settings::{
     DISPLAY_PICTURE_WIDTH, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
     DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
     DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL, INPUT_MENU_HOLD_START_SECONDS,
-    Layer, Layers, Level, PICTURE_MODE_COVERS, Resolved, Schema, SetError, Storage, Target, Value,
-    resolve_key,
+    INPUT_PAD_TYPE, Layer, Layers, Level, PICTURE_MODE_COVERS, Resolved, Schema, SetError, Storage,
+    Target, Value, resolve_key,
 };
 use neptron_types::{ConsoleTiming, Orientation, Rotation};
 use neptron_video::{
@@ -582,6 +582,12 @@ impl Config {
     /// [`SettingsError`] when the schema and the video settings disagree.
     pub fn flicker_filter(&self) -> Result<bool, SettingsError> {
         flicker_filter(&self.text(DISPLAY_FLICKER_FILTER))
+    }
+
+    /// True when the game plays on the analog pad of its core
+    /// (`input.pad_type` is `analog`), false for the plain pad.
+    pub fn analog_pad(&self) -> bool {
+        self.text(INPUT_PAD_TYPE) != "digital"
     }
 
     /// The Start hold of the quick menu, in nanoseconds; 0 is off.

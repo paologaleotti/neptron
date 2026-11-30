@@ -195,11 +195,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             AUDIO_PAGE => pages::audio_page(&self.config, names),
             INPUT_PAGE => pages::input_page(&self.config, names, &self.roster()),
             QUICK_MENU_PAGE => {
-                let discs = match &mut self.stage {
-                    Stage::Game(game) => game.session.discs(),
-                    Stage::List(_) | Stage::Ended => None,
+                let (discs, pad) = match &mut self.stage {
+                    Stage::Game(game) => (game.session.discs(), game.pad_name.as_deref()),
+                    Stage::List(_) | Stage::Ended => (None, None),
                 };
-                pages::quick_menu_page(&self.config, names, discs)
+                pages::quick_menu_page(&self.config, names, discs, pad)
             }
             pages::BIOS_PAGE => {
                 if let Err(e) = self.library.request_bios() {

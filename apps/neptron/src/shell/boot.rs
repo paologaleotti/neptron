@@ -10,7 +10,7 @@ use std::time::SystemTime;
 use neptron_backend::{AudioSink, Clock, ContextOffer, Display, InputSource};
 use neptron_input::PadRoster;
 use neptron_input::{Hotkeys, PortStates};
-use neptron_library::Catalog;
+use neptron_library::{Catalog, CoreDef};
 use neptron_session::{
     Devices as SessionDevices, GameLaunch, InternalScale, Machine, PadSetup, Session,
     SessionOptions, VideoSetup,
@@ -672,6 +672,20 @@ const MACHINE: Machine = if cfg!(any(target_arch = "aarch64", target_arch = "arm
     Machine::Pc
 };
 
+/// The pad of a game of `core`: its analog pad when it names one and
+/// `analog` is on (`input.pad_type`), and the left stick as the D-pad when
+/// its consoles have no stick.
+pub(super) fn pad_setup(core: &CoreDef, analog: bool) -> PadSetup {
+    PadSetup {
+        device: core
+            .pad_device
+            .as_ref()
+            .filter(|_| analog)
+            .map(|pad| pad.id),
+        stick_dpad: !core.stick,
+    }
+}
+
 /// A launch that failed: the notice of the game list, and the log lines.
 type Failure = (String, Vec<String>);
 
@@ -731,7 +745,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         more_discs: &discs.more_discs,
         save_name: system.has_discs().then_some(files.stem.as_str()),
         core_saves_in_game_folder: system.has_discs(),
-        pad: PadSetup::default(),
+        pad: pad_setup(core, config.analog_pad()),
     };
     let policy = config.policy().map_err(|e| (e.to_string(), Vec::new()))?;
     let scanlines = config
@@ -755,6 +769,8 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         volume_percent: config.volume_percent(),
         machine: MACHINE,
     };
+    let mut devices = devices;
+    devices.input.set_shoulder_triggers(core.shoulder_triggers);
     let mut session = Session::launch(&game, video, devices, options).map_err(|e| {
         (
             start_failure::launch_notice(&name, &e),
@@ -768,6 +784,55 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         session,
         reference: reference.clone(),
         core: core.id.clone(),
+        pad_name: core.pad_device.as_ref().map(|pad| pad.name.clone()),
         disc_numbers: discs.numbers,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn core(text: &str) -> CoreDef {
+        let systems = [neptron_library::Source {
+            name: "nes",
+            text: "format = 1\nfolder = \"nes\"\naliases = []\nname = \"NES\"\nextensions = [\"nes\"]\n",
+        }];
+        let base = "format = 1\nid = \"c\"\nname = \"C\"\nlibrary = \"c.so\"\nsystems = [\"nes\"]\nlicence = \"MIT\"\n";
+        let text = format!("{base}{text}");
+        let cores = [neptron_library::Source {
+            name: "c",
+            text: &text,
+        }];
+        Catalog::from_sources(&systems, &cores)
+            .expect("the catalog")
+            .core_for("nes")
+            .expect("the core")
+            .clone()
+    }
+
+    #[test]
+    fn a_game_plays_on_the_analog_pad_of_its_core_unless_the_setting_says_digital() {
+        let dualshock = core("stick = true\npad_device = { id = 261, name = \"DualShock\" }\n");
+        assert_eq!(
+            pad_setup(&dualshock, true),
+            PadSetup {
+                device: Some(261),
+                stick_dpad: false
+            }
+        );
+        assert_eq!(pad_setup(&dualshock, false).device, None);
+    }
+
+    #[test]
+    fn a_core_with_no_stick_moves_the_d_pad_with_the_left_stick() {
+        let plain = core("");
+        assert_eq!(
+            pad_setup(&plain, true),
+            PadSetup {
+                device: None,
+                stick_dpad: true
+            }
+        );
+    }
 }

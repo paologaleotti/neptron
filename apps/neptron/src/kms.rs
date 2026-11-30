@@ -105,6 +105,12 @@ impl neptron_input::PadRoster for Inputs {
     fn pad_map(&self, pad: neptron_input::PadKey) -> Option<neptron_input::PadMap> {
         self.pads.as_ref().and_then(|pads| pads.pad_map(pad))
     }
+
+    fn set_shoulder_triggers(&mut self, on: bool) {
+        if let Some(pads) = &mut self.pads {
+            pads.set_shoulder_triggers(on);
+        }
+    }
 }
 
 /// Runs the frontend on the DRM device that the launcher holds.

@@ -296,6 +296,10 @@ struct GameStage<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     session: Session<D, S, ControlInput<I>, C>,
     reference: GameRef,
     core: String,
+    /// The name of the analog pad of the core in the menus (`pad_device`),
+    /// or `None` for a core with none: the Controller row of the quick
+    /// menu is then disabled.
+    pad_name: Option<String>,
     /// The number of each disc for the Disc page, the first disc first.
     /// Empty for a game that is not a disc game.
     disc_numbers: Vec<u8>,
@@ -426,6 +430,10 @@ impl<I: PadRoster> PadRoster for ControlInput<I> {
     fn pad_map(&self, pad: neptron_input::PadKey) -> Option<neptron_input::PadMap> {
         self.inner.pad_map(pad)
     }
+
+    fn set_shoulder_triggers(&mut self, on: bool) {
+        self.inner.set_shoulder_triggers(on);
+    }
 }
 
 impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Shell<D, S, I, C> {
@@ -521,6 +529,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             Stage::List(list) => Some(&list.ports),
             Stage::Game(game) => Some(game.session.ports()),
             Stage::Ended => None,
+        }
+    }
+
+    /// The device that each core port got at the load of the game: the
+    /// analog pad of the core or the joypad. `None` with no game.
+    pub fn port_devices(&self) -> Option<[u32; neptron_session::CORE_PORTS]> {
+        match &self.stage {
+            Stage::Game(game) => Some(game.session.host().port_devices()),
+            _ => None,
         }
     }
 

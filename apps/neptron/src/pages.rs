@@ -10,7 +10,7 @@ use neptron_settings::{
     DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
     DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
     DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DisplayClass, Entry, INPUT_MENU_HOLD_START_SECONDS,
-    Kind, Level, Source, Value,
+    INPUT_PAD_TYPE, Kind, Level, Source, Value,
 };
 use neptron_types::{ScanlineMode, TvStandard};
 use neptron_ui::Value as UiValue;
@@ -131,6 +131,23 @@ pub const NOT_USED_ON_A_PANEL: &str = "Not used on a flat panel";
 /// The reason that a row shows when its setting has no effect on the TV
 /// that the run drives.
 pub const NOT_USED_ON_A_TV: &str = "Not used on a TV";
+
+/// The reason that the Controller row of the quick menu is disabled: the
+/// core of the game names no analog pad, so its ports get the plain pad.
+pub const PAD_NOT_FOR_SYSTEM: &str = "Not for this system";
+
+/// The label of the `analog` option of the Controller row when the core
+/// names no analog pad. The row is then disabled.
+pub const ANALOG_PAD_LABEL: &str = "Analog pad";
+
+/// The label of the `digital` option of the Controller row.
+pub const DIGITAL_PAD_LABEL: &str = "Digital pad";
+
+/// The help line of the `analog` option of the Controller row.
+pub const ANALOG_PAD_HELP: &str = "Two sticks; it starts in digital mode. From the next start.";
+
+/// The help line of the `digital` option of the Controller row.
+pub const DIGITAL_PAD_HELP: &str = "The first pad of the console, no sticks. From the next start.";
 
 /// The help line of the `off` option of the Flicker filter row.
 pub const FLICKER_FILTER_OFF_HELP: &str = "Thin lines on an interlaced picture can flicker.";
@@ -861,12 +878,15 @@ pub(crate) fn fit_name(name: &str, room: usize) -> String {
 }
 
 /// The rows of the first page of the quick menu: resume, the volume of the
-/// game, the video page, the Disc page for a game whose core holds two
-/// discs or more (`discs`), the Settings page and quit.
+/// game, the Controller of the game, the video page, the Disc page for a
+/// game whose core holds two discs or more (`discs`), the Settings page and
+/// quit. `pad` is the name of the analog pad of the core; with none the
+/// Controller row is disabled.
 pub fn quick_menu_page(
     config: &Config,
     names: Names<'_>,
     discs: Option<DiscState>,
+    pad: Option<&str>,
 ) -> SettingsPage {
     let mut rows = vec![action(1, "Resume", RESUME)];
     rows.extend(
@@ -874,6 +894,7 @@ pub fn quick_menu_page(
             .iter()
             .filter_map(|key| row(config, names, key, View::Game)),
     );
+    rows.extend(controller_row(config, names, pad));
     rows.push(page_row(2, "Video", VIDEO_PAGE));
     rows.push(position_row(
         page_row(20, POSITION_LABEL, POSITION_CHOICE_PAGE),
@@ -885,6 +906,23 @@ pub fn quick_menu_page(
     rows.push(page_row(5, "Settings", SETTINGS_PAGE));
     rows.push(action(3, "Quit game", QUIT_GAME));
     SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", rows)
+}
+
+/// The Controller row of a game, at the game level: the analog pad of the
+/// core, named by `pad`, or the plain pad. With no `pad` the core plays on
+/// the plain pad whatever the value, so the row is disabled.
+fn controller_row(config: &Config, names: Names<'_>, pad: Option<&str>) -> Option<MenuItem> {
+    let item = row(config, names, INPUT_PAD_TYPE, View::Game)?;
+    let Some(name) = pad else {
+        return Some(item.unavailable(PAD_NOT_FOR_SYSTEM));
+    };
+    let mut item = item;
+    if let SettingValue::Choice { options, .. } = &mut item.value
+        && let Some(analog) = options.first_mut()
+    {
+        analog.label = name.to_owned();
+    }
+    Some(item)
 }
 
 /// The row that scans the games folder again: disabled while a scan runs
@@ -1445,6 +1483,11 @@ fn choice_option(key: &str, choice: &str, names: Names<'_>) -> ChoiceOption {
         DISPLAY_FLICKER_FILTER => match choice {
             "off" => ChoiceOption::new("Off").with_help(FLICKER_FILTER_OFF_HELP),
             "on" => ChoiceOption::new("On").with_help(FLICKER_FILTER_ON_HELP),
+            _ => ChoiceOption::new(choice),
+        },
+        INPUT_PAD_TYPE => match choice {
+            "analog" => ChoiceOption::new(ANALOG_PAD_LABEL).with_help(ANALOG_PAD_HELP),
+            "digital" => ChoiceOption::new(DIGITAL_PAD_LABEL).with_help(DIGITAL_PAD_HELP),
             _ => ChoiceOption::new(choice),
         },
         DISPLAY_TV_60HZ_GAMES => match choice {
@@ -2857,7 +2900,7 @@ mod tests {
                 outputs: &[],
             };
             let display = display_page(&config, names, false);
-            let quick = quick_menu_page(&config, names, None);
+            let quick = quick_menu_page(&config, names, None, None);
             let find = |page: &SettingsPage| {
                 page.rows
                     .iter()
@@ -2909,7 +2952,7 @@ mod tests {
             };
             for page in [
                 display_page(&config, names, false),
-                quick_menu_page(&config, names, None),
+                quick_menu_page(&config, names, None, Some("DualShock")),
                 video_page(&config, names),
             ] {
                 for row in page.rows.iter().filter(|r| r.key.0 < ACTION_KEY_BASE) {
@@ -3085,7 +3128,7 @@ mod tests {
             outputs: &[],
         };
         let mut keys: Vec<_> = [
-            quick_menu_page(&config, names, None),
+            quick_menu_page(&config, names, None, None),
             display_page(&config, names, false),
             library_page(false, false),
             system_page(false, true, Some(&offer()), FormatRow::Offered),
@@ -3098,6 +3141,47 @@ mod tests {
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), count, "{keys:?}");
+    }
+
+    #[test]
+    fn the_controller_row_names_the_pad_of_the_core_or_is_disabled() {
+        let config = config();
+        let presets = Presets::default();
+        let detected = Detected::default();
+        let names = Names {
+            presets: &presets,
+            detected: &detected,
+            choices: None,
+            judging: false,
+            scope: Scope::ThisGame,
+            class: DisplayClass::Crt,
+            outputs: &[],
+        };
+        let find = |page: &SettingsPage| {
+            page.rows
+                .iter()
+                .find(|r| r.label == "Controller")
+                .cloned()
+                .expect("the Controller row")
+        };
+        let row = find(&quick_menu_page(&config, names, None, Some("DualShock")));
+        assert!(row.unavailable.is_none());
+        assert!(row.scopes.game && !row.scopes.global, "the game level");
+        let SettingValue::Choice { index, options } = &row.value else {
+            panic!("{:?}", row.value)
+        };
+        assert_eq!(*index, 0, "analog by default");
+        let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels, ["DualShock", DIGITAL_PAD_LABEL]);
+        assert_eq!(options[0].help, ANALOG_PAD_HELP);
+        assert_eq!(options[1].help, DIGITAL_PAD_HELP);
+
+        let row = find(&quick_menu_page(&config, names, None, None));
+        assert_eq!(row.unavailable.as_deref(), Some(PAD_NOT_FOR_SYSTEM));
+        assert!(
+            PAD_NOT_FOR_SYSTEM.chars().count() <= 24,
+            "the reason column"
+        );
     }
 
     #[test]
@@ -3114,23 +3198,24 @@ mod tests {
             class: DisplayClass::Crt,
             outputs: &[],
         };
-        let page = quick_menu_page(&config, names, None);
+        let page = quick_menu_page(&config, names, None, None);
         let rows: Vec<_> = page
             .rows
             .iter()
             .map(|r| (r.label.as_str(), &r.value))
             .collect();
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 7);
         assert_eq!(rows[0], ("Resume", &SettingValue::Action(RESUME)));
         assert_eq!(rows[1].0, "Volume");
         assert!(page.rows[1].scopes.game, "the volume of the game");
-        assert_eq!(rows[2], ("Video", &SettingValue::Page(VIDEO_PAGE)));
+        assert_eq!(rows[2].0, "Controller");
+        assert_eq!(rows[3], ("Video", &SettingValue::Page(VIDEO_PAGE)));
         assert_eq!(
-            rows[3],
+            rows[4],
             (POSITION_LABEL, &SettingValue::Page(POSITION_CHOICE_PAGE))
         );
-        assert_eq!(rows[4], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
-        assert_eq!(rows[5], ("Quit game", &SettingValue::Action(QUIT_GAME)));
+        assert_eq!(rows[5], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
+        assert_eq!(rows[6], ("Quit game", &SettingValue::Action(QUIT_GAME)));
         let keys: Vec<_> = page.rows.iter().map(|r| r.key).collect();
         let mut unique = keys.clone();
         unique.sort();
@@ -3672,16 +3757,17 @@ mod tests {
             })
         };
         for one in [None, discs(1)] {
-            let page = quick_menu_page(&config, names, one);
+            let page = quick_menu_page(&config, names, one, None);
             assert!(page.rows.iter().all(|r| r.label != DISC_LABEL));
         }
-        let page = quick_menu_page(&config, names, discs(2));
+        let page = quick_menu_page(&config, names, discs(2), None);
         let labels: Vec<&str> = page.rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
             [
                 "Resume",
                 "Volume",
+                "Controller",
                 "Video",
                 POSITION_LABEL,
                 "Disc",
@@ -3689,7 +3775,7 @@ mod tests {
                 "Quit game"
             ]
         );
-        assert_eq!(page.rows[4].value, SettingValue::Page(DISC_PAGE));
+        assert_eq!(page.rows[5].value, SettingValue::Page(DISC_PAGE));
     }
 
     #[test]

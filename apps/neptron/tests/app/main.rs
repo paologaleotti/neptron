@@ -23,6 +23,7 @@ mod generic_pads;
 mod named_crt;
 mod network;
 mod output;
+mod pads;
 mod panel;
 mod pause;
 mod picture_pair;

@@ -69,6 +69,10 @@ impl PadRoster for RigInput {
     fn pad_map(&self, pad: neptron_input::PadKey) -> Option<neptron_input::PadMap> {
         self.pads.pad_map(pad)
     }
+
+    fn set_shoulder_triggers(&mut self, on: bool) {
+        self.pads.set_shoulder_triggers(on);
+    }
 }
 
 /// The script of the test core: a NES-like source that changes its height
@@ -381,6 +385,12 @@ impl Rig {
         let pad = self.pads.plug(info.clone());
         self.plugged.push((info, pad));
         pad
+    }
+
+    /// Plugs a gamepad with no L2 and no R2 into the run. Unlike
+    /// [`Rig::plug`], a later run does not find it.
+    pub fn plug_without_triggers(&mut self, info: PadInfo) -> ScriptedPad {
+        self.pads.plug_without_triggers(info)
     }
 
     /// Plugs a joystick with no gamepad mapping into the machine, as
