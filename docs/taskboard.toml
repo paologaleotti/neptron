@@ -990,7 +990,7 @@ name = "Pad model for 3D systems: two analog sticks, analog triggers, L2, R2, L3
 owns = ["crates/neptron-input", "crates/neptron-types", "crates/neptron-libretro", "apps/neptron"]
 needs = []
 gate = "T2"
-status = "pending"
+status = "in_progress"
 priority = 1
 
 [[task]]
@@ -1011,7 +1011,7 @@ name = "Core options: defaults for each core and machine, and a menu page for th
 owns = ["crates/neptron-libretro", "crates/neptron-settings", "crates/neptron-ui", "apps/neptron"]
 needs = []
 gate = "T2"
-status = "pending"
+status = "in_progress"
 priority = 2
 
 [[task]]
