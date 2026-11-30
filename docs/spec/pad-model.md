@@ -1,8 +1,17 @@
 # Pad model for 3D systems
 
-This spec defines the pad for PlayStation (S10) and for Dreamcast and Naomi (S11). It is the design step of task S03. Section 8 holds the questions for the owner, each with a default.
+This spec defines the pad for PlayStation (S10) and for Dreamcast and Naomi (S11). Task S03 builds it. The owner answered the questions of section 8 on 2026-11-30 (OP-125).
 
 A statement about libretro comes from `libretro.h`. A statement about a core is a fact that S10 or S11 checks (section 6.3).
+
+## 0. The owner's decisions
+
+- Q1 (b): the left stick acts as the D-pad in the menus, and in each game of a system that has no stick. The system file says it (key `stick`).
+- Q2 (b): on PlayStation the pad is a DualShock by default. It starts in digital mode, as the real pad does. A setting for each system and each game chooses "DualShock" or "Digital pad".
+- Q3 (b): on Dreamcast and Naomi, a pad with no L2 and no R2 uses L and R as the triggers at full travel. The system file says it (key `shoulder_triggers`).
+- Q4 (b): the guided mapping keeps its 20 steps. A hold of 5 s skips the controls that remain.
+- Q5 (a): the quick menu stays on Select and Start.
+- Q6 (a): one fixed dead zone, no setting.
 
 ## 1. Today
 
@@ -48,22 +57,22 @@ All values are `i16`. All limits are named constants in axis units.
 
 | Constant | Value | Rule |
 | --- | --- | --- |
-| `STICK_DEAD_ZONE` | 4096 | Radial: the two axes of a stick are read as one point. A point inside the circle gives 0 on both axes. Out of it, the length is scaled from 0 to 32767 and the direction is kept. Integer math in `i64` |
+| `STICK_DEAD_ZONE` | 4096 | No change: per axis, scaled from 0 to 32767 past it |
 | `TRIGGER_DEAD_ZONE` | 1024 | Travel up to it gives 0. Above it the travel is scaled to 0 to 32767 |
 | `TRIGGER_THRESHOLD` | 16384 | No change |
 
-Today the dead zone works per axis, so a small diagonal snaps to an axis. The radial rule is an internal choice and changes no value on one axis alone.
+The stick keeps the dead zone of today (Q6). A radial dead zone is a later choice of the code, if the bench asks for it.
 
 ### 2.3 Pads with fewer controls
 
-A control that the map does not bind is always neutral (one exception: Q3).
+A control that the map does not bind is always neutral, with one exception: on a system with `shoulder_triggers`, a pad with no L2 and no R2 binding presses L2 and R2 at full travel with L and R (Q3). L and R still give L and R, so the menus keep them.
 
 | Pad | Sticks | L2, R2 | L3, R3 | What a 3D game gets |
 | --- | --- | --- | --- | --- |
 | DualShock 4, Xbox, 8BitDo Pro | 2 | analog | yes | everything |
 | Switch Pro, some 8BitDo | 2 | digital (0 or 32767) | yes | full trigger when down |
 | Pad with no right stick | 1 | as the pad | as the pad | right stick centred |
-| SNES-style USB pad | 0 | none | none | sticks centred, no trigger (Q3) |
+| SNES-style USB pad | 0 | none | none | sticks centred; L and R as the triggers on Dreamcast (Q3) |
 | Six-button pad (Saturn, Mega Drive style) | 0 | none, or the 2 extra buttons by SDL3 | none | as the row above |
 | Arcade stick, 8 buttons | 0 (the lever is a hat or a D-pad) | buttons 7 and 8, digital | none | D-pad, full trigger when down |
 
@@ -82,21 +91,22 @@ A control that the map does not bind is always neutral (one exception: Q3).
 The controller device of a port:
 
 - The host keeps the list of each `SET_CONTROLLER_INFO` (at most `MAX_CONTROLLER_TYPES` (64) per port, the rest cut with one log line).
-- A core file in `data/cores` can name a device with the new optional key `pad_device`, for example `pad_device = { id = 517, desc = "DualShock" }` (the id is illustrative: a `RETRO_DEVICE_SUBCLASS` of `RETRO_DEVICE_ANALOG`). A test holds the description to the core trace in `tests/traces`.
-- After the load, each of ports 0 to 3 gets that device when the core lists it for the port, else `RETRO_DEVICE_JOYPAD` with one log line.
-- **Who decides**: the core file gives the default. The setting of Q2 (b) changes it per system and per game, as `analog` or `digital`; the UI never sends an id.
-- The `ANALOG` answers do not depend on the device.
+- A core file in `data/cores` can name its analog pad with the new optional key `pad_device`, for example `pad_device = { id = 517, name = "DualShock" }`. The id is the one that the core announces, a `RETRO_DEVICE_SUBCLASS` of `RETRO_DEVICE_ANALOG` or `RETRO_DEVICE_JOYPAD` (S10 reads the real one). The name is the text of the menus.
+- The setting `input.pad_type` (`analog`, `digital`; levels game and system; default `analog`) chooses it. `analog` gives the device of `pad_device`, `digital` gives `RETRO_DEVICE_JOYPAD`. A core with no `pad_device` always gets `RETRO_DEVICE_JOYPAD`.
+- After the load, each of ports 0 to 3 gets that device when the core lists its id for the port, else `RETRO_DEVICE_JOYPAD` with one warning in the log.
+- `input_state` masks the device with `RETRO_DEVICE_MASK`, so a subclass reads as its base device. The `ANALOG` answers do not depend on the device of the port.
 
 | System | Core | Device to set | Reads |
 | --- | --- | --- | --- |
-| PlayStation | Beetle PSX HW (PC), PCSX ReARMed (Pi) | DualShock (default of Q2) or the digital pad | DualShock: sticks, L3, R3. L2 and R2 are digital on the real pad |
-| Dreamcast, Naomi | Flycast | its default (`JOYPAD`); no key | left stick, L2Analog and R2Analog through `ANALOG_BUTTON` |
+| PlayStation | Beetle PSX HW (PC), PCSX ReARMed (Pi) | DualShock (default) or the digital pad (setting) | DualShock: sticks, L3, R3. L2 and R2 are digital on the real pad |
+| Dreamcast, Naomi | Flycast | `JOYPAD`; no key | left stick, L2Analog and R2Analog through `ANALOG_BUTTON` |
 
 ### 2.5 Hot plug
 
 - A disconnect releases every control of the device, the trigger axes included (`ControlState::release_all` covers the new values).
 - The device of a port is set once, after the load. A pad that joins later plays on it. A digital pad on a DualShock port gives centred sticks.
 - The quick menu mask of `neptron-session` holds back L2Analog with L2 and R2Analog with R2.
+- A pad that connects in a game of a system with `shoulder_triggers` gets the rule at its connect, as every other pad.
 
 ## 3. Contracts that change
 
@@ -108,36 +118,43 @@ All changes are additions. **An ADR is needed** (rule 18: a contract change): on
 | `InputEvent.value` doc | Add the range of a trigger axis | none |
 | Control protocol (`neptron-ipc`) | `input_send` and `input_script` take the new controls | `PROTOCOL_VERSION` 4 to 5. A request of version 4 or lower with a new name is refused, as the envelope rule says |
 | `neptron-libretro::Pad` | New field `triggers` | API of a crate, not a format |
-| `data/cores/*.toml` | New optional key `pad_device` | `format` stays 1 (a new key with a default) |
+| `data/cores/*.toml` | New optional key `pad_device` (`id`, `name`) | `format` stays 1 (a new key with a default) |
+| `data/systems/*.toml` | New optional keys `stick` and `shoulder_triggers`, default `false` | `format` stays 1 |
 | `config/input/pads.toml` | none: `a4+full` already binds an analog trigger | stays 1 |
-| Settings schema | One entry if the owner takes Q2 (b) | append |
+| Settings schema | New key `input.pad_type` | append; the schema version stays 1 |
+| `neptron-testcore` script | Version 7, setup line `controllers` | append |
 
 ## 4. The guided mapping
 
 The 20 steps stay. The L2 and R2 steps already take a half axis, so a trigger mapped by the player is analog with no new step.
 
 - A half axis binding gives its travel to L2Analog or R2Analog (from an end rest over the whole travel, from the centre over half). A button or hat gives 0 or 32767.
-- **Skip**: a 2 s hold skips one step, as today. New (Q4): a hold of `MAP_SKIP_REST_HOLD_NS` (5 s) skips every step that is left.
+- **Skip**: a 2 s hold skips one step, as today. New (Q4): a hold of `MAP_SKIP_REST_HOLD_NS` (5 s) skips the step and every step that is left. The review follows at the release.
 - New texts:
-  - From step 13 (L2) on: `Hold a button to skip it. Hold longer to skip the rest.` The bar fills a second time for the rest.
-  - The review names a run of skipped controls by its ends: `12 of 20 controls are set. Skipped: L2 to Right stick Y.`
-  - The page of a controller: `Axis 4 + (from its end) (analog)` for a half axis on L2 or R2.
+  - The skip line: `Hold to skip it. Hold longer: skip the rest.`
+  - The note after a rest skip is the review itself, which names the skipped controls as today (more than 6 are counted).
 
-## 5. Menus
+## 5. The left stick as the D-pad, menus and settings
 
-- The left stick moves the menus as the D-pad (Q1): a direction starts past `MENU_STICK_THRESHOLD` (16384), ends below `MENU_STICK_RELEASE` (8192), and repeats as the D-pad. On a diagonal the larger axis wins.
+- `StickDpad` in `neptron-input` turns the left stick into the four directions. Each axis is its own: a direction starts at `STICK_DPAD_PRESS` (16384) and ends below `STICK_DPAD_RELEASE` (8192). A diagonal gives two directions, as a hat.
+- **Menus**: the navigator reads the left stick of each device with it. A direction repeats as the D-pad.
+- **Games**: on a system with no `stick` key, the session adds the directions of the left stick of each port to its D-pad. The core still gets the stick values. On a system with a stick the core gets the stick only.
 - The right stick and the trigger axes give no menu action.
 - The quick menu stays Select and Start held for 0.5 s, on every pad (Q5). L3 and R3 open nothing.
+- **The Controller row**: the first page of the quick menu shows `Controller` after the volume, at the game level. Its options are the `name` of `pad_device` (`DualShock`) and `Digital pad`. The help of each option:
+  - DualShock: `Two sticks; it starts in digital mode. From the next start.`
+  - Digital pad: `The first pad of the console, no sticks. From the next start.`
+  A change takes effect at the next start of the game, so each help says it. In a game whose core has no `pad_device` the row is disabled with `Not for this system`. The system level has no row yet: the settings file sets it, and the system page of task S05 can show it.
 
 ## 6. Tests and bench
 
 ### 6.1 Tests
 
-- `neptron-input`, pure: the radial dead zone (inside, on the circle, the corner, symmetry, monotonic); the trigger scale; L2 and L2Analog agree at every value; digital inputs give 0 or 32767; `release_all` zeroes the trigger axes.
-- Scripted pads through the SDL3 mapper, one per row of 2.3: `dualshock4`, `digital_triggers`, `no_right_stick`, `snes_usb`, `six_button`, `arcade_8`.
-- `neptron-libretro`: every row of the table in 2.4; the controller list kept and cut; the device set or `JOYPAD` with a log line.
-- `neptron-testcore`: a controller list with `Test DualShock`, the device of each port and the `ANALOG_BUTTON` reads in its trace. A tier 2 case drives a trigger ramp through the control protocol.
-- The guided mapping (rest skip, review text, analog binding), the left stick in the menus, the quick menu mask, the wire test of `Control` and a refused version 4 request.
+- `neptron-input`, pure: the trigger scale and its dead zone; L2 and L2Analog agree at every value; digital inputs give 0 or 32767; `release_all` zeroes the trigger axes; the shoulder rule; `StickDpad` at its limits.
+- Scripted pads through the mapper, one per row of 2.3: a DualShock-class pad, digital triggers, a pad with no right stick, an SNES-style pad, an arcade stick.
+- `neptron-libretro`: every row of the table in 2.4; the controller list kept and cut; the device set, or `JOYPAD` with a log line.
+- `neptron-testcore` (script version 7, line `controllers`): it announces a controller list with `Test DualShock`, and logs at info level the device of each port and the values that it reads on port 0 (`ANALOG_BUTTON` L2 and R2, the left stick), each frame they change. The session tests read the log.
+- The guided mapping (rest skip), the left stick in the menus and in a game, the quick menu mask, the Controller row, the wire test of `Control` and a refused version 4 request.
 
 ### 6.2 Bench lines
 
@@ -146,36 +163,34 @@ New section "Input: 3D pads (S03)" in `docs/hardware-checklist.md` (`needs-hardw
 ### 6.3 Facts for S10 and S11
 
 1. The `SET_CONTROLLER_INFO` list of Beetle PSX HW and of PCSX ReARMed, and the id of the DualShock in each.
-2. In which mode a DualShock starts in each core, and the core option for its analog toggle.
+2. In which mode a DualShock starts in each core, and the core option for its analog toggle. The owner's rule: it starts in digital mode.
 3. That Flycast reads the triggers through `ANALOG_BUTTON` and falls back to L2 and R2.
 4. Which RetroPad controls Flycast gives to the Dreamcast L and R triggers, from its input descriptors.
 
 ## 7. Work breakdown
 
-The work also touches `neptron-ipc`, `neptron-session`, `neptron-library`, `neptron-testcore` and, for Q2 (b), `neptron-settings`, which are not in the "Owns" column of S03. The orchestrator widens it before the task starts.
-
 | # | Commit | Size |
 | --- | --- | --- |
 | 1 | `docs(adr): trigger axes and the controller device of a port` | S |
-| 2 | `feat(types): the trigger axes L2Analog and R2Analog` | S, 40 lines |
-| 3 | `feat(ipc): protocol 5 takes the trigger axes` | S, 60 |
-| 4 | `feat(input): the travel of a trigger, from SDL3, the generic layout and the map of the player` | M, 250 |
-| 5 | `feat(input): a radial dead zone for the sticks` | S, 120 |
-| 6 | `feat(input): scripted pads of the 3D cases` | M, 200 |
-| 7 | `feat(libretro): the analog value of a button` | S, 100 |
-| 8 | `feat(libretro): keep the controller list and set the device of the core file` | M, 220 |
-| 9 | `feat(library): the pad_device key of a core file` | S, 80 |
-| 10 | `feat(session): the trigger axes to the core and in the quick menu mask` | S, 80 |
-| 11 | `feat(testcore): a controller list and the trigger reads in the trace` | M, 150 |
-| 12 | `feat(input): skip the rest of a guided mapping` | S, 120 |
-| 13 | `feat(app): the left stick moves the menus` | S, 100 |
-| 14 | `feat(app): the review and binding texts of analog triggers` | S, 80 |
-| 15 | `feat(settings): the PlayStation pad setting` (only for Q2 (b)) | M, 150 |
+| 2 | `feat(types): the trigger axes L2Analog and R2Analog` | S |
+| 3 | `feat(ipc): protocol 5 takes the trigger axes` | S |
+| 4 | `feat(input): the travel of a trigger` | M |
+| 5 | `feat(input): L and R as the triggers of a pad with none` | M |
+| 6 | `feat(input): the left stick as the D-pad` (`StickDpad`) | S |
+| 7 | `feat(input): skip the rest of a guided mapping` | S |
+| 8 | `feat(libretro): the analog value of a button` | S |
+| 9 | `feat(libretro): keep the controller list and set the pad device` | M |
+| 10 | `feat(testcore): a controller list and the report of its reads` | M |
+| 11 | `feat(library): the pad keys of a system and a core file` | S |
+| 12 | `feat(settings): the controller type` | S |
+| 13 | `feat(session): the pad of a game` | M |
+| 14 | `feat(app): the pad of a game and the Controller row` | M |
+| 15 | `feat(app): the left stick moves the menus` | S |
 | 16 | `docs: the 3D pad in the READMEs and the bench lines` | S |
 
-About 1700 lines with tests. Commit 15 and the shoulder rule of Q3 (b) (about 80 lines) depend on the answers.
-
 ## 8. Questions for the owner
+
+The owner's answers are in section 0. The questions as they were asked:
 
 **Q1. Does the left stick also act as the D-pad?**
 - (a) In the menus only. A game gets the stick as a stick and the D-pad as a D-pad, as on the real console. Recommended.
