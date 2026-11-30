@@ -624,6 +624,7 @@ fn input_reads_the_pad_of_each_port() {
         buttons: 0x0102,
         left: [-5, 0],
         right: [0, 0],
+        triggers: [0, 0],
     };
     host.set_pad(1, pad1).unwrap();
     assert!(host.set_pad(crate::MAX_PORTS, pad).is_err());

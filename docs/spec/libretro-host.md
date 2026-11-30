@@ -287,6 +287,8 @@ FinalBurn Neo calls it in `retro_load_game` and when its vertical-mode option ch
 - `RETRO_DEVICE_JOYPAD`, `id` 0 to 15: the button bit.
 - `RETRO_DEVICE_JOYPAD`, `id == RETRO_DEVICE_ID_JOYPAD_MASK`: all 16 bits.
 - `RETRO_DEVICE_ANALOG`, index 0 (left) or 1 (right), id 0 (x) or 1 (y): the axis.
+- `RETRO_DEVICE_ANALOG`, index `RETRO_DEVICE_INDEX_ANALOG_BUTTON` (2): for id `L2` and `R2` the travel of the trigger (`Pad::triggers`, 0 to 32767); for every other button id 0 to 15, `ANALOG_BUTTON_DOWN` (32767) when the button is down, else 0 (ADR 0024).
+- The device is read through `RETRO_DEVICE_MASK`, so a subclass (a DualShock) reads as its base device.
 - Anything else, and any port at or above `MAX_PORTS`: 0.
 
 `input_poll` does nothing: the state is already set.

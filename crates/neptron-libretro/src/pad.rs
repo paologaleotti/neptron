@@ -2,8 +2,9 @@
 
 use neptron_libretro_sys::{
     RETRO_DEVICE_ANALOG, RETRO_DEVICE_ID_ANALOG_X, RETRO_DEVICE_ID_ANALOG_Y,
-    RETRO_DEVICE_ID_JOYPAD_MASK, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_INDEX_ANALOG_RIGHT,
-    RETRO_DEVICE_JOYPAD,
+    RETRO_DEVICE_ID_JOYPAD_L2, RETRO_DEVICE_ID_JOYPAD_MASK, RETRO_DEVICE_ID_JOYPAD_R2,
+    RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_INDEX_ANALOG_LEFT,
+    RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_JOYPAD, RETRO_DEVICE_MASK,
 };
 use neptron_types::Control;
 
@@ -20,7 +21,13 @@ pub struct Pad {
     pub left: [i16; 2],
     /// Right stick, x then y.
     pub right: [i16; 2],
+    /// The travel of the left and the right trigger, 0 to 32767.
+    pub triggers: [i16; 2],
 }
+
+/// The analog value of a button that is down and has no travel of its
+/// own, as `RETRO_DEVICE_INDEX_ANALOG_BUTTON` gives it.
+pub const ANALOG_BUTTON_DOWN: i16 = i16::MAX;
 
 /// Why a pad could not be set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -51,17 +58,26 @@ impl Pad {
             Control::LeftY => self.left[1] = value,
             Control::RightX => self.right[0] = value,
             Control::RightY => self.right[1] = value,
+            Control::L2Analog => self.triggers[0] = value,
+            Control::R2Analog => self.triggers[1] = value,
             _ => {}
         }
     }
 
     /// The answer to `input_state(port, device, index, id)` for this pad.
+    /// A subclass of a device reads as its base device.
     pub(crate) fn state(&self, device: u32, index: u32, id: u32) -> i16 {
-        match device {
+        match device & RETRO_DEVICE_MASK {
             RETRO_DEVICE_JOYPAD if id == RETRO_DEVICE_ID_JOYPAD_MASK => {
                 i16::from_ne_bytes(self.buttons.to_ne_bytes())
             }
             RETRO_DEVICE_JOYPAD if id < 16 => i16::from((self.buttons >> id) & 1 == 1),
+            RETRO_DEVICE_ANALOG if index == RETRO_DEVICE_INDEX_ANALOG_BUTTON => match id {
+                RETRO_DEVICE_ID_JOYPAD_L2 => self.triggers[0],
+                RETRO_DEVICE_ID_JOYPAD_R2 => self.triggers[1],
+                id if id < 16 && (self.buttons >> id) & 1 == 1 => ANALOG_BUTTON_DOWN,
+                _ => 0,
+            },
             RETRO_DEVICE_ANALOG => {
                 let stick = match index {
                     RETRO_DEVICE_INDEX_ANALOG_LEFT => self.left,
@@ -171,5 +187,40 @@ mod tests {
         assert_eq!(pad.state(a, 2, 0), 0);
         assert_eq!(pad.state(a, 0, 2), 0);
         assert_eq!(pad.state(RETRO_DEVICE_MOUSE, 0, 0), 0);
+    }
+
+    #[test]
+    fn analog_buttons_give_the_trigger_travel_and_full_for_a_pressed_button() {
+        let mut pad = Pad::default();
+        pad.apply(Control::L2Analog, 9_000);
+        pad.apply(Control::R2Analog, i16::MAX);
+        pad.apply(Control::A, 1);
+        pad.apply(Control::L2, 0);
+        let (a, i) = (RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON);
+        assert_eq!(pad.state(a, i, RETRO_DEVICE_ID_JOYPAD_L2), 9_000);
+        assert_eq!(pad.state(a, i, RETRO_DEVICE_ID_JOYPAD_R2), i16::MAX);
+        assert_eq!(
+            pad.state(a, i, RETRO_DEVICE_ID_JOYPAD_A),
+            ANALOG_BUTTON_DOWN
+        );
+        assert_eq!(pad.state(a, i, RETRO_DEVICE_ID_JOYPAD_B), 0);
+        assert_eq!(pad.state(a, i, 16), 0);
+        assert_eq!(pad.state(a, 3, 0), 0);
+        assert_eq!(
+            pad.state(RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2),
+            0,
+            "the button keeps its own value"
+        );
+    }
+
+    #[test]
+    fn a_subclass_reads_as_its_base_device() {
+        let mut pad = Pad::default();
+        pad.apply(Control::Start, 1);
+        pad.apply(Control::LeftX, -100);
+        let dualshock = (1 << 8) | RETRO_DEVICE_ANALOG;
+        let joypad = (2 << 8) | RETRO_DEVICE_JOYPAD;
+        assert_eq!(pad.state(joypad, 0, RETRO_DEVICE_ID_JOYPAD_START), 1);
+        assert_eq!(pad.state(dualshock, 0, RETRO_DEVICE_ID_ANALOG_X), -100);
     }
 }

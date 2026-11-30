@@ -43,7 +43,7 @@ pub use log::{
 };
 pub use options::{CoreOption, MAX_OPTIONS, OptionError};
 pub use output::{Dropped, Event, FrameFault, FrameOutput, Refusal, Video};
-pub use pad::{InputError, MAX_PORTS, Pad};
+pub use pad::{ANALOG_BUTTON_DOWN, InputError, MAX_PORTS, Pad};
 pub use save::{
     Backup, MAX_SAVE_RAM_BYTES, SaveFileError, SaveRamError, SaveRamLoad, back_up_save_file,
     read_save_file, save_file_path, save_folder, write_save_file,
