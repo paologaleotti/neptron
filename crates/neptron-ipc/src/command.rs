@@ -200,7 +200,22 @@ pub struct LogTailArgs {
     pub lines: u32,
 }
 
+/// The protocol version that added the controls `l2_analog` and
+/// `r2_analog` to `input_send` and `input_script` (ADR 0024).
+pub const TRIGGER_AXES_VERSION: u32 = 5;
+
 impl Command {
+    /// True when the command names a control of
+    /// [`TRIGGER_AXES_VERSION`], which an older request cannot hold.
+    pub fn names_trigger_axes(&self) -> bool {
+        let new = |control: Control| matches!(control, Control::L2Analog | Control::R2Analog);
+        match self {
+            Self::InputSend(args) => new(args.control),
+            Self::InputScript(args) => args.events.iter().any(|e| new(e.control)),
+            _ => false,
+        }
+    }
+
     /// The wire name of every command, in the order of the enum.
     pub const NAMES: &'static [&'static str] = &[
         "hello",

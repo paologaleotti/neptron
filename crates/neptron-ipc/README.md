@@ -92,6 +92,7 @@ The protocol is append-only. A new version adds commands, reply fields, enum val
 | 2 | `fields_missed` in `stats`: the fields in which no new frame reached the display while the core ran (`FIELDS_MISSED_VERSION`) |
 | 3 | `late_frames` and `late_flips` in `stats`: the core frames whose flip the loop did not wait for (late pacing), and the flips that landed after their blank although the work of their frame fit (`LATE_PACING_VERSION`) |
 | 4 | `canvas` in `ui_tree`: the size of the UI canvas that the row bounds are in, 320x240 or 240x320 (`CANVAS_SIZE_VERSION`, ADR 0021) |
+| 5 | the controls `l2_analog` and `r2_analog` in `input_send` and `input_script`: the travel of a trigger, 0 to 32767 (`TRIGGER_AXES_VERSION`, ADR 0024). A request of an older version that names one is refused with `invalid_arguments` |
 
 `Reply::for_version` removes the fields of a later version from a reply to an older request, and `handle_line` applies it to every reply.
 

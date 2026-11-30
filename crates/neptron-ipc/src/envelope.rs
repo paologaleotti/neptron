@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::command::Command;
+use crate::command::TRIGGER_AXES_VERSION;
 use crate::error::{ErrorBody, ErrorCode};
 use crate::reply::Reply;
 
@@ -17,7 +18,7 @@ use crate::reply::Reply;
 /// [`MIN_PROTOCOL_VERSION`] up to its own. A response echoes the version of
 /// its request, and holds only names that exist in that version, so that an
 /// older client can read every response it gets.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// The oldest protocol version this crate serves.
 pub const MIN_PROTOCOL_VERSION: u32 = 1;
@@ -176,6 +177,14 @@ pub fn decode_request(line: &[u8]) -> Result<Request, Refusal> {
             format!("bad arguments for {name:?}: {e}"),
         )
     })?;
+    if version < TRIGGER_AXES_VERSION && command.names_trigger_axes() {
+        return Err(refuse_here(
+            ErrorCode::InvalidArguments,
+            format!(
+                "bad arguments for {name:?}: l2_analog and r2_analog exist from version {TRIGGER_AXES_VERSION}"
+            ),
+        ));
+    }
     Ok(Request {
         version,
         id,

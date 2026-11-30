@@ -21,7 +21,7 @@ mod transport;
 pub use command::{
     ClockStepArgs, Command, InputScriptArgs, InputSendArgs, LogTailArgs, ScreenshotArgs,
     ScriptedInput, SessionLaunchArgs, SessionState, SettingLevel, SettingsGetArgs, SettingsSetArgs,
-    Stage, WaitArgs, WaitCondition,
+    Stage, TRIGGER_AXES_VERSION, WaitArgs, WaitCondition,
 };
 pub use envelope::{
     CodecError, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, Refusal, Request, Response, decode_request,

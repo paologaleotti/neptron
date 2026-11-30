@@ -3,8 +3,8 @@
 
 use neptron_ipc::{
     ClockStepArgs, CodecError, Command, ErrorBody, ErrorCode, FrameReached, MIN_PROTOCOL_VERSION,
-    PROTOCOL_VERSION, Refusal, Reply, Request, Response, decode_request, decode_response,
-    encode_request, encode_response,
+    PROTOCOL_VERSION, Refusal, Reply, Request, Response, TRIGGER_AXES_VERSION, decode_request,
+    decode_response, encode_request, encode_response,
 };
 
 use crate::messages::{commands, replies};
@@ -21,9 +21,9 @@ fn an_unsupported_version_error_line_carries_the_range() {
     assert_eq!(
         String::from_utf8(line).unwrap(),
         concat!(
-            r#"{"v":4,"id":3,"error":{"code":"unsupported_version","#,
-            r#""message":"version 7 is not served; this server speaks 1 to 4","#,
-            r#""min_version":1,"max_version":4}}"#,
+            r#"{"v":5,"id":3,"error":{"code":"unsupported_version","#,
+            r#""message":"version 7 is not served; this server speaks 1 to 5","#,
+            r#""min_version":1,"max_version":5}}"#,
             "\n"
         )
     );
@@ -63,8 +63,8 @@ fn refusal(line: &str) -> Refusal {
 }
 
 #[test]
-fn the_protocol_version_is_four() {
-    assert_eq!(PROTOCOL_VERSION, 4);
+fn the_protocol_version_is_five() {
+    assert_eq!(PROTOCOL_VERSION, 5);
     assert_eq!(MIN_PROTOCOL_VERSION, 1);
 }
 
@@ -310,4 +310,26 @@ fn an_error_code_of_a_newer_server_arrives_as_an_error() {
     let response = decode_response(line.as_bytes()).unwrap();
     assert_eq!(response.version, 2);
     assert_eq!(response.outcome.unwrap_err().code, ErrorCode::Unknown);
+}
+
+#[test]
+fn the_trigger_axes_need_version_5() {
+    let send = r#""cmd":"input_send","args":{"port":0,"control":"l2_analog","value":9000}"#;
+    let script = r#""cmd":"input_script","args":{"events":[{"frame":0,"port":0,"control":"a","value":1},{"frame":1,"port":0,"control":"r2_analog","value":5}]}"#;
+    for body in [send, script] {
+        for v in MIN_PROTOCOL_VERSION..TRIGGER_AXES_VERSION {
+            let r = refusal(&format!(r#"{{"v":{v},"id":7,{body}}}"#));
+            assert_eq!(r.error.code, ErrorCode::InvalidArguments, "{v} {body}");
+            assert_eq!(r.version, v);
+            assert!(r.error.message.contains("version 5"), "{}", r.error.message);
+        }
+        let line = format!(r#"{{"v":{TRIGGER_AXES_VERSION},"id":7,{body}}}"#);
+        let request = decode_request(line.as_bytes()).expect("version 5 takes them");
+        assert_eq!(request.version, TRIGGER_AXES_VERSION);
+    }
+    let old = r#"{"v":4,"id":7,"cmd":"input_send","args":{"port":0,"control":"l2","value":1}}"#;
+    assert!(
+        decode_request(old.as_bytes()).is_ok(),
+        "the older controls stay"
+    );
 }
