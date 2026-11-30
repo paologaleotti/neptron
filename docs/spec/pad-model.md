@@ -131,8 +131,8 @@ The 20 steps stay. The L2 and R2 steps already take a half axis, so a trigger ma
 - A half axis binding gives its travel to L2Analog or R2Analog (from an end rest over the whole travel, from the centre over half). A button or hat gives 0 or 32767.
 - **Skip**: a 2 s hold skips one step, as today. New (Q4): a hold of `MAP_SKIP_REST_HOLD_NS` (5 s) skips the step and every step that is left. The review follows at the release.
 - New texts:
-  - The skip line: `Hold to skip it. Hold longer: skip the rest.`
-  - The note after a rest skip is the review itself, which names the skipped controls as today (more than 6 are counted).
+  - The note of a skipped step: `L2 is skipped. Hold longer to skip the rest.` The skip line of the box stays as it is (it belongs to `neptron-ui`).
+  - After a rest skip the review follows, and names the skipped controls as today (more than 6 are counted).
 
 ## 5. The left stick as the D-pad, menus and settings
 

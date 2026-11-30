@@ -14,6 +14,12 @@ use crate::raw_state::{MAX_RAW_AXES, MAX_RAW_HATS, RawState};
 /// nanoseconds. A shorter press records the input.
 pub const MAP_SKIP_HOLD_NS: u64 = 2_000_000_000;
 
+/// How long an input of the pad must stay down to skip the step and every
+/// step after it, in nanoseconds, counted from its press. Past
+/// [`MAP_SKIP_HOLD_NS`] the step is skipped; a hold to this time skips
+/// the rest too, for a pad with few controls.
+pub const MAP_SKIP_REST_HOLD_NS: u64 = 5_000_000_000;
+
 /// How long the pad may give no press and no release before the mapping
 /// ends with no change, in nanoseconds.
 pub const MAP_IDLE_TIMEOUT_NS: u64 = 15_000_000_000;
@@ -157,6 +163,12 @@ enum Phase {
         press: Press,
         since_ns: u64,
     },
+    /// The press that skipped the step before is still down: held to
+    /// [`MAP_SKIP_REST_HOLD_NS`], it skips the rest.
+    Skipped {
+        press: Press,
+        since_ns: u64,
+    },
     Done,
     TimedOut,
 }
@@ -200,7 +212,7 @@ impl GuidedMapping {
             .min(MAP_TOTAL_TIMEOUT_NS.saturating_sub(now_ns.saturating_sub(started)));
         if matches!(
             self.phase,
-            Phase::Neutral | Phase::Ready | Phase::Held { .. }
+            Phase::Neutral | Phase::Ready | Phase::Held { .. } | Phase::Skipped { .. }
         ) && left == 0
         {
             self.phase = Phase::TimedOut;
@@ -222,10 +234,18 @@ impl GuidedMapping {
             Phase::Held { press, since_ns } => {
                 if presses.has(press) {
                     if now_ns.saturating_sub(since_ns) >= MAP_SKIP_HOLD_NS {
-                        self.skip();
+                        self.skip(press, since_ns);
                     }
                 } else {
                     self.take(press, &rests);
+                }
+            }
+            Phase::Skipped { press, since_ns } => {
+                if !presses.has(press) {
+                    self.phase = Phase::Neutral;
+                } else if now_ns.saturating_sub(since_ns) >= MAP_SKIP_REST_HOLD_NS {
+                    self.step = GUIDED_STEPS.len();
+                    self.phase = Phase::Done;
                 }
             }
             Phase::Done | Phase::TimedOut => {}
@@ -268,17 +288,22 @@ impl GuidedMapping {
                 control: *control,
                 note: self.note,
                 remaining_ns: left,
-                holding: matches!(phase, Phase::Held { .. }),
+                holding: matches!(phase, Phase::Held { .. } | Phase::Skipped { .. }),
                 release,
             }),
         }
     }
 
-    fn skip(&mut self) {
+    /// Skips the step of `press`, held since `since_ns`. The next step
+    /// waits for its release, or for the hold that skips the rest.
+    fn skip(&mut self, press: Press, since_ns: u64) {
         if let Some(control) = GUIDED_STEPS.get(self.step) {
             self.note = Some(GuidedNote::Skipped(*control));
         }
         self.next();
+        if self.phase == Phase::Neutral {
+            self.phase = Phase::Skipped { press, since_ns };
+        }
     }
 
     /// Records the press that was released before the skip hold, or
@@ -701,6 +726,47 @@ mod tests {
             rig.prompt().step,
             2,
             "the release of the hold counts for nothing"
+        );
+    }
+
+    #[test]
+    fn a_hold_to_the_rest_limit_skips_every_step_that_is_left() {
+        let mut rig = Rig::new(&[]);
+        rig.hat(HatState::UP);
+        rig.set(RawInput::JoyButton {
+            index: 3,
+            pressed: true,
+        });
+        let shown = rig.frame(2_000);
+        assert!(
+            matches!(shown, Guided::Prompt(p) if p.step == 2 && p.holding && p.note == Some(GuidedNote::Skipped(Control::Down))),
+            "{shown:?}"
+        );
+        let shown = rig.frame(2_900);
+        assert!(
+            matches!(shown, Guided::Prompt(p) if p.step == 2 && p.holding),
+            "not yet: {shown:?}"
+        );
+        let Guided::Done(map) = rig.frame(100) else {
+            panic!("the rest is skipped")
+        };
+        assert_eq!(map.bindings().count(), 1, "only Up is set");
+        assert!(!rig.guided.neutral(), "the button of the skip is down");
+    }
+
+    #[test]
+    fn a_release_after_a_skip_goes_on_with_the_next_step() {
+        let mut rig = Rig::new(&[]);
+        rig.hold(0, 2_000);
+        let shown = rig.frame(4_000);
+        assert!(
+            matches!(shown, Guided::Prompt(p) if p.step == 1 && !p.holding),
+            "the release ended the hold: {shown:?}"
+        );
+        rig.button(1);
+        assert_eq!(
+            rig.guided.map().get(Control::Down),
+            Some(Binding::Button(1))
         );
     }
 

@@ -202,6 +202,10 @@ pub fn prompt_text(control: Control) -> &'static str {
     }
 }
 
+/// What the note of a skipped step adds: the hold that skipped it, kept
+/// down, skips every step that is left.
+pub const SKIP_REST_HINT: &str = "Hold longer to skip the rest.";
+
 /// The note of a prompt: the release hint while the pad stays held before
 /// a step, else what happened at the last input.
 pub fn prompt_note(prompt: &Prompt) -> String {
@@ -220,7 +224,9 @@ pub fn note_text(note: Option<GuidedNote>) -> String {
             format!("{} uses it already. Try another.", control_name(control))
         }
         Some(GuidedNote::NeedsStick) => "Move a stick, or hold a button to skip.".to_owned(),
-        Some(GuidedNote::Skipped(control)) => format!("{} is skipped.", control_name(control)),
+        Some(GuidedNote::Skipped(control)) => {
+            format!("{} is skipped. {SKIP_REST_HINT}", control_name(control))
+        }
     }
 }
 
@@ -686,7 +692,7 @@ mod tests {
         assert_eq!(note_text(None), "");
         assert_eq!(
             note_text(Some(GuidedNote::Skipped(Control::L3))),
-            "L3 is skipped."
+            "L3 is skipped. Hold longer to skip the rest."
         );
     }
 }
