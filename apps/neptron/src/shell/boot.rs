@@ -12,8 +12,8 @@ use neptron_input::PadRoster;
 use neptron_input::{Hotkeys, PortStates};
 use neptron_library::Catalog;
 use neptron_session::{
-    Devices as SessionDevices, GameLaunch, InternalScale, Machine, Session, SessionOptions,
-    VideoSetup,
+    Devices as SessionDevices, GameLaunch, InternalScale, Machine, PadSetup, Session,
+    SessionOptions, VideoSetup,
 };
 use neptron_settings::Storage;
 use neptron_ui::screens::Screens;
@@ -731,6 +731,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         more_discs: &discs.more_discs,
         save_name: system.has_discs().then_some(files.stem.as_str()),
         core_saves_in_game_folder: system.has_discs(),
+        pad: PadSetup::default(),
     };
     let policy = config.policy().map_err(|e| (e.to_string(), Vec::new()))?;
     let scanlines = config

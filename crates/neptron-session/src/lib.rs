@@ -22,7 +22,7 @@ mod source;
 mod speed;
 mod start;
 
-pub use config::{Devices, GameLaunch, RunRateSource, SessionOptions, VideoSetup};
+pub use config::{Devices, GameLaunch, PadSetup, RunRateSource, SessionOptions, VideoSetup};
 pub use error::{LaunchError, SessionError};
 /// The discs of a disc game, which the app reaches only through the
 /// session.

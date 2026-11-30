@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use neptron_audio::Resampling;
 use neptron_backend::{AudioSink, Clock, InputSource};
 use neptron_session::{
-    Devices, GameLaunch, InternalScale, LaunchError, Machine, RunRateSource, Session,
+    Devices, GameLaunch, InternalScale, LaunchError, Machine, PadSetup, RunRateSource, Session,
     SessionOptions, VideoSetup,
 };
 use neptron_testcore::{
@@ -217,6 +217,8 @@ pub struct Setup {
     pub save_name: Option<String>,
     /// The core gets the save folder of the game as its save directory.
     pub core_saves_in_game_folder: bool,
+    /// The pad of the game.
+    pub pad: PadSetup,
     /// A monitor in place of the preset of `monitor`, such as a panel.
     pub monitor_profile: Option<MonitorProfile>,
     /// The internal resolution option of the core data: the native lines
@@ -287,6 +289,7 @@ impl Default for Setup {
             more_discs: Vec::new(),
             save_name: None,
             core_saves_in_game_folder: false,
+            pad: PadSetup::default(),
             monitor_profile: None,
             internal_scale: None,
             machine: Machine::Pc,
@@ -338,6 +341,7 @@ pub fn launch_on<S: AudioSink>(
         more_discs: &setup.more_discs,
         save_name: setup.save_name.as_deref(),
         core_saves_in_game_folder: setup.core_saves_in_game_folder,
+        pad: setup.pad,
     };
     let sink = audio(&clock, &display);
     let video = VideoSetup {
@@ -426,6 +430,7 @@ impl Rig {
             more_discs: &setup.more_discs,
             save_name: setup.save_name.as_deref(),
             core_saves_in_game_folder: setup.core_saves_in_game_folder,
+            pad: setup.pad,
         };
         let video = VideoSetup {
             display: display.clone(),

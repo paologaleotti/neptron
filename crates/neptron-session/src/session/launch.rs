@@ -100,6 +100,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             .chain(scale_pair)
             .collect();
         host.hold_options(&held);
+        host.set_pad_device(game.pad.device);
         let request = game.content.map(|path| ContentRequest {
             path,
             extensions: game.extensions,
@@ -144,7 +145,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             ports: PortStates::new(),
             hotkeys,
             fired: Vec::with_capacity(INPUT_EVENTS_CAPACITY),
-            mask: PadMask::default(),
+            mask: PadMask::new(game.pad.stick_dpad),
             picture: Picture::new(geometry.max_width, geometry.max_height),
             hw: None,
             picture_scale: 1,

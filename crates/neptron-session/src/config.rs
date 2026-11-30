@@ -66,6 +66,21 @@ pub struct GameLaunch<'a> {
     /// disc core that writes its own memory card files puts them with the
     /// saves of the game.
     pub core_saves_in_game_folder: bool,
+    /// The pad of the game: the device of its ports and the left stick
+    /// as the D-pad.
+    pub pad: PadSetup,
+}
+
+/// The pad of a game (ADR 0024), from the core data and the setting
+/// `input.pad_type`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PadSetup {
+    /// The device that ports 0 to 3 get after the load, when the core
+    /// lists it: its analog pad. `None` gives the joypad.
+    pub device: Option<u32>,
+    /// The consoles of the core have no stick: the left stick of each
+    /// port also presses the D-pad.
+    pub stick_dpad: bool,
 }
 
 /// The display and the resolved video settings.

@@ -4,7 +4,7 @@
 use neptron_libretro::Pad;
 use neptron_types::Control;
 
-use neptron_input::{PortStates, QUICK_MENU_COMBO};
+use neptron_input::{PortStates, QUICK_MENU_COMBO, StickDpad};
 
 /// The ports the core gets: the ports of the libretro host.
 pub const CORE_PORTS: usize = neptron_libretro::MAX_PORTS;
@@ -29,11 +29,13 @@ const BUTTONS: [Control; 16] = [
     Control::R3,
 ];
 
-const AXES: [Control; 4] = [
+const AXES: [Control; 6] = [
     Control::LeftX,
     Control::LeftY,
     Control::RightX,
     Control::RightY,
+    Control::L2Analog,
+    Control::R2Analog,
 ];
 
 /// The shortest late press of the combination, in core frames. Some arcade
@@ -83,14 +85,27 @@ pub(crate) struct PadMask {
     /// press, and the core frames left of it.
     owed: [u16; CORE_PORTS],
     owed_frames: [u8; CORE_PORTS],
+    /// The left stick of each port read as the D-pad, for a core whose
+    /// consoles have no stick; `None` when the stick stays a stick.
+    sticks: Option<[StickDpad; CORE_PORTS]>,
 }
 
 impl PadMask {
+    /// A mask that, with `stick_dpad`, adds the directions of the left
+    /// stick of each port to its D-pad. The mask treats them as buttons:
+    /// a stick held when the quick menu closes is held back as a button.
+    pub(crate) fn new(stick_dpad: bool) -> Self {
+        Self {
+            sticks: stick_dpad.then(|| [StickDpad::new(); CORE_PORTS]),
+            ..Self::default()
+        }
+    }
+
     /// Holds back every button that is down now, and drops every late
     /// press of the combination.
     pub(crate) fn hold_back_pressed(&mut self, ports: &PortStates) {
-        for (port, bits) in self.held_back.iter_mut().enumerate() {
-            *bits = pressed(ports, port_id(port));
+        for port in 0..CORE_PORTS {
+            self.held_back[port] = self.pressed(ports, port);
         }
         self.drop_combo_presses();
     }
@@ -107,9 +122,18 @@ impl PadMask {
     /// hotkey combination. Call it after the input poll of each loop
     /// frame, also when the core does not run.
     pub(crate) fn release(&mut self, ports: &PortStates) {
+        if let Some(sticks) = &mut self.sticks {
+            for (port, stick) in sticks.iter_mut().enumerate() {
+                let id = port_id(port);
+                stick.update(
+                    ports.value(id, Control::LeftX),
+                    ports.value(id, Control::LeftY),
+                );
+            }
+        }
         let combo_bits = mask_of(&QUICK_MENU_COMBO);
         for port in 0..CORE_PORTS {
-            let now = pressed(ports, port_id(port));
+            let now = self.pressed(ports, port);
             self.held_back[port] &= now;
             if now & combo_bits == combo_bits {
                 if !self.combo[port] {
@@ -152,26 +176,47 @@ impl PadMask {
         let hidden = self.held_back.get(port).copied().unwrap_or(0)
             | self.pending.get(port).copied().unwrap_or(0);
         let owed = self.owed.get(port).copied().unwrap_or(0);
+        let now = self.pressed(ports, port);
         let mut pad = Pad::default();
         for (bit, control) in BUTTONS.iter().enumerate() {
-            let held = ports.is_held(id, *control) && hidden & (1 << bit) == 0;
+            let held = now & (1 << bit) != 0 && hidden & (1 << bit) == 0;
             let down = held || owed & (1 << bit) != 0;
             pad.apply(*control, i16::from(down));
         }
         for control in AXES {
-            pad.apply(control, ports.value(id, control));
+            let value = match trigger_button(control) {
+                Some(button) if hidden & mask_of(&[button]) != 0 => 0,
+                _ => ports.value(id, control),
+            };
+            pad.apply(control, value);
         }
         pad
     }
+
+    /// The buttons down on `port`, one bit per entry of `BUTTONS`, with
+    /// the directions of its left stick when the stick is the D-pad.
+    fn pressed(&self, ports: &PortStates, port: usize) -> u16 {
+        let id = port_id(port);
+        let stick = self.sticks.and_then(|sticks| sticks.get(port).copied());
+        let directions = stick.unwrap_or_default().directions();
+        BUTTONS
+            .iter()
+            .enumerate()
+            .filter(|(_, control)| {
+                ports.is_held(id, **control) || directions.contains(&(**control, true))
+            })
+            .fold(0, |bits, (bit, _)| bits | 1 << bit)
+    }
 }
 
-/// The buttons down on `port`, one bit per entry of `BUTTONS`.
-fn pressed(ports: &PortStates, port: u8) -> u16 {
-    BUTTONS
-        .iter()
-        .enumerate()
-        .filter(|(_, control)| ports.is_held(port, **control))
-        .fold(0, |bits, (bit, _)| bits | 1 << bit)
+/// The button of a trigger axis: the core sees the axis at rest while the
+/// mask holds the button back.
+fn trigger_button(axis: Control) -> Option<Control> {
+    match axis {
+        Control::L2Analog => Some(Control::L2),
+        Control::R2Analog => Some(Control::R2),
+        _ => None,
+    }
 }
 
 /// The bits of `controls` in a mask of `BUTTONS`.
@@ -248,6 +293,73 @@ mod tests {
             mask.pad(&ports, 0).buttons & 0x0100,
             0,
             "A is still held back"
+        );
+    }
+
+    #[test]
+    fn a_trigger_axis_reaches_the_core_and_is_held_back_with_its_button() {
+        let mut ports = PortStates::new();
+        set(&mut ports, 0, Control::L2, 1);
+        set(&mut ports, 0, Control::L2Analog, 30_000);
+        set(&mut ports, 0, Control::R2Analog, 9_000);
+        let mut mask = PadMask::default();
+        let pad = mask.pad(&ports, 0);
+        assert_eq!(pad.triggers, [30_000, 9_000]);
+        mask.hold_back_pressed(&ports);
+        let pad = mask.pad(&ports, 0);
+        assert_eq!(
+            pad.triggers,
+            [0, 9_000],
+            "L2 is held back with its travel; R2 was not down"
+        );
+        set(&mut ports, 0, Control::L2, 0);
+        set(&mut ports, 0, Control::L2Analog, 2_000);
+        mask.release(&ports);
+        assert_eq!(mask.pad(&ports, 0).triggers, [2_000, 9_000]);
+    }
+
+    #[test]
+    fn with_the_stick_as_d_pad_the_left_stick_presses_the_directions() {
+        let mut ports = PortStates::new();
+        let mut mask = PadMask::new(true);
+        set(&mut ports, 0x101, Control::LeftX, 20_000);
+        set(&mut ports, 0x101, Control::LeftY, -20_000);
+        mask.release(&ports);
+        let pad = mask.pad(&ports, 1);
+        assert_eq!(
+            pad.buttons,
+            pad_with(&[Control::Right, Control::Up]).buttons
+        );
+        assert_eq!(pad.left, [20_000, -20_000], "the core still gets the stick");
+        set(&mut ports, 0x101, Control::LeftX, 9_000);
+        set(&mut ports, 0x101, Control::LeftY, 0);
+        mask.release(&ports);
+        assert_eq!(
+            mask.pad(&ports, 1).buttons,
+            pad_with(&[Control::Right]).buttons,
+            "Right holds above the release limit"
+        );
+
+        let mut plain = PadMask::new(false);
+        plain.release(&ports);
+        assert_eq!(plain.pad(&ports, 1).buttons, 0);
+    }
+
+    #[test]
+    fn a_stick_direction_held_when_the_menu_closes_is_held_back() {
+        let mut ports = PortStates::new();
+        let mut mask = PadMask::new(true);
+        set(&mut ports, 0, Control::LeftX, -30_000);
+        mask.release(&ports);
+        mask.hold_back_pressed(&ports);
+        assert_eq!(mask.pad(&ports, 0).buttons, 0);
+        set(&mut ports, 0, Control::LeftX, 0);
+        mask.release(&ports);
+        set(&mut ports, 0, Control::LeftX, -30_000);
+        mask.release(&ports);
+        assert_eq!(
+            mask.pad(&ports, 0).buttons,
+            pad_with(&[Control::Left]).buttons
         );
     }
 

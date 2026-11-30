@@ -12,6 +12,7 @@ mod harness;
 mod launch;
 mod pacing;
 mod pacing_edges;
+mod pads;
 mod session;
 mod slow_notice;
 mod speed;
