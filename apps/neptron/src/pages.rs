@@ -881,12 +881,15 @@ pub(crate) fn fit_name(name: &str, room: usize) -> String {
 /// game, the Controller of the game, the video page, the Disc page for a
 /// game whose core holds two discs or more (`discs`), the Settings page and
 /// quit. `pad` is the name of the analog pad of the core; with none the
-/// Controller row is disabled.
+/// Controller row is disabled. `game_options` says whether the core shows
+/// an option on the system of the game; with none the Game options row is
+/// disabled.
 pub fn quick_menu_page(
     config: &Config,
     names: Names<'_>,
     discs: Option<DiscState>,
     pad: Option<&str>,
+    game_options: bool,
 ) -> SettingsPage {
     let mut rows = vec![action(1, "Resume", RESUME)];
     rows.extend(
@@ -895,6 +898,7 @@ pub fn quick_menu_page(
             .filter_map(|key| row(config, names, key, View::Game)),
     );
     rows.extend(controller_row(config, names, pad));
+    rows.push(crate::core_pages::game_options_row(game_options));
     rows.push(page_row(2, "Video", VIDEO_PAGE));
     rows.push(position_row(
         page_row(20, POSITION_LABEL, POSITION_CHOICE_PAGE),
@@ -2900,7 +2904,7 @@ mod tests {
                 outputs: &[],
             };
             let display = display_page(&config, names, false);
-            let quick = quick_menu_page(&config, names, None, None);
+            let quick = quick_menu_page(&config, names, None, None, false);
             let find = |page: &SettingsPage| {
                 page.rows
                     .iter()
@@ -2952,7 +2956,7 @@ mod tests {
             };
             for page in [
                 display_page(&config, names, false),
-                quick_menu_page(&config, names, None, Some("DualShock")),
+                quick_menu_page(&config, names, None, Some("DualShock"), false),
                 video_page(&config, names),
             ] {
                 for row in page.rows.iter().filter(|r| r.key.0 < ACTION_KEY_BASE) {
@@ -3128,7 +3132,7 @@ mod tests {
             outputs: &[],
         };
         let mut keys: Vec<_> = [
-            quick_menu_page(&config, names, None, None),
+            quick_menu_page(&config, names, None, None, false),
             display_page(&config, names, false),
             library_page(false, false),
             system_page(false, true, Some(&offer()), FormatRow::Offered),
@@ -3164,7 +3168,13 @@ mod tests {
                 .cloned()
                 .expect("the Controller row")
         };
-        let row = find(&quick_menu_page(&config, names, None, Some("DualShock")));
+        let row = find(&quick_menu_page(
+            &config,
+            names,
+            None,
+            Some("DualShock"),
+            false,
+        ));
         assert!(row.unavailable.is_none());
         assert!(row.scopes.game && !row.scopes.global, "the game level");
         let SettingValue::Choice { index, options } = &row.value else {
@@ -3176,7 +3186,7 @@ mod tests {
         assert_eq!(options[0].help, ANALOG_PAD_HELP);
         assert_eq!(options[1].help, DIGITAL_PAD_HELP);
 
-        let row = find(&quick_menu_page(&config, names, None, None));
+        let row = find(&quick_menu_page(&config, names, None, None, false));
         assert_eq!(row.unavailable.as_deref(), Some(PAD_NOT_FOR_SYSTEM));
         assert!(
             PAD_NOT_FOR_SYSTEM.chars().count() <= 24,
@@ -3198,24 +3208,35 @@ mod tests {
             class: DisplayClass::Crt,
             outputs: &[],
         };
-        let page = quick_menu_page(&config, names, None, None);
+        let page = quick_menu_page(&config, names, None, None, false);
         let rows: Vec<_> = page
             .rows
             .iter()
             .map(|r| (r.label.as_str(), &r.value))
             .collect();
-        assert_eq!(rows.len(), 7);
+        assert_eq!(rows.len(), 8);
         assert_eq!(rows[0], ("Resume", &SettingValue::Action(RESUME)));
         assert_eq!(rows[1].0, "Volume");
         assert!(page.rows[1].scopes.game, "the volume of the game");
         assert_eq!(rows[2].0, "Controller");
-        assert_eq!(rows[3], ("Video", &SettingValue::Page(VIDEO_PAGE)));
         assert_eq!(
-            rows[4],
+            rows[3],
+            (
+                crate::core_pages::GAME_OPTIONS_LABEL,
+                &SettingValue::Page(crate::core_pages::GAME_OPTIONS_PAGE)
+            )
+        );
+        assert_eq!(
+            page.rows[3].unavailable.as_deref(),
+            Some(crate::core_pages::NONE_FOR_SYSTEM)
+        );
+        assert_eq!(rows[4], ("Video", &SettingValue::Page(VIDEO_PAGE)));
+        assert_eq!(
+            rows[5],
             (POSITION_LABEL, &SettingValue::Page(POSITION_CHOICE_PAGE))
         );
-        assert_eq!(rows[5], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
-        assert_eq!(rows[6], ("Quit game", &SettingValue::Action(QUIT_GAME)));
+        assert_eq!(rows[6], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
+        assert_eq!(rows[7], ("Quit game", &SettingValue::Action(QUIT_GAME)));
         let keys: Vec<_> = page.rows.iter().map(|r| r.key).collect();
         let mut unique = keys.clone();
         unique.sort();
@@ -3757,10 +3778,10 @@ mod tests {
             })
         };
         for one in [None, discs(1)] {
-            let page = quick_menu_page(&config, names, one, None);
+            let page = quick_menu_page(&config, names, one, None, false);
             assert!(page.rows.iter().all(|r| r.label != DISC_LABEL));
         }
-        let page = quick_menu_page(&config, names, discs(2), None);
+        let page = quick_menu_page(&config, names, discs(2), None, false);
         let labels: Vec<&str> = page.rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
@@ -3768,6 +3789,7 @@ mod tests {
                 "Resume",
                 "Volume",
                 "Controller",
+                crate::core_pages::GAME_OPTIONS_LABEL,
                 "Video",
                 POSITION_LABEL,
                 "Disc",
@@ -3775,7 +3797,7 @@ mod tests {
                 "Quit game"
             ]
         );
-        assert_eq!(page.rows[5].value, SettingValue::Page(DISC_PAGE));
+        assert_eq!(page.rows[6].value, SettingValue::Page(DISC_PAGE));
     }
 
     #[test]

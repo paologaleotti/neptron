@@ -301,6 +301,7 @@ pub fn run(
         power: neptron::power::control_from(std::env::var_os(neptron::power::POWER_ENV).as_deref()),
         pulse,
         catalog: None,
+        machine: None,
     };
     let devices = Devices {
         display,

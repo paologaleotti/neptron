@@ -95,6 +95,7 @@ pub fn run(
         // The window has no watchdog: a hung game closes with its window.
         pulse: neptron::heartbeat::Pulse::default(),
         catalog: None,
+        machine: None,
     };
     let devices = Devices {
         display,

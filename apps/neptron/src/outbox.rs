@@ -52,6 +52,16 @@ pub enum Job {
         /// The keys and their new values.
         changes: Vec<(&'static str, Option<Value>)>,
     },
+    /// Set or unset the user values of the core options of `core` in one
+    /// settings file (`[core.<core>]`). `None` unsets.
+    CoreOptions {
+        /// The file.
+        target: FileTarget,
+        /// The core id.
+        core: String,
+        /// The keys and their new values.
+        changes: Vec<(String, Option<String>)>,
+    },
     /// Write the guard record, with the place of its last known good.
     Record {
         /// The record.
@@ -268,6 +278,22 @@ fn write_jobs(places: &Places, jobs: &Receiver<Job>, replies: &Replies) {
                             value: value.clone(),
                         },
                         None => Change::Unset { key },
+                    })
+                    .collect();
+                storage
+                    .apply(&schema, target.as_target(), &changes)
+                    .map_err(|e| e.to_string())
+            }
+            Job::CoreOptions {
+                target,
+                core,
+                changes,
+            } => {
+                let changes: Vec<Change<'_>> = changes
+                    .iter()
+                    .map(|(key, value)| match value {
+                        Some(value) => Change::SetCore { core, key, value },
+                        None => Change::UnsetCore { core, key },
                     })
                     .collect();
                 storage

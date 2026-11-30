@@ -10,12 +10,12 @@ use std::time::SystemTime;
 use neptron_backend::{AudioSink, Clock, ContextOffer, Display, InputSource};
 use neptron_input::PadRoster;
 use neptron_input::{Hotkeys, PortStates};
-use neptron_library::{Catalog, CoreDef};
+use neptron_library::{Catalog, CoreDef, MachineClass};
 use neptron_session::{
     Devices as SessionDevices, GameLaunch, InternalScale, Machine, PadSetup, Session,
     SessionOptions, VideoSetup,
 };
-use neptron_settings::Storage;
+use neptron_settings::{Level, Storage};
 use neptron_ui::screens::Screens;
 use neptron_ui::snapshot::{DisplayInfo, NoticeKind, ProfileEntry, ProfileId};
 use neptron_ui::{SceneCanvas, Snapshot, Theme, UiFrame};
@@ -139,6 +139,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         });
         let (mut config, issues) = Config::load(&storage, context);
         found.warn_all(issues);
+        found.warn_all(config.load_systems(&storage, &crate::core_pages::settable_ids(&catalog)));
+        let machine = runtime
+            .machine
+            .unwrap_or_else(|| crate::machine::detect(&paths.sysfs));
+        runtime.machine = Some(machine);
         let (shown_notices, issue) = ShownNotices::load(&paths.notices());
         found.warn_all(issue);
         let (pad_notes, pad_notes_issue) = PadNotes::load(&paths.pad_notes());
@@ -295,6 +300,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                             game.session.host().hw_refusal(),
                         ));
                         game_log.extend(game.session.disc_issues().iter().cloned());
+                        if let Some((system, core)) = library.resolve(&reference.system) {
+                            game_log.extend(crate::core_pages::launch_lines(
+                                core,
+                                &system.folder,
+                                machine,
+                                &config,
+                                &game.session.host().held_option_report(),
+                            ));
+                        }
                         runtime.pulse.enter_game();
                         game
                     }
@@ -459,6 +473,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             input_notices: Vec::with_capacity(INPUT_NOTICES_CAPACITY),
             next_notice: 1,
             unchecked_launch: None,
+            restart_notice: None,
             bios_seen: 0,
             frame,
             control_queue: queue,
@@ -711,6 +726,12 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         );
         (text, Vec::new())
     })?;
+    let options = core.resolve_options(
+        &system.folder,
+        runtime.machine.unwrap_or(MachineClass::Pc),
+        &config.core_values(Level::Game, &core.id),
+        &config.core_values(Level::System, &core.id),
+    );
     let core_path = paths.core(&core.library);
     let content = paths.game(&reference.path);
     // A game the index does not list yet takes its file name; a disc game
@@ -735,7 +756,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         save_dir: &save_dir,
         save_folders: &files.folders,
         adopt_flat_save: files.adopt_flat,
-        core_options: &core.options,
+        core_options: &options.values,
         always_progressive: system.always_progressive,
         internal_scale: core.internal_resolution.as_ref().map(|r| InternalScale {
             option: &r.option,

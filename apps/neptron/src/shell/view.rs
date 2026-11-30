@@ -7,7 +7,7 @@ use neptron_settings::{DisplayClass, Level};
 use neptron_types::{Modeline, MonitorKind, TvStandard};
 use neptron_ui::screens::{
     AUDIO_PAGE, DISPLAY_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE, QUICK_MENU_PAGE, SYSTEM_PAGE,
-    VIDEO_PAGE,
+    SYSTEMS_PAGE, VIDEO_PAGE,
 };
 use neptron_ui::snapshot::{
     ConfirmId, GameId, Notice, NoticeId, NoticeKind, PageId, PendingConfirm, SessionInfo,
@@ -19,6 +19,7 @@ use neptron_video::{
 
 use super::boot::profile_id;
 use super::{Shell, Stage};
+use crate::core_pages;
 use crate::pages::{self, Names, Scope};
 
 /// What the confirm dialog says.
@@ -195,12 +196,17 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             AUDIO_PAGE => pages::audio_page(&self.config, names),
             INPUT_PAGE => pages::input_page(&self.config, names, &self.roster()),
             QUICK_MENU_PAGE => {
+                let shown = self
+                    .game_core()
+                    .is_some_and(|(system, core)| core.shown_options(&system).next().is_some());
                 let (discs, pad) = match &mut self.stage {
                     Stage::Game(game) => (game.session.discs(), game.pad_name.as_deref()),
                     Stage::List(_) | Stage::Ended => (None, None),
                 };
-                pages::quick_menu_page(&self.config, names, discs, pad)
+                pages::quick_menu_page(&self.config, names, discs, pad, shown)
             }
+            core_pages::GAME_OPTIONS_PAGE => self.game_options_page(),
+            SYSTEMS_PAGE => core_pages::systems_page(self.library.catalog()),
             pages::BIOS_PAGE => {
                 if let Err(e) = self.library.request_bios() {
                     self.log(e);
@@ -219,11 +225,43 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             },
             VIDEO_PAGE => pages::video_page(&self.config, names),
             pages::POSITION_CHOICE_PAGE => pages::position_choice_page(),
-            other => match crate::pad_page::port_of_page(other) {
-                Some(port) => self.pad_page(other, port),
-                None => SettingsPage::new(other, "", Vec::new()),
+            other => match (
+                crate::pad_page::port_of_page(other),
+                core_pages::system_of_page(other),
+            ) {
+                (Some(port), _) => self.pad_page(other, port),
+                (None, Some(index)) => core_pages::system_page(
+                    &self.config,
+                    self.library.catalog(),
+                    index,
+                    self.machine(),
+                )
+                .unwrap_or_else(|| SettingsPage::new(other, "", Vec::new())),
+                (None, None) => SettingsPage::new(other, "", Vec::new()),
             },
         };
+    }
+
+    /// The Game options page of the running game, with what its core
+    /// declared; an empty page in the game list.
+    fn game_options_page(&self) -> SettingsPage {
+        let empty = || {
+            SettingsPage::new(
+                core_pages::GAME_OPTIONS_PAGE,
+                core_pages::GAME_OPTIONS_LABEL,
+                Vec::new(),
+            )
+        };
+        let (Some((system, core)), Stage::Game(game)) = (self.game_core(), &self.stage) else {
+            return empty();
+        };
+        core_pages::game_options_page(
+            &self.config,
+            &core,
+            &system,
+            self.machine(),
+            game.session.host().options(),
+        )
     }
 
     /// The page of the controller on `port`, from the roster and the map
@@ -363,6 +401,16 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             None => notice,
         });
         id
+    }
+
+    /// Adds a notice made with its id, and the line to the log.
+    pub(super) fn add_notice(&mut self, notice: Notice) {
+        self.log(notice.text.clone());
+        if self.snap.notices.len() == NOTICES_MAX {
+            let dropped = self.snap.notices.remove(0);
+            self.pad_notes.dropped(dropped.id);
+        }
+        self.snap.notices.push(notice);
     }
 }
 

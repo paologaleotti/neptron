@@ -24,6 +24,10 @@ mod start;
 
 pub use config::{Devices, GameLaunch, PadSetup, RunRateSource, SessionOptions, VideoSetup};
 pub use error::{LaunchError, SessionError};
+/// The options of the core and the log of its last call, for the Game
+/// options page and the launch lines of the app, which reaches the host
+/// only through the session.
+pub use neptron_libretro::{CoreOption, LogLevel, LogSource, OptionError};
 /// The discs of a disc game, which the app reaches only through the
 /// session.
 pub use neptron_libretro::{DiscError, DiscState};

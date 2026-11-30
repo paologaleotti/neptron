@@ -145,6 +145,9 @@ pub struct Rig {
     pub pulse: neptron::heartbeat::Pulse,
     /// The systems and cores of each run; `None` for the built-in ones.
     pub catalog: Option<neptron_library::Catalog>,
+    /// The machine class of each run; `None` detects it from the GPU of
+    /// the fake sysfs.
+    pub machine: Option<neptron_library::MachineClass>,
 }
 
 /// Runs `body` in a child process of the test binary with the test core's
@@ -312,6 +315,7 @@ impl Rig {
             power: true,
             pulse: neptron::heartbeat::Pulse::default(),
             catalog: None,
+            machine: None,
         }
     }
 
@@ -345,6 +349,7 @@ impl Rig {
             power: self.power,
             pulse: self.pulse.clone(),
             catalog: self.catalog.clone(),
+            machine: self.machine,
         };
         let rule = match next.as_ref().and_then(|n| n.game.as_ref()) {
             Some(_) => PortRule::Game,

@@ -201,6 +201,71 @@ fn with_a_format_offer_the_row_is_found_and_never_accepted() {
     });
 }
 
+#[test]
+#[ignore = "tier 2"]
+fn every_row_of_the_core_option_pages_is_reachable() {
+    let name = test_name(
+        module_path!(),
+        "every_row_of_the_core_option_pages_is_reachable",
+    );
+    crate::rig::in_child_with(&name, crate::core_options::SCRIPT, |dir| {
+        let mut rig = crate::core_options::opt_rig(dir, neptron_library::MachineClass::Pc);
+        rig.boot(None);
+        rig.scanned();
+        let mut found = Found {
+            class: DisplayClass::Crt,
+            screens: BTreeSet::new(),
+            labels: BTreeSet::new(),
+            disabled: BTreeSet::new(),
+            forms: BTreeSet::new(),
+        };
+        crawl(&mut rig, &mut found, 0);
+        rig.finish();
+        let rows = [
+            "Test Options",
+            "Controller",
+            "Level",
+            "Restart option",
+            "Gone option",
+        ];
+        for label in rows {
+            assert!(
+                found.labels.contains(label),
+                "{label} in the Settings: {:?}",
+                found.labels
+            );
+        }
+
+        let mut found = Found {
+            class: DisplayClass::Crt,
+            screens: BTreeSet::new(),
+            labels: BTreeSet::new(),
+            disabled: BTreeSet::new(),
+            forms: BTreeSet::new(),
+        };
+        rig.boot(Some(crate::core_options::quest()));
+        rig.frames(30);
+        rig.open_menu();
+        rig.frames(1);
+        crate::tv::dismiss_notices(&mut rig);
+        crawl(&mut rig, &mut found, 0);
+        rig.finish();
+        for label in [
+            neptron::core_pages::GAME_OPTIONS_LABEL,
+            "Level",
+            "Restart option",
+            "Gone option",
+            "Three",
+        ] {
+            assert!(
+                found.labels.contains(label),
+                "{label} in the game: {:?}",
+                found.labels
+            );
+        }
+    });
+}
+
 /// Boots `rig` into the list and into a game, crawls both, and checks that
 /// every screen and every setting was reached.
 fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {

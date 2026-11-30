@@ -6,6 +6,7 @@
 //! relaunch; the launcher starts the next run at once.
 
 mod boot;
+mod core_options;
 mod frame;
 mod guard_events;
 mod intents;
@@ -125,6 +126,10 @@ pub struct Runtime {
     /// The systems and cores of the run. `None` takes the ones built into
     /// the binary; a test gives a test system.
     pub catalog: Option<neptron_library::Catalog>,
+    /// The machine class for the defaults of the core files. `None`: the
+    /// boot detects it from the GPU ([`crate::machine::detect`]); a test
+    /// gives one.
+    pub machine: Option<neptron_library::MachineClass>,
 }
 
 /// How a run ends.
@@ -213,6 +218,9 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// The notice that asks whether to start an arcade game that cannot be
     /// checked, and that game.
     unchecked_launch: Option<(neptron_ui::snapshot::NoticeId, neptron_ui::snapshot::GameId)>,
+    /// The notice that asks whether to restart the game after a change of
+    /// a core option that needs a restart.
+    restart_notice: Option<neptron_ui::snapshot::NoticeId>,
     /// The [`Library::bios_changes`] of the BIOS files page on show: a new
     /// survey loads the page again.
     bios_seen: u64,
@@ -538,6 +546,37 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         match &self.stage {
             Stage::Game(game) => Some(game.session.host().port_devices()),
             _ => None,
+        }
+    }
+
+    /// The value that the core gets for its option `key` now, as
+    /// `GET_VARIABLE` answers it. `None` with no game or for a key the core
+    /// does not declare.
+    pub fn core_option(&self, key: &str) -> Option<String> {
+        match &self.stage {
+            Stage::Game(game) => game
+                .session
+                .host()
+                .options()
+                .iter()
+                .find(|o| o.key() == key)
+                .map(|o| o.value().to_owned()),
+            _ => None,
+        }
+    }
+
+    /// The lines that the core logged in the last call into it, as the
+    /// texts of its log interface.
+    pub fn core_log(&self) -> Vec<String> {
+        match &self.stage {
+            Stage::Game(game) => game
+                .session
+                .core_logs()
+                .iter()
+                .filter(|r| r.source == neptron_session::LogSource::Core)
+                .map(|r| r.text.clone())
+                .collect(),
+            _ => Vec::new(),
         }
     }
 

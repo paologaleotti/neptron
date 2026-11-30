@@ -98,6 +98,9 @@ pub struct Config {
     /// The values of one level that the picture position screen shows
     /// before they are stored: they replace the values of that level.
     picture_preview: Option<(Level, PictureAdjust)>,
+    /// The files of the systems that the page of a system shows, other than
+    /// the system of the game context ([`Config::load_systems`]).
+    other_systems: BTreeMap<String, Layer>,
 }
 
 /// One problem found while the settings were read. The setting falls back
@@ -151,6 +154,7 @@ impl Config {
                 monitors,
                 monitor_id: String::new(),
                 picture_preview: None,
+                other_systems: BTreeMap::new(),
             },
             issues,
         )
@@ -683,6 +687,145 @@ impl Config {
         };
         // Each layer was made for its own level.
         Layers::try_new(Some(&self.global), system, game).unwrap_or_default()
+    }
+
+    /// Reads the files of the systems `ids` that the page of a system can
+    /// show, so a page needs no read. The system of the game context is
+    /// read already. A file that cannot be read or parsed gives an empty
+    /// layer and an issue.
+    pub fn load_systems(&mut self, storage: &Storage, ids: &[String]) -> Vec<ConfigIssue> {
+        let mut issues = Vec::new();
+        for id in ids {
+            if self.context.as_ref().is_some_and(|c| c.system == *id) {
+                continue;
+            }
+            let layer = match storage.load(&self.schema, Target::System { system: id }) {
+                Ok(loaded) => {
+                    for issue in &loaded.parsed.issues {
+                        issues.push(format!("{}: {issue:?}", loaded.path.display()));
+                    }
+                    loaded.parsed.layer
+                }
+                Err(e) => {
+                    issues.push(e.to_string());
+                    Layer::new(Level::System)
+                }
+            };
+            self.other_systems.insert(id.clone(), layer);
+        }
+        issues
+    }
+
+    /// The file of the system `system`: the one of the game context, or one
+    /// that [`Config::load_systems`] read. `None` for a system it did not
+    /// read.
+    pub fn system_layer(&self, system: &str) -> Option<&Layer> {
+        match &self.context {
+            Some(c) if c.system == system => Some(&self.system),
+            _ => self.other_systems.get(system),
+        }
+    }
+
+    fn system_layer_mut(&mut self, system: &str) -> Option<&mut Layer> {
+        match &self.context {
+            Some(c) if c.system == system => Some(&mut self.system),
+            _ => self.other_systems.get_mut(system),
+        }
+    }
+
+    /// The user values of the core options of `core` at `level` of the game
+    /// context, by key. Empty at the global level and with no context.
+    pub fn core_values(&self, level: Level, core: &str) -> Vec<(String, String)> {
+        match (level, &self.context) {
+            (Level::Game | Level::System, Some(_)) => self.layer(level).core_values(core),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Sets (`Some`) or removes (`None`) the user value of the core option
+    /// `key` of `core` in the file of `system`, and returns the value it
+    /// replaces. The system of the game context changes its layer of the
+    /// context.
+    ///
+    /// # Errors
+    ///
+    /// [`SetError`] for a form that a settings file cannot hold, or a system
+    /// whose file was not read. Nothing changes.
+    pub fn set_system_core(
+        &mut self,
+        system: &str,
+        core: &str,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<Option<String>, SetError> {
+        let layer = self
+            .system_layer_mut(system)
+            .ok_or_else(|| SetError::UnknownKey {
+                key: format!("systems/{system}"),
+            })?;
+        match value {
+            Some(value) => layer.set_core(core, key, value),
+            None => Ok(layer.remove_core(core, key)),
+        }
+    }
+
+    /// Sets (`Some`) or removes (`None`) the user value of the core option
+    /// `key` of `core` at `level` of the game context, and returns the value
+    /// it replaces.
+    ///
+    /// # Errors
+    ///
+    /// [`SetError`] at the global level, with no context, or for a form
+    /// that a settings file cannot hold. Nothing changes.
+    pub fn set_core(
+        &mut self,
+        level: Level,
+        core: &str,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<Option<String>, SetError> {
+        if level == Level::Global || self.context.is_none() {
+            return Err(SetError::CoreLevelNotAllowed { level });
+        }
+        let layer = self.layer_mut(level);
+        match value {
+            Some(value) => layer.set_core(core, key, value),
+            None => Ok(layer.remove_core(core, key)),
+        }
+    }
+
+    /// Sets (`Some`) or removes (`None`) the schema `key` in the file of
+    /// `system`, and returns the value it replaces.
+    ///
+    /// # Errors
+    ///
+    /// [`SetError`] for a key, level or value that the schema refuses, or a
+    /// system whose file was not read. Nothing changes.
+    pub fn set_system(
+        &mut self,
+        system: &str,
+        key: &str,
+        value: Option<Value>,
+    ) -> Result<Option<Value>, SetError> {
+        let layer = match &self.context {
+            Some(c) if c.system == system => Some(&mut self.system),
+            _ => self.other_systems.get_mut(system),
+        }
+        .ok_or_else(|| SetError::UnknownKey {
+            key: format!("systems/{system}"),
+        })?;
+        match value {
+            Some(value) => layer.set(&self.schema, key, value),
+            None => Ok(layer.remove(key)),
+        }
+    }
+
+    /// `key` resolved for the system `system` alone: its file, then the
+    /// global file, then the default.
+    pub fn resolved_for_system(&self, system: &str, key: &str) -> Option<Resolved<'_>> {
+        let layers = Layers::try_new(Some(&self.global), self.system_layer(system), None);
+        // Each layer was made for its own level.
+        resolve_key(&self.schema, &layers.unwrap_or_default(), key)
     }
 
     fn layer(&self, level: Level) -> &Layer {

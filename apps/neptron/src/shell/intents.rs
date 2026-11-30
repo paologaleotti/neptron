@@ -54,6 +54,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             // Favourites are not kept in the MVP; the list stays empty.
             Intent::ToggleFavourite { .. } => {}
             Intent::SetValue { key, level, value } => {
+                let level_of = pages::settings_level(level);
+                if level_of.is_some_and(|l| self.core_option_change(key, l, Some(value))) {
+                    return;
+                }
                 let names = Names {
                     presets: &self.presets,
                     detected: &self.detected,
@@ -79,6 +83,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 }
             }
             Intent::ResetValue { key: ui_key, level } => {
+                let level_of = pages::settings_level(level);
+                if level_of.is_some_and(|l| self.core_option_change(ui_key, l, None)) {
+                    return;
+                }
                 let key = pages::entry(&self.config, ui_key).map(|e| e.key);
                 let Some((key, level)) = key.zip(pages::settings_level(level)) else {
                     return;
@@ -143,6 +151,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 self.snap.notices.retain(|n| n.id != id);
                 self.pad_notes.answered(id);
                 self.unchecked_launch.take_if(|(notice, _)| *notice == id);
+                self.restart_answer(id, false);
             }
             Intent::Picture(intent) => self.picture_intent(intent, now_ns),
             Intent::KeepPadMapping => self.keep_mapping(),
@@ -154,6 +163,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
             Intent::AcceptNotice(id) => {
                 self.snap.notices.retain(|n| n.id != id);
+                if self.restart_answer(id, true) {
+                    return;
+                }
                 if let Some((NoteKind::Generic, pad)) = self.pad_notes.answered(id) {
                     self.set_up_pad(pad);
                 }
