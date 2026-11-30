@@ -2,14 +2,14 @@
 //! what is cut and what is black, how much of the screen the picture
 //! fills, its shape and its speed. Pure.
 
-use neptron_types::{Orientation, Rect, Rotation, ScanlineKind, SourceGeometry};
+use neptron_types::{Orientation, Rect, Rotation, ScanlineKind, SourceGeometry, VerticalBlend};
 use neptron_video::{
     Notice, Rung, TV_525_CONSOLE_WIDTH_SAMPLES, TV_525_PICTURE_LINES, TV_625_CONSOLE_WIDTH_SAMPLES,
     TV_CONSOLE_LINES_MIN,
 };
 
 use super::card::GlassShape;
-use super::fields::{self, Fields};
+use super::fields::{self, Fields, FilterCheck};
 use super::glass::{Glass, Tube, TubeClass};
 use super::image::Rgb;
 use super::json::{Json, object};
@@ -179,6 +179,9 @@ pub struct Picture {
     pub mode_speed_ppm: i64,
     /// The scanlines the renderer draws: `none` or `black N%`.
     pub scanlines: String,
+    /// The blend across the lines that the renderer draws: `none`, or
+    /// `flicker` for the flicker filter.
+    pub vertical_blend: String,
     /// The notice of the policy, one entry per part.
     pub notices: Vec<String>,
     /// The picture as the player sees it.
@@ -199,6 +202,9 @@ pub struct Picture {
     /// The two fields of an interlaced mode; `None` for a progressive
     /// mode.
     pub fields: Option<Fields>,
+    /// What the flicker filter changes against the same case with it off;
+    /// `None` until the gate checks it, for a case with the filter on.
+    pub filter_check: Option<FilterCheck>,
 }
 
 /// The measures of one case.
@@ -436,6 +442,10 @@ fn picture(
             ScanlineKind::None => "none".to_owned(),
             ScanlineKind::Black => format!("black {}%", scene.scanlines.strength_percent),
         },
+        vertical_blend: match scene.vertical_blend {
+            VerticalBlend::None => "none".to_owned(),
+            VerticalBlend::Flicker => "flicker".to_owned(),
+        },
         notices: shown.notice.as_ref().map(notice_parts).unwrap_or_default(),
         player: Player::default(),
         border_on_wire: None,
@@ -443,6 +453,7 @@ fn picture(
         glass_shape: None,
         glass_centre_permille: None,
         fields: fields::fields(glass, mode, &shown.frame_buffer, dest),
+        filter_check: None,
     }
 }
 
@@ -889,6 +900,7 @@ impl Picture {
             ("speed_alert", self.speed_alert.into()),
             ("mode_speed_ppm", self.mode_speed_ppm.into()),
             ("scanlines", (&self.scanlines).into()),
+            ("vertical_blend", (&self.vertical_blend).into()),
             ("notices", self.notices.clone().into()),
             ("player", self.player.to_json()),
             (
@@ -910,6 +922,17 @@ impl Picture {
                     .into(),
             ),
             ("fields", self.fields.as_ref().map(fields_json).into()),
+            (
+                "filter_check",
+                self.filter_check
+                    .map(|c| {
+                        object([
+                            ("off_flicker_permille", c.off_flicker_permille.into()),
+                            ("same_frame_buffer", c.same_frame_buffer.into()),
+                        ])
+                    })
+                    .into(),
+            ),
         ])
     }
 }
@@ -933,10 +956,6 @@ fn fields_json(f: &Fields) -> Json {
         ("field_offset_milli", f.field_offset_milli.into()),
         ("own_lines", f.own_lines.into()),
         ("flicker_permille", f.flicker_permille.into()),
-        (
-            "filtered_flicker_permille",
-            f.filtered_flicker_permille.into(),
-        ),
         (
             "source_lines",
             f.source_lines

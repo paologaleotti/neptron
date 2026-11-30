@@ -665,12 +665,14 @@ pub(crate) mod tests {
             speed_alert: false,
             mode_speed_ppm: 0,
             scanlines: "none".into(),
+            vertical_blend: "none".into(),
             notices: Vec::new(),
             border_on_wire: None,
             border_on_glass: None,
             glass_shape: None,
             glass_centre_permille: None,
             fields: None,
+            filter_check: None,
         }
     }
 

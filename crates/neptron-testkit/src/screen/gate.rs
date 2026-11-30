@@ -12,11 +12,13 @@
 use neptron_types::CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ;
 
 use super::cli::{GOLDEN_COUNT, GoldenCase, golden_case};
-use super::fields::{field_picture, flicker_filter};
+use super::fields::{FilterCheck, field_picture};
 use super::glass::Glass;
 use super::image::{Rgb, Turn};
 use super::measure::{Edges, Measures, Picture, milli_text, scan_letter};
-use super::run::{GlassOptions, RunError, Tables, measure_card, simulate_with_reference_card};
+use super::run::{
+    Case, GlassOptions, Outcome, RunError, Tables, measure_card, simulate_with_reference_card,
+};
 use super::sheet::{Cell, card_legend, sheet};
 use super::survey::{LABEL_COLOR, LOOK_COLOR, Label, NOTE_COLOR};
 
@@ -54,13 +56,46 @@ pub const CENTRE_MATCH_PERMILLE: u32 = 3;
 /// in parts per million: 0.1 %.
 pub const SPEED_MATCH_PPM: i64 = 1_000;
 
-/// The cases of the gate that have no golden picture: the 25 kHz class.
-pub const GATE_CASES: [GoldenCase; 4] = [
+/// The cases of the gate that have no golden picture: the 25 kHz class,
+/// then the flicker filter on an interlaced mode of a CRT and of a TV, on a
+/// progressive mode and on a flat panel.
+pub const GATE_CASES: [GoldenCase; 8] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
     ("rtype-arcade_25", "arcade_25", None, "rtype", &[]),
+    (
+        "ps1_480i-generic_15-pi5-flicker",
+        "generic_15",
+        Some("pi5_rp1_dpi"),
+        "ps1_480i",
+        &[FLICKER_ON],
+    ),
+    (
+        "ps1_480i-ntsc-flicker",
+        "ntsc",
+        None,
+        "ps1_480i",
+        &[FLICKER_ON],
+    ),
+    (
+        "ps1_320-generic_15-flicker",
+        "generic_15",
+        None,
+        "ps1_320",
+        &[FLICKER_ON],
+    ),
+    (
+        "ps1_480i-panel_1080-flicker",
+        "1920x1080@60",
+        None,
+        "ps1_480i",
+        &[FLICKER_ON],
+    ),
 ];
+
+/// The setting of a case with the flicker filter on.
+const FLICKER_ON: &str = "flicker_filter=on";
 
 /// A shape that the product gives today and that a case accepts: the
 /// error against the reference of the case, why, and the open point that
@@ -160,6 +195,9 @@ pub const ACCEPTED: &[Accepted] = &[
     open("snes_256-arcade_25", 21, CORE_ASPECT),
     open("ps1_320-arcade_25", 95, CORE_ASPECT),
     open("ps1_480i-arcade_25", 92, CORE_ASPECT),
+    limit("ps1_480i-generic_15-pi5-flicker", 27, TUBE_MODEL),
+    limit("ps1_320-generic_15-flicker", 26, TUBE_MODEL),
+    open("ps1_480i-panel_1080-flicker", 94, CORE_ASPECT),
 ];
 
 /// A stored case.
@@ -665,6 +703,38 @@ pub const PINNED: &[Pinned] = &[
         0,
         false,
     ),
+    pin(
+        "ps1_480i-generic_15-pi5-flicker",
+        [0, 0, 0, 0],
+        (1000, 995),
+        (500, 501),
+        0,
+        false,
+    ),
+    pin(
+        "ps1_480i-ntsc-flicker",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "ps1_320-generic_15-flicker",
+        [0, 0, 0, 0],
+        (1000, 995),
+        (500, 501),
+        0,
+        false,
+    ),
+    pin(
+        "ps1_480i-panel_1080-flicker",
+        [0, 0, 0, 0],
+        (667, 889),
+        (500, 500),
+        1001,
+        true,
+    ),
 ];
 
 /// The screen types of the gate, one contact sheet each.
@@ -708,15 +778,15 @@ pub struct GateRow {
     pub verdict: Verdict,
 }
 
-/// The pictures of the two fields of an interlaced case: field 1, field 2,
-/// the two fields as the eye sees them, and the same with the model of
-/// the flicker filter.
+/// The pictures of the two fields of an interlaced case, as the product
+/// renders them: field 1, field 2, and the two fields as the eye sees
+/// them. A case with the flicker filter on shows the filtered fields.
 #[derive(Debug, Clone)]
 pub struct FieldPictures {
     /// The case name.
     pub name: String,
     /// The pictures, in that order.
-    pub pictures: [Rgb; 4],
+    pub pictures: [Rgb; 3],
 }
 
 /// The result of the gate: the rows, the glass of each row, and the field
@@ -781,21 +851,25 @@ pub fn run_cases(
         } else {
             tile
         };
-        let (mut outcome, frame) =
-            simulate_with_reference_card(&mut case, &GlassOptions { size, ..options })?;
+        let glass_options = GlassOptions { size, ..options };
+        let (mut outcome, frame) = simulate_with_reference_card(&mut case, &glass_options)?;
         measure_card(&case, &frame, None, &mut outcome);
+        if case.settings.flicker_filter()? {
+            let check = filter_check(&case, &glass_options, &outcome)?;
+            if let Some(p) = outcome.measures.picture.as_mut() {
+                p.filter_check = check;
+            }
+        }
         if let Some(shown) = outcome.wire.shown.as_ref().filter(|s| s.mode.interlace) {
             let glass = Glass::of(&case.screen.profile, &shown.mode, None);
             let size = glass.picture_size(FIELD_PICTURE_SIZE);
             let fb = &shown.frame_buffer;
-            let filtered = flicker_filter(fb, shown.scene.dest);
             run.fields.push(FieldPictures {
                 name: name.to_owned(),
                 pictures: [
                     field_picture(&glass, &shown.mode, fb, size, 1),
                     field_picture(&glass, &shown.mode, fb, size, 2),
                     glass.render(&shown.mode, fb, size),
-                    glass.render(&shown.mode, &filtered, size),
                 ],
             });
         }
@@ -809,6 +883,36 @@ pub fn run_cases(
         run.tiles.push(outcome.glass_image);
     }
     Ok(run)
+}
+
+/// What the flicker filter of `case`, which has it on, changes in
+/// `outcome`: the same case runs again with the filter off. `None` when
+/// either run shows no picture.
+///
+/// # Errors
+///
+/// [`RunError`] when the case with the filter off does not run.
+fn filter_check(
+    case: &Case,
+    options: &GlassOptions,
+    outcome: &Outcome,
+) -> Result<Option<FilterCheck>, RunError> {
+    let mut off = case.clone();
+    off.settings.set("flicker_filter=off")?;
+    let (off_outcome, _) = simulate_with_reference_card(&mut off, options)?;
+    let (Some(on), Some(off)) = (&outcome.wire.shown, &off_outcome.wire.shown) else {
+        return Ok(None);
+    };
+    let off_flicker = off_outcome
+        .measures
+        .picture
+        .as_ref()
+        .and_then(|p| p.fields)
+        .map(|f| f.flicker_permille);
+    Ok(Some(FilterCheck {
+        off_flicker_permille: off_flicker,
+        same_frame_buffer: on.frame_buffer == off.frame_buffer,
+    }))
 }
 
 /// The screen type of the case of `m`.
@@ -883,11 +987,36 @@ pub fn verdict(name: &str, m: &Measures, accepted: &[Accepted], pinned: &[Pinned
             None => why.push("the source lines of the fields are not read".into()),
         }
     }
+    why.extend(filter_faults(m, p));
     why.extend(disagreements(p));
     match (why.is_empty(), accept) {
         (true, Some(a)) => Verdict::Accepted(*a),
         (true, None) => Verdict::Pass,
         (false, _) => Verdict::Fail(why),
+    }
+}
+
+/// The faults of the flicker filter of a case with it on: on an
+/// interlaced mode of a CRT or a TV the flicker must drop below the
+/// flicker of the same case with the filter off, and anywhere else the
+/// frame buffer must not change.
+fn filter_faults(m: &Measures, p: &Picture) -> Vec<String> {
+    let Some(check) = p.filter_check else {
+        return Vec::new();
+    };
+    let tube = m.class != "panel";
+    match (p.fields, tube) {
+        (Some(f), true) => match check.off_flicker_permille {
+            Some(off) if f.flicker_permille < off => Vec::new(),
+            Some(off) => vec![format!(
+                "the flicker filter is on and the flicker does not drop: {} against {} with it off",
+                permille(f.flicker_permille),
+                permille(off)
+            )],
+            None => vec!["the flicker with the filter off is not read".into()],
+        },
+        _ if check.same_frame_buffer => Vec::new(),
+        _ => vec!["the flicker filter changes a picture with no interlaced mode on a tube".into()],
     }
 }
 
@@ -1057,7 +1186,7 @@ impl Verdict {
 }
 
 /// The header of [`row_text`].
-pub const HEADER: &str = "| case | display | mode | ref | shape (a) core | shape (b) console | fill w/h | lines cut t/b/l/r | dropped | flicker / filtered | verdict |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |";
+pub const HEADER: &str = "| case | display | mode | ref | shape (a) core | shape (b) console | fill w/h | lines cut t/b/l/r | dropped | flicker (filter off) | verdict |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |";
 
 /// One row of the gate table.
 pub fn row_text(row: &GateRow) -> String {
@@ -1071,13 +1200,7 @@ pub fn row_text(row: &GateRow) -> String {
         );
     };
     let (core, console) = shape_texts(p);
-    let flicker = p.fields.map_or("-".to_owned(), |f| {
-        format!(
-            "{} / {}",
-            permille(f.flicker_permille),
-            permille(f.filtered_flicker_permille)
-        )
-    });
+    let flicker = flicker_text(p).unwrap_or_else(|| "-".to_owned());
     format!(
         "| {} | {} | {} | {} | {core} | {console} | {} / {} | {}/{}/{}/{} | {} | {flicker} | {} |",
         row.name,
@@ -1093,6 +1216,18 @@ pub fn row_text(row: &GateRow) -> String {
         p.dropped_lines,
         row.verdict.text()
     )
+}
+
+/// The flicker of an interlaced picture, with the flicker of the same case
+/// with the filter off after it for a case with the filter on; `None` for
+/// a progressive picture.
+fn flicker_text(p: &Picture) -> Option<String> {
+    let f = p.fields?;
+    let on = permille(f.flicker_permille);
+    Some(match p.filter_check.and_then(|c| c.off_flicker_permille) {
+        Some(off) => format!("{on} ({})", permille(off)),
+        None => on,
+    })
 }
 
 /// The glass shape error against reference (a) and against reference
@@ -1182,13 +1317,7 @@ fn gate_cell<'a>(row: &GateRow, glass: Option<&'a Rgb>) -> Cell<'a> {
     let (mode, shape, extra) = match &m.picture {
         Some(p) => {
             let (core, console) = shape_texts(p);
-            let flicker = p.fields.map_or(String::new(), |f| {
-                format!(
-                    " flicker {}/{}",
-                    permille(f.flicker_permille),
-                    permille(f.filtered_flicker_permille)
-                )
-            });
+            let flicker = flicker_text(p).map_or(String::new(), |t| format!(" flicker {t}"));
             let shape = match p.glass_shape {
                 Some(g) if g.console.is_some() => {
                     format!("ref: console {console}  (core 4:3 {core})")
@@ -1272,8 +1401,8 @@ mod tests {
 
     /// The interlaced cases pass, and their fields pair: field 2 half a
     /// line below field 1, and each carries its own source lines. The
-    /// flicker of the card is 3.4 % to 3.5 % of white on a 480i mode, and
-    /// 1.7 % to 1.8 % with the filter model.
+    /// flicker of the card is 3.4 % to 3.5 % of white on a 480i mode with
+    /// the filter off.
     #[test]
     fn the_interlaced_cases_pass_the_gate_and_their_fields_pair() {
         let first = GOLDEN_CASES.len() + TATE_CASES.len();
@@ -1294,16 +1423,12 @@ mod tests {
             names,
             ["ps1_480i-generic_15-pi5", "ps1_480i-ntsc", "ps1_480i-pal"]
         );
-        let flicker = [(35, 18), (35, 18), (34, 17)];
+        let flicker = [35, 35, 34];
         for ((name, f), flicker) in interlaced.into_iter().zip(flicker) {
             assert_eq!(f.field_offset_milli, FIELD_OFFSET_MILLI, "{name}");
             assert!(f.own_lines, "{name}");
             assert_eq!(f.source_lines.map(|l| (l.own, l.shared)), Some((true, 0)));
-            assert_eq!(
-                (f.flicker_permille, f.filtered_flicker_permille),
-                flicker,
-                "{name}"
-            );
+            assert_eq!(f.flicker_permille, flicker, "{name}");
         }
     }
 
@@ -1313,9 +1438,60 @@ mod tests {
         assert_cases(first..first + WIDTH_CASES.len());
     }
 
+    /// The first gate cases that are not flicker cases.
+    const KHZ_25_CASES: usize = 4;
+
     #[test]
     fn the_25_khz_cases_pass_the_gate() {
-        assert_cases(GOLDEN_COUNT..GOLDEN_COUNT + GATE_CASES.len());
+        assert_cases(GOLDEN_COUNT..GOLDEN_COUNT + KHZ_25_CASES);
+    }
+
+    /// The flicker cases pass with the product's own filter: on an
+    /// interlaced mode of a CRT and a TV the scene blends and the flicker
+    /// of the fields drops; on a progressive mode and a flat panel the
+    /// scene does not blend and the frame buffer is the one with the
+    /// filter off.
+    #[test]
+    fn the_flicker_cases_pass_and_the_filter_lowers_the_flicker() {
+        let run = assert_cases(GOLDEN_COUNT + KHZ_25_CASES..GOLDEN_COUNT + GATE_CASES.len());
+        let facts: Vec<_> = run
+            .rows
+            .iter()
+            .map(|r| {
+                let p = picture(&r.measures);
+                let check = p.filter_check.expect("the filter is checked");
+                (
+                    r.name.as_str(),
+                    p.vertical_blend.as_str(),
+                    p.fields.map(|f| f.flicker_permille),
+                    check.off_flicker_permille,
+                    check.same_frame_buffer,
+                )
+            })
+            .collect();
+        const PI5_ON: u32 = 18;
+        const NTSC_ON: u32 = 18;
+        assert_eq!(
+            facts,
+            [
+                (
+                    "ps1_480i-generic_15-pi5-flicker",
+                    "flicker",
+                    Some(PI5_ON),
+                    Some(35),
+                    false
+                ),
+                (
+                    "ps1_480i-ntsc-flicker",
+                    "flicker",
+                    Some(NTSC_ON),
+                    Some(35),
+                    false
+                ),
+                ("ps1_320-generic_15-flicker", "none", None, None, true),
+                ("ps1_480i-panel_1080-flicker", "none", None, None, true),
+            ]
+        );
     }
 
     /// Every accepted value names one stored case, once, and every stored
@@ -1406,6 +1582,57 @@ mod tests {
 
     /// A picture squeezed by 5 % across, on the card of the console: the
     /// shape fails.
+    /// The measures of the flicker case `name` as the gate gives them,
+    /// with the check of its filter.
+    fn flicker_case(name: &str) -> Measures {
+        let tables = Tables::load(&workspace_root()).unwrap();
+        let case = gate_cases().into_iter().find(|c| c.0 == name).unwrap();
+        let run = run_cases(&tables, &[case], (64, 48)).unwrap();
+        run.rows[0].measures.clone()
+    }
+
+    /// A filter that does not lower the flicker of an interlaced mode
+    /// fails: the same flicker as with the filter off, or more.
+    #[test]
+    fn a_filter_that_does_not_lower_the_flicker_fails_the_gate() {
+        let name = "ps1_480i-generic_15-pi5-flicker";
+        let mut m = flicker_case(name);
+        assert!(!matches!(judged(name, &m), Verdict::Fail(_)));
+        let on = picture(&m).fields.unwrap().flicker_permille;
+        for off in [on, on.saturating_sub(1)] {
+            m.picture.as_mut().unwrap().filter_check = Some(FilterCheck {
+                off_flicker_permille: Some(off),
+                same_frame_buffer: false,
+            });
+            let Verdict::Fail(why) = judged(name, &m) else {
+                panic!("the gate does not fail with {off} off and {on} on");
+            };
+            assert!(why.iter().any(|w| w.contains("does not drop")), "{why:?}");
+        }
+    }
+
+    /// A filter that changes a progressive picture or a picture on a flat
+    /// panel fails.
+    #[test]
+    fn a_filter_that_changes_a_progressive_mode_or_a_panel_fails_the_gate() {
+        for name in ["ps1_320-generic_15-flicker", "ps1_480i-panel_1080-flicker"] {
+            let mut m = flicker_case(name);
+            let before = judged(name, &m);
+            assert!(!matches!(before, Verdict::Fail(_)), "{name}: {before:?}");
+            m.picture.as_mut().unwrap().filter_check = Some(FilterCheck {
+                off_flicker_permille: None,
+                same_frame_buffer: false,
+            });
+            let Verdict::Fail(why) = judged(name, &m) else {
+                panic!("{name}: the gate does not fail");
+            };
+            assert!(
+                why.iter().any(|w| w.contains("changes a picture")),
+                "{name}: {why:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_squeeze_of_5_percent_fails_the_gate() {
         let m = mutated(CASE, true, |s, _| {

@@ -6,7 +6,7 @@ use std::{fs, io};
 
 use neptron_platform::Matrix;
 use neptron_settings::Schema;
-use neptron_types::{MonitorKind, MonitorProfile, Orientation, Rotation};
+use neptron_types::{MonitorKind, MonitorProfile, Orientation, Rotation, VerticalBlend};
 use neptron_video::{PolicySettings, wide_strategy};
 
 use super::card;
@@ -19,7 +19,7 @@ use super::measure::{self, Measures, Names, View};
 use super::pattern::{test_pattern, test_pattern_for};
 use super::redraw;
 use super::survey::{self, Row};
-use super::wire::{self, Wire, WireError};
+use super::wire::{self, SceneFacts, Wire, WireError};
 use crate::preset::{PresetError, monitor_preset};
 
 /// The arcade table of the policy, relative to the workspace root.
@@ -198,12 +198,14 @@ pub fn simulate(case: &Case, frame: &Rgb, options: &GlassOptions) -> Result<Outc
         ..case.settings.policy(case.source.arcade)?
     };
     let scanlines = case.settings.scanlines()?;
+    let flicker_filter = case.settings.flicker_filter()?;
     let orientation = case.settings.orientation()?;
     let wire = wire::run(
         &case.screen,
         &geometry,
         settings,
         scanlines,
+        flicker_filter,
         orientation,
         frame,
     )?;
@@ -252,9 +254,15 @@ pub fn finish(
         p.border_on_wire = Some(card::border_seen(&shown.frame_buffer));
         if let Some(f) = &mut p.fields {
             let lines = fields::line_card(geometry.width, geometry.height, shown.scene.rotation);
+            // The flicker filter mixes the lines by design, so the card
+            // reads where each line lands with the scene before the blend.
+            let unblended = SceneFacts {
+                vertical_blend: VerticalBlend::None,
+                ..shown.scene
+            };
             // The scene drew a frame of this size, so the renderer takes the
             // line card too; a refusal leaves the lines unread.
-            f.source_lines = redraw::draw(&shown.mode, &lines, &shown.scene)
+            f.source_lines = redraw::draw(&shown.mode, &lines, &unblended)
                 .ok()
                 .map(|fb| fields::source_lines(&fb, shown.scene.dest));
         }

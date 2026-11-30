@@ -1,6 +1,6 @@
 //! The two fields of an interlaced mode: their pictures, where field 2
 //! lies against field 1 on the glass, and the flicker of thin horizontal
-//! detail, with and without a model of the flicker filter. Pure.
+//! detail in the frame buffer that the product renders. Pure.
 //!
 //! The frame buffer of an interlaced mode holds both fields woven: row
 //! `r` is scanned in field `r % 2 + 1`.
@@ -26,12 +26,20 @@ pub struct Fields {
     /// line pair. A line pair is one place on the glass that the two
     /// fields light in turn, so the difference blinks at the frame rate.
     pub flicker_permille: u32,
-    /// The same with the model of the flicker filter applied to the game
-    /// area.
-    pub filtered_flicker_permille: u32,
     /// Which source lines each field carries, read from the frame buffer
     /// of the line card; `None` until it is read.
     pub source_lines: Option<SourceLines>,
+}
+
+/// What the flicker filter changes in a case with `display.flicker_filter`
+/// on, against the same case with it off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FilterCheck {
+    /// The flicker of the same case with the filter off; `None` for a
+    /// progressive mode.
+    pub off_flicker_permille: Option<u32>,
+    /// The frame buffer is the same as with the filter off.
+    pub same_frame_buffer: bool,
 }
 
 /// The source lines that the two fields carry, read from the light of the
@@ -116,7 +124,6 @@ pub fn fields(glass: &Glass, mode: &Modeline, fb: &Rgb, dest: Rect) -> Option<Fi
         field_offset_milli,
         own_lines,
         flicker_permille: flicker(fb, dest),
-        filtered_flicker_permille: flicker(&flicker_filter(fb, dest), dest),
         source_lines: None,
     })
 }
@@ -173,31 +180,6 @@ pub fn flicker(fb: &Rgb, dest: Rect) -> u32 {
     ((sum * 1000 + count * 255 / 2) / (count * 255)) as u32
 }
 
-/// The model of the flicker filter: each line of the game area takes a
-/// quarter of the line above and a quarter of the line below,
-/// `(in(y - 1) + 2 x in(y) + in(y + 1) + 2) / 4` per channel, with the
-/// edge lines of the area repeated outside it. The product has no such
-/// filter yet; this is the blend of its spec, for the simulator only.
-pub fn flicker_filter(fb: &Rgb, dest: Rect) -> Rgb {
-    let mut out = fb.clone();
-    let (x0, x1, y0, y1) = inside(fb, dest);
-    if y1 <= y0 {
-        return out;
-    }
-    for y in y0..y1 {
-        let up = y.saturating_sub(1).max(y0);
-        let down = (y + 1).min(y1 - 1);
-        for x in x0..x1 {
-            let (a, b, c) = (fb.get(x, up), fb.get(x, y), fb.get(x, down));
-            let blend = |i: usize| {
-                ((u16::from(a[i]) + 2 * u16::from(b[i]) + u16::from(c[i]) + 2) / 4) as u8
-            };
-            out.put(x, y, [blend(0), blend(1), blend(2)]);
-        }
-    }
-    out
-}
-
 /// The part of `dest` inside `fb`: first and end column, first and end
 /// row.
 fn inside(fb: &Rgb, dest: Rect) -> (u32, u32, u32, u32) {
@@ -218,9 +200,11 @@ fn luma(px: [u8; 3]) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use neptron_types::{TV_525_240P, TV_525_480I, TvStandard};
+    use neptron_types::{Filter, Scanlines, TV_525_240P, TV_525_480I, TvStandard, VerticalBlend};
 
     use super::super::glass::Tube;
+    use super::super::redraw;
+    use super::super::wire::SceneFacts;
     use super::*;
 
     fn all(fb: &Rgb) -> Rect {
@@ -233,28 +217,41 @@ mod tests {
     }
 
     /// One white line on black: the pair blinks between white and black,
-    /// so over two lines the mean is one half of full white. The filter
-    /// spreads it over three lines: 1/4, 1/2, 1/4.
+    /// so over two lines the mean is one half of full white. The flicker
+    /// filter of the product spreads it over three lines, 1/4, 1/2, 1/4,
+    /// and the flicker drops to a quarter of white a pair.
     #[test]
-    fn a_thin_line_flickers_and_the_filter_lowers_it() {
-        let mut fb = Rgb::new(4, 4, [0; 3]);
+    fn a_thin_line_flickers_and_the_product_filter_lowers_it() {
+        let mut frame = Rgb::new(4, 4, [0; 3]);
         for x in 0..4 {
-            fb.put(x, 1, [255; 3]);
+            frame.put(x, 1, [255; 3]);
         }
-        assert_eq!(flicker(&fb, all(&fb)), 500);
-        let filtered = flicker_filter(&fb, all(&fb));
+        assert_eq!(flicker(&frame, all(&frame)), 500);
+        let mode = Modeline {
+            hactive: 4,
+            vactive: 4,
+            ..TV_525_480I
+        };
+        let facts = SceneFacts {
+            crop: all(&frame),
+            dest: all(&frame),
+            rotation: Rotation::R0,
+            filter: Filter::Nearest,
+            scanlines: Scanlines::NONE,
+            vertical_blend: VerticalBlend::Flicker,
+        };
+        let filtered = redraw::draw(&mode, &frame, &facts).unwrap();
         assert_eq!(filtered.get(0, 0), [64; 3]);
         assert_eq!(filtered.get(0, 1), [128; 3]);
         assert_eq!(filtered.get(0, 2), [64; 3]);
         // Pair (0, 1): |64 - 128|; pair (2, 3): |64 - 0|: 64 of 255 a pair.
-        assert_eq!(flicker(&filtered, all(&fb)), 251);
+        assert_eq!(flicker(&filtered, all(&frame)), 251);
     }
 
     #[test]
     fn a_flat_picture_does_not_flicker() {
         let fb = Rgb::new(8, 8, [200; 3]);
         assert_eq!(flicker(&fb, all(&fb)), 0);
-        assert_eq!(flicker_filter(&fb, all(&fb)), fb);
     }
 
     /// On a TV in 480i, field 2 lies half a line below field 1, and every

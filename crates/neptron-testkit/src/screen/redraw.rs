@@ -4,9 +4,7 @@
 //! tests use it. It adds no code path to the product.
 
 use neptron_gfx::{OutputBuffer, ReferenceRenderer};
-use neptron_types::{
-    Filter, Frame, GamePicture, Modeline, PixelFormat, Rect, Rotation, Scene, VerticalBlend,
-};
+use neptron_types::{Filter, Frame, GamePicture, Modeline, PixelFormat, Rect, Rotation, Scene};
 
 use super::image::Rgb;
 use super::wire::{SceneFacts, WireError};
@@ -32,7 +30,7 @@ pub fn draw(mode: &Modeline, frame: &Rgb, facts: &SceneFacts) -> Result<Rgb, Wir
         rotation: facts.rotation,
         filter: facts.filter,
         scanlines: facts.scanlines,
-        vertical_blend: VerticalBlend::None,
+        vertical_blend: facts.vertical_blend,
         ui: None,
         ui_dest: Rect {
             x: 0,
@@ -63,7 +61,7 @@ pub fn draw(mode: &Modeline, frame: &Rgb, facts: &SceneFacts) -> Result<Rgb, Wir
 
 #[cfg(test)]
 mod tests {
-    use neptron_types::{Scanlines, TV_525_240P};
+    use neptron_types::{Scanlines, TV_525_240P, VerticalBlend};
 
     use super::*;
 
@@ -90,6 +88,7 @@ mod tests {
             rotation: Rotation::R0,
             filter: Filter::Nearest,
             scanlines: Scanlines::NONE,
+            vertical_blend: VerticalBlend::None,
         };
         let fb = draw(&TV_525_240P, &frame, &facts).unwrap();
         assert_eq!((fb.width, fb.height), (720, 240));

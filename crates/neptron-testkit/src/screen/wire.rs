@@ -6,7 +6,7 @@
 use crate::{DisplayOptions, FakeDisplay, Render, SimClock};
 use neptron_types::{
     Filter, Frame, Modeline, MonitorKind, Orientation, PixelFormat, Rect, Rotation, Scanlines,
-    SourceGeometry,
+    SourceGeometry, VerticalBlend,
 };
 use neptron_video::{
     Monitor, Notice, Offer, PolicySettings, Proposal, Rung, ScanlineSettings, VideoEngine,
@@ -47,6 +47,8 @@ pub struct SceneFacts {
     pub filter: Filter,
     /// The scanlines the renderer draws.
     pub scanlines: Scanlines,
+    /// The blend across the lines that the renderer draws.
+    pub vertical_blend: VerticalBlend,
 }
 
 /// The result of stage A.
@@ -100,6 +102,7 @@ pub fn run(
     source: &SourceGeometry,
     settings: PolicySettings,
     scanlines: ScanlineSettings,
+    flicker_filter: bool,
     orientation: Orientation,
     frame: &Rgb,
 ) -> Result<Wire, WireError> {
@@ -124,6 +127,7 @@ pub fn run(
     let monitor = Monitor::Profile(screen.profile.clone());
     let mut engine = VideoEngine::new(display, monitor, settings);
     engine.set_scanlines(scanlines);
+    engine.set_flicker_filter(flicker_filter);
     engine.set_orientation(orientation);
     let offer = engine.offer(source).map_err(|e| e.to_string());
     let data = frame.to_xrgb8888();
@@ -176,6 +180,7 @@ pub fn run(
                 rotation: scene.rotation,
                 filter: scene.filter,
                 scanlines: scene.scanlines,
+                vertical_blend: scene.vertical_blend,
             },
             frame_buffer,
         }),

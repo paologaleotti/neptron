@@ -42,7 +42,7 @@ pub use consoles::{
     SNES, console_of,
 };
 pub use fields::{
-    Fields, SourceLines, field_picture, flicker, flicker_filter, line_card, pairing, source_lines,
+    Fields, FilterCheck, SourceLines, field_picture, flicker, line_card, pairing, source_lines,
 };
 pub use gate::{
     ACCEPTED, ACCEPTED_MATCH_PERMILLE, Accepted, CRT_31KHZ_MIN_LINE_RATE_MHZ, FIELD_OFFSET_MILLI,

@@ -12,8 +12,8 @@ use neptron_types::{
     TvStandard,
 };
 use neptron_video::{
-    PolicySettings, REFERENCE_SOURCES, ScanlineSettings, SettingsError, policy_settings,
-    scanline_settings, with_display_choices,
+    PolicySettings, REFERENCE_SOURCES, ScanlineSettings, SettingsError, flicker_filter,
+    policy_settings, scanline_settings, with_display_choices,
 };
 
 /// The GPU entry of `data/hardware/matrix.toml` for a CRT and a panel:
@@ -129,7 +129,7 @@ const REFERENCE_BOARDS: [&str; 3] = ["neogeo", "mk", "ddonpach"];
 /// The display settings the tool reads, by their key in the settings
 /// schema: the settings of the policy, then the screen orientation and the
 /// game orientation, which the engine reads.
-pub const SETTING_KEYS: [&str; 9] = [
+pub const SETTING_KEYS: [&str; 10] = [
     "display.style",
     "display.refresh_policy",
     "display.tv_width",
@@ -139,6 +139,7 @@ pub const SETTING_KEYS: [&str; 9] = [
     "display.scanline_strength",
     "display.orientation",
     "display.rotation",
+    "display.flicker_filter",
 ];
 
 /// The horizontal blank of a panel mode, in pixels: the 80 pixels of CVT
@@ -613,6 +614,15 @@ impl Settings {
             .parse()
             .unwrap_or(i64::MIN);
         Ok(scanline_settings(self.get("display.scanlines"), strength)?)
+    }
+
+    /// The flicker filter, by the function the app uses: true for `on`.
+    ///
+    /// # Errors
+    ///
+    /// [`CaseError::Value`] for a value that the schema refuses.
+    pub fn flicker_filter(&self) -> Result<bool, CaseError> {
+        Ok(flicker_filter(self.get("display.flicker_filter"))?)
     }
 
     /// The screen orientation and the game orientation, as the app makes

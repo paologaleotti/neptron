@@ -193,8 +193,8 @@ An accepted value names what the product or the model gives today and does not s
 | Reason | Open point | Cases |
 | --- | --- | --- |
 | Whole samples for each game pixel on the fixed 13.5 MHz clock of a composite output | none | 5 PAL cases at -1.5 % against the console |
-| Tube model, to measure on the bench (`TUBE_15KHZ_FIELD_MHZ`) | none | 17 cases on `generic_15` and `arcade_15` |
-| On a CRT of 25 kHz or more and on a panel the policy gives the 4:3 of the core, not the width of the real console | OP-122 | 9 cases, +2.1 % to +9.5 % |
+| Tube model, to measure on the bench (`TUBE_15KHZ_FIELD_MHZ`) | none | 19 cases on `generic_15` and `arcade_15` |
+| On a CRT of 25 kHz or more and on a panel the policy gives the 4:3 of the core, not the width of the real console | OP-122 | 10 cases, +2.1 % to +9.5 % |
 | NTSC TV, Auto: a 384-pixel board is clamped to 704 samples and 16 of its 256 lines are cut | OP-122 | `rtype-ntsc-auto`, -6.3 % |
 
 ### Known limit

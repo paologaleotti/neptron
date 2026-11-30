@@ -135,6 +135,7 @@ pub fn run_sequence(
         settings,
     );
     engine.set_scanlines(case.settings.scanlines()?);
+    engine.set_flicker_filter(case.settings.flicker_filter()?);
     engine.set_orientation(Orientation::NORMAL);
     let total: u32 = spec.steps.iter().map(|s| s.1).sum();
     let mut modesets = Vec::new();

@@ -419,11 +419,7 @@ fn run_gate_command(root: &Path, tables: &Tables, args: &[&str]) -> Result<ExitC
         }
     }
     for f in &run.fields {
-        for (picture, suffix) in f
-            .pictures
-            .iter()
-            .zip(["field1", "field2", "eye", "eye-filtered"])
-        {
+        for (picture, suffix) in f.pictures.iter().zip(["field1", "field2", "eye"]) {
             write_ppm(
                 &dir.join("fields").join(format!("{}-{suffix}.ppm", f.name)),
                 picture,
