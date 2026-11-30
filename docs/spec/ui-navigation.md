@@ -203,6 +203,9 @@ The quick menu hotkey (Select and Start held together for 0.5 s, or the Start ho
 | `SYSTEM_PAGE` | `PageId(RESERVED_ID_MIN + 8)` | The System panel: reboot, shut down, and the format of the share partition when it is on offer |
 | `NETWORK_PAGE` | `PageId(RESERVED_ID_MIN + 9)` | The Network panel: the address, the host name and the share |
 | `INPUT_PAGE` | `PageId(RESERVED_ID_MIN + 10)` | The Input panel: the pad of each player and `Hold Start for menu` (`docs/spec/input-players.md`) |
+| `POSITION_MONITOR_PAGE` | `PageId(RESERVED_ID_MIN + 11)` | The picture position of the monitor profile, on the grid pattern (`docs/spec/picture-position.md`). The app never loads it |
+| `POSITION_SYSTEM_PAGE` | `PageId(RESERVED_ID_MIN + 12)` | The picture position of the system of the game, over the game. The app never loads it |
+| `POSITION_GAME_PAGE` | `PageId(RESERVED_ID_MIN + 13)` | The picture position of the game, over the game. The app never loads it |
 | `RESUME`, `QUIT_GAME` | unchanged | The actions of the quick menu |
 
 A row opens the display panel with `SettingValue::Page(DISPLAY_PAGE)` and the grid pattern with `SettingValue::Page(GRID_PAGE)`. `MAX_DEPTH` is 8. The deepest stack is home, game list, the versions of a game, game, quick menu, Settings, display panel, option list: 8 screens.

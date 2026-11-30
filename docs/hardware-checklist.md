@@ -1213,3 +1213,20 @@ Measure each with the bench build (`cargo xtask os push`) and the frame statisti
   - Do: start a Dreamcast game with an empty shader cache.
   - Expect: the game starts; no kill and no notice.
   - Record: the time to the first picture.
+
+## Picture position and width (S08)
+
+The checks of `docs/spec/picture-position.md` that only a real screen can prove. The policy, the validator and the screen simulator prove the timing; a tube shows where the picture lands. Each check names its machine.
+
+- [ ] `needs-hardware` **Position and width on a 15 kHz CRT.** PC with a 15 kHz display (section 4) or a Pi 3 on DPI where the image has it, `generic_15`, a SNES or Mega Drive game.
+  - Do: open the quick menu, Picture position, This game. Press Left 3 times, Up 2 times, then R 5 times. Then press Right until the screen shows "Limit of this monitor". Press B.
+  - Expect: each press moves the picture at once, with no keep prompt. Left moves it by about 0.5 % of the width a press, Up by one line, R makes it about 0.5 % wider a press. The columns of the game stay even at every width (no thin or thick columns on a checkerboard or a text). The monitor keeps its sync at the limit. B puts the picture back.
+  - Record: a photo at 0, at Left 3, at R 5 and at the limit, and the number of Right presses to the limit.
+- [ ] `needs-hardware` **Position and width on a 31 kHz CRT.** PC i3-6100T with the VGA CRT (section 1), `pc_31_120`.
+  - Do: Settings, Display, Picture position. Press Left, Right, Up, Down, L and R, then A. Restart the frontend.
+  - Expect: the menu picture moves and changes width at once; the tube keeps its sync at each limit. After the restart the menu keeps the stored position (the file `config/monitors/pc_31_120.toml`).
+  - Record: a photo before and after, and the file.
+- [ ] `needs-hardware` **Position on a composite TV.** Pi 3 on composite (section 6), NTSC and PAL.
+  - Do: Settings, Display, Picture position. Press Right 3 times and Down 2 times, then L and R. Press A, then start a game.
+  - Expect: the menu and the game move 4 samples a press across and one line a press down. L and R change nothing, and the screen shows no width. The TV keeps its picture.
+  - Record: a photo of the menu and the game at 0 and after the presses.

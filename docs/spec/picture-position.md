@@ -48,7 +48,7 @@ The width changes the timing of the line and never scales the picture: each game
 | `arcade_15` | none | 3 | 1 | 8 | 9 | 4 | 20 |
 | `pc_31_120` | none (2x, 448 lines) | 3 | 1 | 20 | 20 | 3 | 20 |
 
-A Neo Geo game on `generic_15` is at the porch floors already (`ConsoleWidth::Clamped`): it gets no wider.
+A Neo Geo game on `generic_15` is at the porch floors already (`ConsoleWidth::Clamped`): it gets no wider. A 240-line mode on `generic_15` (an NES game, the menu) has a vertical blank of 22 lines and keeps about one line of room each way: the vertical floors of the validator leave no more. A 31 kHz mode, whose blank is longer in lines, has the 20 steps of `PICTURE_STEPS_MAX` up and down. The dynamic super width can take another whole multiple of the width at the clock of a width step; the game stays pixel exact.
 
 **A sum outside the limits of another mode.** The sum is stored as it is. A mode that cannot reach it gets the nearest value its porches allow, on each axis: the mode is clamped and never refused. `Proposal::picture` (`PictureOutcome`) holds the sum it asked (`asked`) and the steps it got (`got`, rounded to the nearest step).
 
@@ -73,9 +73,9 @@ The keys are expert keys of the schema: no plain row shows them, and the "Pictur
 
 **Settings > Display.** A row "Picture position" after "Grid pattern". It opens the position screen at the global level, on the grid pattern (the grid, the border, the centre cross and the corner marks of `pattern/grid`). On a flat panel the row is disabled.
 
-**Quick menu.** A row "Picture position" after "Video". It opens a choice "This game" or "This system", then the position screen at that level on the live game picture (the game shows; only the caption box is drawn). On a flat panel the row is disabled.
+**Quick menu.** A row "Picture position" after "Video". It opens a choice "This game" or "This system", then the position screen at that level on the game picture: the UI frame holds only the rows of the caption box (`Screens::ui_band`, `SceneInputs::ui_band`), so the game shows around it. The core is paused, as under every page of the quick menu, and each press shows on the paused picture. A and B go back to the choice. On a flat panel the row is disabled.
 
-**The position screen.** One caption box, centred at the bottom of the safe area, four lines:
+**The position screen.** One caption box, the width of the safe area, just above the corner marks at its bottom, four lines:
 
 | Line | Text |
 | --- | --- |
@@ -88,7 +88,7 @@ Texts of the rows:
 
 | Place | Label | Value | Reason when disabled (24 characters at most) |
 | --- | --- | --- | --- |
-| Settings > Display | `Picture position` | the sum text of the global level, `H +3  V -1  Width +2` | `Not used on a flat panel` |
+| Settings > Display | `Picture position` | none (a row that opens a screen) | `Not used on a flat panel` |
 | Quick menu | `Picture position` | none | `Not used on a flat panel` |
 | Quick menu choice | `This game`, `This system` | none | none |
 
