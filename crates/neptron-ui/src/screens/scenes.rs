@@ -6,7 +6,8 @@ use crate::input::UiAction;
 use crate::metrics::Form;
 use crate::registry::{BOTH, LANDSCAPE, SceneDef};
 use crate::snapshot::{
-    ActionId, MappingId, MappingStage, PadMapping, PageId, SessionInfo, VideoStatus,
+    ActionId, MappingId, MappingStage, PadMapping, PageId, PicturePosition, PictureScope,
+    SessionInfo, VideoStatus,
 };
 use crate::snapshot::{
     ChoiceOption, ConfirmId, DisplayInfo, GameEntry, GameId, GameMarks, GameSource, GameWindow,
@@ -22,8 +23,9 @@ use super::picture_scenes::{
 };
 use super::router::Screen;
 use super::{
-    AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE, QUICK_MENU_PAGE,
-    QUIT_GAME, RESUME, SETTINGS_PAGE, SYSTEM_PAGE, Screens, VIDEO_PAGE,
+    AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
+    POSITION_GAME_PAGE, POSITION_MONITOR_PAGE, POSITION_SYSTEM_PAGE, QUICK_MENU_PAGE, QUIT_GAME,
+    RESUME, SETTINGS_PAGE, SYSTEM_PAGE, Screens, VIDEO_PAGE,
 };
 
 pub(super) const SCENES: &[SceneDef] = &[
@@ -301,6 +303,21 @@ pub(super) const SCENES: &[SceneDef] = &[
         name: "pattern/grid",
         build: grid,
         forms: BOTH,
+    },
+    SceneDef {
+        name: "pattern/position",
+        build: position_monitor,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "pattern/position-game-limit",
+        build: position_game_limit,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "pattern/position-tv",
+        build: position_tv,
+        forms: LANDSCAPE,
     },
     SceneDef {
         name: "screens/audio",
@@ -2298,6 +2315,96 @@ fn grid(frame: &mut UiFrame, theme: &Theme, form: Form) {
         UiAction::Accept,
     ];
     screens.update(&snap, &to_grid, frame);
+}
+
+/// The row of the Display panel that opens the picture position of the
+/// monitor, after the grid pattern.
+pub(super) const POSITION_ROW: SettingKey = SettingKey(0x0001_0010);
+
+/// The picture position of the monitor on the grid pattern, as the app
+/// shows it after three presses right, one up and two wider.
+fn position_monitor(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let mut snap = with_display();
+    snap.settings.rows.insert(
+        5,
+        MenuItem::new(
+            POSITION_ROW,
+            "Picture position",
+            SettingValue::Page(POSITION_MONITOR_PAGE),
+        ),
+    );
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_DISPLAY, frame);
+    let to_position = [
+        UiAction::Down,
+        UiAction::Down,
+        UiAction::Down,
+        UiAction::Down,
+        UiAction::Down,
+        UiAction::Accept,
+    ];
+    screens.update(&snap, &to_position, frame);
+    snap.picture = Some(PicturePosition {
+        scope: PictureScope::Monitor,
+        h: 3,
+        v: -1,
+        width: Some(2),
+        limit: false,
+    });
+    screens.update(&snap, &[], frame);
+}
+
+/// The quick menu of `snap` with a row that opens `page` after Video, and
+/// the screens on that page with the values `values`.
+fn position_in_game(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    form: Form,
+    page: PageId,
+    values: PicturePosition,
+) {
+    let mut snap = in_game();
+    snap.settings.rows.insert(
+        3,
+        MenuItem::new(SettingKey(13), "Picture position", SettingValue::Page(page)),
+    );
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &[], frame);
+    let to_position = [
+        UiAction::Menu,
+        UiAction::Down,
+        UiAction::Down,
+        UiAction::Down,
+        UiAction::Accept,
+    ];
+    screens.update(&snap, &to_position, frame);
+    snap.picture = Some(values);
+    screens.update(&snap, &[], frame);
+}
+
+/// The picture position of a game over the live game, after a press that
+/// stopped at a limit of the monitor.
+fn position_game_limit(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let values = PicturePosition {
+        scope: PictureScope::Game,
+        h: -4,
+        v: 0,
+        width: Some(11),
+        limit: true,
+    };
+    position_in_game(frame, theme, form, POSITION_GAME_PAGE, values);
+}
+
+/// The picture position of a system on a TV: no width.
+fn position_tv(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let values = PicturePosition {
+        scope: PictureScope::System,
+        h: 2,
+        v: 5,
+        width: None,
+        limit: false,
+    };
+    position_in_game(frame, theme, form, POSITION_SYSTEM_PAGE, values);
 }
 
 /// The volume row at `percent`, from `source`, written at the levels of

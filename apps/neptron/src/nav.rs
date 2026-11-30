@@ -17,7 +17,8 @@ pub const REPEAT_INTERVAL_NS: u64 = 66_000_000;
 const HELD_MAX: usize = 32;
 
 /// The menu action of a RetroPad control: the D-pad moves, A accepts, B
-/// goes back and X is the menu button. Start and Select are left out:
+/// goes back, X is the menu button, and L and R make the picture of the
+/// picture position screen narrower and wider. Start and Select are left out:
 /// together they are the quick menu and the blind recovery hold.
 pub fn action_of(control: Control) -> Option<UiAction> {
     match control {
@@ -28,6 +29,8 @@ pub fn action_of(control: Control) -> Option<UiAction> {
         Control::A => Some(UiAction::Accept),
         Control::B => Some(UiAction::Back),
         Control::X => Some(UiAction::Menu),
+        Control::L => Some(UiAction::Narrower),
+        Control::R => Some(UiAction::Wider),
         _ => None,
     }
 }

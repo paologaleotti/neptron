@@ -198,6 +198,7 @@ impl List {
             UiAction::Accept => return ListEvent::None,
             UiAction::Back => return ListEvent::Back,
             UiAction::Menu => return ListEvent::Menu,
+            UiAction::Narrower | UiAction::Wider => return ListEvent::None,
         };
         if target == self.cursor {
             return ListEvent::None;

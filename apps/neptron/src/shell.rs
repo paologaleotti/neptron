@@ -15,6 +15,7 @@ mod pair;
 pub use pair::PAIR_WRITE_LOG;
 pub use view::CONFIRM_TEXT;
 mod picture;
+mod position;
 mod protocol;
 mod screensaver;
 mod sixty_hz;
@@ -186,6 +187,9 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// The request of the picture answers of the loaded page, if it shows
     /// the picture rows.
     page_ask: Option<neptron_video::AnswerRequest>,
+    /// The picture position screen on show: its level and whether the
+    /// last press stopped at a limit.
+    picture_edit: Option<position::PictureEdit>,
     /// The requests of the keep prompt in a game, with their levels
     /// (`Self::keep_requests`).
     keep_asks: Vec<(Level, neptron_video::AnswerRequest)>,

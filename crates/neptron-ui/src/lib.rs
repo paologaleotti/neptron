@@ -36,7 +36,7 @@ pub use canvas::{Canvas, CpuCanvas, Sprite, SpriteId, UI_HEIGHT, UI_WIDTH};
 pub use frame::UiFrame;
 pub use geom::{Color, Rect};
 pub use input::UiAction;
-pub use intent::{Intent, Value};
+pub use intent::{Intent, PictureIntent, PictureStep, Value};
 pub use metrics::{Form, Metrics, RowShape, Size, SizeError};
 pub use painted::SceneCanvas;
 pub use scene::{DrawCommand, TextSpan, UiScene};

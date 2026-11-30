@@ -2,7 +2,7 @@
 //! acts itself.
 
 use crate::snapshot::{
-    ActionId, GameId, GameSource, Level, NoticeId, PageId, ProfileId, SettingKey,
+    ActionId, GameId, GameSource, Level, NoticeId, PageId, PictureScope, ProfileId, SettingKey,
 };
 
 /// A request from the UI to the app.
@@ -75,6 +75,40 @@ pub enum Intent {
     KeepPadMapping,
     /// End the guided mapping on show with no change.
     CancelPadMapping,
+    /// A step of the picture position screen.
+    Picture(PictureIntent),
+}
+
+/// What the picture position screen asks of the app. The app applies each
+/// change at once, and writes only on [`PictureIntent::Store`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PictureIntent {
+    /// Open the screen at a level: the snapshot shows its stored values.
+    Open(PictureScope),
+    /// One step on one axis, applied at once, unless it passes a limit.
+    Step {
+        /// The axis.
+        axis: PictureStep,
+        /// +1 or -1.
+        delta: i8,
+    },
+    /// Set the three values of the level to 0, applied at once.
+    Reset,
+    /// Write the values of the level, and close the screen.
+    Store,
+    /// Apply the stored values again, and close the screen.
+    Restore,
+}
+
+/// An axis of a picture position step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PictureStep {
+    /// The horizontal position: +1 is to the right.
+    H,
+    /// The vertical position: +1 is down.
+    V,
+    /// The width: +1 is wider.
+    Width,
 }
 
 /// A new setting value.

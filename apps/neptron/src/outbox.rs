@@ -37,6 +37,9 @@ pub enum FileTarget {
         /// The game name.
         game: String,
     },
+    /// `monitors/<profile>.toml`: the picture position of a monitor
+    /// profile.
+    Monitor(String),
 }
 
 /// One write.
@@ -385,6 +388,7 @@ impl FileTarget {
             Self::Global => Target::Global,
             Self::System(system) => Target::System { system },
             Self::Game { system, game } => Target::Game { system, game },
+            Self::Monitor(profile) => Target::Monitor { profile },
         }
     }
 }

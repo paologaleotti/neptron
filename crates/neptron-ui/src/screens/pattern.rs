@@ -41,7 +41,7 @@ const LINE_PX: u32 = 2;
 /// The length of the arms of the centre cross, in pixels.
 const CROSS_PX: u32 = 32;
 /// The length of the arms of a corner mark, in pixels.
-const MARK_ARM_PX: u32 = 16;
+pub(super) const MARK_ARM_PX: u32 = 16;
 /// Space on each side of the caption text, in pixels.
 const CAPTION_PAD_PX: u32 = 4;
 
@@ -61,6 +61,14 @@ pub(super) fn handle(action: UiAction) -> Nav {
 }
 
 pub(super) fn draw(frame: &mut UiFrame, metrics: &Metrics) {
+    draw_pattern(frame, metrics);
+    let centre_x = (metrics.canvas.width() / 2) as i32;
+    draw_caption(frame, metrics.safe, centre_x);
+}
+
+/// The pattern with no caption: steps 1 to 5. The picture position screen
+/// draws its own caption over it.
+pub(super) fn draw_pattern(frame: &mut UiFrame, metrics: &Metrics) {
     let (width, height) = (metrics.canvas.width(), metrics.canvas.height());
     let (centre_x, centre_y) = ((width / 2) as i32, (height / 2) as i32);
     let scene = &mut frame.scene;
@@ -92,7 +100,6 @@ pub(super) fn draw(frame: &mut UiFrame, metrics: &Metrics) {
         CROSS,
     );
     draw_corner_marks(frame, metrics.safe);
-    draw_caption(frame, metrics.safe, centre_x);
 }
 
 fn draw_corner_marks(frame: &mut UiFrame, safe: Rect) {

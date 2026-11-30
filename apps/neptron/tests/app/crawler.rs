@@ -263,11 +263,20 @@ fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
             found.screens
         );
     }
+    // A flat panel has the picture position row disabled.
+    if class != DisplayClass::FlatPanel {
+        assert!(
+            found.screens.contains(neptron_ui::screens::POSITION_SCREEN),
+            "the picture position not reached: {:?}",
+            found.screens
+        );
+    }
     for label in [
         RESCAN_LABEL,
         REBOOT_LABEL,
         SHUT_DOWN_LABEL,
         neptron::pages::BIOS_FILES_LABEL,
+        neptron::pages::POSITION_LABEL,
     ] {
         assert!(
             found.labels.contains(label),

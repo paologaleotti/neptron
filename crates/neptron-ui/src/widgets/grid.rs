@@ -96,6 +96,7 @@ impl Grid {
             UiAction::Accept => return GridEvent::None,
             UiAction::Back => return GridEvent::Back,
             UiAction::Menu => return GridEvent::Menu,
+            UiAction::Narrower | UiAction::Wider => return GridEvent::None,
         };
         if target == c {
             return GridEvent::None;

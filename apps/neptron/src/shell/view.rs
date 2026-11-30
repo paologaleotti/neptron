@@ -218,6 +218,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 }
             },
             VIDEO_PAGE => pages::video_page(&self.config, names),
+            pages::POSITION_CHOICE_PAGE => pages::position_choice_page(),
             other => match crate::pad_page::port_of_page(other) {
                 Some(port) => self.pad_page(other, port),
                 None => SettingsPage::new(other, "", Vec::new()),

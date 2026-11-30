@@ -26,6 +26,7 @@ mod output;
 mod panel;
 mod pause;
 mod picture_pair;
+mod picture_position;
 mod picture_walk;
 mod players;
 mod recovery;

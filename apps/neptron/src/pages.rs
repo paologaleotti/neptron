@@ -16,8 +16,9 @@ use neptron_types::{ScanlineMode, TvStandard};
 use neptron_ui::Value as UiValue;
 use neptron_ui::font::has_glyph;
 use neptron_ui::screens::{
-    AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE, QUICK_MENU_PAGE,
-    QUIT_GAME, RESUME, SETTINGS_PAGE, SYSTEM_PAGE, VIDEO_PAGE,
+    AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
+    POSITION_GAME_PAGE, POSITION_MONITOR_PAGE, POSITION_SYSTEM_PAGE, QUICK_MENU_PAGE, QUIT_GAME,
+    RESUME, SETTINGS_PAGE, SYSTEM_PAGE, VIDEO_PAGE,
 };
 use neptron_ui::snapshot::{
     ActionId, ChoiceOption, Level as UiLevel, MenuItem, PageId, Scopes, SettingKey, SettingValue,
@@ -714,6 +715,10 @@ pub fn display_page(config: &Config, names: Names<'_>, in_game: bool) -> Setting
         })
         .collect();
     rows.push(page_row(0, "Grid pattern", GRID_PAGE));
+    rows.push(position_row(
+        page_row(19, POSITION_LABEL, POSITION_MONITOR_PAGE),
+        names.class,
+    ));
     SettingsPage::new(DISPLAY_PAGE, "Display", rows)
 }
 
@@ -870,6 +875,10 @@ pub fn quick_menu_page(
             .filter_map(|key| row(config, names, key, View::Game)),
     );
     rows.push(page_row(2, "Video", VIDEO_PAGE));
+    rows.push(position_row(
+        page_row(20, POSITION_LABEL, POSITION_CHOICE_PAGE),
+        names.class,
+    ));
     if discs.is_some_and(|d| d.count >= 2) {
         rows.push(page_row(9, DISC_LABEL, DISC_PAGE));
     }
@@ -1018,6 +1027,37 @@ pub const BIOS_PAGE: PageId = PageId(0x0200);
 
 /// The Disc page of the quick menu.
 pub const DISC_PAGE: PageId = PageId(0x0201);
+
+/// The page of the quick menu that asks which level the picture position
+/// changes: this game or this system.
+pub const POSITION_CHOICE_PAGE: PageId = PageId(0x0202);
+
+/// The label of the rows that open the picture position, and the title of
+/// [`POSITION_CHOICE_PAGE`].
+pub const POSITION_LABEL: &str = "Picture position";
+
+/// The row that opens the picture position: disabled on a flat panel,
+/// which has no picture position (OP-123).
+fn position_row(row: MenuItem, class: DisplayClass) -> MenuItem {
+    if class == DisplayClass::FlatPanel {
+        row.unavailable(NOT_USED_ON_A_PANEL)
+    } else {
+        row
+    }
+}
+
+/// The rows of [`POSITION_CHOICE_PAGE`]: the picture position of this
+/// game, or of this system.
+pub fn position_choice_page() -> SettingsPage {
+    SettingsPage::new(
+        POSITION_CHOICE_PAGE,
+        POSITION_LABEL,
+        vec![
+            page_row(21, "This game", POSITION_GAME_PAGE),
+            page_row(22, "This system", POSITION_SYSTEM_PAGE),
+        ],
+    )
+}
 
 /// The label of the System row that opens [`BIOS_PAGE`], and its title.
 pub const BIOS_FILES_LABEL: &str = "BIOS files";
@@ -1875,7 +1915,7 @@ mod tests {
         assert!(page.is_for(DISPLAY_PAGE));
         assert_eq!(
             page.rows.len(),
-            DISPLAY_KEYS.len() - 3 + 1,
+            DISPLAY_KEYS.len() - 3 + 2,
             "no TV row on a CRT"
         );
         assert_eq!(page.rows[0].scopes, Scopes::NONE, "the output is read-only");
@@ -2001,7 +2041,7 @@ mod tests {
     }
 
     #[test]
-    fn the_display_page_ends_with_the_screensaver_rows_before_the_grid() {
+    fn the_display_page_ends_with_the_screensaver_rows_before_the_grid_and_the_position() {
         let config = config();
         let presets = Presets::default();
         let detected = Detected::default();
@@ -2017,13 +2057,18 @@ mod tests {
         let page = display_page(&config, names, false);
         let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
-            labels[labels.len() - 3..],
-            ["Screensaver", "Screensaver time", "Grid pattern"]
+            labels[labels.len() - 4..],
+            [
+                "Screensaver",
+                "Screensaver time",
+                "Grid pattern",
+                "Picture position"
+            ]
         );
-        let on = &page.rows[labels.len() - 3];
+        let on = &page.rows[labels.len() - 4];
         assert_eq!(on.value, SettingValue::Toggle(true));
         assert!(on.scopes.global && !on.scopes.game && on.live);
-        let time = &page.rows[labels.len() - 2];
+        let time = &page.rows[labels.len() - 3];
         let SettingValue::Choice { index, options } = &time.value else {
             panic!("{time:?}");
         };
@@ -2797,6 +2842,57 @@ mod tests {
     }
 
     #[test]
+    fn the_picture_position_rows_open_their_levels_and_a_panel_disables_them() {
+        let config = config();
+        let presets = Presets::default();
+        let detected = Detected::default();
+        for class in [DisplayClass::Crt, DisplayClass::FlatPanel, DisplayClass::Tv] {
+            let names = Names {
+                presets: &presets,
+                detected: &detected,
+                choices: None,
+                judging: false,
+                scope: Scope::ThisGame,
+                class,
+                outputs: &[],
+            };
+            let display = display_page(&config, names, false);
+            let quick = quick_menu_page(&config, names, None);
+            let find = |page: &SettingsPage| {
+                page.rows
+                    .iter()
+                    .find(|r| r.label == POSITION_LABEL)
+                    .cloned()
+                    .expect("the row")
+            };
+            let (on_display, in_menu) = (find(&display), find(&quick));
+            assert_eq!(on_display.value, SettingValue::Page(POSITION_MONITOR_PAGE));
+            assert_eq!(in_menu.value, SettingValue::Page(POSITION_CHOICE_PAGE));
+            let reason = (class == DisplayClass::FlatPanel).then(|| NOT_USED_ON_A_PANEL.to_owned());
+            assert_eq!(on_display.unavailable, reason, "{class:?}");
+            assert_eq!(in_menu.unavailable, reason, "{class:?}");
+            assert!(NOT_USED_ON_A_PANEL.chars().count() <= 24);
+            // The row follows Video in the quick menu.
+            let labels: Vec<_> = quick.rows.iter().map(|r| r.label.as_str()).collect();
+            let video = labels.iter().position(|l| *l == "Video").expect("Video");
+            assert_eq!(labels[video + 1], POSITION_LABEL);
+        }
+        let choice = position_choice_page();
+        let rows: Vec<_> = choice
+            .rows
+            .iter()
+            .map(|r| (r.label.as_str(), r.value.clone()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("This game", SettingValue::Page(POSITION_GAME_PAGE)),
+                ("This system", SettingValue::Page(POSITION_SYSTEM_PAGE)),
+            ]
+        );
+    }
+
+    #[test]
     fn rows_with_no_effect_on_the_display_are_disabled_with_the_reason() {
         let config = config();
         let presets = Presets::default();
@@ -3024,13 +3120,17 @@ mod tests {
             .iter()
             .map(|r| (r.label.as_str(), &r.value))
             .collect();
-        assert_eq!(rows.len(), 5);
+        assert_eq!(rows.len(), 6);
         assert_eq!(rows[0], ("Resume", &SettingValue::Action(RESUME)));
         assert_eq!(rows[1].0, "Volume");
         assert!(page.rows[1].scopes.game, "the volume of the game");
         assert_eq!(rows[2], ("Video", &SettingValue::Page(VIDEO_PAGE)));
-        assert_eq!(rows[3], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
-        assert_eq!(rows[4], ("Quit game", &SettingValue::Action(QUIT_GAME)));
+        assert_eq!(
+            rows[3],
+            (POSITION_LABEL, &SettingValue::Page(POSITION_CHOICE_PAGE))
+        );
+        assert_eq!(rows[4], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
+        assert_eq!(rows[5], ("Quit game", &SettingValue::Action(QUIT_GAME)));
         let keys: Vec<_> = page.rows.iter().map(|r| r.key).collect();
         let mut unique = keys.clone();
         unique.sort();
@@ -3079,6 +3179,7 @@ mod tests {
                 "Screensaver",
                 "Screensaver time",
                 "Grid pattern",
+                "Picture position",
             ]
         );
         assert_eq!(page.rows[1].unavailable.as_deref(), Some(NOT_USED_ON_A_TV));
@@ -3578,9 +3679,17 @@ mod tests {
         let labels: Vec<&str> = page.rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["Resume", "Volume", "Video", "Disc", "Settings", "Quit game"]
+            [
+                "Resume",
+                "Volume",
+                "Video",
+                POSITION_LABEL,
+                "Disc",
+                "Settings",
+                "Quit game"
+            ]
         );
-        assert_eq!(page.rows[3].value, SettingValue::Page(DISC_PAGE));
+        assert_eq!(page.rows[4].value, SettingValue::Page(DISC_PAGE));
     }
 
     #[test]

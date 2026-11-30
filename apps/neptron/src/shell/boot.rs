@@ -137,7 +137,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 console,
             }
         });
-        let (config, issues) = Config::load(&storage, context);
+        let (mut config, issues) = Config::load(&storage, context);
         found.warn_all(issues);
         let (shown_notices, issue) = ShownNotices::load(&paths.notices());
         found.warn_all(issue);
@@ -198,6 +198,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 safe.monitor.clone()
             }
         };
+        config.set_monitor_profile(&monitor.profile().id);
         let settings = config.global_policy().unwrap_or_else(|e| {
             found.warn(format!("{e}; the safe picture mode applies"));
             safe.settings
@@ -447,6 +448,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             speed_notices: crate::speed_notice::SpeedNotices::new(),
             keep_batch: super::pair::KeepBatch::default(),
             page_ask: None,
+            picture_edit: None,
             keep_asks: Vec::new(),
             last_answers: None,
             shown_notices,

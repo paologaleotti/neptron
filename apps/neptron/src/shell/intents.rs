@@ -144,6 +144,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 self.pad_notes.answered(id);
                 self.unchecked_launch.take_if(|(notice, _)| *notice == id);
             }
+            Intent::Picture(intent) => self.picture_intent(intent, now_ns),
             Intent::KeepPadMapping => self.keep_mapping(),
             Intent::CancelPadMapping => {
                 if self.mapping.is_some() {
@@ -645,6 +646,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// Gives the policy settings of the settings in memory to the guard,
     /// with no prompt.
     pub(super) fn follow(&mut self, now_ns: u64) {
+        self.sync_monitor_profile();
         let Some(config) = self.display_config() else {
             self.notice(
                 NoticeKind::Error,
@@ -657,6 +659,17 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         {
             self.on_guard(step, now_ns);
         }
+    }
+
+    /// Gives the settings the id of the monitor profile that the settings
+    /// ask for, before the 60 Hz standard of a game: its file holds the
+    /// global picture position.
+    pub(super) fn sync_monitor_profile(&mut self) {
+        let wanted = self
+            .detected
+            .wanted(&self.config.monitor(), &self.config.tv(), &self.presets)
+            .unwrap_or_else(|_| self.safe.monitor.clone());
+        self.config.set_monitor_profile(&wanted.profile().id);
     }
 
     /// The display configuration that the settings in memory ask for: the

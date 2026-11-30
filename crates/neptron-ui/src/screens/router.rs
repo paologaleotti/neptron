@@ -5,7 +5,7 @@ use crate::frame::UiFrame;
 use crate::input::UiAction;
 use crate::intent::Intent;
 use crate::screensaver;
-use crate::snapshot::{GameSource, Level, PageId, SettingKey, Snapshot};
+use crate::snapshot::{GameSource, Level, PageId, PictureScope, SettingKey, Snapshot};
 use crate::theme::Theme;
 
 use super::chrome;
@@ -18,9 +18,13 @@ use super::pad_mapping::PadMappingScreen;
 use super::page::{Crumb, crumb};
 use super::panel::PagePanel;
 use super::pattern;
+use super::position::Position;
 use super::quick_menu::QuickMenu;
 use super::settings::SettingsMenu;
-use super::{DISPLAY_PAGE, GRID_PAGE, SETTINGS_PAGE, SETTINGS_PANELS};
+use super::{
+    DISPLAY_PAGE, GRID_PAGE, POSITION_GAME_PAGE, POSITION_MONITOR_PAGE, POSITION_SCREEN,
+    POSITION_SYSTEM_PAGE, SETTINGS_PAGE, SETTINGS_PANELS,
+};
 use crate::metrics::{Form, Metrics};
 
 /// The label of the row that opens the Settings page, on the home screen
@@ -93,6 +97,8 @@ pub(super) enum Screen {
     /// Boxed: its list of changes makes it much larger than the others.
     QuickMenu(Box<QuickMenu>),
     Grid,
+    /// The picture position screen of one level.
+    Position(Position),
     /// A game runs and the UI draws nothing.
     Game,
 }
@@ -209,8 +215,19 @@ impl Screens {
                 Screen::Page(panel) => panel.relayout(metrics, theme),
                 Screen::Options(options) => options.relayout(metrics, theme),
                 Screen::QuickMenu(menu) => menu.relayout(metrics, theme),
-                Screen::Grid | Screen::Game => {}
+                Screen::Grid | Screen::Position(_) | Screen::Game => {}
             }
+        }
+    }
+
+    /// The rows of the canvas that the UI shows over a running game, while
+    /// the picture position screen of a system or a game is on top: the
+    /// app sends only these rows, so the rest of the screen shows the game.
+    /// `None` when the UI covers the canvas.
+    pub fn ui_band(&self) -> Option<(u32, u32)> {
+        match self.stack.last() {
+            Some(Screen::Position(position)) => position.band(&self.metrics),
+            _ => None,
         }
     }
 
@@ -393,6 +410,7 @@ impl Screens {
             Some(Screen::Options(options)) => options.handle(action, snap, out),
             Some(Screen::QuickMenu(menu)) => menu.handle(action, snap, out),
             Some(Screen::Grid) => pattern::handle(action),
+            Some(Screen::Position(position)) => position.handle(action, snap, out),
             Some(Screen::Game) if action == UiAction::Menu => Nav::Open(Target::QuickMenu),
             Some(Screen::Game) | None => Nav::Stay,
         };
@@ -440,6 +458,18 @@ impl Screens {
                 page: GRID_PAGE, ..
             } => Screen::Grid,
             Target::Page {
+                page: POSITION_MONITOR_PAGE,
+                ..
+            } => Screen::Position(Position::new(PictureScope::Monitor)),
+            Target::Page {
+                page: POSITION_SYSTEM_PAGE,
+                ..
+            } => Screen::Position(Position::new(PictureScope::System)),
+            Target::Page {
+                page: POSITION_GAME_PAGE,
+                ..
+            } => Screen::Position(Position::new(PictureScope::Game)),
+            Target::Page {
                 page: SETTINGS_PAGE,
                 label,
                 ..
@@ -469,6 +499,7 @@ impl Screens {
             Screen::Page(panel) => panel.request(snap),
             Screen::Options(options) => options.request(snap),
             Screen::QuickMenu(menu) => menu.request(snap),
+            Screen::Position(position) => position.request(snap),
             Screen::Home(_) | Screen::Settings(_) | Screen::Grid | Screen::Game => None,
         }
     }
@@ -515,6 +546,10 @@ impl Screens {
                 out.tree.set_screen("pattern/grid");
                 pattern::draw(out, metrics);
             }
+            Some(Screen::Position(position)) => {
+                out.tree.set_screen(POSITION_SCREEN);
+                position.draw(snap, metrics, out);
+            }
             Some(Screen::Game) | None => {
                 out.tree.set_screen("game");
                 if snap.confirm.is_some() {
@@ -553,7 +588,11 @@ impl Screens {
                 Screen::Page(panel) => (panel.label(), false),
                 Screen::Options(options) => (options.label(), false),
                 Screen::QuickMenu(menu) => (menu.label(snap), true),
-                Screen::Home(_) | Screen::Games(_) | Screen::Grid | Screen::Game => break,
+                Screen::Home(_)
+                | Screen::Games(_)
+                | Screen::Grid
+                | Screen::Position(_)
+                | Screen::Game => break,
             };
             let Some(slot) = parts.get_mut(count) else {
                 break;

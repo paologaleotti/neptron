@@ -176,13 +176,25 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
         self.step_screensaver(now_ns);
         self.update_ui(now_ns);
+        let band = self.screens.ui_band();
         let ui = self
             .screens
             .shows_ui()
-            .then(|| canvas_frame(self.canvas.canvas()));
+            .then(|| canvas_frame(self.canvas.canvas()))
+            .map(|frame| match band {
+                Some((top, rows)) => band_frame(frame, top, rows),
+                None => frame,
+            });
         let Stage::Game(game) = &mut self.stage else {
             return;
         };
+        let band = band.and_then(|(top, rows)| {
+            Some(neptron_video::UiBand {
+                top: u16::try_from(top).ok()?,
+                rows: u16::try_from(rows).ok()?,
+            })
+        });
+        game.session.video_mut().set_ui_band(band);
         let report = game.session.run_frame(ui);
         self.runtime.pulse.frame();
         if let Some(step) = self.with_engine(|guard, engine| guard.tick(now_ns, engine)) {
@@ -621,6 +633,25 @@ pub(super) fn ui_form(form: neptron_types::Form) -> Form {
 }
 
 /// The UI canvas as the `ui` frame of a scene, of the size of the canvas.
+/// The rows `top..top + rows` of the canvas frame `frame`, inside it: the
+/// UI that shows over a running game while the game shows around it.
+fn band_frame(frame: Frame<'_>, top: u32, rows: u32) -> Frame<'_> {
+    let height = u32::from(frame.height);
+    let top = top.min(height);
+    let rows = rows.min(height - top);
+    let pitch = frame.pitch;
+    let start = (top as usize).saturating_mul(pitch);
+    let end = start.saturating_add((rows as usize).saturating_mul(pitch));
+    match frame.data.get(start..end) {
+        Some(data) => Frame {
+            data,
+            height: u16::try_from(rows).unwrap_or(0),
+            ..frame
+        },
+        None => frame,
+    }
+}
+
 fn canvas_frame(canvas: &CpuCanvas) -> Frame<'_> {
     let size = canvas.size();
     // A canvas has the size of a form, which fits a u16; a side of 0 would

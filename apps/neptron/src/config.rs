@@ -1,18 +1,21 @@
 //! The settings of one run: the three layers of the context, read at
 //! start, and changed in memory as the frame loop writes them.
 
+use std::collections::BTreeMap;
+
 use neptron_settings::{
     AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
-    DISPLAY_OUTPUT, DISPLAY_PANEL_SCALE, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION,
-    DISPLAY_SCANLINE_STRENGTH, DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES,
-    DISPLAY_STYLE, DISPLAY_TV, DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL,
-    INPUT_MENU_HOLD_START_SECONDS, Layer, Layers, Level, PICTURE_MODE_COVERS, Resolved, Schema,
-    SetError, Storage, Target, Value, resolve_key,
+    DISPLAY_OUTPUT, DISPLAY_PANEL_SCALE, DISPLAY_PICTURE_H, DISPLAY_PICTURE_V,
+    DISPLAY_PICTURE_WIDTH, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
+    DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
+    DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL, INPUT_MENU_HOLD_START_SECONDS,
+    Layer, Layers, Level, PICTURE_MODE_COVERS, Resolved, Schema, SetError, Storage, Target, Value,
+    resolve_key,
 };
 use neptron_types::{ConsoleTiming, Orientation, Rotation};
 use neptron_video::{
-    PolicySettings, ScanlineSettings, SettingsError, SixtyHzGames, flicker_filter, policy_settings,
-    scanline_settings, tv_60hz_games, wide_strategy, with_display_choices,
+    PictureAdjust, PolicySettings, ScanlineSettings, SettingsError, SixtyHzGames, flicker_filter,
+    policy_settings, scanline_settings, tv_60hz_games, wide_strategy, with_display_choices,
 };
 
 use crate::outbox::FileTarget;
@@ -86,6 +89,15 @@ pub struct Config {
     system: Layer,
     game: Layer,
     context: Option<GameContext>,
+    /// The file of each monitor profile (`monitors/<id>.toml`), read at
+    /// start, so a change of the profile needs no read.
+    monitors: BTreeMap<String, Layer>,
+    /// The id of the monitor profile in use: its file is the global level
+    /// of the picture position.
+    monitor_id: String,
+    /// The values of one level that the picture position screen shows
+    /// before they are stored: they replace the values of that level.
+    picture_preview: Option<(Level, PictureAdjust)>,
 }
 
 /// One problem found while the settings were read. The setting falls back
@@ -114,6 +126,11 @@ impl Config {
             }
         };
         let global = read(Target::Global);
+        let mut monitors = BTreeMap::new();
+        for id in monitor_files(storage) {
+            let layer = read(Target::Monitor { profile: &id });
+            monitors.insert(id, layer);
+        }
         let (system, game) = match &context {
             Some(c) => (
                 read(Target::System { system: &c.system }),
@@ -131,6 +148,9 @@ impl Config {
                 system,
                 game,
                 context,
+                monitors,
+                monitor_id: String::new(),
+                picture_preview: None,
             },
             issues,
         )
@@ -306,6 +326,119 @@ impl Config {
         }
     }
 
+    /// Sets the monitor profile in use: its file holds the global level
+    /// of the picture position.
+    pub fn set_monitor_profile(&mut self, id: &str) {
+        if self.monitor_id != id {
+            id.clone_into(&mut self.monitor_id);
+        }
+    }
+
+    /// The id of the monitor profile in use.
+    pub fn monitor_profile(&self) -> &str {
+        &self.monitor_id
+    }
+
+    /// The picture position of `level`: the global level is the file of
+    /// the monitor profile in use. A preview of that level replaces it.
+    pub fn picture_at(&self, level: Level) -> PictureAdjust {
+        if let Some((at, values)) = self.picture_preview
+            && at == level
+        {
+            return values;
+        }
+        let layer = match level {
+            Level::Global => match self.monitors.get(&self.monitor_id) {
+                Some(layer) => layer,
+                None => return PictureAdjust::ZERO,
+            },
+            Level::System | Level::Game if self.context.is_none() => {
+                return PictureAdjust::ZERO;
+            }
+            Level::System => &self.system,
+            Level::Game => &self.game,
+        };
+        let step = |key| match layer.get(key) {
+            Some(Value::Int(v)) => i16::try_from(*v).unwrap_or(0),
+            _ => 0,
+        };
+        PictureAdjust {
+            h: step(DISPLAY_PICTURE_H),
+            v: step(DISPLAY_PICTURE_V),
+            width: step(DISPLAY_PICTURE_WIDTH),
+        }
+    }
+
+    /// The sum of the picture position from the global level up to
+    /// `level` (OP-123: the levels add).
+    pub fn picture_up_to(&self, level: Level) -> PictureAdjust {
+        let levels: Vec<PictureAdjust> = Level::ORDER
+            .into_iter()
+            .filter(|l| *l >= level)
+            .map(|l| self.picture_at(l))
+            .collect();
+        PictureAdjust::sum(&levels)
+    }
+
+    /// Shows `values` at `level` in place of the stored values, or the
+    /// stored values again with `None`.
+    pub fn set_picture_preview(&mut self, preview: Option<(Level, PictureAdjust)>) {
+        self.picture_preview = preview;
+    }
+
+    /// Stores `values` at `level` in memory, ends the preview, and returns
+    /// the keys to write, `None` for a value of 0, which the file does not
+    /// keep.
+    pub fn store_picture(
+        &mut self,
+        level: Level,
+        values: PictureAdjust,
+    ) -> Vec<(&'static str, Option<Value>)> {
+        self.picture_preview = None;
+        let changes: Vec<(&'static str, Option<Value>)> = [
+            (DISPLAY_PICTURE_H, values.h),
+            (DISPLAY_PICTURE_V, values.v),
+            (DISPLAY_PICTURE_WIDTH, values.width),
+        ]
+        .into_iter()
+        .map(|(key, v)| (key, (v != 0).then_some(Value::Int(i64::from(v)))))
+        .collect();
+        let schema = &self.schema;
+        let layer = match level {
+            Level::Global => self
+                .monitors
+                .entry(self.monitor_id.clone())
+                .or_insert_with(|| Layer::new(Level::Global)),
+            Level::System => &mut self.system,
+            Level::Game => &mut self.game,
+        };
+        for (key, value) in &changes {
+            match value {
+                // A value of the screen is inside the steps of the schema;
+                // a refused one keeps the value of the layer.
+                Some(value) => {
+                    let _ = layer.set(schema, key, value.clone());
+                }
+                None => {
+                    layer.remove(key);
+                }
+            }
+        }
+        changes
+    }
+
+    /// The file of the picture position of `level`: the file of the
+    /// monitor profile for the global level.
+    pub fn picture_file(&self, level: Level) -> Option<FileTarget> {
+        match level {
+            Level::Global if !self.monitor_id.is_empty() => {
+                Some(FileTarget::Monitor(self.monitor_id.clone()))
+            }
+            Level::Global => None,
+            Level::System | Level::Game => self.file(level),
+        }
+    }
+
     /// The settings file of `level` in the context. `None` for a system or
     /// game level with no game.
     pub fn file(&self, level: Level) -> Option<FileTarget> {
@@ -342,6 +475,7 @@ impl Config {
         Ok(PolicySettings {
             arcade: self.context.as_ref().is_some_and(|c| c.arcade),
             console: self.context.as_ref().and_then(|c| c.console),
+            picture: self.picture_up_to(Level::Game),
             ..settings
         })
     }
@@ -394,6 +528,7 @@ impl Config {
         Ok(PolicySettings {
             arcade: game.is_some_and(|c| c.arcade),
             console: game.and_then(|c| c.console),
+            picture: self.picture_up_to(level),
             ..settings
         })
     }
@@ -559,6 +694,22 @@ impl Config {
             Level::Game => &mut self.game,
         }
     }
+}
+
+/// The profile ids of the files in `monitors/`, from their names. A
+/// folder that cannot be read gives none: every profile then has no
+/// picture position, and the boot goes on.
+fn monitor_files(storage: &Storage) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(storage.root().join("monitors")) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            name.strip_suffix(".toml").map(str::to_owned)
+        })
+        .collect()
 }
 
 /// The turn of a choice of the orientation keys, in degrees; `None` for
@@ -775,6 +926,78 @@ mod tests {
         // The folder is the test's own; a failed removal leaves a temp folder.
         let _ = std::fs::remove_dir_all(&dir);
         config
+    }
+
+    #[test]
+    fn the_picture_levels_add_and_the_global_level_is_the_monitor_file() {
+        let dir =
+            std::env::temp_dir().join(format!("neptron-config-picture-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("monitors")).expect("dir");
+        std::fs::create_dir_all(dir.join("systems")).expect("dir");
+        std::fs::create_dir_all(dir.join("games").join("nes")).expect("dir");
+        let file = |h: i16, v: i16, w: i16| {
+            format!(
+                "schema_version = 1\n\n[display]\npicture_h = {h}\npicture_v = {v}\npicture_width = {w}\n"
+            )
+        };
+        std::fs::write(dir.join("monitors/generic_15.toml"), file(1, 2, 3)).expect("write");
+        std::fs::write(dir.join("monitors/pc_31_120.toml"), file(-5, 0, 0)).expect("write");
+        // The global file does not hold the global level of these keys.
+        std::fs::write(dir.join("global.toml"), file(9, 9, 9)).expect("write");
+        std::fs::write(dir.join("systems/nes.toml"), file(1, 0, -1)).expect("write");
+        std::fs::write(dir.join("games/nes/Game.toml"), file(0, -4, 0)).expect("write");
+        let context = GameContext {
+            system: "nes".to_owned(),
+            game: "Game".to_owned(),
+            arcade: false,
+            widths: Vec::new(),
+            console: None,
+        };
+        let (mut c, issues) = Config::load(&Storage::new(&dir), Some(context));
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(issues.is_empty(), "{issues:?}");
+        let adjust = |h, v, width| PictureAdjust { h, v, width };
+        assert_eq!(
+            c.picture_at(Level::Global),
+            PictureAdjust::ZERO,
+            "no profile yet"
+        );
+        c.set_monitor_profile("generic_15");
+        assert_eq!(c.picture_at(Level::Global), adjust(1, 2, 3));
+        assert_eq!(c.picture_up_to(Level::Global), adjust(1, 2, 3));
+        assert_eq!(c.picture_up_to(Level::System), adjust(2, 2, 2));
+        assert_eq!(c.picture_up_to(Level::Game), adjust(2, -2, 2));
+        assert_eq!(c.policy().expect("policy").picture, adjust(2, -2, 2));
+        assert_eq!(c.global_policy().expect("policy").picture, adjust(1, 2, 3));
+        c.set_monitor_profile("pc_31_120");
+        assert_eq!(c.picture_up_to(Level::Game), adjust(-4, -4, -1));
+        c.set_monitor_profile("tv_ntsc");
+        assert_eq!(c.picture_at(Level::Global), PictureAdjust::ZERO);
+
+        // A preview replaces its level until it is stored or dropped.
+        c.set_monitor_profile("generic_15");
+        c.set_picture_preview(Some((Level::System, adjust(0, 0, 0))));
+        assert_eq!(c.picture_up_to(Level::Game), adjust(1, -2, 3));
+        c.set_picture_preview(None);
+        assert_eq!(c.picture_up_to(Level::Game), adjust(2, -2, 2));
+        c.set_picture_preview(Some((Level::Game, adjust(0, 5, 0))));
+        let changes = c.store_picture(Level::Game, adjust(0, 5, 0));
+        assert_eq!(
+            changes,
+            [
+                (DISPLAY_PICTURE_H, None),
+                (DISPLAY_PICTURE_V, Some(Value::Int(5))),
+                (DISPLAY_PICTURE_WIDTH, None),
+            ]
+        );
+        assert_eq!(c.picture_at(Level::Game), adjust(0, 5, 0));
+        c.store_picture(Level::Global, adjust(-1, 0, 0));
+        assert_eq!(c.picture_at(Level::Global), adjust(-1, 0, 0));
+        assert_eq!(
+            c.picture_file(Level::Global),
+            Some(FileTarget::Monitor("generic_15".to_owned()))
+        );
     }
 
     #[test]

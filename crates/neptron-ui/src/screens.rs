@@ -20,6 +20,7 @@ mod page;
 mod panel;
 mod pattern;
 pub mod picture_scenes;
+mod position;
 mod quick_menu;
 mod router;
 mod scenes;
@@ -94,6 +95,25 @@ pub const INPUT_PAGE: PageId = PageId(RESERVED_ID_MIN + 10);
 /// The screen id of the Input panel in the tree. The app reads the screen
 /// on show to know whether the panel is open.
 pub const INPUT_SCREEN: &str = "input";
+
+/// The picture position screen of the monitor profile, on the grid
+/// pattern. It is not a settings page and the app never loads it: a
+/// [`crate::snapshot::SettingValue::Page`] row with this id opens it.
+pub const POSITION_MONITOR_PAGE: PageId = PageId(RESERVED_ID_MIN + 11);
+
+/// The picture position screen of the system of the running game, over the
+/// live game picture. As [`POSITION_MONITOR_PAGE`].
+pub const POSITION_SYSTEM_PAGE: PageId = PageId(RESERVED_ID_MIN + 12);
+
+/// The picture position screen of the running game, over the live game
+/// picture. As [`POSITION_MONITOR_PAGE`].
+pub const POSITION_GAME_PAGE: PageId = PageId(RESERVED_ID_MIN + 13);
+
+/// The screen id of the picture position screen in the tree.
+pub const POSITION_SCREEN: &str = "pattern/position";
+
+/// The text of the help line after a press that stopped at a limit.
+pub const LIMIT_TEXT: &str = "Limit of this monitor";
 
 /// One row of the Settings page: a panel and the page it opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

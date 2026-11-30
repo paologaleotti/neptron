@@ -111,6 +111,9 @@ pub struct Snapshot {
     /// The guided mapping of a controller, while it runs. It shows over
     /// every screen, under a pending confirmation.
     pub pad_mapping: Option<PadMapping>,
+    /// The values of the picture position screen on show, from the
+    /// [`crate::Intent::Picture`] that opened it until it closes.
+    pub picture: Option<PicturePosition>,
     /// The UI frames the screensaver has shown, from 0 at its start, while
     /// it shows: the word moves one step in each. It then covers every screen and overlay, and the screens
     /// take no action.
@@ -896,4 +899,32 @@ mod tests {
         assert!(Level::Global < Level::System);
         assert!(Level::System < Level::Game);
     }
+}
+
+/// The level that a picture position screen changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PictureScope {
+    /// The monitor profile: every mode on it, the menu included. It opens
+    /// from Settings > Display on the grid pattern.
+    Monitor,
+    /// The system of the running game. It opens from the quick menu.
+    System,
+    /// The running game. It opens from the quick menu.
+    Game,
+}
+
+/// The picture position screen as the app holds it: the values of its
+/// level, as the picture shows them now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PicturePosition {
+    /// The level that the screen changes.
+    pub scope: PictureScope,
+    /// Horizontal steps, to the right.
+    pub h: i16,
+    /// Lines, down.
+    pub v: i16,
+    /// Width steps, wider; `None` on a TV, which has no width.
+    pub width: Option<i16>,
+    /// The last press stopped at a limit of the monitor profile.
+    pub limit: bool,
 }
