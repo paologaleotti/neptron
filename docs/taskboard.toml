@@ -566,7 +566,7 @@ owns = ["os", "docs/spec/network-share.md", "xtask/src/os"]
 needs = ["C13", "P06"]
 gate = "T1; the boot checks and the share check"
 status = "pending"
-priority = 6
+priority = 5
 
 
 [[task]]
@@ -821,12 +821,12 @@ status = "merged"
 id = "M13"
 wave = 14
 release = "0.2"
-name = "Bench session on the images of release 0.1.1: the PC with the CRT and with a flat panel, and the Raspberry Pi 3, by the hardware checklist; with Fit and TATE (holds the former task P09)"
+name = "Bench session on the images of release 0.1.1: the PC with the CRT and with a flat panel, and the Raspberry Pi 3, by the hardware checklist; with Fit and TATE (holds the former task P09); from S03: diagonal movement on a real stick with the dead zone for each axis, and the 3D pad lines of the hardware checklist"
 owns = ["docs/hardware-checklist.md"]
 needs = ["M01", "M04", "M07c", "M08a"]
 gate = "Every check of the checklist has a recorded result"
 status = "pending"
-priority = 4
+priority = 3
 
 [[task]]
 id = "M14"
@@ -899,7 +899,7 @@ owns = ["crates/neptron-video", "crates/neptron-safety", "crates/neptron-launch"
 needs = []
 gate = "T2; a second review of the safety paths"
 status = "pending"
-priority = 7
+priority = 6
 
 [[task]]
 id = "N05"
@@ -955,12 +955,12 @@ status = "merged"
 id = "N10"
 wave = 15
 release = "0.2"
-name = "Tidy-up after release 0.1.1: one place for the version number (the crates, the Buildroot package, the licence file paths) and a release check that the tag matches it; smaller files for the 36 turned goldens; the time limits of the load-sensitive xtask tests; remove the draft and the tag of v0.1.0-rc1 on the owner's word"
+name = "Tidy-up after release 0.1.1: one place for the version number (the crates, the Buildroot package, the licence file paths) and a release check that the tag matches it; smaller files for the 36 turned goldens; the time limits of the load-sensitive xtask tests; remove the draft and the tag of v0.1.0-rc1 on the owner's word; from S03: the tests of `neptron-input` do not compile with the `sdl3` feature (`hotkeys.rs`), and no gate builds that combination: repair them and add the check"
 owns = ["xtask", "os", "apps/neptron", ".github"]
 needs = []
 gate = "T1; image builds"
 status = "pending"
-priority = 10
+priority = 9
 
 [[task]]
 id = "S01"
@@ -990,8 +990,7 @@ name = "Pad model for 3D systems: two analog sticks, analog triggers, L2, R2, L3
 owns = ["crates/neptron-input", "crates/neptron-types", "crates/neptron-libretro", "apps/neptron", "crates/neptron-ipc", "crates/neptron-session", "crates/neptron-library", "crates/neptron-testcore", "crates/neptron-settings", "crates/neptron-types", "crates/neptron-libretro", "data/cores", "docs/adr", "docs/spec"]
 needs = []
 gate = "T2"
-status = "in_progress"
-priority = 1
+status = "merged"
 
 [[task]]
 id = "S04"
@@ -1007,12 +1006,12 @@ status = "merged"
 id = "S05"
 wave = 16
 release = "0.2"
-name = "Core options: defaults for each core and machine, and a menu page for the options a user needs"
+name = "Core options: defaults for each core and machine, and a menu page for the options a user needs; from S03: a row for the Controller setting under each system, on the system page of the game options"
 owns = ["crates/neptron-libretro", "crates/neptron-settings", "crates/neptron-ui", "apps/neptron"]
 needs = []
 gate = "T2"
 status = "in_progress"
-priority = 2
+priority = 1
 
 [[task]]
 id = "S06"
@@ -1023,7 +1022,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "crates/neptron-ui"
 needs = []
 gate = "T2"
 status = "pending"
-priority = 5
+priority = 4
 
 [[task]]
 id = "S07"
@@ -1054,7 +1053,7 @@ owns = ["os"]
 needs = []
 gate = "image builds; boot checks"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "S10"
@@ -1065,7 +1064,7 @@ owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 3
+priority = 2
 
 [[task]]
 id = "S11"
@@ -1076,7 +1075,7 @@ owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 9
+priority = 8
 
 [[task]]
 id = "S12"
@@ -1087,7 +1086,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 11
+priority = 10
 
 [[task]]
 id = "R01"
@@ -1187,7 +1186,7 @@ owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
 status = "pending"
-priority = 12
+priority = 11
 
 [[task]]
 id = "T106"

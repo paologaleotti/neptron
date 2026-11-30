@@ -1218,6 +1218,7 @@ The state column is one line. The full entry below is the reference.
 - Raised by: the design step of task S03 (2026-11-30), `docs/spec/pad-model.md`
 - Status: decided
 - Decision: Owner, 2026-11-30: (1) the left stick acts as the D-pad in the menus and in each game of a system that has no stick; (2) on PlayStation the pad is a DualShock by default, which starts in digital mode as the real pad does, with a setting for each system and each game to choose "DualShock" or "Digital pad"; (3) on Dreamcast a pad with no L2 and R2 uses L and R as the triggers at full travel; (4) the guided mapping keeps its 20 steps, and a hold of 5 seconds skips the controls that remain; (5) the quick menu stays on Select and Start; (6) one fixed dead zone and no setting.
+- As built in S03 (ADR 0024): the Controller row shows in the quick menu of each game and is disabled with "Not for this system" where the core has no analog pad; the choice applies from the next start of the game; the keys `pad_device`, `stick` and `shoulder_triggers` are in the file of the core in `data/cores`; the dead zone is for each axis, not a circle.
 
 ### OP-126: Core options (task S05).
 
