@@ -67,3 +67,15 @@ The real console changes its width with no new sync: the dot clock changes, the 
 | `megadrive` | `320, 256` | H40 and H32 share the line timing of 3420 master clocks. | Genesis Plus GX sends each frame at 320 or 256 pixels (with the overscan option `disabled`) and reports a new geometry (`tests/traces/genesis_plus_gx.trace`: a frame of 256x192 at load, then 320x224 with a geometry event). |
 
 `nes`, `neogeo` and `arcade` draw one width per game and have no key.
+
+## How to add a system
+
+Do the steps in this order. Each step names where its rule is.
+
+1. **The system file.** Add `data/systems/<folder>.toml` with the keys of the table above, and add it to the list of embedded files in `crates/neptron-library/src/catalog.rs`. Give the sources of the folder name and the extensions in the section "Sources" of this file.
+2. **The core.** Add or name the core in `data/cores` (`data/cores/README.md`).
+3. **The widths in play.** When the console changes its width with no new sync, add `widths`, the most used width first. Check the change in the core: does it send each frame at its own width, and does it report a new geometry?
+4. **The timing.** Add `data/timing/<id>.toml` with `systems = ["<folder>"]` (`data/timing/README.md`). For each frame width give `dot_clock_hz`: the master clock of the video chip over its clocks per dot, rounded to the hertz, one row for NTSC and one for PAL when the clocks differ. Take the values from a hardware document (a wiki of the developer community, a data sheet, the source of an accurate emulator), write it in `source`, and check them: on the 525-line system, 135/22 MHz over the dot clock gives the known pixel aspect (8:7 at 5.37 MHz). Add the file to `BUILTIN` in `crates/neptron-platform/src/timing.rs`. With no timing the system keeps the width that the porches of the monitor preset give.
+5. **An arcade platform.** A folder of arcade boards gives no timing itself: the board of each set does. Add `boards = ["<sourcefile>"]` with the `sourcefile` values of the FinalBurn Neo DAT for the board family, and no `systems`. Count the sets of each `sourcefile` in the DAT of the pinned core first: a driver file can hold boards with other clocks.
+6. **The gate case.** Add the system as a source of the screen simulator (`SYSTEM_SOURCES` in `crates/neptron-testkit/src/screen/case.rs`, its timing key in `screen/consoles.rs`) and a case on `generic_15` in `GATE_CASES` (`screen/gate.rs`). Run `cargo xtask screen gate`, open the picture, and store its values. A 15 kHz case reads within 1 % of the console, or names an accepted value with its reason.
+7. **The bench line.** Add a line to `docs/hardware-checklist.md`: the width of the picture against the real console on one 15 kHz monitor, labelled `needs-hardware`.

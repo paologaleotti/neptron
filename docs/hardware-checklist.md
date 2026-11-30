@@ -747,8 +747,21 @@ These need a 15 kHz display (a SCART TV or an arcade monitor) on a PC output. Th
   - Record: a photo of the quick menu, and how soft the text looks at a normal distance.
 - [ ] `needs-hardware` **The shape and the size of the screen simulator's 15 kHz tube.** (T101)
   - Do: on `generic_15` and on `arcade_15`, set the size controls once so that a 320x240 test card at 60 Hz fills the screen. Then show, with no new adjustment, the gate cases `snes_256-generic_15` (224 lines), `ps1_320-generic_15` and `ddonpach-generic_15-auto` (248 lines at 57.55 Hz). Measure with a ruler the width and the height of the circle and of the red border of each card.
-  - Expect: the circle and the border have the shape that `cargo xtask screen gate` gives for the case (for example +2.7 % against the console for a 224-line SNES game), within 1 %. The simulator assumes that a 15 kHz tube is set up once for 240 lines at 60 Hz (`TUBE_15KHZ_FIELD_MHZ`).
+  - Expect: the circle and the border have the shape that `cargo xtask screen gate` gives for the case (for example -0.7 % against the console for a 224-line SNES game), within 1 %. The simulator assumes that a 15 kHz tube is set up once for 240 lines at 60 Hz (`TUBE_15KHZ_FIELD_MHZ`).
   - Record: the two sizes of each card in millimetres, the monitor, and whether the assumption holds.
+- [ ] `needs-hardware` **The width of a console picture against the real console.** (T104, `docs/spec/console-line-width.md`)
+  - Do: connect a real Mega Drive (or SNES, or PlayStation) and the PC to one 15 kHz monitor on `generic_15`, through a switch, and do not touch the size controls between the two. Show the same H40 game (or a test card of 320 pixels) on both. Measure the width of the picture of each with a ruler.
+  - Expect: the two widths agree within 1 %. Before T104 the PC picture was about 2.5 % wider.
+  - Record: the two widths in millimetres, the monitor and the console.
+- [ ] `needs-hardware` **The position of a console picture, for a later task.** (T104)
+  - Do: in the setup of the check above, measure the distance from the left edge of the glass to the left edge of the picture, and from the right edge of the picture to the right edge of the glass, for the console and for the PC.
+  - Expect: no expectation. T104 keeps the centre of the mode of Switchres; the position is a later task, and these numbers decide it.
+  - Record: the four distances in millimetres.
+- [ ] `needs-hardware` **The edges of a Neo Geo game on `generic_15`.** (T104)
+  - Do: play a Neo Geo game (for example `mslug`) from the `neogeo` folder and then from the `arcade` folder, on `generic_15`, with the size controls set for 320x240 test cards. Look at the left and the right edge of the picture.
+  - Expect: one mode for both folders (1520x224 at 59.17 Hz in the log). The picture is 50.07 microseconds wide, the longest time the porches allow at 90 % of the preset; the edges are straight, with no bend or fold at the left, and no picture shows in the blank.
+  - Record: the mode line of the log for each folder, and a photo of each edge.
+
 - [ ] `needs-hardware` **The overscan of a TV.** (T101)
   - Do: on an NTSC and a PAL TV on the composite output of the Pi, show the gate case `ps1_320-ntsc` (and `ps1_320-pal`) and read the first and the last line number of the card that show, and the columns of the red border.
   - Expect: about 5 % of the 4:3 picture hidden at each side (`TV_OVERSCAN_PERMILLE`): 12 lines at the top and the bottom of a 240-line field.
