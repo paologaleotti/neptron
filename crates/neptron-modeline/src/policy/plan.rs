@@ -101,6 +101,49 @@ pub struct Proposal {
     /// multiple fits the lines the range holds. The crop of the placement
     /// leaves them out.
     pub overscan_crop: Option<OverscanCrop>,
+    /// Whether the mode has the active time of the console, and why not.
+    pub console_width: ConsoleWidth,
+}
+
+/// What decides the width of the picture of a CRT mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConsoleWidth {
+    /// The mode has the active time of the console.
+    Console {
+        /// The active time of the console, in picoseconds.
+        target_ps: u64,
+        /// The active time of the mode, in picoseconds.
+        active_ps: u64,
+    },
+    /// The console's time is longer than the porches of the range allow
+    /// at 90 % of their nominal time: the mode has the longest time they
+    /// allow, the limit of the preset.
+    Clamped {
+        /// The active time of the console, in picoseconds.
+        target_ps: u64,
+        /// The active time of the mode, in picoseconds.
+        active_ps: u64,
+    },
+    /// The mode of Switchres: the porches of the preset decide the width.
+    Switchres(SwitchresReason),
+}
+
+/// Why a CRT mode keeps the width of Switchres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SwitchresReason {
+    /// The game has no console timing (`PolicySettings::console`).
+    NoTiming,
+    /// The range of the mode is 20 kHz or more.
+    NotFifteenKhz,
+    /// The timing has no row for the width and the region of the frame.
+    NoRow,
+    /// The frame is turned for the screen, or the mode is wider than the
+    /// frame: the line of the mode is not the line of the board.
+    Turned,
+    /// No total keeps the field rate, the ranges and the porch floors.
+    NoMode,
+    /// A flat panel or a TV: the width has its own rules there.
+    NotCrt,
 }
 
 /// A horizontal strategy that the dynamic super width replaced.

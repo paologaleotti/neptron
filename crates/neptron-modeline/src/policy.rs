@@ -15,8 +15,9 @@
 //! 4. `refresh_targets` and `shape`: per candidate, the lines (height
 //!    times the factor), the refresh (the game's rate, twice it, or the
 //!    forced rate) and the scan.
-//! 5. `solve`: the width by the horizontal strategy, and the modeline from
-//!    Switchres.
+//! 5. `solve`: the width by the horizontal strategy, the modeline from
+//!    Switchres, and on a 15 kHz CRT the active time of the console
+//!    (`console_line`).
 //! 6. [`choose`]: the first proposal that the validator accepts.
 //! 7. [`switch_for`]: scale and crop only, or a modeset.
 //! 8. [`notice`]: the notice for a fitted rung, a changed rate, double
@@ -28,6 +29,7 @@
 mod cable;
 mod choose;
 mod clock;
+mod console_line;
 mod crt;
 mod fit;
 mod ladder;
@@ -65,7 +67,8 @@ pub use placement::{
     HorizontalScale, Placement, ScaleClaim, UiPlacement, ui_placement, whole_multiple,
 };
 pub use plan::{
-    Considered, HeldWhole, Plan, Proposal, StrategyReplaced, Timing, WholeReason, speed_beyond,
+    Considered, ConsoleWidth, HeldWhole, Plan, Proposal, StrategyReplaced, SwitchresReason, Timing,
+    WholeReason, speed_beyond,
 };
 pub use reason::Dropped;
 pub use refresh::{

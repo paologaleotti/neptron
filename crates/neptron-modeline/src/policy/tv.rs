@@ -18,9 +18,10 @@ use super::placement::{centre, filter_for, line_crop, whole_u32};
 use super::settings::Effective;
 use super::source::div_round;
 use super::{
-    Considered, Dropped, FORCE_50_MHZ, FORCE_60_MHZ, OVERSCAN_CROP_MAX_LINES_PER_EDGE,
-    OrientedSource, OverscanCrop, PictureStyle, Placement, Plan, Proposal, RefreshKind,
-    RefreshPolicy, RefreshTarget, Rung, ScaleClaim, SkippedTarget, Timing, TvWidth, walk_ladder,
+    Considered, ConsoleWidth, Dropped, FORCE_50_MHZ, FORCE_60_MHZ,
+    OVERSCAN_CROP_MAX_LINES_PER_EDGE, OrientedSource, OverscanCrop, PictureStyle, Placement, Plan,
+    Proposal, RefreshKind, RefreshPolicy, RefreshTarget, Rung, ScaleClaim, SkippedTarget,
+    SwitchresReason, Timing, TvWidth, walk_ladder,
 };
 
 /// The largest difference between the game's rate and the field rate of a
@@ -331,6 +332,7 @@ impl Tv<'_> {
                 strategy_replaced: None,
                 padding: None,
                 overscan_crop: crop,
+                console_width: ConsoleWidth::Switchres(SwitchresReason::NotCrt),
             }),
         }
     }

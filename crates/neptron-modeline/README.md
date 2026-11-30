@@ -16,6 +16,16 @@ Safe Switchres wrapper, monitor profiles and the ODREN policy. From source geome
 - `Settings`: doublescan, refresh tolerance, super width, monitor aspect.
 - `policy` module: the ODREN policy, below.
 
+## The rules of the mode engine
+
+What a person who adds a system needs to know. The full rules are below and in `docs/spec/`.
+
+- **The console data decides the picture.** The game's console or arcade board has its active time in `data/timing` (the dot clock of each frame width). On a CRT range below 20 kHz the mode gives the picture that time, so the picture has the width of the real hardware (`docs/spec/console-line-width.md`). The frame height, the rate and the widths in play (`widths` of `data/systems`) decide the lines, the refresh and the mode width.
+- **The monitor preset decides the limits.** The ranges of `data/monitors` give the line rates, the field rates, the lines, and the porches and the sync. Each porch keeps at least 90 % of its nominal time. Where the console's time needs more than the blank allows, the picture gets the longest time the porches allow (`ConsoleWidth::Clamped`, the limit of the preset). Switchres gives the line rate, the vertical timing, the sync and the centre of the picture; the policy changes only the split of the line between the picture and the blank. Every mode then goes through `neptron_safety::validate`.
+- **The fall-back.** With no timing for the game, on a range of 20 kHz or more, for a frame width with no row, for a turned or bordered frame, or when no total keeps the rules, the mode is the mode of Switchres, and `Proposal::console_width` names the reason (`ConsoleWidth::Switchres`).
+- **A TV** (the composite output) has the fixed modes of its standard; the policy sets the width of the console picture in samples of the 720-sample line (`docs/spec/raspberry-pi.md`, "Horizontal sampling"). The console data does not change it.
+- **A flat panel** (and a CRT of 25 kHz or more) shows the 4:3 of the core at full height or at a whole scale (`docs/spec/video-policy-cases.md`). The console data does not change it.
+
 ## The policy
 
 `neptron_modeline::policy` decides which mode a CRT, a flat panel or a TV gets for a game, and where the game sits in it. It is pure: no I/O, no clock, no global state except the lock of the Switchres calls. Switchres calculates each modeline. The policy decides the rung, the refresh, the width and the fallback.
@@ -23,9 +33,9 @@ Safe Switchres wrapper, monitor profiles and the ODREN policy. From source geome
 ### API
 
 - `fn decide(&SourceGeometry, &PolicySettings, &MonitorProfile, &GpuCaps) -> Result<Plan, PolicyError>`: steps 1 to 5.
-- `PolicySettings`: `style` (the picture mode: `auto`, `native`, `2x`, `3x`, `4x`, `sharp`, `speed`, `fit`), `refresh` (`exact`, `exact_x2`, `force_50`, `force_60`), `horizontal` (`None` for the GPU default, or a strategy), the Switchres `Settings`, `tv_width` (`aspect`, `integer`, `fill`; TV only), `panel_scale` (`auto`, `integer`; flat panel only), `vertical` (`exact`, `fit`; turned source only), and `arcade` (the systems `arcade` and `neogeo`).
+- `PolicySettings`: `style` (the picture mode: `auto`, `native`, `2x`, `3x`, `4x`, `sharp`, `speed`, `fit`), `refresh` (`exact`, `exact_x2`, `force_50`, `force_60`), `horizontal` (`None` for the GPU default, or a strategy), the Switchres `Settings`, `tv_width` (`aspect`, `integer`, `fill`; TV only), `panel_scale` (`auto`, `integer`; flat panel only), `vertical` (`exact`, `fit`; turned source only), `arcade` (the systems `arcade` and `neogeo`), and `console` (the `ConsoleTiming` of `data/timing` of the game's console or board, `None` for none).
 - `Plan`: the source after the rotation, the effective settings, the refresh targets that the profile does not cover (`skipped`), and `considered`, every candidate in preference order. Each `Considered` has its `Rung`, its `RefreshTarget`, and a `Proposal` or a `Dropped` reason with the rule name and the numbers. `Display` on `Considered` and `Dropped` gives one log line.
-- `Proposal`: the `Modeline`, the `Placement` (crop, destination, filter, UI destination, whole-scale claims), the `Timing` (game rate, target, line rate, field rate, frames per game frame), the width rule (`HorizontalScale`), and the `Padding` when the mode has one.
+- `Proposal`: the `Modeline`, the `Placement` (crop, destination, filter, UI destination, whole-scale claims), the `Timing` (game rate, target, line rate, field rate, frames per game frame), the width rule (`HorizontalScale`), the `Padding` when the mode has one, and `console_width` (`ConsoleWidth`: the console's active time, the clamp at the limit of the preset, or the mode of Switchres with its reason).
 - `fn choose(&Plan, validate) -> Choice`: step 6. The first proposal that the validator accepts wins. The refusals before it are kept.
 - `fn switch_for(Option<&Modeline>, &Modeline) -> Switch`: step 7. `ScaleOnly` or `Modeset`.
 - `fn notice(&Plan, &Considered) -> Option<Notice>`: step 8. `Notice::reasons` gives the `NoticeReason` values that the quick menu shows.
@@ -41,7 +51,7 @@ Safe Switchres wrapper, monitor profiles and the ODREN policy. From source geome
 | 2 | `read_settings` | No strategy gives the GPU default: dynamic super width with a pixel clock floor, native width without one. A fixed width of 0 or wider than the GPU becomes the widest of 3840, 2560 and 1920 that the GPU sends. |
 | 3 | `walk_ladder` | The rungs of the style. `auto`: native, 2x, 3x, 4x, interlaced 1:1, fitted. `native`: native, interlaced 1:1, fitted, never a multiple. `2x`: 2x, interlaced, fitted. `3x` and `4x` fall to the smaller multiples first. |
 | 4 | `refresh_targets`, `shape` | The refresh targets in order, and per rung the lines (height times the factor), the scan and the base width. |
-| 5 | `solve` | The width by the horizontal strategy, and the modeline from Switchres. |
+| 5 | `solve` | The width by the horizontal strategy, the modeline from Switchres, and on a 15 kHz range the active time of the console (`console_line`). |
 | 6 | `choose` | The validator walks the proposals in order. |
 | 7 | `switch_for` | A winner equal to the current mode changes only scale and crop. |
 | 8 | `notice` | A notice when the winner is fitted, runs at another rate, replaced the width strategy, took double refresh on its own (`native`), is not on the style's own rung, hides lines by an overscan crop, or is padded. |

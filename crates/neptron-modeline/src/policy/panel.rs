@@ -3,8 +3,8 @@ use neptron_types::Modeline;
 use super::placement::{panel_placement, scale_milli};
 use super::settings::Effective;
 use super::{
-    Considered, HeldWhole, OrientedSource, PanelScale, PictureStyle, Plan, Proposal, RefreshKind,
-    RefreshTarget, Rung, Timing, WholeReason,
+    Considered, ConsoleWidth, HeldWhole, OrientedSource, PanelScale, PictureStyle, Plan, Proposal,
+    RefreshKind, RefreshTarget, Rung, SwitchresReason, Timing, WholeReason,
 };
 
 /// One, in thousandths.
@@ -140,6 +140,7 @@ pub(crate) fn panel_plan(
                 strategy_replaced: None,
                 padding: None,
                 overscan_crop: None,
+                console_width: ConsoleWidth::Switchres(SwitchresReason::NotCrt),
             };
             (
                 key,

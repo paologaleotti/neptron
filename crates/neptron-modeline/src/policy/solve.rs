@@ -1,14 +1,18 @@
-use neptron_types::{CrtRange, GpuCaps, MonitorKind, MonitorProfile, Rotation, SourceGeometry};
+use neptron_types::{
+    ActiveTime, CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ, CrtRange, GpuCaps, Modeline, MonitorKind,
+    MonitorProfile, Rotation, SourceGeometry,
+};
 
 use super::clock::{onto_line_band, whole_khz};
+use super::console_line::console_line;
 use super::crt::Crt;
 use super::padding::padding;
 use super::placement::{Vertical, crt_placement};
 use super::settings::Effective;
 use super::shape::Shape;
 use super::{
-    Dropped, HorizontalScale, HorizontalStrategy, OrientedSource, Proposal, REFRESH_MATCH_MHZ,
-    RefreshTarget, Rung, Timing,
+    ConsoleWidth, Dropped, HorizontalScale, HorizontalStrategy, OrientedSource, Proposal,
+    REFRESH_MATCH_MHZ, RefreshTarget, Rung, SwitchresReason, Timing,
 };
 use crate::{Aspect, Candidate, ConvertError, ModelineError, modelines_with};
 
@@ -21,6 +25,8 @@ const DYNAMIC_STEPS_MAX: usize = 16;
 /// The aspect sent with every request: Switchres takes every source as 4:3
 /// and does not read it.
 const REQUEST_ASPECT_MILLI: u32 = 1_333;
+
+const PS_PER_S: u64 = 1_000_000_000_000;
 
 /// The outcome of step 5 for one candidate: a proposal, a reason to drop
 /// it, or an error of the profile that stops the whole plan.
@@ -54,6 +60,7 @@ pub(crate) fn solve(
         settings: &crt.settings,
         profile: crt.profile,
         caps,
+        console: console_time(shape, &crt.source, &crt.settings, strategy),
     };
     let picked = match strategy {
         _ if shape.base_width > caps.max_width => ask.at_floor(ask.fixed(caps.max_width)?),
@@ -62,17 +69,44 @@ pub(crate) fn solve(
         HorizontalStrategy::FixedSuperWidth { width } => ask.at_floor(ask.fixed(width)?),
         HorizontalStrategy::Wide { widths } => ask.wide(widths.as_slice())?,
     };
-    Ok(picked.map(|(candidate, horizontal)| {
+    Ok(picked.map(|found| {
         proposal(
             shape,
             crt.settings.solver.monitor_aspect,
             target,
             &crt.source,
             crt.ranges,
-            candidate,
-            horizontal,
+            found,
         )
     }))
+}
+
+/// The active time of the console for the mode of `shape`, and the frame
+/// width that the mode spans: the width of the source, or the first width
+/// of the wide mode, whose time every width of the system shares. The
+/// reason the mode keeps the width of Switchres when there is none.
+fn console_time(
+    shape: &Shape,
+    source: &OrientedSource,
+    settings: &Effective,
+    strategy: HorizontalStrategy,
+) -> Result<(ActiveTime, u16), SwitchresReason> {
+    let timing = settings.console.ok_or(SwitchresReason::NoTiming)?;
+    if source.turned || shape.base_width != source.width {
+        return Err(SwitchresReason::Turned);
+    }
+    let width = match strategy {
+        HorizontalStrategy::Wide { widths } => {
+            widths.as_slice().first().copied().unwrap_or(source.width)
+        }
+        HorizontalStrategy::Native
+        | HorizontalStrategy::DynamicSuperWidth
+        | HorizontalStrategy::FixedSuperWidth { .. } => source.width,
+    };
+    timing
+        .time_for(width, source.refresh_mhz)
+        .map(|time| (time, width))
+        .ok_or(SwitchresReason::NoRow)
 }
 
 struct Ask<'a> {
@@ -82,21 +116,24 @@ struct Ask<'a> {
     settings: &'a Effective,
     profile: &'a MonitorProfile,
     caps: &'a GpuCaps,
+    console: Result<(ActiveTime, u16), SwitchresReason>,
 }
 
-type Picked = Result<(Candidate, HorizontalScale), Dropped>;
+type Picked = Result<(Candidate, HorizontalScale, ConsoleWidth), Dropped>;
 
 impl Ask<'_> {
     fn multiple(&self, k: u16) -> Result<Picked, ModelineError> {
         let width = u32::from(self.shape.base_width) * u32::from(k);
         let width = u16::try_from(width).unwrap_or(u16::MAX);
-        Ok(self.call(width)?.map(|c| (c, HorizontalScale::Multiple(k))))
+        Ok(self
+            .call(width)?
+            .map(|(c, w)| (c, HorizontalScale::Multiple(k), w)))
     }
 
     fn fixed(&self, width: u16) -> Result<Picked, ModelineError> {
         Ok(self
             .call(width)?
-            .map(|c| (c, HorizontalScale::Fixed(width))))
+            .map(|(c, w)| (c, HorizontalScale::Fixed(width), w)))
     }
 
     /// The wide mode: the smallest whole multiple of the wide base whose
@@ -137,7 +174,7 @@ impl Ask<'_> {
     /// Drops a mode whose pixel clock is below the GPU floor, with the
     /// numbers, so the caller can go on with the dynamic super width.
     fn at_floor(&self, picked: Picked) -> Picked {
-        let (candidate, horizontal) = picked?;
+        let (candidate, horizontal, width) = picked?;
         let pclock_hz = candidate.modeline.pclock_hz;
         if pclock_hz < self.caps.pclock_min_hz {
             return Err(Dropped::PixelClockFloor {
@@ -147,7 +184,7 @@ impl Ask<'_> {
                 max_width: self.caps.max_width,
             });
         }
-        Ok((candidate, horizontal))
+        Ok((candidate, horizontal, width))
     }
 
     /// On a range of one field rate (`ntsc`, `pal`) a mode must give that
@@ -172,8 +209,25 @@ impl Ask<'_> {
             return Ok(picked);
         };
         let hits = |c: &Candidate| c.modeline.field_rate_mhz() == rate;
+        // One rate takes few clocks of a narrow mode: the console's width
+        // may then miss by more than a pixel, and a multiple has finer
+        // steps for it too.
+        let fine = |c: &Candidate, width: &ConsoleWidth| match width {
+            ConsoleWidth::Console {
+                target_ps,
+                active_ps,
+            } => {
+                let pixel_ps = PS_PER_S / u64::from(c.modeline.pclock_hz.max(1));
+                active_ps.abs_diff(*target_ps) <= pixel_ps
+            }
+            ConsoleWidth::Clamped { .. } | ConsoleWidth::Switchres(_) => true,
+        };
         let k = match &picked {
-            Ok((candidate, HorizontalScale::Multiple(k))) if !hits(candidate) => *k,
+            Ok((candidate, HorizontalScale::Multiple(k), width))
+                if !hits(candidate) || !fine(candidate, width) =>
+            {
+                *k
+            }
             // The clock may also miss the rate by the match: the next
             // multiples get the same chance.
             Err(Dropped::RefreshMissed { .. }) => 1,
@@ -189,6 +243,7 @@ impl Ask<'_> {
             };
             if let Ok(found) = self.multiple(multiple)?
                 && hits(&found.0)
+                && fine(&found.0, &found.2)
             {
                 return Ok(Ok(found));
             }
@@ -212,13 +267,13 @@ impl Ask<'_> {
                 break;
             };
             let multiple = u16::try_from(k).unwrap_or(u16::MAX);
-            let (candidate, horizontal) = match self.multiple(multiple)? {
+            let found = match self.multiple(multiple)? {
                 Ok(found) => found,
                 Err(dropped) => return Ok(Err(dropped)),
             };
-            let pclock = candidate.modeline.pclock_hz;
+            let pclock = found.0.modeline.pclock_hz;
             if pclock >= floor {
-                return Ok(Ok((candidate, horizontal)));
+                return Ok(Ok(found));
             }
             last = (width, pclock);
             let estimate = (u64::from(k) * u64::from(floor)).div_ceil(u64::from(pclock.max(1)));
@@ -232,7 +287,10 @@ impl Ask<'_> {
         }))
     }
 
-    fn call(&self, width: u16) -> Result<Result<Candidate, Dropped>, ModelineError> {
+    fn call(
+        &self,
+        width: u16,
+    ) -> Result<Result<(Candidate, ConsoleWidth), Dropped>, ModelineError> {
         let request = SourceGeometry {
             width,
             height: self.shape.lines,
@@ -261,24 +319,69 @@ impl Ask<'_> {
             MonitorKind::Crt { ranges } => ranges.as_slice(),
             MonitorKind::FlatPanel { .. } | MonitorKind::Tv { .. } => &[],
         };
+        let mut widths = Vec::with_capacity(list.len());
         for candidate in &mut list {
             let range = ranges.get(candidate.range_index);
             let onto = match range {
                 Some(range) => onto_line_band(candidate.modeline, range),
                 None => candidate.modeline,
             };
-            candidate.modeline = whole_khz(onto, range);
+            let (mode, console_width) = match range {
+                Some(range) => self.console_mode(onto, range),
+                None => (
+                    whole_khz(onto, None),
+                    ConsoleWidth::Switchres(SwitchresReason::NoMode),
+                ),
+            };
+            candidate.modeline = mode;
+            widths.push(console_width);
         }
-        Ok(self.pick(&list, width))
+        Ok(self
+            .pick(&list, width)
+            .map(|index| (list[index], widths[index])))
     }
 
-    /// The first mode that passes every check, or the reason the first one
-    /// fails.
-    fn pick(&self, list: &[Candidate], width: u16) -> Result<Candidate, Dropped> {
+    /// The mode of Switchres with the active time of the console on a
+    /// 15 kHz range, else in whole kHz as it is, with the reason.
+    fn console_mode(&self, onto: Modeline, range: &CrtRange) -> (Modeline, ConsoleWidth) {
+        // The step starts from the mode of Switchres in whole kHz, so the
+        // sync and the centre it keeps are those of the mode it replaces.
+        let today = whole_khz(onto, Some(range));
+        let switchres = |reason| (today, ConsoleWidth::Switchres(reason));
+        let (time, frame_width) = match self.console {
+            Ok(found) => found,
+            Err(reason) => return switchres(reason),
+        };
+        if today.line_rate_mhz() >= CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ {
+            return switchres(SwitchresReason::NotFifteenKhz);
+        }
+        let pclock = time.pclock_for(today.hactive, frame_width);
+        match console_line(today, range, pclock, REFRESH_MATCH_MHZ) {
+            Some(found) if found.clamped => (
+                found.mode,
+                ConsoleWidth::Clamped {
+                    target_ps: found.target_ps,
+                    active_ps: found.active_ps,
+                },
+            ),
+            Some(found) => (
+                found.mode,
+                ConsoleWidth::Console {
+                    target_ps: found.target_ps,
+                    active_ps: found.active_ps,
+                },
+            ),
+            None => switchres(SwitchresReason::NoMode),
+        }
+    }
+
+    /// The index of the first mode that passes every check, or the reason
+    /// the first one fails.
+    fn pick(&self, list: &[Candidate], width: u16) -> Result<usize, Dropped> {
         let mut first = None;
-        for candidate in list {
+        for (index, candidate) in list.iter().enumerate() {
             match self.check(candidate, width) {
-                Ok(()) => return Ok(*candidate),
+                Ok(()) => return Ok(index),
                 Err(dropped) => {
                     first.get_or_insert(dropped);
                 }
@@ -336,8 +439,7 @@ fn proposal(
     target: RefreshTarget,
     source: &OrientedSource,
     ranges: &[CrtRange],
-    candidate: Candidate,
-    horizontal: HorizontalScale,
+    (candidate, horizontal, console_width): (Candidate, HorizontalScale, ConsoleWidth),
 ) -> Proposal {
     let mode = candidate.modeline;
     let vertical = if shape.rung == Rung::Fitted {
@@ -377,12 +479,13 @@ fn proposal(
         strategy_replaced: None,
         padding: padded,
         overscan_crop: shape.crop,
+        console_width,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use neptron_types::{Modeline, MonitorKind};
+    use neptron_types::MonitorKind;
 
     use super::*;
     use crate::Settings;
@@ -411,7 +514,10 @@ mod tests {
         vertical: crate::policy::VerticalMode::Exact,
         panel_scanlines: false,
         arcade: false,
+        console: None,
     };
+
+    const NO_TIMING: ConsoleWidth = ConsoleWidth::Switchres(SwitchresReason::NoTiming);
 
     const CAPS: GpuCaps = GpuCaps {
         pclock_min_hz: 25_000_000,
@@ -484,6 +590,7 @@ mod tests {
             settings: &SETTINGS,
             profile,
             caps: &CAPS,
+            console: Err(SwitchresReason::NoTiming),
         }
     }
 
@@ -500,7 +607,7 @@ mod tests {
         let good = candidate(256, 224, false, 6_000_000);
         let wrong_width = candidate(320, 224, false, 6_000_000);
         let a = ask(&s, &p, true);
-        assert_eq!(a.pick(&[wrong_lines, good], 256), Ok(good));
+        assert_eq!(a.pick(&[wrong_lines, good], 256), Ok(1));
         assert_eq!(
             a.pick(&[wrong_lines, wrong_width], 256),
             Err(Dropped::LinesChanged {
@@ -581,7 +688,7 @@ mod tests {
         let a = ask(&s, &p, true);
         let low = candidate(256, 224, false, 6_000_000);
         assert_eq!(
-            a.at_floor(Ok((low, HorizontalScale::Multiple(1)))),
+            a.at_floor(Ok((low, HorizontalScale::Multiple(1), NO_TIMING))),
             Err(Dropped::PixelClockFloor {
                 width: 256,
                 pclock_hz: 6_000_000,
@@ -590,7 +697,10 @@ mod tests {
             })
         );
         let high = candidate(1_280, 224, false, 25_000_000);
-        assert!(a.at_floor(Ok((high, HorizontalScale::Multiple(5)))).is_ok());
+        assert!(
+            a.at_floor(Ok((high, HorizontalScale::Multiple(5), NO_TIMING)))
+                .is_ok()
+        );
         assert_eq!(a.at_floor(Err(Dropped::NoMode)), Err(Dropped::NoMode));
     }
 }

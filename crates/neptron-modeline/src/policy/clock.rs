@@ -219,7 +219,7 @@ fn floor_step(pclock_hz: u64) -> u32 {
 /// The line rate and the field rate of `mode` lie where the validator
 /// takes them for `range`: the field rate inside its limits, the line rate
 /// from the lower of `h_min` and `h_max` less one field rate up to `h_max`.
-fn inside(mode: &Modeline, range: &CrtRange) -> bool {
+pub(super) fn inside(mode: &Modeline, range: &CrtRange) -> bool {
     let (low, high) = line_band(range, mode.field_rate_mhz());
     (low..=high).contains(&mode.line_rate_mhz())
         && (range.v_min_mhz..=range.v_max_mhz).contains(&mode.field_rate_mhz())
@@ -231,7 +231,7 @@ fn line_band(range: &CrtRange, field_mhz: u64) -> (u64, u64) {
     (range.h_min_mhz.min(high.saturating_sub(field_mhz)), high)
 }
 
-fn keeps_range(next: &Modeline, before: &Modeline, range: &CrtRange) -> bool {
+pub(super) fn keeps_range(next: &Modeline, before: &Modeline, range: &CrtRange) -> bool {
     let keeps = |rate: fn(&Modeline) -> u64, min: u64, max: u64| {
         let inside = |m: &Modeline| (min..=max).contains(&rate(m));
         inside(next) || !inside(before)
@@ -246,7 +246,7 @@ fn keeps_range(next: &Modeline, before: &Modeline, range: &CrtRange) -> bool {
     keeps(Modeline::field_rate_mhz, range.v_min_mhz, range.v_max_mhz)
 }
 
-fn keeps_porches(next: &Modeline, before: &Modeline, range: &CrtRange) -> bool {
+pub(super) fn keeps_porches(next: &Modeline, before: &Modeline, range: &CrtRange) -> bool {
     let front = |m: &Modeline| m.hsync_start.saturating_sub(m.hactive);
     let sync = |m: &Modeline| m.hsync_end.saturating_sub(m.hsync_start);
     let back = |m: &Modeline| m.htotal.saturating_sub(m.hsync_end);

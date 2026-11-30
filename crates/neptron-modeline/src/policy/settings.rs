@@ -1,6 +1,6 @@
 use std::fmt;
 
-use neptron_types::GpuCaps;
+use neptron_types::{ConsoleTiming, GpuCaps};
 
 use super::OrientedSource;
 use crate::Settings;
@@ -135,6 +135,12 @@ pub struct PolicySettings {
     /// A board fills its monitor, so on a TV it gets the width of its
     /// aspect.
     pub arcade: bool,
+    /// The active time of the picture of the game's console or board
+    /// (`data/timing`): on a 15 kHz CRT the mode gives the picture this
+    /// time, so it has the width of the real hardware. `None` keeps the
+    /// width that the porches of the preset give. A reference keeps the
+    /// settings small: the timing lives for the whole process.
+    pub console: Option<&'static ConsoleTiming>,
 }
 
 /// How wide the game is on a TV profile, in samples of the 720-sample
@@ -418,7 +424,7 @@ impl Default for PolicySettings {
     /// The defaults of the settings schema: `auto` and `exact`, the GPU's
     /// horizontal strategy, the default generator settings, `aspect` for a
     /// TV, `auto` for a panel, `exact` for a turned game, and a source that
-    /// is not an arcade board.
+    /// is not an arcade board, with no console timing.
     fn default() -> Self {
         Self {
             style: PictureStyle::Auto,
@@ -430,6 +436,7 @@ impl Default for PolicySettings {
             vertical: VerticalMode::Exact,
             panel_scanlines: false,
             arcade: false,
+            console: None,
         }
     }
 }
@@ -476,6 +483,7 @@ pub(crate) struct Effective {
     pub(crate) vertical: VerticalMode,
     pub(crate) panel_scanlines: bool,
     pub(crate) arcade: bool,
+    pub(crate) console: Option<&'static ConsoleTiming>,
 }
 
 impl Effective {
@@ -519,6 +527,7 @@ pub(crate) fn read_settings(settings: &PolicySettings, caps: &GpuCaps) -> Effect
         vertical: settings.read_vertical(),
         panel_scanlines: settings.panel_scanlines,
         arcade: settings.arcade,
+        console: settings.console,
     }
 }
 

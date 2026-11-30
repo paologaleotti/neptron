@@ -6,6 +6,7 @@
 
 mod arcade_table;
 mod golden;
+mod policy_console;
 mod policy_cost;
 mod policy_golden;
 mod policy_interlaced;
