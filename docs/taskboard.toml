@@ -1094,7 +1094,7 @@ priority = 14
 id = "R01"
 wave = 17
 release = "0.3"
-name = "Milestone 0.3, design and research for a MAME core (important to the owner; no product code): which MAME version and build (the full set or a subset of drivers, the size of the core and of the image), its licence, the machines (PC, Raspberry Pi 4 and 5), the speed of Sega Model 1 and 2, Cave CV1000 and Namco System 22 on the bench PC, the ROM set version and its check, BIOS and CHD files, how the library shows a game that FinalBurn Neo and MAME both run and which core starts it, the picture policy for the board resolutions (24 kHz boards on 15, 25 and 31 kHz monitors), the input model (analog wheels, guns, spinners), core options, save states; ends with the questions for the owner"
+name = "Milestone 0.3, design and research for a MAME core (important to the owner; no product code): which MAME version and build (the full set or a subset of drivers, the size of the core and of the image), its licence, the machines (PC, Raspberry Pi 4 and 5), the speed of Sega Model 1 and 2, Cave CV1000 and Namco System 22 on the bench PC, the ROM set version and its check, BIOS and CHD files, how the library shows a game that FinalBurn Neo and MAME both run and which core starts it, the picture policy for the board resolutions (24 kHz boards on 15, 25 and 31 kHz monitors), the input model (analog wheels, guns, spinners), core options, save states; ends with the questions for the owner; the design also covers how the line timing of each board (pixel clock, line total, blank) reaches the mode policy, so an arcade game gets its real width at 15 kHz (OP-122)"
 owns = ["docs/spec", "docs/adr"]
 needs = []
 gate = "T0; the owner's answers"
@@ -1167,7 +1167,7 @@ name = "A 60 Hz game fills a PAL TV: the 60 Hz mode with PAL colour is the defau
 owns = ["crates/neptron-modeline", "crates/neptron-video", "crates/neptron-settings", "crates/neptron-testkit", "apps/neptron", "docs/spec"]
 needs = ["T101"]
 gate = "T2; screen gate; screen golden; the owner looks at the pictures"
-status = "pending"
+status = "in_progress"
 priority = 1
 
 [[task]]
