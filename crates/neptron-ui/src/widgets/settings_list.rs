@@ -234,8 +234,10 @@ impl SettingsList {
         self.list.finish(frame, theme, len, view, shown);
     }
 
-    /// The lines of `item`: two for a stacked row, and for a row whose
-    /// label, or label and text, do not fit one line.
+    /// The lines of `item`: two for a stacked row, for a row whose label,
+    /// or label and text, do not fit one line, and for a row with columns
+    /// whose label is wider than its column, unless such a label is
+    /// shortened by its rule.
     fn item_lines(&self, theme: &Theme, item: &MenuItem, scrolls: bool) -> u32 {
         let row = self.list.row_rect(0, 1, scrolls);
         let (padded, inner) = columns(row, theme);
@@ -253,7 +255,11 @@ impl SettingsList {
             (SettingValue::Text(text), None) => fits(text, padded),
             (SettingValue::Link { text, .. }, None) => fits(text, inner),
             (SettingValue::Action(_) | SettingValue::Page(_), None) => fits("", inner),
-            _ => self.shape == RowShape::OneLine,
+            _ => {
+                self.shape == RowShape::OneLine
+                    && (self.labels == LabelRule::Shorten
+                        || font::text_width(&item.label) <= label_column(inner).w)
+            }
         };
         if one_line { 1 } else { MAX_ROW_LINES }
     }
@@ -278,6 +284,13 @@ fn columns(row: Rect, theme: &Theme) -> (Rect, Rect) {
         padded.h,
     );
     (padded, inner)
+}
+
+/// The label column of a row of one line with a value or a reason: the
+/// room left of the source, the value and their arrows in `inner`.
+fn label_column(inner: Rect) -> Rect {
+    let columns_w = font::char_count_width(COLUMNS_CHARS);
+    Rect::new(inner.x, inner.y, inner.w.saturating_sub(columns_w), inner.h)
 }
 
 /// Draws a row of two lines. A row with a value, and a row that is not
@@ -485,8 +498,13 @@ fn draw_row(
             row.h,
         );
         let reason_clipped = text::draw_in(&mut frame.scene, reason_box, Align::Right, dim, reason);
-        let label_box = Rect::new(inner.x, row.y, inner.w.saturating_sub(columns_w), row.h);
-        let label_clipped = draw_label(&mut frame.scene, label_box, dim, &item.label, labels);
+        let label_clipped = draw_label(
+            &mut frame.scene,
+            label_column(inner),
+            dim,
+            &item.label,
+            labels,
+        );
         push(
             frame,
             item,
@@ -520,8 +538,13 @@ fn draw_row(
         text::draw_in(&mut frame.scene, right, Align::Left, color, ">");
     }
 
-    let label_box = Rect::new(inner.x, row.y, inner.w.saturating_sub(columns_w), row.h);
-    let label_clipped = draw_label(&mut frame.scene, label_box, color, &item.label, labels);
+    let label_clipped = draw_label(
+        &mut frame.scene,
+        label_column(inner),
+        color,
+        &item.label,
+        labels,
+    );
     push(
         frame,
         item,
@@ -1529,6 +1552,33 @@ mod tests {
             "{t:?}"
         );
         assert!(frame.tree.rows().all(|r| !r.clipped));
+    }
+
+    #[test]
+    fn a_label_wider_than_its_column_stacks_its_row_on_a_list_of_one_line_rows() {
+        let mut items = items();
+        items[1].label = "60 Hz games on a PAL TV".into();
+        items[2].label = "60 Hz games on a PAL TV".into();
+        items[2].unavailable = Some("Only with PAL".into());
+        let l = SettingsList::new(Rect::new(16, 0, 288, 120), 12);
+        let mut frame = UiFrame::new();
+        l.draw(&mut frame, &Theme::default(), &items);
+        let rows: Vec<_> = frame.tree.rows().map(|r| (r.label, r.rect.h)).collect();
+        assert_eq!(
+            rows,
+            [
+                ("Setting 1", 12),
+                ("60 Hz games on a PAL TV", 24),
+                ("60 Hz games on a PAL TV", 24),
+                ("Setting 4", 12)
+            ]
+        );
+        assert!(frame.tree.rows().all(|r| !r.clipped));
+        let t = texts(&frame);
+        assert!(
+            t.iter().any(|&(_, y, s)| s == "Only with PAL" && y == 48),
+            "{t:?}"
+        );
     }
 
     #[test]
