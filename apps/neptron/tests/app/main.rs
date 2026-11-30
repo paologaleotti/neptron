@@ -12,6 +12,7 @@ mod arcade;
 mod audio;
 mod boot;
 mod boot_file;
+mod console_width;
 mod continued;
 mod control;
 mod crawler;
