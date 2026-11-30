@@ -335,7 +335,7 @@ The state column is one line. The full entry below is the reference.
 ### OP-022: Core options cannot be schema entries.
 
 - Raised by: T08
-- Status: open
+- Status: closed by task S05 (see OP-126)
 - Default: keys under `[core.<name>]` are kept in the file and reported as unknown keys.
 - Where: `crates/neptron-settings/src/schema.rs` (`Entry` and `Kind` use `&'static str`)
 - How to change: a namespace for options that a core declares at run time.
@@ -1225,4 +1225,5 @@ The state column is one line. The full entry below is the reference.
 - Raised by: the design step of task S05 (2026-11-30), `docs/spec/core-options.md`
 - Status: decided
 - Decision: Owner, 2026-11-30: (1) a short page "Game options" that NEPTRON curates, in the quick menu in a game and under each system in Settings; (2) a user value has the game level and the system level; (3) no page with every option of a core in release 0.2; (4) an option that needs a restart asks "Restart the game now?" with "Restart" and "Later", and the save RAM is written before the restart; (5) an option that NEPTRON owns is hidden; (6) the first list: PlayStation "Dithering", "Steady 3D" (PC only, off by default because the real console does not do it) and "Console logo at start"; Dreamcast "Game language"; Neo Geo "BIOS". The data of each core arrives with its system task (S10, S11); S05 builds the mechanism.
+- As built in S05 (ADR 0025): the host answers the core options API of version 2; the real cores (NES, SNES, Mega Drive, FBNeo) give the same picture, sound and save RAM as before in `cargo xtask core-trace`, and their stored traces now list the switches for advanced settings. OP-022 is closed by this task: a `[core.<id>]` table in a settings file now holds real user values at the game and system levels. A task that changes the host of the cores runs `cargo xtask core-trace` before its merge.
 

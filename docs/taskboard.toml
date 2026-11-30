@@ -566,7 +566,7 @@ owns = ["os", "docs/spec/network-share.md", "xtask/src/os"]
 needs = ["C13", "P06"]
 gate = "T1; the boot checks and the share check"
 status = "pending"
-priority = 5
+priority = 4
 
 
 [[task]]
@@ -826,7 +826,7 @@ owns = ["docs/hardware-checklist.md"]
 needs = ["M01", "M04", "M07c", "M08a"]
 gate = "Every check of the checklist has a recorded result"
 status = "pending"
-priority = 3
+priority = 2
 
 [[task]]
 id = "M14"
@@ -899,7 +899,7 @@ owns = ["crates/neptron-video", "crates/neptron-safety", "crates/neptron-launch"
 needs = []
 gate = "T2; a second review of the safety paths"
 status = "pending"
-priority = 6
+priority = 5
 
 [[task]]
 id = "N05"
@@ -960,7 +960,7 @@ owns = ["xtask", "os", "apps/neptron", ".github"]
 needs = []
 gate = "T1; image builds"
 status = "pending"
-priority = 9
+priority = 8
 
 [[task]]
 id = "S01"
@@ -1010,8 +1010,7 @@ name = "Core options: defaults for each core and machine, and a menu page for th
 owns = ["crates/neptron-libretro", "crates/neptron-settings", "crates/neptron-ui", "apps/neptron"]
 needs = []
 gate = "T2"
-status = "in_progress"
-priority = 1
+status = "merged"
 
 [[task]]
 id = "S06"
@@ -1022,7 +1021,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "crates/neptron-ui"
 needs = []
 gate = "T2"
 status = "pending"
-priority = 4
+priority = 3
 
 [[task]]
 id = "S07"
@@ -1053,29 +1052,29 @@ owns = ["os"]
 needs = []
 gate = "image builds; boot checks"
 status = "pending"
-priority = 7
+priority = 6
 
 [[task]]
 id = "S10"
 wave = 16
 release = "0.2"
-name = "PlayStation: the core and its licence check, the system in the library and the images, the picture cases; from S02: an `internal_resolution` table in the `data/cores` file of each GL core, a writable temp directory for the heartbeat socket of the launcher in the images, and a rule in xtask that holds the names NEPTRON_HEARTBEAT and NEPTRON_HUNG equal in the launcher and the app; from S04 (section 12 of `docs/spec/disc-games.md`): the psx system file with the real BIOS sizes and checksums, how the core keeps its memory card and the core options for it, other files the core needs in its system folder, the real frame count of an open tray, discs added after the load, 50 Hz for a PAL disc and the BIOS region the core picks"
+name = "PlayStation: the core and its licence check, the system in the library and the images, the picture cases; from S02: an `internal_resolution` table in the `data/cores` file of each GL core, a writable temp directory for the heartbeat socket of the launcher in the images, and a rule in xtask that holds the names NEPTRON_HEARTBEAT and NEPTRON_HUNG equal in the launcher and the app; from S04 (section 12 of `docs/spec/disc-games.md`): the psx system file with the real BIOS sizes and checksums, how the core keeps its memory card and the core options for it, other files the core needs in its system folder, the real frame count of an open tray, discs added after the load, 50 Hz for a PAL disc and the BIOS region the core picks; from S05: the option table of PCSX ReARMed and Beetle PSX HW in their core files, each key confirmed against the core, and a run of `cargo xtask core-trace` before the merge"
 owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 2
+priority = 1
 
 [[task]]
 id = "S11"
 wave = 16
 release = "0.2"
-name = "Dreamcast and Naomi: the core and its licence check, the system in the library and the images of the PC and the Pi 4 and 5, the picture cases"
+name = "Dreamcast and Naomi: the core and its licence check, the system in the library and the images of the PC and the Pi 4 and 5, the picture cases; from S05: the option table of Flycast in its core file (the region value and the resolution strings confirmed against the core)"
 owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "S12"
@@ -1086,7 +1085,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 10
+priority = 9
 
 [[task]]
 id = "R01"
@@ -1181,12 +1180,12 @@ status = "merged"
 id = "T105"
 wave = 16
 release = "0.2"
-name = "A real game launch is checked in the guest: one xtask command boots the development image in QEMU with game sets from a folder outside the repository, starts each game with the real core, reads the mode on the wire and compares the full modeline (sync values included) with the stored simulator case; a missing set skips its case; first cases Neo Geo from both folders and one arcade fall-back (the run by hand of 2026-11-30 is in OP-122)"
+name = "A real game launch is checked in the guest: one xtask command boots the development image in QEMU with game sets from a folder outside the repository, starts each game with the real core, reads the mode on the wire and compares the full modeline (sync values included) with the stored simulator case; a missing set skips its case; first cases Neo Geo from both folders and one arcade fall-back (the run by hand of 2026-11-30 is in OP-122); from S05: the Neo Geo BIOS option of the game options, after a trace of a Neo Geo set confirms the values of the core"
 owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
 status = "pending"
-priority = 11
+priority = 10
 
 [[task]]
 id = "T106"
