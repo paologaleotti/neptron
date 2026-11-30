@@ -1158,7 +1158,7 @@ name = "Flicker filter for interlaced modes: a vertical blend field in the Scene
 owns = ["crates/neptron-types", "crates/neptron-gfx", "crates/neptron-video", "crates/neptron-settings", "apps/neptron", "docs/adr", "docs/spec"]
 needs = ["S07"]
 gate = "T2; gles-compare; screen golden"
-status = "pending"
+status = "in_progress"
 priority = 1
 [[task]]
 id = "T103"
