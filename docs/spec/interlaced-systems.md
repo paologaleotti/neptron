@@ -188,11 +188,11 @@ The measures of each case are in section 12.
 | `vga_480p-pc_31_120` | 640x480p, 60.000 Hz | 640x480 | 1 / 1 | 1000 / 1000 | 0 | none |
 | `ps1_320-ntsc` | 720x240p | 640x240 at 40 | 2 / 1 | 1000 / 1000 | placement -6, glass -91 | none |
 | `ps1_480i-ntsc` | 720x480i | 640x480 at 40 | 1 / 1 | 1000 / 1000 | placement -6, glass -91 | none |
-| `ps1_320-pal` | 720x288p, 50.080 Hz | 640x240 at 40, 24 | 2 / 1 | 1000 / 926 | placement -15, glass 91 | speed |
-| `ps1_480i-pal` | 720x576i, 50.000 Hz | 640x480 at 40, 48 | 1 / 1 | 992 / 926 | placement -15, glass 91 | speed |
+| `ps1_320-pal` | 720x240p, 60.054 Hz, PAL colour (`pal_60`) | 640x240 at 40 | 2 / 1 | 1000 / 1000 | placement -6, glass -91 | none |
+| `ps1_480i-pal` | 720x480i, 59.940 Hz, PAL colour (`pal_60`) | 640x480 at 40 | 1 / 1 | 1000 / 1000 | placement -6, glass -91 | none |
 | `ps1_480i-panel_1080` | 1920x1080p | 1280x960 at 320, 60 | 2 / 2 | 667 / 889 | 0 | none |
 
-The placement error on a TV is the console width rule of today (640 samples against 644 on NTSC and 650 on PAL).
+The placement error on a TV is the console width rule of today (640 samples against 644 on NTSC and 650 on PAL). A 60 Hz game on PAL has the 525-line mode with PAL colour (`docs/spec/raspberry-pi.md`, "60 Hz games on a PAL TV"); the gate case `<source>-pal-50hz` holds the 50 Hz picture of a TV that did not keep it (720x288p or 720x576i, placement -15, the speed alert).
 
 | Case (`WIDTH_CASES`) | Mode after | `dest` after | Factor | Fill before and after | Shape before and after (placement; glass on a TV) |
 | --- | --- | --- | --- | --- | --- |
@@ -203,8 +203,8 @@ The placement error on a TV is the console width rule of today (640 samples agai
 | `snes_256-ntsc`, `md_256-ntsc` | 720x240p (no change) | 640x224 at 40, 8 | 2.5 | 1000 / 1000 | placement -6, glass -26 |
 | `snes_512-ntsc` | 720x240p (no change) | 644x224 at 38, 8 | 1.258 | 1000 / 1000 | placement 0, glass -20 |
 | `md_320-ntsc` | 720x240p (no change) | 640x224 at 40, 8 | 2 | 1000 / 1000 | placement -6, glass -26 |
-| `snes_256-pal`, `md_256-pal` | 720x288p (no change) | 640x224 at 40, 32 | 2.5 | 1000 / 864 | placement -15, glass 169 |
-| `snes_512-pal` | 720x288p (no change) | 650x224 at 35, 32 | 1.270 | 1000 / 864 | placement 0, glass 187 |
-| `md_320-pal` | 720x288p (no change) | 640x224 at 40, 32 | 2 | 1000 / 864 | placement -15, glass 169 |
+| `snes_256-pal`, `md_256-pal` | 720x240p, `pal_60` (no change) | 640x224 at 40, 8 | 2.5 | 1000 / 1000 | placement -6, glass -26 |
+| `snes_512-pal` | 720x240p, `pal_60` (no change) | 644x224 at 38, 8 | 1.258 | 1000 / 1000 | placement 0, glass -20 |
+| `md_320-pal` | 720x240p, `pal_60` (no change) | 640x224 at 40, 8 | 2 | 1000 / 1000 | placement -6, glass -26 |
 
 On `pc_31_120` with Intel (no golden; section 3): the SNES at 256 goes from 768x448p (3) to 1024x448p (4), the Mega Drive at 320 from 640x448p (2) and at 256 from 768x448p (3) to 1280x448p (4 and 5); the fill (1000 / 1000: a PC monitor is sized to each mode) and the shape (0) stay.

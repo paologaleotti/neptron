@@ -167,7 +167,7 @@ impl Tables {
             settings.set(set)?;
         }
         Ok(Case {
-            screen,
+            screen: case::game_screen(screen, &source, &settings)?,
             source,
             label: settings.label(&defaults),
             settings,
@@ -426,7 +426,7 @@ pub fn survey_rows(
                 settings.set(&format!("display.style={style}"))?;
                 settings.set(&format!("display.refresh_policy={refresh}"))?;
                 let case = Case {
-                    screen: screen.clone(),
+                    screen: case::game_screen(screen.clone(), &source, &settings)?,
                     source: source.clone(),
                     label: settings.label(&defaults),
                     settings,

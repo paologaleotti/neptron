@@ -56,10 +56,12 @@ pub const CENTRE_MATCH_PERMILLE: u32 = 3;
 /// in parts per million: 0.1 %.
 pub const SPEED_MATCH_PPM: i64 = 1_000;
 
-/// The cases of the gate that have no golden picture: the 25 kHz class,
-/// then the flicker filter on an interlaced mode of a CRT and of a TV, on a
-/// progressive mode and on a flat panel.
-pub const GATE_CASES: [GoldenCase; 8] = [
+/// The cases of the gate that have no golden picture: the 25 kHz class;
+/// the flicker filter on an interlaced mode of a CRT and of a TV, on a
+/// progressive mode and on a flat panel; the 60 Hz games of the PAL golden
+/// cases with the answer 50 Hz, the picture of a PAL TV that did not keep
+/// the 60 Hz picture; and a 50 Hz game on a PAL TV.
+pub const GATE_CASES: [GoldenCase; 15] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
@@ -92,7 +94,17 @@ pub const GATE_CASES: [GoldenCase; 8] = [
         "ps1_480i",
         &[FLICKER_ON],
     ),
+    ("ps1_320-pal-50hz", "pal", None, "ps1_320", &[FIFTY_HZ]),
+    ("ps1_480i-pal-50hz", "pal", None, "ps1_480i", &[FIFTY_HZ]),
+    ("snes_256-pal-50hz", "pal", None, "snes_256", &[FIFTY_HZ]),
+    ("snes_512-pal-50hz", "pal", None, "snes_512", &[FIFTY_HZ]),
+    ("md_320-pal-50hz", "pal", None, "md_320", &[FIFTY_HZ]),
+    ("md_256-pal-50hz", "pal", None, "md_256", &[FIFTY_HZ]),
+    ("nes_pal-pal", "pal", None, "nes_pal", &[]),
 ];
+
+/// The setting of a case on a PAL TV that did not keep the 60 Hz picture.
+const FIFTY_HZ: &str = "tv_60hz_games=50hz";
 
 /// The setting of a case with the flicker filter on.
 const FLICKER_ON: &str = "flicker_filter=on";
@@ -178,8 +190,6 @@ pub const ACCEPTED: &[Accepted] = &[
     limit("ps1_480i-arcade_15", -12, TUBE_MODEL),
     open("ps1_320-pc_31_120", 94, CORE_ASPECT),
     open("ps1_480i-pc_31_120", 94, CORE_ASPECT),
-    limit("ps1_320-pal", -15, PAL_SAMPLES),
-    limit("ps1_480i-pal", -15, PAL_SAMPLES),
     open("ps1_480i-panel_1080", 94, CORE_ASPECT),
     limit("snes_256-generic_15", 27, TUBE_MODEL),
     limit("snes_512-generic_15", 27, TUBE_MODEL),
@@ -189,15 +199,18 @@ pub const ACCEPTED: &[Accepted] = &[
     limit("snes_512-arcade_15", 27, TUBE_MODEL),
     limit("md_320-arcade_15", 27, TUBE_MODEL),
     limit("md_256-arcade_15", 27, TUBE_MODEL),
-    limit("snes_256-pal", -15, PAL_SAMPLES),
-    limit("md_320-pal", -15, PAL_SAMPLES),
-    limit("md_256-pal", -15, PAL_SAMPLES),
     open("snes_256-arcade_25", 21, CORE_ASPECT),
     open("ps1_320-arcade_25", 95, CORE_ASPECT),
     open("ps1_480i-arcade_25", 92, CORE_ASPECT),
     limit("ps1_480i-generic_15-pi5-flicker", 27, TUBE_MODEL),
     limit("ps1_320-generic_15-flicker", 26, TUBE_MODEL),
     open("ps1_480i-panel_1080-flicker", 94, CORE_ASPECT),
+    limit("ps1_320-pal-50hz", -15, PAL_SAMPLES),
+    limit("ps1_480i-pal-50hz", -15, PAL_SAMPLES),
+    limit("snes_256-pal-50hz", -15, PAL_SAMPLES),
+    limit("md_320-pal-50hz", -15, PAL_SAMPLES),
+    limit("md_256-pal-50hz", -15, PAL_SAMPLES),
+    limit("nes_pal-pal", -15, PAL_SAMPLES),
 ];
 
 /// A stored case.
@@ -522,18 +535,18 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "ps1_320-pal",
         [0, 0, 0, 0],
-        (1000, 926),
+        (1000, 1000),
         (500, 500),
-        -162905,
-        true,
+        3811,
+        false,
     ),
     pin(
         "ps1_480i-pal",
         [0, 0, 0, 0],
-        (992, 926),
-        (503, 500),
-        -165832,
-        true,
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
     ),
     pin(
         "ps1_480i-panel_1080",
@@ -642,34 +655,34 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "snes_256-pal",
         [0, 0, 0, 0],
-        (1000, 864),
+        (1000, 1000),
         (500, 500),
-        -166708,
-        true,
+        -748,
+        false,
     ),
     pin(
         "snes_512-pal",
         [0, 0, 0, 0],
-        (1000, 864),
+        (1000, 1000),
         (500, 500),
-        -166708,
-        true,
+        -748,
+        false,
     ),
     pin(
         "md_320-pal",
         [0, 0, 0, 0],
-        (1000, 864),
+        (1000, 1000),
         (500, 500),
-        -164246,
-        true,
+        2202,
+        false,
     ),
     pin(
         "md_256-pal",
         [0, 0, 0, 0],
-        (1000, 864),
+        (1000, 1000),
         (500, 500),
-        -164246,
-        true,
+        2202,
+        false,
     ),
     pin(
         "snes_256-arcade_25",
@@ -734,6 +747,62 @@ pub const PINNED: &[Pinned] = &[
         (500, 500),
         1001,
         true,
+    ),
+    pin(
+        "ps1_320-pal-50hz",
+        [0, 0, 0, 0],
+        (1000, 926),
+        (500, 500),
+        -162905,
+        true,
+    ),
+    pin(
+        "ps1_480i-pal-50hz",
+        [0, 0, 0, 0],
+        (992, 926),
+        (503, 500),
+        -165832,
+        true,
+    ),
+    pin(
+        "snes_256-pal-50hz",
+        [0, 0, 0, 0],
+        (1000, 864),
+        (500, 500),
+        -166708,
+        true,
+    ),
+    pin(
+        "snes_512-pal-50hz",
+        [0, 0, 0, 0],
+        (1000, 864),
+        (500, 500),
+        -166708,
+        true,
+    ),
+    pin(
+        "md_320-pal-50hz",
+        [0, 0, 0, 0],
+        (1000, 864),
+        (500, 500),
+        -164246,
+        true,
+    ),
+    pin(
+        "md_256-pal-50hz",
+        [0, 0, 0, 0],
+        (1000, 864),
+        (500, 500),
+        -164246,
+        true,
+    ),
+    pin(
+        "nes_pal-pal",
+        [0, 0, 0, 0],
+        (1000, 926),
+        (500, 500),
+        1459,
+        false,
     ),
 ];
 
@@ -1351,7 +1420,7 @@ fn gate_cell<'a>(row: &GateRow, glass: Option<&'a Rgb>) -> Cell<'a> {
 
 #[cfg(test)]
 mod tests {
-    use neptron_types::{Filter, Orientation, Rect, Rotation};
+    use neptron_types::{Filter, Orientation, Rect, Rotation, TvStandard};
 
     use super::super::card::GlassShape;
     use super::super::measure::Measures;
@@ -1423,7 +1492,7 @@ mod tests {
             names,
             ["ps1_480i-generic_15-pi5", "ps1_480i-ntsc", "ps1_480i-pal"]
         );
-        let flicker = [35, 35, 34];
+        let flicker = [35, 35, 35];
         for ((name, f), flicker) in interlaced.into_iter().zip(flicker) {
             assert_eq!(f.field_offset_milli, FIELD_OFFSET_MILLI, "{name}");
             assert!(f.own_lines, "{name}");
@@ -1440,6 +1509,8 @@ mod tests {
 
     /// The first gate cases that are not flicker cases.
     const KHZ_25_CASES: usize = 4;
+    /// The flicker cases, after the 25 kHz cases.
+    const FLICKER_CASES: usize = 4;
 
     #[test]
     fn the_25_khz_cases_pass_the_gate() {
@@ -1453,7 +1524,8 @@ mod tests {
     /// filter off.
     #[test]
     fn the_flicker_cases_pass_and_the_filter_lowers_the_flicker() {
-        let run = assert_cases(GOLDEN_COUNT + KHZ_25_CASES..GOLDEN_COUNT + GATE_CASES.len());
+        let first = GOLDEN_COUNT + KHZ_25_CASES;
+        let run = assert_cases(first..first + FLICKER_CASES);
         let facts: Vec<_> = run
             .rows
             .iter()
@@ -1492,6 +1564,49 @@ mod tests {
                 ("ps1_480i-panel_1080-flicker", "none", None, None, true),
             ]
         );
+    }
+
+    /// On a PAL TV with the answer 50 Hz a 60 Hz game has the 50 Hz picture
+    /// of before the 60 Hz rule, with the bars and the speed alert, and its
+    /// 60 Hz twin has the 525-line mode at the game's speed. A 50 Hz game
+    /// keeps the 50 Hz mode.
+    #[test]
+    fn the_pal_cases_at_50_hz_keep_the_picture_of_the_625_line_system() {
+        let first = GOLDEN_COUNT + KHZ_25_CASES + FLICKER_CASES;
+        let run = assert_cases(first..GOLDEN_COUNT + GATE_CASES.len());
+        let facts: Vec<_> = run
+            .rows
+            .iter()
+            .map(|r| {
+                let p = picture(&r.measures);
+                (
+                    r.name.as_str(),
+                    p.mode.vactive,
+                    p.mode.field_rate_mhz,
+                    p.speed_alert,
+                )
+            })
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                ("ps1_320-pal-50hz", 288, 50_080, true),
+                ("ps1_480i-pal-50hz", 576, 50_000, true),
+                ("snes_256-pal-50hz", 288, 50_080, true),
+                ("snes_512-pal-50hz", 288, 50_080, true),
+                ("md_320-pal-50hz", 288, 50_080, true),
+                ("md_256-pal-50hz", 288, 50_080, true),
+                ("nes_pal-pal", 288, 50_080, false),
+            ]
+        );
+        let tables = Tables::load(&workspace_root()).unwrap();
+        for (name, ..) in &facts[..6] {
+            let twin = name.trim_end_matches("-50hz");
+            let (_, display, gpu, source, sets) =
+                gate_cases().into_iter().find(|c| c.0 == twin).unwrap();
+            let case = tables.named_case_on(display, gpu, source, sets).unwrap();
+            assert_eq!(case.screen.profile, TvStandard::Pal60.profile(), "{twin}");
+        }
     }
 
     /// Every accepted value names one stored case, once, and every stored
@@ -1676,14 +1791,15 @@ mod tests {
     }
 
     /// The picture moved 8 lines down. On NTSC it leaves the mode at the
-    /// bottom, so the lines cut fail; on PAL it stays in the field of 288
-    /// lines, so the centre of the picture on the glass fails.
+    /// bottom, so the lines cut fail; in the 288-line field of a PAL TV at
+    /// 50 Hz it stays in the field, so the centre of the picture on the
+    /// glass fails.
     #[test]
     fn a_shift_of_8_lines_fails_the_gate() {
         let m = mutated(CASE, true, |s, _| s.scene.dest.y += 8);
         let why = fails(&m);
         assert!(why.iter().any(|w| w.starts_with("lines cut")), "{why:?}");
-        let pal = "ps1_320-pal";
+        let pal = "ps1_320-pal-50hz";
         let m = mutated(pal, true, |s, _| s.scene.dest.y += 8);
         let Verdict::Fail(why) = judged(pal, &m) else {
             panic!("passes");

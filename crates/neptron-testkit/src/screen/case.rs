@@ -13,7 +13,7 @@ use neptron_types::{
 };
 use neptron_video::{
     PolicySettings, REFERENCE_SOURCES, ScanlineSettings, SettingsError, flicker_filter,
-    policy_settings, scanline_settings, with_display_choices,
+    policy_settings, scanline_settings, standard_for_game, tv_60hz_games, with_display_choices,
 };
 
 /// The GPU entry of `data/hardware/matrix.toml` for a CRT and a panel:
@@ -129,7 +129,7 @@ const REFERENCE_BOARDS: [&str; 3] = ["neogeo", "mk", "ddonpach"];
 /// The display settings the tool reads, by their key in the settings
 /// schema: the settings of the policy, then the screen orientation and the
 /// game orientation, which the engine reads.
-pub const SETTING_KEYS: [&str; 10] = [
+pub const SETTING_KEYS: [&str; 11] = [
     "display.style",
     "display.refresh_policy",
     "display.tv_width",
@@ -140,6 +140,7 @@ pub const SETTING_KEYS: [&str; 10] = [
     "display.orientation",
     "display.rotation",
     "display.flicker_filter",
+    "display.tv_60hz_games",
 ];
 
 /// The horizontal blank of a panel mode, in pixels: the 80 pixels of CVT
@@ -386,6 +387,32 @@ where
         profile,
         gpu: gpu.to_owned(),
         caps,
+    })
+}
+
+/// The screen that a game of `source` gets on `screen` with `settings`,
+/// by the rule of the app (`standard_for_game`): on a TV of the standard
+/// `pal`, a 60 Hz game gets the profile of `pal_60` with
+/// `display.tv_60hz_games = 60hz`, the default, which is a TV that kept the
+/// 60 Hz picture. The name stays the name of the display.
+///
+/// # Errors
+///
+/// [`CaseError::Value`] for a value of `display.tv_60hz_games` that the
+/// schema refuses.
+pub fn game_screen(
+    screen: Screen,
+    source: &Source,
+    settings: &Settings,
+) -> Result<Screen, CaseError> {
+    let MonitorKind::Tv { standard } = screen.profile.kind else {
+        return Ok(screen);
+    };
+    let games = tv_60hz_games(settings.get("display.tv_60hz_games"))?;
+    let game = standard_for_game(standard, games, source.geometry.refresh_mhz);
+    Ok(Screen {
+        profile: game.profile(),
+        ..screen
     })
 }
 

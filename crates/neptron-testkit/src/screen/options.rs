@@ -20,10 +20,15 @@ use neptron_video::TV_SAFE_WIDTH_SAMPLES;
 /// game, a 256-line board at 55 Hz and a 640x480 interlaced game.
 pub const OPTION_SOURCES: [&str; 4] = ["ps1_320", "snes_256", "rtype", "ps1_480i"];
 
+/// The setting of the 625-line picture of a 60 Hz game on a PAL TV.
+const FIFTY_HZ: &str = "tv_60hz_games=50hz";
+
 /// A candidate placement on a TV.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TvOption {
-    /// The picture of the product today.
+    /// The picture of the product. On a PAL TV it is the picture with the
+    /// answer 50 Hz (`display.tv_60hz_games = 50hz`), so the sheet sets the
+    /// 625-line picture beside the 525-line candidates.
     Today,
     /// The lines of today at the full 4:3 width of the standard: 704
     /// samples.
@@ -97,7 +102,12 @@ pub fn option_cells(
                 TvOption::Pal60 | TvOption::Pal60FullWidth => TvStandard::Ntsc.key(),
                 TvOption::Today | TvOption::FullWidth => standard.key(),
             };
-            let mut case = tables.named_case(display, source, &[])?;
+            let sets: &[&str] = if standard == TvStandard::Pal {
+                &[FIFTY_HZ]
+            } else {
+                &[]
+            };
+            let mut case = tables.named_case(display, source, sets)?;
             let (mut outcome, frame) = simulate_with_reference_card(&mut case, &options)?;
             if matches!(option, TvOption::FullWidth | TvOption::Pal60FullWidth) {
                 let orientation = case.settings.orientation()?;

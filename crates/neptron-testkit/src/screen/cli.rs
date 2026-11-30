@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use neptron_types::TvStandard;
 
-use super::case::{DisplaySpec, REFERENCE_NAMES, Settings, Source};
+use super::case::{self, DisplaySpec, REFERENCE_NAMES, Settings, Source};
 use super::glass::GLASS_SIZE;
 use super::image::{Rgb, Turn};
 use super::measure::Measures;
@@ -735,7 +735,7 @@ impl Args {
             settings.set(set).map_err(RunError::from)?;
         }
         Ok(Case {
-            screen,
+            screen: case::game_screen(screen, &source, &settings).map_err(RunError::from)?,
             source,
             label: settings.label(&defaults),
             settings,
@@ -1186,23 +1186,24 @@ mod tests {
     // These values record the picture of a TV as it is on `main`: a console
     // picture keeps its width in the field, so its shape on the glass is
     // not the shape of the game. They are not a claim that the shape is
-    // right; the question is with the owner (OP-122). The intended shape
+    // right; the question is with the owner (OP-122). A 60 Hz game on PAL
+    // has the 525-line mode with PAL colour, so its value is that of NTSC. The intended shape
     // (`policy_aspect_error_permille`) reads the width rule of the policy,
     // so only the glass model gives a number that a change of that rule
     // moves; the gate reads the same shape from the light.
     const TV_GLASS_ASPECT_PERMILLE: [(&str, i64); 12] = [
         ("ps1_320-ntsc", -91),
         ("ps1_480i-ntsc", -91),
-        ("ps1_320-pal", 91),
-        ("ps1_480i-pal", 91),
+        ("ps1_320-pal", -91),
+        ("ps1_480i-pal", -91),
         ("snes_256-ntsc", -26),
         ("snes_512-ntsc", -20),
         ("md_320-ntsc", -26),
         ("md_256-ntsc", -26),
-        ("snes_256-pal", 169),
-        ("snes_512-pal", 187),
-        ("md_320-pal", 169),
-        ("md_256-pal", 169),
+        ("snes_256-pal", -26),
+        ("snes_512-pal", -20),
+        ("md_320-pal", -26),
+        ("md_256-pal", -26),
     ];
 
     /// The glass shape error of the TV case `name`, from
@@ -1354,26 +1355,27 @@ mod tests {
             scanlines: "none",
             notices: &[],
         },
-        // A PAL TV runs the 60 Hz game at 50 Hz.
+        // A PAL TV that kept the 60 Hz picture: the 525-line modes with
+        // PAL colour, as on NTSC.
         Interlaced {
-            mode: (720, 288, false),
-            field_rate_mhz: 50_080,
-            dest: (40, 24, 640, 240),
+            mode: (720, 240, false),
+            field_rate_mhz: 60_054,
+            dest: (40, 0, 640, 240),
             scale_milli: (2_000, 1_000),
-            fill: (1_000, 926),
-            aspect_error_permille: -15,
+            fill: (1_000, 1_000),
+            aspect_error_permille: -6,
             scanlines: "none",
-            notices: &["speed_change"],
+            notices: &[],
         },
         Interlaced {
-            mode: (720, 576, true),
-            field_rate_mhz: 50_000,
-            dest: (40, 48, 640, 480),
+            mode: (720, 480, true),
+            field_rate_mhz: 59_940,
+            dest: (40, 0, 640, 480),
             scale_milli: (1_000, 1_000),
-            fill: (992, 926),
-            aspect_error_permille: -15,
+            fill: (1_000, 1_000),
+            aspect_error_permille: -6,
             scanlines: "none",
-            notices: &["speed_change"],
+            notices: &[],
         },
         // A panel shows the frames of the core, 2x, nearest.
         Interlaced {
@@ -1479,26 +1481,26 @@ mod tests {
             -6,
         ),
         (
-            (720, 288),
-            (40, 32, 640, 224),
+            (720, 240),
+            (40, 8, 640, 224),
             (2500, 1000),
-            (1000, 864),
-            -15,
+            (1000, 1000),
+            -6,
         ),
-        ((720, 288), (35, 32, 650, 224), (1270, 1000), (1000, 864), 0),
+        ((720, 240), (38, 8, 644, 224), (1258, 1000), (1000, 1000), 0),
         (
-            (720, 288),
-            (40, 32, 640, 224),
+            (720, 240),
+            (40, 8, 640, 224),
             (2000, 1000),
-            (1000, 864),
-            -15,
+            (1000, 1000),
+            -6,
         ),
         (
-            (720, 288),
-            (40, 32, 640, 224),
+            (720, 240),
+            (40, 8, 640, 224),
             (2500, 1000),
-            (1000, 864),
-            -15,
+            (1000, 1000),
+            -6,
         ),
     ];
 
