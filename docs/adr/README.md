@@ -39,3 +39,4 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0021](0021-ui-canvas-size-and-portrait-menu.md) | The UI canvas has a size of its own, and a turned screen gets a portrait canvas | accepted | N01 |
 | [0022](0022-gpu-game-picture-in-scene.md) | The scene carries a game picture that lives on the GPU, and a display can host a core context | accepted | S01 |
 | [0023](0023-vertical-blend-in-scene.md) | The scene carries the vertical blend of the game picture | accepted | T102 |
+| [0024](0024-trigger-axes-and-pad-device.md) | Trigger axes on the RetroPad, and the controller device of a port | accepted | S03 |
