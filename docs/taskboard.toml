@@ -1179,6 +1179,6 @@ name = "A console picture has the real console's width on a 15 kHz RGB monitor: 
 owns = ["crates/neptron-modeline", "crates/neptron-testkit", "docs/spec"]
 needs = ["T101"]
 gate = "T2; screen gate; screen golden; the owner looks at the pictures"
-status = "pending"
+status = "in_progress"
 priority = 3
 
