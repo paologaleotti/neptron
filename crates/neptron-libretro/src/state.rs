@@ -12,11 +12,11 @@ use crate::audio::AudioBuffer;
 use crate::content::{ContentOverride, overrides_of};
 use crate::controller::{ControllerType, RawController};
 use crate::descriptor::{InputDescriptor, MAX_INPUT_DESCRIPTORS, RawDescriptor};
-use crate::ffi::{DiscCallbacks, HwCallback};
+use crate::ffi::{DiscCallbacks, DisplayCallback, HwCallback};
 use crate::geometry::{AvInfo, GameGeometry, Timing};
 use crate::hw::{self, HwRefusal, HwRefusalReason, RawHwRender};
 use crate::log::{LogLevel, LogQueue, LogRecord, LogSource};
-use crate::options::{CoreOption, MAX_OPTIONS, OptionError, OptionStore};
+use crate::options::{CoreOption, MAX_OPTIONS, OptionError, OptionStore, RawOption};
 use crate::output::{Dropped, Event, FrameFault, FrameOutput, Refusal};
 use crate::pad::{MAX_PORTS, Pad};
 use crate::video::{FramePlan, VideoBuffer, check_size, pixel_format_from_core};
@@ -96,6 +96,9 @@ pub(crate) struct State {
     hw_refusal: Option<HwRefusal>,
     options: OptionStore,
     held_cut_logged: bool,
+    /// The update display callback of the core options, if the core gave
+    /// one.
+    display_callback: Option<DisplayCallback>,
     descriptors: Vec<InputDescriptor>,
     controllers: Vec<ControllerType>,
     overrides: Vec<ContentOverride>,
@@ -130,6 +133,7 @@ impl State {
             hw_refusal: None,
             options: OptionStore::default(),
             held_cut_logged: false,
+            display_callback: None,
             descriptors: Vec::new(),
             controllers: Vec::new(),
             overrides: Vec::new(),
@@ -340,8 +344,24 @@ impl State {
         self.options.options()
     }
 
-    pub(crate) fn set_option(&mut self, key: &str, value: &str) -> Result<(), OptionError> {
+    /// Sets `key` to `value`. Returns true when the value changed.
+    pub(crate) fn set_option(&mut self, key: &str, value: &str) -> Result<bool, OptionError> {
         self.options.set(key, value)
+    }
+
+    /// `SET_CORE_OPTIONS_DISPLAY`: shows or hides a declared option. An
+    /// unknown key is ignored, as libretro.h allows.
+    pub(crate) fn set_option_visible(&mut self, key: &[u8], visible: bool) {
+        self.options.set_visible(key, visible);
+    }
+
+    /// `SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK`: `None` removes it.
+    pub(crate) fn set_display_callback(&mut self, callback: Option<DisplayCallback>) {
+        self.display_callback = callback;
+    }
+
+    pub(crate) fn display_callback(&self) -> Option<DisplayCallback> {
+        self.display_callback
     }
 
     /// Keeps the initial option values and applies them to the declared
@@ -366,7 +386,19 @@ impl State {
     /// `SET_VARIABLES`: replaces the declared options and logs each entry
     /// that was skipped.
     pub(crate) fn declare_options(&mut self, entries: &[(&[u8], &[u8])]) {
-        for (key, reason) in self.options.declare(entries) {
+        let skipped = self.options.declare(entries);
+        self.log_skipped_options(&skipped);
+    }
+
+    /// `SET_CORE_OPTIONS` and `SET_CORE_OPTIONS_V2`, in any form: replaces
+    /// the declared options and logs each entry that was skipped.
+    pub(crate) fn declare_raw_options(&mut self, entries: &[RawOption<'_>]) {
+        let skipped = self.options.declare_raw(entries);
+        self.log_skipped_options(&skipped);
+    }
+
+    fn log_skipped_options(&mut self, skipped: &[(&[u8], &'static str)]) {
+        for (key, reason) in skipped {
             self.logs.push_fmt(
                 LogLevel::Warn,
                 LogSource::Host,

@@ -948,14 +948,14 @@ fn input_descriptors_are_stored_and_bounded() {
 }
 
 #[test]
-fn options_follow_the_version_0_api() {
+fn options_follow_the_version_0_api_too() {
     script(|s| {
         s.on_set_environment = Some(|cb| {
             let mut yes = true;
             assert!(cb.env(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &raw mut yes));
             let mut version = 9u32;
             assert!(cb.env(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &raw mut version));
-            assert_eq!(version, 0);
+            assert_eq!(version, 2);
             assert!(!cb.env(
                 RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2,
                 std::ptr::null_mut::<u8>()
@@ -1007,10 +1007,7 @@ fn options_follow_the_version_0_api() {
     let logs: Vec<_> = host.logs().iter().map(|l| l.text.clone()).collect();
     assert_eq!(
         logs,
-        [
-            "environment call 0x43 refused: only the version 0 option API is supported",
-            "core option fake_broken skipped: the declaration has no \"; \"",
-        ]
+        ["core option fake_broken skipped: the declaration has no \"; \""]
     );
     let options = host.options();
     assert_eq!(options.len(), 1);
@@ -1032,6 +1029,179 @@ fn options_follow_the_version_0_api() {
         seen().calls.last().unwrap(),
         "false true pal false true false"
     );
+}
+
+const NO_VALUE: retro_core_option_value = retro_core_option_value {
+    value: std::ptr::null(),
+    label: std::ptr::null(),
+};
+
+/// The values of a definition: `(value, label)` pairs, then null values.
+fn option_values(
+    list: &[(&'static CStr, Option<&'static CStr>)],
+) -> [retro_core_option_value; 128] {
+    let mut values = [NO_VALUE; 128];
+    for (slot, (value, label)) in values.iter_mut().zip(list) {
+        *slot = retro_core_option_value {
+            value: value.as_ptr(),
+            label: label.map_or(std::ptr::null(), |l| l.as_ptr()),
+        };
+    }
+    values
+}
+
+fn v2_definition(
+    key: &'static CStr,
+    values: &[(&'static CStr, Option<&'static CStr>)],
+    default: &'static CStr,
+) -> retro_core_option_v2_definition {
+    retro_core_option_v2_definition {
+        key: key.as_ptr(),
+        desc: c"Dithering".as_ptr(),
+        desc_categorized: c"Dither".as_ptr(),
+        info: c"The dot pattern.".as_ptr(),
+        info_categorized: std::ptr::null(),
+        category_key: c"video".as_ptr(),
+        values: option_values(values),
+        default_value: default.as_ptr(),
+    }
+}
+
+/// The update display callback of the fake: it hides `fake_hidden` when
+/// `fake_dither` is `off`, and shows it again otherwise.
+unsafe extern "C" fn fake_display_callback() -> bool {
+    record("display callback");
+    let callbacks = fake().callbacks;
+    let mut var = retro_variable {
+        key: c"fake_dither".as_ptr(),
+        value: std::ptr::null(),
+    };
+    assert!(callbacks.env(RETRO_ENVIRONMENT_GET_VARIABLE, &raw mut var));
+    // SAFETY: the host gave a NUL-terminated value.
+    let off = unsafe { CStr::from_ptr(var.value) } == c"off";
+    let mut display = retro_core_option_display {
+        key: c"fake_hidden".as_ptr(),
+        visible: !off,
+    };
+    callbacks.env(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &raw mut display)
+}
+
+#[test]
+fn options_follow_the_version_2_api_with_labels_visibility_and_a_display_callback() {
+    script(|s| {
+        s.on_set_environment = Some(|cb| {
+            let mut yes = true;
+            assert!(cb.env(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &raw mut yes));
+            let mut definitions = [
+                v2_definition(
+                    c"fake_dither",
+                    &[(c"off", Some(c"Off")), (c"on", None)],
+                    c"on",
+                ),
+                v2_definition(c"fake_hidden", &[(c"a", None), (c"b", None)], c"a"),
+                v2_definition(c"fake_empty", &[], c"a"),
+                retro_core_option_v2_definition {
+                    key: std::ptr::null(),
+                    ..v2_definition(c"end", &[], c"a")
+                },
+            ];
+            let mut options = retro_core_options_v2 {
+                categories: std::ptr::null_mut(),
+                definitions: definitions.as_mut_ptr(),
+            };
+            let mut intl = retro_core_options_v2_intl {
+                us: &raw mut options,
+                local: std::ptr::null_mut(),
+            };
+            assert!(
+                !cb.env(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL, &raw mut intl),
+                "no categories"
+            );
+            let mut callback = retro_core_options_update_display_callback {
+                callback: Some(fake_display_callback),
+            };
+            assert!(cb.env(
+                RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK,
+                &raw mut callback
+            ));
+        });
+    });
+    let mut host = open().unwrap();
+    let logs: Vec<_> = host.logs().iter().map(|l| l.text.clone()).collect();
+    assert_eq!(
+        logs,
+        ["core option fake_empty skipped: the option has no value"]
+    );
+    let options = host.options();
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0].description(), "Dithering", "the plain text");
+    assert_eq!(options[0].info(), "The dot pattern.");
+    assert_eq!(options[0].value(), "on", "the default of the core");
+    assert_eq!(options[0].label_of("off"), Some("Off"));
+    assert!(options[1].is_visible());
+
+    let callbacks = || {
+        seen()
+            .calls
+            .iter()
+            .filter(|c| *c == "display callback")
+            .count()
+    };
+    host.set_option("fake_dither", "off").unwrap();
+    assert_eq!(callbacks(), 1);
+    assert!(!host.options()[1].is_visible(), "the core hid it");
+    host.set_option("fake_dither", "off").unwrap();
+    assert_eq!(callbacks(), 1, "no change, no callback");
+    host.set_option("fake_dither", "on").unwrap();
+    assert!(host.options()[1].is_visible());
+}
+
+#[test]
+fn options_follow_the_version_1_api() {
+    script(|s| {
+        s.on_set_environment = Some(|cb| {
+            let mut yes = true;
+            assert!(cb.env(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &raw mut yes));
+            let mut definitions = [
+                retro_core_option_definition {
+                    key: c"fake_v1".as_ptr(),
+                    desc: c"Version 1".as_ptr(),
+                    info: std::ptr::null(),
+                    values: option_values(&[(c"x", None), (c"y", Some(c"Why"))]),
+                    default_value: c"y".as_ptr(),
+                },
+                retro_core_option_definition {
+                    key: std::ptr::null(),
+                    desc: std::ptr::null(),
+                    info: std::ptr::null(),
+                    values: [NO_VALUE; 128],
+                    default_value: std::ptr::null(),
+                },
+            ];
+            let mut intl = retro_core_options_intl {
+                us: definitions.as_mut_ptr(),
+                local: std::ptr::null_mut(),
+            };
+            assert!(cb.env(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL, &raw mut intl));
+            assert!(cb.env(RETRO_ENVIRONMENT_SET_CORE_OPTIONS, definitions.as_mut_ptr()));
+            assert!(!cb.env(
+                RETRO_ENVIRONMENT_SET_CORE_OPTIONS,
+                std::ptr::null_mut::<u8>()
+            ));
+            let mut display = retro_core_option_display {
+                key: c"fake_v1".as_ptr(),
+                visible: false,
+            };
+            assert!(cb.env(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &raw mut display));
+        });
+    });
+    let host = open().unwrap();
+    assert!(host.logs().is_empty(), "{:?}", host.logs());
+    let option = &host.options()[0];
+    assert_eq!(option.value(), "y");
+    assert_eq!(option.info(), "");
+    assert_eq!(option.label_of("y"), Some("Why"));
+    assert!(!option.is_visible());
 }
 
 /// Declares one option and reads it back, as FinalBurn Neo does inside

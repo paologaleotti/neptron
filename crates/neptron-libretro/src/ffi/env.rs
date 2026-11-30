@@ -12,13 +12,13 @@ use std::ffi::{c_char, c_void};
 use neptron_libretro_sys::*;
 
 use super::{
-    DiscCallbacks, HwCallback, c_str_bytes, core_av_info, hw_get_current_framebuffer,
-    hw_get_proc_address, neptron_libretro_log_printf,
+    DiscCallbacks, DisplayCallback, HwCallback, c_str_bytes, core_av_info,
+    hw_get_current_framebuffer, hw_get_proc_address, neptron_libretro_log_printf,
 };
 use crate::controller::{MAX_CONTROLLER_PORTS, MAX_CONTROLLER_TYPES, RawController};
 use crate::descriptor::{MAX_INPUT_DESCRIPTORS, RawDescriptor};
 use crate::hw::RawHwRender;
-use crate::options::MAX_OPTIONS;
+use crate::options::{MAX_OPTION_VALUES, MAX_OPTIONS, RawOption};
 use crate::state::{MAX_CONTENT_OVERRIDES, State};
 
 /// Answers one environment call.
@@ -91,15 +91,92 @@ pub(super) unsafe fn dispatch(state: &mut State, cmd: u32, data: *mut c_void) ->
         }
         RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION => {
             // SAFETY: GET_CORE_OPTIONS_VERSION takes an `unsigned *`.
-            unsafe { write::<u32>(data, 0) }
+            unsafe { write::<u32>(data, CORE_OPTIONS_VERSION) }
         }
-        RETRO_ENVIRONMENT_SET_CORE_OPTIONS
-        | RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL
-        | RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2
-        | RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL
-        | RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY
-        | RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK => {
-            state.refuse(cmd, "only the version 0 option API is supported")
+        RETRO_ENVIRONMENT_SET_CORE_OPTIONS => {
+            if data.is_null() {
+                return false;
+            }
+            // SAFETY: SET_CORE_OPTIONS takes an array of
+            // `struct retro_core_option_definition` that ends with a null
+            // key, valid for the length of the call.
+            let entries = unsafe { definitions_v1(data.cast()) };
+            state.declare_raw_options(&entries);
+            true
+        }
+        RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL => {
+            // SAFETY: SET_CORE_OPTIONS_INTL takes a
+            // `const struct retro_core_options_intl *`.
+            let Some(intl) = (unsafe { read::<retro_core_options_intl>(data) }) else {
+                return false;
+            };
+            if intl.us.is_null() {
+                return false;
+            }
+            // SAFETY: `us` is an array as SET_CORE_OPTIONS takes it.
+            let entries = unsafe { definitions_v1(intl.us) };
+            state.declare_raw_options(&entries);
+            true
+        }
+        RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2 => {
+            // SAFETY: SET_CORE_OPTIONS_V2 takes a
+            // `const struct retro_core_options_v2 *`.
+            let Some(options) = (unsafe { read::<retro_core_options_v2>(data) }) else {
+                return false;
+            };
+            if options.definitions.is_null() {
+                return false;
+            }
+            // SAFETY: `definitions` is an array of
+            // `struct retro_core_option_v2_definition` that ends with a null
+            // key, valid for the length of the call.
+            let entries = unsafe { definitions_v2(options.definitions) };
+            state.declare_raw_options(&entries);
+            // libretro.h: the answer says whether the frontend shows the
+            // categories. The host keeps none, and the core then uses the
+            // plain descriptions.
+            false
+        }
+        RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL => {
+            // SAFETY: SET_CORE_OPTIONS_V2_INTL takes a
+            // `const struct retro_core_options_v2_intl *`.
+            let Some(intl) = (unsafe { read::<retro_core_options_v2_intl>(data) }) else {
+                return false;
+            };
+            // SAFETY: `us` is null or a `struct retro_core_options_v2`.
+            let Some(options) = (unsafe { read::<retro_core_options_v2>(intl.us.cast()) }) else {
+                return false;
+            };
+            if options.definitions.is_null() {
+                return false;
+            }
+            // SAFETY: as for SET_CORE_OPTIONS_V2.
+            let entries = unsafe { definitions_v2(options.definitions) };
+            state.declare_raw_options(&entries);
+            false
+        }
+        RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY => {
+            // SAFETY: SET_CORE_OPTIONS_DISPLAY takes a
+            // `const struct retro_core_option_display *`.
+            // `OptionDisplayBytes` has its layout, with the bool as a byte.
+            let Some(display) = (unsafe { read::<OptionDisplayBytes>(data) }) else {
+                return false;
+            };
+            // SAFETY: libretro.h: the key is a NUL-terminated string, valid
+            // for the length of the call.
+            let Some(key) = (unsafe { c_str_bytes(display.key) }) else {
+                return false;
+            };
+            state.set_option_visible(key, display.visible != 0);
+            true
+        }
+        RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK => {
+            // SAFETY: the command takes a
+            // `const struct retro_core_options_update_display_callback *`; a
+            // null pointer removes the callback.
+            let callback = unsafe { read::<retro_core_options_update_display_callback>(data) };
+            state.set_display_callback(callback.and_then(|c| DisplayCallback::of(c.callback)));
+            true
         }
         RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE => {
             if data.is_null() {
@@ -287,6 +364,118 @@ unsafe fn variables<'a>(array: *const retro_variable) -> Vec<(&'a [u8], &'a [u8]
         entries.push((key.unwrap_or_default(), value.unwrap_or_default()));
     }
     entries
+}
+
+/// The option API version that the host answers: version 2 with its
+/// categories, which the host does not show.
+const CORE_OPTIONS_VERSION: u32 = 2;
+
+/// `struct retro_core_option_display` with its C `bool` as a byte, so a
+/// core that writes any other value than 0 or 1 there gives no invalid
+/// `bool`.
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct OptionDisplayBytes {
+    key: *const c_char,
+    visible: u8,
+}
+
+const _: () = {
+    use std::mem::offset_of;
+    type C = retro_core_option_display;
+    type B = OptionDisplayBytes;
+    assert!(size_of::<B>() == size_of::<C>() && align_of::<B>() == align_of::<C>());
+    assert!(offset_of!(B, key) == offset_of!(C, key));
+    assert!(offset_of!(B, visible) == offset_of!(C, visible));
+};
+
+/// The definitions of a version 1 array up to the null key, at most
+/// `MAX_OPTIONS + 1` of them, so the store can report the excess.
+///
+/// # Safety
+///
+/// `array` points to `retro_core_option_definition` entries that end with
+/// a null key, with NUL-terminated strings, valid for `'a`.
+unsafe fn definitions_v1<'a>(array: *const retro_core_option_definition) -> Vec<RawOption<'a>> {
+    let mut entries = Vec::new();
+    for i in 0..=MAX_OPTIONS {
+        // SAFETY: the array goes on until the null key, and the loop stops
+        // there, so entry `i` exists. The read needs no alignment.
+        let entry = unsafe { array.add(i).read_unaligned() };
+        if entry.key.is_null() {
+            break;
+        }
+        // SAFETY: the strings are null or NUL-terminated and valid for `'a`.
+        entries.push(unsafe {
+            raw_option(
+                entry.key,
+                entry.desc,
+                entry.info,
+                &entry.values,
+                entry.default_value,
+            )
+        });
+    }
+    entries
+}
+
+/// The definitions of a version 2 array, as [`definitions_v1`] reads them.
+/// The host keeps no category, so it reads the plain description.
+///
+/// # Safety
+///
+/// As [`definitions_v1`], for `retro_core_option_v2_definition` entries.
+unsafe fn definitions_v2<'a>(array: *const retro_core_option_v2_definition) -> Vec<RawOption<'a>> {
+    let mut entries = Vec::new();
+    for i in 0..=MAX_OPTIONS {
+        // SAFETY: as in `definitions_v1`.
+        let entry = unsafe { array.add(i).read_unaligned() };
+        if entry.key.is_null() {
+            break;
+        }
+        // SAFETY: as in `definitions_v1`.
+        entries.push(unsafe {
+            raw_option(
+                entry.key,
+                entry.desc,
+                entry.info,
+                &entry.values,
+                entry.default_value,
+            )
+        });
+    }
+    entries
+}
+
+/// One definition as bytes. The value list ends at the first null value.
+///
+/// # Safety
+///
+/// Each pointer is null or a NUL-terminated string valid for `'a`.
+unsafe fn raw_option<'a>(
+    key: *const c_char,
+    desc: *const c_char,
+    info: *const c_char,
+    values: &[retro_core_option_value],
+    default: *const c_char,
+) -> RawOption<'a> {
+    let text = |ptr: *const c_char| -> &'a [u8] {
+        // SAFETY: the caller's guarantee.
+        unsafe { c_str_bytes(ptr) }.unwrap_or_default()
+    };
+    let values = values
+        .iter()
+        .take(MAX_OPTION_VALUES)
+        .take_while(|v| !v.value.is_null())
+        .map(|v| (text(v.value), text(v.label)))
+        .collect();
+    RawOption {
+        key: text(key),
+        description: text(desc),
+        info: text(info),
+        values,
+        default: text(default),
+    }
 }
 
 /// The entries of a `retro_input_descriptor` array up to the null

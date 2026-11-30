@@ -12,7 +12,7 @@ In scope:
 - The "Must" environment calls below, and the calls that the MVP cores need to load content, to declare options and to ask for a turn.
 - Content from a plain file, or from one entry of a `.zip` file (stored or deflate).
 - Save RAM in memory and in a `.srm` file.
-- Core options with the version 0 API (`SET_VARIABLES`).
+- Core options with the version 0 API (`SET_VARIABLES`) and the version 1 and 2 calls (ADR 0025).
 - Rotation (`SET_ROTATION`): the host stores the turn that the core asks for and reports it. The renderers turn the picture (ADR 0015).
 - Hardware rendering with GL and GLES (`SET_HW_RENDER`): the answers to the core and the two callbacks of the frontend. `docs/spec/hw-render.md` is the design; section "Hardware rendering" below is the part of the host.
 
@@ -310,8 +310,11 @@ An unknown call returns `false` and gets one log record (level warn) per command
 | `SET_VARIABLES` | `true`, declares the options (see Core options) |
 | `GET_VARIABLE` | `true` with the current value when the key is declared; otherwise `false` |
 | `GET_VARIABLE_UPDATE` | `true`, writes whether a value changed since the last call |
-| `GET_CORE_OPTIONS_VERSION` | `true`, writes 0 |
-| `SET_CORE_OPTIONS`, `_INTL`, `_V2`, `_V2_INTL`, `SET_CORE_OPTIONS_DISPLAY`, `SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK` | `false`, logged once |
+| `GET_CORE_OPTIONS_VERSION` | `true`, writes 2 |
+| `SET_CORE_OPTIONS`, `SET_CORE_OPTIONS_INTL` | `true`, declares the options from the definitions (the `us` part of the `_INTL` form) |
+| `SET_CORE_OPTIONS_V2`, `SET_CORE_OPTIONS_V2_INTL` | `false`: the host shows no category. It declares the options from the definitions all the same |
+| `SET_CORE_OPTIONS_DISPLAY` | `true`, shows or hides a declared option; an unknown key is ignored |
+| `SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK` | `true`, keeps the callback; a null struct or callback removes it. The host calls it after each change of `set_option` |
 | `GET_LOG_INTERFACE` | `true`, writes the log function (see Log) |
 | `SET_INPUT_DESCRIPTORS` | `true`, stores the list (see Input descriptors) |
 | `SET_CONTROLLER_INFO` | `true`; the host keeps the list (`ControllerType { port, id, description }`, at most `MAX_CONTROLLER_TYPES` (64) per port for `MAX_CONTROLLER_PORTS` (16) ports, a cut logged once). `Host::controllers()` gives it |
@@ -339,7 +342,7 @@ A call whose data pointer is null where the header needs one returns `false`.
 
 ### Which option API the MVP cores need
 
-All three cores use the `libretro_core_options.h` template of libretro-common (checked in the upstream sources of libretro-fceumm, snes9x and Genesis-Plus-GX). The template asks `GET_CORE_OPTIONS_VERSION`. With version 0 it builds the version 0 strings from its v2 definitions, with the default value first, and calls `SET_VARIABLES`. The template then calls `SET_CORE_OPTIONS_DISPLAY`, whose answer it ignores. So version 0 is enough for the MVP, and the v1 and v2 calls return `false`.
+All three cores use the `libretro_core_options.h` template of libretro-common (checked in the upstream sources of libretro-fceumm, snes9x and Genesis-Plus-GX). The template asks `GET_CORE_OPTIONS_VERSION`. With version 0 it builds the version 0 strings from its v2 definitions, with the default value first, and calls `SET_VARIABLES`. The template then calls `SET_CORE_OPTIONS_DISPLAY`, whose answer it ignores. The host answers version 2 since S05 (ADR 0025), so the template now calls `SET_CORE_OPTIONS_V2` with its labels and help texts.
 
 ### Calls that the MVP cores need for content
 
@@ -472,9 +475,11 @@ Before the save followed the folders, every game of one name in a system used `s
 
 ## Core options
 
-`SET_VARIABLES` gives an array of `{ key, "Description; default|value2|value3" }` that ends with a null key. The host reads at most `MAX_OPTIONS` (1,024) entries. An entry with no `"; "`, an empty value list or an empty value is skipped and logged. A second `SET_VARIABLES` replaces the list and keeps the current value of each key that is still declared with that value.
+`SET_VARIABLES` gives an array of `{ key, "Description; default|value2|value3" }` that ends with a null key. The host reads at most `MAX_OPTIONS` (1,024) entries. An entry with no `"; "`, an empty value list or an empty value is skipped and logged. A second declaration replaces the list. A key that is still declared keeps its value when the frontend chose it (a held value that applied, or `set_option`) and the new list has it; else it takes its new default.
 
-`CoreOption` holds the key, the description, the values and the current value. The current value starts as the default (the first value). `set_option(key, value)`: an undeclared key is `OptionError::UnknownKey`, a value not in the list is `OptionError::UnknownValue`. A change sets the flag that `GET_VARIABLE_UPDATE` reads. The quick menu uses `set_option` after the load.
+The version 1 and 2 calls give the same list, with a label for each value, a help text (`info`) and a default value that need not be the first. A default that is not in the list makes the first value the default. A list of more than 128 values is cut. `SET_CORE_OPTIONS_DISPLAY` sets the visible flag of a key; a new declaration keeps the flag of a key that stays.
+
+`CoreOption` holds the key, the description, the help text, the values with their labels, the default, the current value and the visible flag. The current value starts as the default. `set_option(key, value)`: an undeclared key is `OptionError::UnknownKey`, a value not in the list is `OptionError::UnknownValue`. A change sets the flag that `GET_VARIABLE_UPDATE` reads. The quick menu uses `set_option` after the load.
 
 ### Held values (ADR 0016)
 

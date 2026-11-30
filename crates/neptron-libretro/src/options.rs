@@ -1,17 +1,31 @@
-//! Core options, as `SET_VARIABLES` declares them (the version 0 API).
+//! Core options, as `SET_VARIABLES` (the version 0 API) and the version 1
+//! and 2 calls declare them.
 
 use std::ffi::{CStr, CString};
 
 /// The most options that the host keeps for one core.
 pub const MAX_OPTIONS: usize = 1024;
 
+/// The most values of one option of a version 1 or 2 declaration
+/// (`RETRO_NUM_CORE_OPTION_VALUES_MAX` of libretro.h). The host reads no
+/// more.
+pub const MAX_OPTION_VALUES: usize = 128;
+
 /// One option of the core, with its current value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreOption {
     key: String,
     description: String,
+    info: String,
     values: Vec<CString>,
+    /// The label of each value, empty for a value with none.
+    labels: Vec<String>,
+    default: usize,
     current: usize,
+    visible: bool,
+    /// The frontend chose the value: a held value applied, or `set`. A new
+    /// declaration keeps a chosen value; else the new default applies.
+    chosen: bool,
 }
 
 /// Why an option value could not be set.
@@ -33,6 +47,18 @@ pub enum OptionError {
     },
 }
 
+/// One option of a version 1 or 2 declaration, as the bytes of the core.
+/// A null string is empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RawOption<'a> {
+    pub(crate) key: &'a [u8],
+    pub(crate) description: &'a [u8],
+    pub(crate) info: &'a [u8],
+    /// Each value with its label, at most [`MAX_OPTION_VALUES`].
+    pub(crate) values: Vec<(&'a [u8], &'a [u8])>,
+    pub(crate) default: &'a [u8],
+}
+
 impl CoreOption {
     /// The key, as the core asks for it.
     pub fn key(&self) -> &str {
@@ -44,9 +70,30 @@ impl CoreOption {
         &self.description
     }
 
-    /// The values, the default first.
+    /// The help text of the option, empty when the core gives none (the
+    /// version 0 API has none).
+    pub fn info(&self) -> &str {
+        &self.info
+    }
+
+    /// The values, in the order of the core.
     pub fn values(&self) -> impl Iterator<Item = &str> {
         self.values.iter().filter_map(|v| v.to_str().ok())
+    }
+
+    /// The label of `value`: the core's label, or the value itself when the
+    /// core gives none. `None` for a value that is not in the list.
+    pub fn label_of(&self, value: &str) -> Option<&str> {
+        let i = self.index_of(value)?;
+        match self.labels.get(i).map(String::as_str) {
+            Some("") | None => self.values.get(i).and_then(|v| v.to_str().ok()),
+            Some(label) => Some(label),
+        }
+    }
+
+    /// The default value of the core.
+    pub fn default_value(&self) -> &str {
+        self.c_at(self.default).to_str().unwrap_or_default()
     }
 
     /// The current value.
@@ -54,20 +101,27 @@ impl CoreOption {
         self.current_c().to_str().unwrap_or_default()
     }
 
+    /// False when the core hides the option with
+    /// `SET_CORE_OPTIONS_DISPLAY`.
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+
     fn index_of(&self, value: &str) -> Option<usize> {
         self.values.iter().position(|v| v.to_str() == Ok(value))
     }
 
     fn current_c(&self) -> &CStr {
-        self.values.get(self.current).map_or(c"", CString::as_c_str)
+        self.c_at(self.current)
+    }
+
+    fn c_at(&self, index: usize) -> &CStr {
+        self.values.get(index).map_or(c"", CString::as_c_str)
     }
 
     /// Parses `"Description; default|value2|value3"`.
     fn parse(key: &[u8], declaration: &[u8]) -> Result<Self, &'static str> {
-        let key = std::str::from_utf8(key).map_err(|_| "the key is not UTF-8")?;
-        if key.is_empty() {
-            return Err("the key is empty");
-        }
+        let key = parse_key(key)?;
         let declaration =
             std::str::from_utf8(declaration).map_err(|_| "the declaration is not UTF-8")?;
         let (description, list) = declaration
@@ -75,22 +129,70 @@ impl CoreOption {
             .ok_or("the declaration has no \"; \"")?;
         let values = list
             .split('|')
-            .map(|v| {
-                if v.is_empty() {
-                    Err("a value is empty")
-                } else {
-                    // A value from a C string holds no NUL.
-                    CString::new(v).map_err(|_| "a value holds a NUL")
-                }
-            })
+            .map(|v| parse_value(v.as_bytes()))
             .collect::<Result<Vec<_>, _>>()?;
+        let labels = vec![String::new(); values.len()];
         Ok(Self {
-            key: key.to_owned(),
+            key,
             description: description.to_owned(),
+            info: String::new(),
             values,
+            labels,
+            default: 0,
             current: 0,
+            visible: true,
+            chosen: false,
         })
     }
+
+    /// Takes a version 1 or 2 definition. A default that is not in the
+    /// list makes the first value the default.
+    fn from_raw(raw: &RawOption<'_>) -> Result<Self, &'static str> {
+        let key = parse_key(raw.key)?;
+        let description =
+            std::str::from_utf8(raw.description).map_err(|_| "the description is not UTF-8")?;
+        if raw.values.is_empty() {
+            return Err("the option has no value");
+        }
+        let mut values = Vec::with_capacity(raw.values.len());
+        let mut labels = Vec::with_capacity(raw.values.len());
+        for (value, label) in raw.values.iter().take(MAX_OPTION_VALUES) {
+            values.push(parse_value(value)?);
+            labels.push(String::from_utf8_lossy(label).into_owned());
+        }
+        let default = values
+            .iter()
+            .position(|v| v.as_bytes() == raw.default)
+            .unwrap_or(0);
+        Ok(Self {
+            key,
+            description: description.to_owned(),
+            info: String::from_utf8_lossy(raw.info).into_owned(),
+            values,
+            labels,
+            default,
+            current: default,
+            visible: true,
+            chosen: false,
+        })
+    }
+}
+
+fn parse_key(key: &[u8]) -> Result<String, &'static str> {
+    let key = std::str::from_utf8(key).map_err(|_| "the key is not UTF-8")?;
+    if key.is_empty() {
+        return Err("the key is empty");
+    }
+    Ok(key.to_owned())
+}
+
+fn parse_value(value: &[u8]) -> Result<CString, &'static str> {
+    if value.is_empty() {
+        return Err("a value is empty");
+    }
+    std::str::from_utf8(value).map_err(|_| "a value is not UTF-8")?;
+    // A value from a C string holds no NUL.
+    CString::new(value).map_err(|_| "a value holds a NUL")
 }
 
 /// The declared options, the held values and the update flag of
@@ -146,6 +248,7 @@ impl OptionStore {
                     option.current = index;
                     self.updated = true;
                 }
+                option.chosen = true;
                 entry.applied = true;
             }
         }
@@ -169,49 +272,105 @@ impl OptionStore {
             .collect()
     }
 
-    /// Replaces the declared options. A held value that never applied is
-    /// applied when the new list has it, also for a key that was declared
-    /// before; that sets no update flag, because the core reads its values
-    /// after it declares them. Any other key that was declared before keeps
-    /// its value when the new list still has it. Returns the entries that
-    /// were skipped, with the reason.
+    /// Replaces the declared options with a `SET_VARIABLES` list. Returns
+    /// the entries that were skipped, with the reason.
     pub(crate) fn declare<'a>(
         &mut self,
         entries: &[(&'a [u8], &'a [u8])],
     ) -> Vec<(&'a [u8], &'static str)> {
-        let mut skipped = Vec::new();
-        let mut options = Vec::with_capacity(entries.len().min(MAX_OPTIONS));
-        for &(key, declaration) in entries.iter().take(MAX_OPTIONS) {
-            match CoreOption::parse(key, declaration) {
-                Ok(mut option) => {
-                    let pending = self
-                        .held
-                        .iter_mut()
-                        .filter(|h| !h.applied && h.key == option.key)
-                        .find_map(|h| option.index_of(&h.value).map(|i| (h, i)));
-                    let start = match pending {
-                        Some((held, index)) => {
-                            held.applied = true;
-                            Some(index)
-                        }
-                        None => self.find(&option.key).and_then(|old| {
-                            let old_value = old.current_c();
-                            option.values.iter().position(|v| v.as_c_str() == old_value)
-                        }),
-                    };
-                    if let Some(i) = start {
-                        option.current = i;
-                    }
-                    options.push(option);
-                }
-                Err(reason) => skipped.push((key, reason)),
-            }
-        }
+        let parsed = entries
+            .iter()
+            .take(MAX_OPTIONS)
+            .map(|&(key, declaration)| CoreOption::parse(key, declaration).map_err(|r| (key, r)));
+        let mut skipped = self.install(parsed);
         for &(key, _) in entries.iter().skip(MAX_OPTIONS) {
             skipped.push((key, "the core declares more options than the host keeps"));
         }
+        skipped
+    }
+
+    /// Replaces the declared options with a version 1 or 2 list, as
+    /// [`OptionStore::declare`] does.
+    pub(crate) fn declare_raw<'a>(
+        &mut self,
+        entries: &[RawOption<'a>],
+    ) -> Vec<(&'a [u8], &'static str)> {
+        let parsed = entries
+            .iter()
+            .take(MAX_OPTIONS)
+            .map(|raw| CoreOption::from_raw(raw).map_err(|r| (raw.key, r)));
+        let mut skipped = self.install(parsed);
+        for raw in entries.iter().skip(MAX_OPTIONS) {
+            skipped.push((
+                raw.key,
+                "the core declares more options than the host keeps",
+            ));
+        }
+        skipped
+    }
+
+    /// Takes the parsed options in place of the declared ones. A held value
+    /// that never applied is applied when the new list has it, also for a
+    /// key that was declared before; that sets no update flag, because the
+    /// core reads its values after it declares them. Any other key that was
+    /// declared before keeps its visibility, and its value when the frontend
+    /// chose it and the new list still has it; else the new default applies. Returns the entries that failed to parse.
+    fn install<'a>(
+        &mut self,
+        parsed: impl Iterator<Item = Result<CoreOption, (&'a [u8], &'static str)>>,
+    ) -> Vec<(&'a [u8], &'static str)> {
+        let mut skipped = Vec::new();
+        let mut options = Vec::new();
+        for result in parsed {
+            let mut option = match result {
+                Ok(option) => option,
+                Err(entry) => {
+                    skipped.push(entry);
+                    continue;
+                }
+            };
+            let pending = self
+                .held
+                .iter_mut()
+                .filter(|h| !h.applied && h.key == option.key)
+                .find_map(|h| option.index_of(&h.value).map(|i| (h, i)));
+            let old = self.options.iter().find(|o| o.key == option.key);
+            let start = match pending {
+                Some((held, index)) => {
+                    held.applied = true;
+                    Some(index)
+                }
+                None => old.filter(|old| old.chosen).and_then(|old| {
+                    let old_value = old.current_c();
+                    option.values.iter().position(|v| v.as_c_str() == old_value)
+                }),
+            };
+            if let Some(i) = start {
+                option.current = i;
+                option.chosen = true;
+            }
+            if let Some(old) = old {
+                option.visible = old.visible;
+            }
+            options.push(option);
+        }
         self.options = options;
         skipped
+    }
+
+    /// `SET_CORE_OPTIONS_DISPLAY`: shows or hides `key`. False for a key
+    /// that is not declared.
+    pub(crate) fn set_visible(&mut self, key: &[u8], visible: bool) -> bool {
+        let Ok(key) = std::str::from_utf8(key) else {
+            return false;
+        };
+        match self.options.iter_mut().find(|o| o.key == key) {
+            Some(option) => {
+                option.visible = visible;
+                true
+            }
+            None => false,
+        }
     }
 
     /// The current value of `key` for `GET_VARIABLE`. The string lives
@@ -221,7 +380,8 @@ impl OptionStore {
         self.find(key).map(CoreOption::current_c)
     }
 
-    pub(crate) fn set(&mut self, key: &str, value: &str) -> Result<(), OptionError> {
+    /// Sets `key` to `value`. Returns true when the value changed.
+    pub(crate) fn set(&mut self, key: &str, value: &str) -> Result<bool, OptionError> {
         let option = self
             .options
             .iter_mut()
@@ -235,14 +395,16 @@ impl OptionStore {
                 key: key.to_owned(),
                 value: value.to_owned(),
             })?;
-        if option.current != index {
+        let changed = option.current != index;
+        if changed {
             option.current = index;
             self.updated = true;
         }
+        option.chosen = true;
         if let Some(held) = self.held.iter_mut().find(|h| h.key == key) {
             held.applied = true;
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// True once after any value changed.
@@ -472,5 +634,108 @@ mod tests {
         let mut s = OptionStore::default();
         assert_eq!(s.declare(&entries).len(), 2);
         assert_eq!(s.options().len(), MAX_OPTIONS);
+    }
+
+    fn raw<'a>(key: &'a [u8], values: &[(&'a [u8], &'a [u8])], default: &'a [u8]) -> RawOption<'a> {
+        RawOption {
+            key,
+            description: b"Dithering",
+            info: b"The dot pattern of the console.",
+            values: values.to_vec(),
+            default,
+        }
+    }
+
+    #[test]
+    fn a_version_2_option_keeps_its_labels_its_help_and_its_default() {
+        let mut s = OptionStore::default();
+        let skipped = s.declare_raw(&[raw(
+            b"dither",
+            &[
+                (b"disabled", b"Off"),
+                (b"enabled", b""),
+                (b"force", b"Always"),
+            ],
+            b"enabled",
+        )]);
+        assert!(skipped.is_empty());
+        let o = &s.options()[0];
+        assert_eq!(o.description(), "Dithering");
+        assert_eq!(o.info(), "The dot pattern of the console.");
+        assert_eq!(o.default_value(), "enabled");
+        assert_eq!(o.value(), "enabled", "the default is not the first value");
+        assert_eq!(o.label_of("disabled"), Some("Off"));
+        assert_eq!(o.label_of("enabled"), Some("enabled"), "no label");
+        assert_eq!(o.label_of("other"), None);
+        assert!(o.is_visible());
+    }
+
+    #[test]
+    fn a_version_2_default_outside_the_list_is_the_first_value() {
+        let mut s = OptionStore::default();
+        s.declare_raw(&[raw(b"k", &[(b"a", b""), (b"b", b"")], b"z")]);
+        assert_eq!(s.options()[0].default_value(), "a");
+        assert_eq!(s.value(b"k"), Some(c"a"));
+    }
+
+    #[test]
+    fn bad_version_2_definitions_are_skipped() {
+        let mut s = OptionStore::default();
+        let skipped = s.declare_raw(&[
+            raw(b"", &[(b"a", b"")], b"a"),
+            raw(b"none", &[], b""),
+            raw(b"empty", &[(b"", b"")], b""),
+            raw(b"good", &[(b"on", b"On")], b"on"),
+        ]);
+        let reasons: Vec<_> = skipped.iter().map(|(_, r)| *r).collect();
+        assert_eq!(
+            reasons,
+            [
+                "the key is empty",
+                "the option has no value",
+                "a value is empty"
+            ]
+        );
+        assert_eq!(s.options().len(), 1);
+    }
+
+    #[test]
+    fn held_values_apply_to_a_version_2_declaration() {
+        let mut s = OptionStore::default();
+        s.hold(&pairs(&[("k", "b")]));
+        s.declare_raw(&[raw(b"k", &[(b"a", b""), (b"b", b"")], b"a")]);
+        assert_eq!(s.value(b"k"), Some(c"b"));
+        assert!(s.held_report().is_empty());
+    }
+
+    #[test]
+    fn the_core_hides_an_option_and_a_new_declaration_keeps_it_hidden() {
+        let mut s = store();
+        assert!(s.set_visible(b"mode", false));
+        assert!(!s.set_visible(b"speed", false), "not declared");
+        assert!(!s.options()[0].is_visible());
+        s.declare(&[(b"mode", b"Mode; alpha|beta"), (b"level", b"Level; 1|2")]);
+        assert!(!s.options()[0].is_visible());
+        assert!(s.options()[1].is_visible());
+    }
+
+    #[test]
+    fn a_new_declaration_takes_its_new_default_for_a_value_nobody_chose() {
+        let mut s = OptionStore::default();
+        s.declare(&[(b"k", b"K; 1|2|3"), (b"c", b"C; a|b")]);
+        s.set("c", "a").unwrap();
+        s.declare_raw(&[
+            raw(b"k", &[(b"1", b""), (b"2", b""), (b"3", b"")], b"2"),
+            raw(b"c", &[(b"a", b""), (b"b", b"")], b"b"),
+        ]);
+        assert_eq!(s.value(b"k"), Some(c"2"), "the new default");
+        assert_eq!(s.value(b"c"), Some(c"a"), "the chosen value stays");
+    }
+
+    #[test]
+    fn set_says_whether_the_value_changed() {
+        let mut s = store();
+        assert_eq!(s.set("mode", "beta"), Ok(true));
+        assert_eq!(s.set("mode", "beta"), Ok(false));
     }
 }

@@ -112,6 +112,34 @@ impl fmt::Debug for HwCallback {
     }
 }
 
+/// The update display callback of a core, from
+/// `SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK`.
+#[derive(Clone, Copy)]
+pub(crate) struct DisplayCallback(unsafe extern "C" fn() -> bool);
+
+impl DisplayCallback {
+    /// The callback, or `None` for a null pointer.
+    pub(crate) fn of(callback: retro_core_options_update_display_callback_t) -> Option<Self> {
+        callback.map(Self)
+    }
+
+    /// Calls the core, which can show or hide options with
+    /// `SET_CORE_OPTIONS_DISPLAY`. Its answer says whether it changed
+    /// one; the host reads the flags in any case.
+    pub(crate) fn call(self) {
+        // SAFETY: a callback that the core gave with
+        // SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK, with no arguments. The
+        // library is never closed, so it stays valid.
+        let _changed = unsafe { (self.0)() };
+    }
+}
+
+impl fmt::Debug for DisplayCallback {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DisplayCallback")
+    }
+}
+
 /// The disc control callbacks of a core, from `SET_DISK_CONTROL_INTERFACE`
 /// or `SET_DISK_CONTROL_EXT_INTERFACE`. A null callback is `None`, and a
 /// call of it gives `None`.

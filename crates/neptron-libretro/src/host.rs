@@ -192,14 +192,22 @@ impl Host {
     }
 
     /// Sets the value of a declared option. The core sees the change at its
-    /// next `GET_VARIABLE_UPDATE`.
+    /// next `GET_VARIABLE_UPDATE`. After a change the host calls the update
+    /// display callback of the core, if it gave one, so the core can show
+    /// or hide its options.
     pub fn set_option(&mut self, key: &str, value: &str) -> Result<(), OptionError> {
-        match self.state.as_deref_mut() {
-            Some(state) => state.set_option(key, value),
-            None => Err(OptionError::UnknownKey {
+        let Some(state) = self.state.as_deref_mut() else {
+            return Err(OptionError::UnknownKey {
                 key: key.to_owned(),
-            }),
+            });
+        };
+        let changed = state.set_option(key, value)?;
+        if let Some(callback) = state.display_callback().filter(|_| changed) {
+            // A lost state shows as `HostPoisoned` at the next call that
+            // returns one; the value is set either way.
+            let _ = self.call(|_| callback.call());
         }
+        Ok(())
     }
 
     /// Keeps `values`, `(key, value)` pairs, as the initial option values,
