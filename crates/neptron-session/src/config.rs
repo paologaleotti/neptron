@@ -81,6 +81,9 @@ pub struct VideoSetup<D> {
     /// draws no scanlines until it gets them, so they are part of the
     /// launch.
     pub scanlines: ScanlineSettings,
+    /// From `display.flicker_filter`: true for `on`. The engine blends no
+    /// line until it gets it, so it is part of the launch.
+    pub flicker_filter: bool,
     /// The context types that the display offers to a GL core, as the app
     /// keeps them from an earlier probe of the same display. `None` asks
     /// the display, which probes its GPU once per process: a cost that a

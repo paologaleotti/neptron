@@ -1027,6 +1027,50 @@ fn a_pick_on_settings_display_that_also_sets_the_refresh_rate() {
     });
 }
 
+/// The flicker filter reaches the engine at the launch of a game and at
+/// once when the setting changes, at the global and the game level.
+#[test]
+#[ignore = "tier 2"]
+fn the_flicker_filter_reaches_the_engine_at_launch_and_live() {
+    let name = test_name(
+        module_path!(),
+        "the_flicker_filter_reaches_the_engine_at_launch_and_live",
+    );
+    in_child(&name, |dir| {
+        use neptron_settings::Level;
+        let mut rig = Rig::new(dir);
+        let config = rig.paths.config();
+        std::fs::create_dir_all(&config).expect("the folder");
+        std::fs::write(
+            config.join("global.toml"),
+            "schema_version = 1\n\n[display]\nflicker_filter = \"on\"\n",
+        )
+        .expect("the settings");
+        rig.boot(the_game());
+        rig.frames(30);
+        let on = |rig: &mut Rig| {
+            rig.shell()
+                .engine()
+                .expect("the engine")
+                .odren()
+                .flicker_filter()
+        };
+        assert!(on(&mut rig), "the launch takes the global value");
+        for (level, value, expected) in [(Level::Game, "off", false), (Level::Game, "on", true)] {
+            rig.shell()
+                .set_from_protocol(
+                    "display.flicker_filter",
+                    level,
+                    &serde_json::Value::String(value.to_owned()),
+                )
+                .expect("the pick");
+            rig.frames(2);
+            assert_eq!(on(&mut rig), expected, "{level:?} {value}");
+        }
+        rig.finish();
+    });
+}
+
 /// A pick of the refresh rate keeps the expert keys of its level: the
 /// menu judged the pair with them, so the engine runs that pair. Only a
 /// pick of the picture mode removes them.

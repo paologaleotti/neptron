@@ -55,7 +55,7 @@ The help texts of the menus are in the doc comments of the key constants: the sc
 - `display.refresh_policy`: the flat-panel path scales the game into a mode that the panel lists, and the TV standard fixes the rate.
 - `display.monitor`: a TV takes its monitor profile from `display.tv`.
 - The scanline settings: `on` draws scanlines on a panel at a whole vertical multiple.
-- `display.flicker_filter`: a flat panel shows no interlaced picture. The row shows on every display and is disabled on a flat panel with "A flat panel shows no interlaced picture."
+- `display.flicker_filter`: a flat panel shows no interlaced picture. The row shows on every display and is disabled on a flat panel with "Not used on a flat panel". The text of the spec, "A flat panel shows no interlaced picture.", has 41 characters, and the reason column of a row holds 24.
 
 `expert`: the menus never show the row of an expert key (`Entry::shown`), and the crawler does not look for it. Only a settings file sets it, and its value keeps its effect. The picture modes `fit` and `sharp` cover `display.vertical` and `display.panel_scale`.
 

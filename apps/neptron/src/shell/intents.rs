@@ -677,6 +677,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.screensaver
             .set_timeout(self.config.screensaver_timeout_ns());
         let scanlines = self.config.scanlines();
+        let flicker_filter = self.config.flicker_filter();
         let hold_ns = self.config.start_hold_ns();
         let volume = self.config.volume_percent();
         match &mut self.stage {
@@ -694,10 +695,16 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 if let Ok(scanlines) = scanlines {
                     list.engine.set_scanlines(scanlines);
                 }
+                if let Ok(on) = flicker_filter {
+                    list.engine.set_flicker_filter(on);
+                }
             }
             Stage::Game(game) => {
                 if let Ok(scanlines) = scanlines {
                     game.session.set_scanlines(scanlines);
+                }
+                if let Ok(on) = flicker_filter {
+                    game.session.set_flicker_filter(on);
                 }
             }
             Stage::Ended => {}

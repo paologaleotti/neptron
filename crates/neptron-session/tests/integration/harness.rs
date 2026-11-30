@@ -197,6 +197,7 @@ pub struct Setup {
     pub caps: GpuCaps,
     pub policy: PolicySettings,
     pub scanlines: ScanlineSettings,
+    pub flicker_filter: bool,
     pub display: DisplayOptions,
     pub device_rate_mhz: Option<u64>,
     pub resampling: Resampling,
@@ -271,6 +272,7 @@ impl Default for Setup {
             caps: CAPS_LOW_CLOCK,
             policy: PolicySettings::default(),
             scanlines: ScanlineSettings::OFF,
+            flicker_filter: false,
             display: DisplayOptions::default(),
             device_rate_mhz: None,
             resampling: Resampling::Polynomial,
@@ -343,6 +345,7 @@ pub fn launch_on<S: AudioSink>(
         monitor: setup.monitor(),
         policy: setup.policy,
         scanlines: setup.scanlines,
+        flicker_filter: setup.flicker_filter,
         core_offer: setup.core_offer,
     };
     let devices = Devices {
@@ -429,6 +432,7 @@ impl Rig {
             monitor: setup.monitor(),
             policy: setup.policy,
             scanlines: setup.scanlines,
+            flicker_filter: setup.flicker_filter,
             core_offer: setup.core_offer,
         };
         let devices = Devices {

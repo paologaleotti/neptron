@@ -429,6 +429,12 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         }
     }
 
+    /// Sets the flicker filter of the engine. The next scene takes it,
+    /// with no modeset.
+    pub fn set_flicker_filter(&mut self, on: bool) {
+        self.engine.set_flicker_filter(on);
+    }
+
     /// Sets the scanline settings, and the internal resolution of a GL
     /// core that they decide: scanlines on a flat panel take 1x. The core
     /// takes the new option value when it reads its options.

@@ -167,9 +167,8 @@ pub const GAME_ORIENTATIONS: &[&str] = &["auto", "0", "90", "180", "270"];
 /// one line high does not flash at the frame rate.
 ///
 /// Help text of `off`: "Thin lines on an interlaced picture can flicker." Help text of `on`:
-/// "Blends each line with its neighbours on an interlaced picture: less flicker, a softer
-/// picture." On a flat panel the row is disabled: "A flat panel shows no interlaced
-/// picture."
+/// "Blends each line with its neighbours: less flicker, a softer picture." On a flat panel the row is disabled with the reason of every row that does not
+/// apply there.
 pub const DISPLAY_FLICKER_FILTER: &str = "display.flicker_filter";
 
 /// The choices of [`DISPLAY_FLICKER_FILTER`], in menu order.

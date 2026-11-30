@@ -197,6 +197,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             found.warn(format!("{e}; no scanlines are drawn"));
             ScanlineSettings::OFF
         });
+        let flicker_filter = config.flicker_filter().unwrap_or_else(|e| {
+            found.warn(format!("{e}; the flicker filter is off"));
+            false
+        });
         let frame = Rc::new(Cell::new(0));
         let queue = Rc::new(RefCell::new(VecDeque::new()));
         let mut source = devices.input;
@@ -210,6 +214,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 let mut engine =
                     VideoEngine::new(devices.display, wanted.monitor.clone(), wanted.settings);
                 engine.set_scanlines(scanlines);
+                engine.set_flicker_filter(flicker_filter);
                 // Before the guard sets the first mode: the first picture
                 // of the boot is already turned.
                 engine.set_content(Content::Menu);
@@ -695,11 +700,15 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
     let scanlines = config
         .scanlines()
         .map_err(|e| (e.to_string(), Vec::new()))?;
+    let flicker_filter = config
+        .flicker_filter()
+        .map_err(|e| (e.to_string(), Vec::new()))?;
     let video = VideoSetup {
         display,
         monitor: wanted.monitor.clone(),
         policy,
         scanlines,
+        flicker_filter,
         core_offer: Some(core_offer),
     };
     let options = SessionOptions {

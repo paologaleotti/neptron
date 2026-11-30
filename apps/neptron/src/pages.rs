@@ -6,10 +6,11 @@ use neptron_input::{MapKind, PLAYER_PORTS, Roster, RosterEntry};
 use neptron_library::bios::{BiosStatus, BiosSurvey};
 use neptron_session::DiscState;
 use neptron_settings::{
-    AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_MONITOR, DISPLAY_ORIENTATION, DISPLAY_OUTPUT,
-    DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH, DISPLAY_SCANLINES,
-    DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV, DISPLAY_TV_WIDTH,
-    DisplayClass, Entry, INPUT_MENU_HOLD_START_SECONDS, Kind, Level, Source, Value,
+    AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
+    DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
+    DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
+    DISPLAY_TV_WIDTH, DisplayClass, Entry, INPUT_MENU_HOLD_START_SECONDS, Kind, Level, Source,
+    Value,
 };
 use neptron_types::{ScanlineMode, TvStandard};
 use neptron_ui::Value as UiValue;
@@ -130,6 +131,13 @@ pub const NOT_USED_ON_A_PANEL: &str = "Not used on a flat panel";
 /// that the run drives.
 pub const NOT_USED_ON_A_TV: &str = "Not used on a TV";
 
+/// The help line of the `off` option of the Flicker filter row.
+pub const FLICKER_FILTER_OFF_HELP: &str = "Thin lines on an interlaced picture can flicker.";
+
+/// The help line of the `on` option of the Flicker filter row.
+pub const FLICKER_FILTER_ON_HELP: &str =
+    "Blends each line with its neighbours: less flicker, a softer picture.";
+
 /// The standard of the `auto` option of the TV standard.
 pub const TV_AUTO_STANDARD: TvStandard = crate::display::TV_SAFE_STANDARD;
 
@@ -163,7 +171,7 @@ const ADDRESS_KEY_BASE: u32 = ACTION_KEY_BASE + 0x100;
 /// The rows of the display panel, written at the global level. The TV
 /// rows show only on a TV. The expert keys that the picture mode covers
 /// (vertical games, panel scale) have no row.
-pub const DISPLAY_KEYS: [&str; 11] = [
+pub const DISPLAY_KEYS: [&str; 12] = [
     DISPLAY_OUTPUT,
     DISPLAY_MONITOR,
     DISPLAY_TV,
@@ -173,6 +181,7 @@ pub const DISPLAY_KEYS: [&str; 11] = [
     DISPLAY_REFRESH_POLICY,
     DISPLAY_SCANLINES,
     DISPLAY_SCANLINE_STRENGTH,
+    DISPLAY_FLICKER_FILTER,
     DISPLAY_SCREENSAVER,
     DISPLAY_SCREENSAVER_MINUTES,
 ];
@@ -227,13 +236,14 @@ pub const QUICK_MENU_KEYS: [&str; 1] = [AUDIO_VOLUME];
 
 /// The rows of the video page of the quick menu, written at the game level.
 /// The TV width shows only on a TV.
-pub const VIDEO_KEYS: [&str; 6] = [
+pub const VIDEO_KEYS: [&str; 7] = [
     DISPLAY_ROTATION,
     DISPLAY_TV_WIDTH,
     DISPLAY_STYLE,
     DISPLAY_REFRESH_POLICY,
     DISPLAY_SCANLINES,
     DISPLAY_SCANLINE_STRENGTH,
+    DISPLAY_FLICKER_FILTER,
 ];
 
 /// The detail of the `auto` option of the audio output.
@@ -1368,6 +1378,11 @@ fn choice_option(key: &str, choice: &str, names: Names<'_>) -> ChoiceOption {
                 ChoiceOption::new(scanline_label(mode)).with_help(scanline_help(mode, names.class))
             }
             None => ChoiceOption::new(choice),
+        },
+        DISPLAY_FLICKER_FILTER => match choice {
+            "off" => ChoiceOption::new("Off").with_help(FLICKER_FILTER_OFF_HELP),
+            "on" => ChoiceOption::new("On").with_help(FLICKER_FILTER_ON_HELP),
+            _ => ChoiceOption::new(choice),
         },
         DISPLAY_TV => tv_option(choice, names.detected),
         DISPLAY_SCREENSAVER_MINUTES => {
@@ -2578,6 +2593,13 @@ mod tests {
         );
         assert_eq!(NOT_USED_ON_A_TV, scenes::picture_texts::NOT_USED_ON_A_TV);
         assert_eq!(
+            [FLICKER_FILTER_OFF_HELP, FLICKER_FILTER_ON_HELP],
+            [
+                scenes::picture_texts::FLICKER_FILTER_OFF_HELP,
+                scenes::picture_texts::FLICKER_FILTER_ON_HELP
+            ]
+        );
+        assert_eq!(
             NOT_USED_ON_A_PANEL,
             scenes::picture_texts::NOT_USED_ON_A_PANEL
         );
@@ -2778,9 +2800,62 @@ mod tests {
             .collect();
         assert_eq!(
             disabled,
-            ["Refresh rate"],
-            "the picture mode applies to a panel, the refresh policy does not"
+            ["Refresh rate", "Flicker filter"],
+            "the picture mode applies to a panel, the refresh policy and the flicker filter do not"
         );
+        let flicker = page.rows.iter().find(|r| r.label == "Flicker filter");
+        assert_eq!(
+            flicker.and_then(|r| r.unavailable.as_deref()),
+            Some(NOT_USED_ON_A_PANEL),
+            "the reason column of a row holds 24 characters"
+        );
+    }
+
+    /// The Flicker filter row: off by default, with the help of the spec
+    /// on each option, enabled on a CRT and a TV.
+    #[test]
+    fn the_flicker_filter_row_has_the_texts_of_the_spec() {
+        let config = config();
+        let presets = Presets::default();
+        let detected = Detected::default();
+        for class in [DisplayClass::Crt, DisplayClass::Tv] {
+            let names = Names {
+                presets: &presets,
+                detected: &detected,
+                choices: None,
+                judging: false,
+                scope: Scope::EveryGame,
+                class,
+                outputs: &[],
+            };
+            for page in [
+                display_page(&config, names, false),
+                video_page(&config, names),
+            ] {
+                let row = page
+                    .rows
+                    .iter()
+                    .find(|r| r.label == "Flicker filter")
+                    .expect("the row");
+                assert!(row.is_enabled(), "{class:?}");
+                assert!(row.live);
+                let SettingValue::Choice { index, options } = &row.value else {
+                    panic!("a choice");
+                };
+                assert_eq!(*index, 0, "off by default");
+                let texts: Vec<_> = options
+                    .iter()
+                    .map(|o| (o.label.as_str(), o.help.as_str()))
+                    .collect();
+                assert_eq!(
+                    texts,
+                    [
+                        ("Off", FLICKER_FILTER_OFF_HELP),
+                        ("On", FLICKER_FILTER_ON_HELP)
+                    ]
+                );
+            }
+        }
     }
 
     #[test]
@@ -2883,6 +2958,7 @@ mod tests {
                 "Refresh rate",
                 "Scanlines",
                 "Scanline strength",
+                "Flicker filter",
                 "Screensaver",
                 "Screensaver time",
                 "Grid pattern",

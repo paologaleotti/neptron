@@ -125,6 +125,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
 
         let mut engine = VideoEngine::new(display, video.monitor, video.policy);
         engine.set_scanlines(video.scanlines);
+        engine.set_flicker_filter(video.flicker_filter);
         let mut hotkeys = Hotkeys::new();
         hotkeys.set_start_hold_ns(options.start_hold_ns);
         let geometry = av.geometry;

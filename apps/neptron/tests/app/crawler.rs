@@ -91,7 +91,8 @@ fn on_a_flat_panel_the_rows_it_ignores_are_disabled() {
         sysfs_with_panel(&rig.paths.sysfs, PANEL_1080P);
         rig.output = "HDMI-A-1".to_owned();
         let found = crawl_all(rig, DisplayClass::FlatPanel);
-        let expected: BTreeSet<String> = ["Refresh rate"].map(str::to_owned).into();
+        let expected: BTreeSet<String> =
+            ["Refresh rate", "Flicker filter"].map(str::to_owned).into();
         assert_eq!(found.disabled, expected, "the picture mode applies");
     });
 }
@@ -153,7 +154,8 @@ fn on_a_turned_flat_panel_every_screen_and_every_setting_is_reachable_in_portrai
         rig.output = "HDMI-A-1".to_owned();
         set_orientation(&rig, "270");
         let found = crawl_all(rig, DisplayClass::FlatPanel);
-        let expected: BTreeSet<String> = ["Refresh rate"].map(str::to_owned).into();
+        let expected: BTreeSet<String> =
+            ["Refresh rate", "Flicker filter"].map(str::to_owned).into();
         assert_eq!(found.disabled, expected);
         assert_eq!(found.forms, [format!("{:?}", Form::Portrait)].into());
     });

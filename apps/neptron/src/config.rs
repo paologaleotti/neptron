@@ -2,16 +2,17 @@
 //! start, and changed in memory as the frame loop writes them.
 
 use neptron_settings::{
-    AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_MONITOR, DISPLAY_ORIENTATION, DISPLAY_OUTPUT,
-    DISPLAY_PANEL_SCALE, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
-    DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
-    DISPLAY_TV_WIDTH, DISPLAY_VERTICAL, INPUT_MENU_HOLD_START_SECONDS, Layer, Layers, Level,
-    PICTURE_MODE_COVERS, Resolved, Schema, SetError, Storage, Target, Value, resolve_key,
+    AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
+    DISPLAY_OUTPUT, DISPLAY_PANEL_SCALE, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION,
+    DISPLAY_SCANLINE_STRENGTH, DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES,
+    DISPLAY_STYLE, DISPLAY_TV, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL, INPUT_MENU_HOLD_START_SECONDS,
+    Layer, Layers, Level, PICTURE_MODE_COVERS, Resolved, Schema, SetError, Storage, Target, Value,
+    resolve_key,
 };
 use neptron_types::{Orientation, Rotation};
 use neptron_video::{
-    PolicySettings, ScanlineSettings, SettingsError, policy_settings, scanline_settings,
-    wide_strategy, with_display_choices,
+    PolicySettings, ScanlineSettings, SettingsError, flicker_filter, policy_settings,
+    scanline_settings, wide_strategy, with_display_choices,
 };
 
 use crate::outbox::FileTarget;
@@ -428,6 +429,15 @@ impl Config {
             &self.text(DISPLAY_SCANLINES),
             self.int(DISPLAY_SCANLINE_STRENGTH),
         )
+    }
+
+    /// The flicker filter of the context: true for `on`.
+    ///
+    /// # Errors
+    ///
+    /// [`SettingsError`] when the schema and the video settings disagree.
+    pub fn flicker_filter(&self) -> Result<bool, SettingsError> {
+        flicker_filter(&self.text(DISPLAY_FLICKER_FILTER))
     }
 
     /// The Start hold of the quick menu, in nanoseconds; 0 is off.

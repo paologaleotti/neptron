@@ -786,6 +786,24 @@ fn double_refresh_presents_each_frame_twice_at_the_game_rate() {
 }
 
 #[test]
+fn the_engine_gets_the_flicker_filter_at_launch_and_live() {
+    with_script!(
+        "the_engine_gets_the_flicker_filter_at_launch_and_live",
+        SCRIPT,
+        |dir| {
+            let setup = Setup {
+                flicker_filter: true,
+                ..Setup::default()
+            };
+            let mut rig = Rig::launch(dir, setup);
+            assert!(rig.session.video().odren().flicker_filter());
+            rig.session.set_flicker_filter(false);
+            assert!(!rig.session.video().odren().flicker_filter());
+        }
+    );
+}
+
+#[test]
 fn the_engine_gets_the_scanline_settings_and_the_status_is_the_read_back() {
     with_script!(
         "the_engine_gets_the_scanline_settings_and_the_status_is_the_read_back",
