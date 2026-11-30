@@ -541,7 +541,22 @@ fn builtin_core_options_are_announced_by_the_cores() {
         assert!(!core.options.is_empty(), "{id} has default options");
         assert_eq!(library_name(trace), Some(core.name.as_str()), "{id}");
         let announced = announced(trace);
-        for (key, value) in &core.options {
+        let machine_values = core.machine_options.iter().flat_map(|(_, list)| list);
+        let shown_values = core.option_specs.iter().flat_map(|spec| match &spec.class {
+            OptionClass::Shown(shown) => shown
+                .values
+                .iter()
+                .map(|v| (spec.key.clone(), v.value.clone()))
+                .collect(),
+            OptionClass::Owned => Vec::new(),
+        });
+        let shown_values: Vec<(String, String)> = shown_values.collect();
+        for (key, value) in core
+            .options
+            .iter()
+            .chain(machine_values)
+            .chain(&shown_values)
+        {
             let values = announced
                 .iter()
                 .find(|(k, _)| k == key)

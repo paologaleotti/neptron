@@ -7,6 +7,15 @@ use serde::Deserialize;
 use crate::bios::{BIOS_MAX_BYTES, BiosFile};
 use crate::disc::{DiscFormat, Region};
 
+mod core_options;
+
+pub use core_options::{
+    Apply, IgnoreReason, IgnoredValue, MACHINE_CLASSES, MachineClass, MachineTables,
+    OPTION_HELP_MAX_CHARS, OPTION_LABEL_MAX_CHARS, OptionClass, OptionSpec, ResolvedOptions,
+    ShownOption, ShownValue, UserLevel, UserValues, VALUE_LABEL_MAX_CHARS,
+};
+use core_options::{OptionFile, parse_machines, parse_specs};
+
 /// The format version of a system or core file that this crate reads.
 pub const DEFINITION_FORMAT: u32 = 1;
 
@@ -75,6 +84,13 @@ pub struct CoreDef {
     /// with no L2 and no R2, L and R also press them. False when the file
     /// has no `shoulder_triggers` key.
     pub shoulder_triggers: bool,
+    /// The defaults of each machine class (`[machine.<class>]`), by class.
+    /// Each wins over [`CoreDef::options`] on its machine. Empty when the
+    /// file has none.
+    pub machine_options: MachineTables,
+    /// The owned and shown options (`[[option]]`), in file order. A key of
+    /// [`CoreDef::options`] with no entry is a default of the file.
+    pub option_specs: Vec<OptionSpec>,
 }
 
 /// The analog pad of a core: a device that the core announces in
@@ -420,6 +436,10 @@ struct CoreFile {
     stick: bool,
     #[serde(default)]
     shoulder_triggers: bool,
+    #[serde(default)]
+    machine: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
+    option: Vec<OptionFile>,
 }
 
 #[derive(Deserialize)]
@@ -626,6 +646,8 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         .pad_device
         .map(|table| parse_pad_device(source, table))
         .transpose()?;
+    let option_specs = parse_specs(source, file.option, &file.options, &file.systems)?;
+    let machine_options = parse_machines(source, file.machine, &option_specs)?;
     Ok(CoreDef {
         id: file.id,
         name: file.name,
@@ -637,6 +659,8 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         pad_device,
         stick: file.stick,
         shoulder_triggers: file.shoulder_triggers,
+        machine_options,
+        option_specs,
     })
 }
 

@@ -1,0 +1,285 @@
+use super::super::{Catalog, CatalogError, Source};
+use super::*;
+
+const SYSTEMS: [(&str, &str); 2] = [
+    (
+        "arcade",
+        "format = 1\nfolder = \"arcade\"\naliases = []\nname = \"Arcade\"\nextensions = [\"zip\"]\n",
+    ),
+    (
+        "neogeo",
+        "format = 1\nfolder = \"neogeo\"\naliases = []\nname = \"Neo Geo\"\nextensions = [\"zip\"]\n",
+    ),
+];
+
+const HEAD: &str = "format = 1\nid = \"c\"\nname = \"C\"\nlibrary = \"c.so\"\nsystems = [\"arcade\", \"neogeo\"]\nlicence = \"MIT\"\n";
+
+const FULL: &str = r#"
+[options]
+c-vertical = "disabled"
+c-frameskip = "0"
+c-bios = "set"
+c-dither = "on"
+
+[machine.pi3]
+c-frameskip = "2"
+
+[machine.pi4]
+c-frameskip = "1"
+c-dither = "off"
+
+[[option]]
+key = "c-vertical"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "c-bios"
+class = "shown"
+label = "BIOS"
+help = "The BIOS of the console."
+apply = "restart"
+systems = ["neogeo"]
+values = [
+  { value = "set", label = "Set" },
+  { value = "aes", label = "Home (AES)", help = "The home console." },
+]
+
+[[option]]
+key = "c-dither"
+class = "shown"
+label = "Dithering"
+help = "The dot pattern."
+apply = "live"
+values = [
+  { value = "on", label = "On" },
+  { value = "off", label = "Off" },
+]
+"#;
+
+fn parse(body: &str) -> Result<CoreDef, CatalogError> {
+    let text = format!("{HEAD}{body}");
+    let systems: Vec<Source<'_>> = SYSTEMS
+        .iter()
+        .map(|(name, text)| Source { name, text })
+        .collect();
+    let cores = [Source {
+        name: "c",
+        text: &text,
+    }];
+    Catalog::from_sources(&systems, &cores).map(|c| c.cores()[0].clone())
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+#[test]
+fn the_classes_and_the_machine_tables_are_read() {
+    let core = parse(FULL).expect("a valid file");
+    assert!(core.owns("c-vertical"));
+    assert!(!core.owns("c-dither"));
+    let keys: Vec<_> = core.shown_options("neogeo").map(|(k, _)| k).collect();
+    assert_eq!(keys, ["c-bios", "c-dither"]);
+    let keys: Vec<_> = core.shown_options("arcade").map(|(k, _)| k).collect();
+    assert_eq!(keys, ["c-dither"], "the BIOS shows on neogeo only");
+    let (_, bios) = core.shown_options("neogeo").next().expect("the BIOS");
+    assert_eq!(bios.apply, Apply::Restart);
+    assert_eq!(
+        bios.value("aes").map(|v| v.help.as_str()),
+        Some("The home console.")
+    );
+    assert_eq!(
+        core.default_option("c-frameskip", MachineClass::Pc),
+        Some("0")
+    );
+    assert_eq!(
+        core.default_option("c-frameskip", MachineClass::Pi3),
+        Some("2")
+    );
+    assert_eq!(
+        core.default_option("c-dither", MachineClass::Pi4),
+        Some("off")
+    );
+    assert_eq!(
+        core.default_option("c-dither", MachineClass::Pi5),
+        Some("on")
+    );
+    assert_eq!(core.default_option("c-other", MachineClass::Pc), None);
+}
+
+#[test]
+fn a_file_with_no_new_keys_has_no_classes() {
+    let core = parse("").expect("a valid file");
+    assert!(core.option_specs.is_empty());
+    assert!(core.machine_options.is_empty());
+}
+
+#[test]
+fn each_step_of_the_resolution_wins_over_the_next() {
+    let core = parse(FULL).expect("a valid file");
+    let resolved = core.resolve_options("neogeo", MachineClass::Pi4, &[], &[]);
+    assert!(resolved.ignored.is_empty());
+    assert_eq!(
+        resolved.values,
+        pairs(&[
+            ("c-bios", "set"),
+            ("c-dither", "off"),
+            ("c-frameskip", "1"),
+            ("c-vertical", "disabled"),
+        ]),
+        "the defaults of the Pi 4 over the defaults of every machine"
+    );
+    let system = pairs(&[("c-dither", "on"), ("c-bios", "aes")]);
+    let resolved = core.resolve_options("neogeo", MachineClass::Pi4, &[], &system);
+    assert_eq!(resolved.values[0], ("c-bios".to_owned(), "aes".to_owned()));
+    assert_eq!(resolved.values[1], ("c-dither".to_owned(), "on".to_owned()));
+    let game = pairs(&[("c-dither", "off")]);
+    let resolved = core.resolve_options("neogeo", MachineClass::Pc, &game, &system);
+    assert_eq!(
+        resolved.values[1],
+        ("c-dither".to_owned(), "off".to_owned()),
+        "the game wins over the system"
+    );
+}
+
+#[test]
+fn user_values_that_do_not_fit_are_ignored_with_their_reason() {
+    let core = parse(FULL).expect("a valid file");
+    let game = pairs(&[
+        ("c-vertical", "enabled"),
+        ("c-frameskip", "3"),
+        ("c-dither", "sometimes"),
+    ]);
+    let system = pairs(&[("c-bios", "aes")]);
+    let resolved = core.resolve_options("arcade", MachineClass::Pc, &game, &system);
+    let reasons: Vec<_> = resolved
+        .ignored
+        .iter()
+        .map(|i| (i.key.as_str(), i.level, i.reason))
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            ("c-vertical", UserLevel::Game, IgnoreReason::Owned),
+            ("c-frameskip", UserLevel::Game, IgnoreReason::NotShown),
+            ("c-dither", UserLevel::Game, IgnoreReason::UnknownValue),
+            ("c-bios", UserLevel::System, IgnoreReason::NotShown),
+        ]
+    );
+    assert_eq!(
+        resolved.values,
+        pairs(&[
+            ("c-bios", "set"),
+            ("c-dither", "on"),
+            ("c-frameskip", "0"),
+            ("c-vertical", "disabled"),
+        ]),
+        "the owned value wins and the defaults hold"
+    );
+    assert_eq!(
+        resolved.ignored[0].to_string(),
+        "core option c-vertical = enabled at the game level is ignored: NEPTRON sets this option"
+    );
+}
+
+#[test]
+fn every_refused_form_names_its_fault() {
+    let shown = |extra: &str| {
+        format!(
+            "[options]\nk = \"a\"\n[[option]]\nkey = \"k\"\nclass = \"shown\"\nlabel = \"Label\"\nhelp = \"Help.\"\napply = \"live\"\nvalues = [{{ value = \"a\", label = \"A\" }}, {{ value = \"b\", label = \"B\" }}]\n{extra}"
+        )
+    };
+    let cases = [
+        ("[machine.pc2]\nk = \"a\"\n", "machine class"),
+        ("[machine.pc]\n\"k k\" = \"a\"\n", "core option key"),
+        ("[machine.pc]\nk = \"a|b\"\n", "core option value"),
+        (
+            "[options]\nk = \"a\"\n[machine.pc]\nk = \"b\"\n[[option]]\nkey = \"k\"\nclass = \"owned\"\nrule = \"fixed\"\n",
+            "machine default",
+        ),
+        (
+            "[[option]]\nkey = \"k\"\nclass = \"owned\"\nrule = \"fixed\"\n",
+            "owned option",
+        ),
+        (
+            "[options]\nk = \"a\"\n[[option]]\nkey = \"k\"\nclass = \"owned\"\n",
+            "owned option rule",
+        ),
+        (
+            "[options]\nk = \"a\"\n[[option]]\nkey = \"k\"\nclass = \"owned\"\nrule = \"fixed\"\nlabel = \"L\"\n",
+            "owned option",
+        ),
+        (
+            "[options]\nk = \"a\"\n[[option]]\nkey = \"k\"\nclass = \"other\"\n",
+            "option class",
+        ),
+        (&shown("systems = [\"nes\"]\n"), "option system"),
+        (&shown("rule = \"fixed\"\n"), "shown option"),
+        (
+            &shown("[[option]]\nkey = \"k\"\nclass = \"owned\"\nrule = \"fixed\"\n"),
+            "option entry",
+        ),
+        (
+            &shown("").replace(
+                "label = \"Label\"",
+                "label = \"A label that is far too long\"",
+            ),
+            "option label",
+        ),
+        (
+            &shown("").replace("help = \"Help.\"", "help = \"\""),
+            "option help",
+        ),
+        (
+            &shown("").replace("apply = \"live\"", "apply = \"now\""),
+            "option apply",
+        ),
+        (
+            &shown("").replace("label = \"B\"", "label = \"A value too long\""),
+            "option value label",
+        ),
+        (
+            &shown("").replace("value = \"b\"", "value = \"a\""),
+            "option value",
+        ),
+        (
+            &shown("").replace(", { value = \"b\", label = \"B\" }", ""),
+            "shown option",
+        ),
+        (
+            &shown("").replace("k = \"a\"\n[[", "k = \"z\"\n[["),
+            "shown option",
+        ),
+    ];
+    for (body, what) in cases {
+        match parse(body) {
+            Err(CatalogError::BadName { what: found, .. }) => {
+                assert!(found.starts_with(what), "{body}: {found}");
+            }
+            other => panic!("{body}: {other:?}"),
+        }
+    }
+    assert!(matches!(
+        parse(&shown("").replace("help = \"Help.\"\n", "")),
+        Err(CatalogError::Empty {
+            field: "option.help",
+            ..
+        })
+    ));
+    parse(&shown("")).expect("the base case is valid");
+}
+
+#[test]
+fn the_limits_of_the_texts_hold_for_the_layout() {
+    assert_eq!(OPTION_LABEL_MAX_CHARS, 21);
+    assert_eq!(VALUE_LABEL_MAX_CHARS, 14);
+    assert_eq!(OPTION_HELP_MAX_CHARS, 88);
+    assert_eq!(MachineClass::from_name("pi4"), Some(MachineClass::Pi4));
+    assert_eq!(MachineClass::from_name("PC"), None);
+    for class in MACHINE_CLASSES {
+        assert_eq!(MachineClass::from_name(class.name()), Some(class));
+    }
+}
