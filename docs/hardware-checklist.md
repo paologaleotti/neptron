@@ -823,6 +823,15 @@ Each check is `needs-hardware`.
 - [ ] Do: change the TV standard to PAL, press Right, then Accept at once. Expect: PAL is kept, with no "undone" notice. Record: the notices.
 - [ ] Do: the blind recovery. Expect: NTSC with the tone. Record: the time to the picture.
 
+### 60 Hz games on a PAL TV (T103)
+
+Each check is `needs-hardware`. The setup: the Pi 3 with the development image on a PAL TV on composite, `display.tv = "pal"`, no `tv_60hz_games` in `/state/config/global.toml`, an NES or SNES game (60 Hz) and a PAL game (50 Hz).
+
+- [ ] Do: start the 60 Hz game. Expect: the "Keep this picture?" dialog over the game in 240p; the picture is in colour, locked, with no roll and no flicker of the colour, at 60 Hz; the game fills the height. Press Keep. Expect: `tv_60hz_games = "60hz"` in the global file. Start the game again. Expect: 240p with no dialog. Record: the TV model, a photo, and whether the colour is right.
+- [ ] Do: on a TV that does not take 60 Hz (or remove the line and do not answer), start the 60 Hz game and wait 20 s. Expect: the picture goes back to 288p with "This TV did not show the 60 Hz picture. Games use 50 Hz.", and `tv_60hz_games = "50hz"` in the global file. Record: what the TV showed at 60 Hz.
+- [ ] Do: start the PAL game. Expect: 288p at 50 Hz, as before, with no dialog. Record: the mode line of the Display panel.
+- [ ] Do: quit each game. Expect: the game list in 288p at 50 Hz. Record: the mode line.
+
 ### The renderer, the frame budget and the audio (T17, T19, C07, P11)
 
 Each check is `needs-hardware`. The setup: the Pi 3 with the development image, the frontend from `cargo xtask os push --arch rpi-arm64`, a 15 kHz TV on composite, SSH. The frame budget comes from ftrace (`/sys/kernel/debug/tracing`): `drm_vblank_event_delivered` (the flip event), `vc4_submit_cl_ioctl` (the GPU submit) and `vc4_rcl_end_irq` (the end of the render). Disable every event after the run.

@@ -251,6 +251,51 @@ ADR 0012 records the design. A TV is a **monitor kind**, not an output kind. `Ou
 
 The ppm values are COMPUTED from the console rates in `crates/neptron-modeline/tests/golden/systems.toml` and the NES rates of the [nesdev cycle reference](https://www.nesdev.org/wiki/Cycle_reference_chart) (60.0988 Hz, 50.0070 Hz).
 
+The column "On PAL (625)" is the picture of a game with the row "60 Hz games on a PAL TV" at "50 Hz". At "60 Hz" (the default), a 60 Hz game on PAL gets the column "On NTSC (525)" in PAL colour: see the next section.
+
+### 60 Hz games on a PAL TV
+
+Decision: Owner, 2026-11-30 (OP-122, task T103). Most PAL TVs of the 1990s and later show a 525-line signal at 60 Hz with PAL colour (PAL-60). A game made for 60 Hz then runs at its own speed and fills the height of the picture, as on NTSC.
+
+**Feasible at run time (VERIFIED in the code).** The standard is not a boot setting. `ValidatedMode` carries it, and the KMS backend sets the connector property `TV mode` in the same atomic commit as the mode (`crates/neptron-kms/src/request.rs`, `modeset`). PAL and PAL-60 have the same `TV mode` value, `PAL`: the encoder takes the line system from the mode (`vc4_vec_tv_modes`, the table above). So a change from the 288p mode of `pal` to the 240p mode of `pal_60` is one modeset with the same property value, through the path of every mode change. The read back tells the two apart by the horizontal total (`standard_of` in `crates/neptron-kms/src/tv.rs`). The command line and `config.txt` set no standard. The composite output of the Pi is the only TV output of the product.
+
+**The rule.** It is pure code: `standard_for_game` in `crates/neptron-modeline/src/policy/tv.rs`.
+
+1. It applies only when `display.tv` is `pal`. Every other standard (`auto`, `ntsc`, `pal_60`, `pal_n`, `secam`, the others) gives every game its own standard, as before. So a 50 Hz game on an NTSC TV stays as before.
+2. A game of 60 Hz is a game whose rate is nearer, in hertz, to the field rate of the 240p mode (60.054 Hz) than to that of the 288p mode (50.080 Hz): more than 55.067 Hz (`TV_60HZ_GAME_MIN_MHZ`). The game runs at the field rate, so this is the line system that changes its speed less. A tie stays at 50 Hz. Examples: NES, SNES, Mega Drive, PC Engine, PlayStation, Neo Geo (59.186 Hz) and a 480i source are 60 Hz games. A PAL game (50.007 Hz, 49.701 Hz) and a 256-line board at 55.018 Hz are not.
+3. With the row at "60 Hz" and a 60 Hz game, the game gets the standard `pal_60`: the modes of the 525-line system (240p, 480i), the same modes and placement as on NTSC, with PAL colour. With the row at "50 Hz", or for a game that is not a 60 Hz game, the game gets `pal`, the picture of today, unchanged.
+4. The menu and the game list stay in the 50 Hz mode of `pal`. The start of a 60 Hz game is a mode change, as every game start can be.
+5. The game rate is the rate that the core gives at the launch of the game. A core that changes its rate later in the game keeps the standard of the launch for that run.
+
+**The setting.** `display.tv_60hz_games`, global only, values `60hz` (the default) and `50hz`. Safety class none: it changes no mode of the menu, and it applies at the next start of a game (`live = false`). Its row is in Settings, Display, after "TV standard":
+
+| What | Text |
+| --- | --- |
+| Row label | "60 Hz games on a PAL TV" |
+| Value `60hz` | "60 Hz", help "Games made for 60 Hz run at full speed and full height. The TV must show 60 Hz." |
+| Value `50hz` | "50 Hz", help "Every game uses 50 Hz. A 60 Hz game runs slower, with black bars." |
+| Reason when `display.tv` is not `pal` | "Only with PAL" |
+
+The row shows only on a TV output, as the other TV rows. On a TV with another standard it is disabled with the reason, so the player sees that the choice exists. The stored value stays.
+
+**The prompt, one time.** A 60 Hz picture that the TV cannot show (no colour, a rolling picture) must not stay. The keep prompt of the display guard ("Keep this picture?", `docs/spec/display-guard.md`) asks for it, with the same dialog, buttons, window of 15 s and revert:
+
+1. The global settings file holds no value of `display.tv_60hz_games`: the question was not answered on this machine. The menu row shows "60 Hz" with the source "default".
+2. At the start of a 60 Hz game in this state, the game starts in `pal` (the guard is `Confirmed` on it), and the app proposes the same configuration with the monitor of `pal_60` at once, before the first frame. The guard opens the prompt over the game. The value `60hz` waits on the list of waiting changes, as every change under a prompt does.
+3. Keep: the guard confirms `pal_60`. The waiting change writes `tv_60hz_games = "60hz"` to the global file. Every later 60 Hz game starts in `pal_60` with no prompt.
+4. No Keep in the window, Revert, Back, or no picture: the guard reverts to `pal`, the picture of today. The app writes `tv_60hz_games = "50hz"` to the global file and shows the notice "This TV did not show the 60 Hz picture. Games use 50 Hz." (kind Info) in place of the revert notice. Every later game starts in `pal`.
+5. A revert for another cause asks again at the next 60 Hz game, and writes nothing: a superseded change (a pick of a setting that replaces the prompt), the end of the game before an answer, and the blind recovery.
+6. Until the question has an answer, a 60 Hz game in that run uses `pal` for every other proposal of the run (for example a change of the TV standard in the game), so nothing shows 60 Hz without the prompt.
+7. A pick of "50 Hz" in the menu writes `50hz`. A pick of "60 Hz" in the menu removes the value from the global file: the next 60 Hz game asks again. So `60hz` is in the file only after a Keep, or after a hand edit.
+
+"That TV": a composite output reports no display, so NEPTRON cannot tell one TV from another. The answer belongs to the machine, as `display.tv` does. A player who moves the machine to another TV picks "60 Hz" in the menu to ask again.
+
+**The guard.** The guard state machine does not change. A Keep makes `tv_pal_60` the last known good of the place, as for a kept change of the standard. A TV output is trusted, so a boot on `pal` with that last known good opens no prompt.
+
+**The screen simulator.** A case on the display `pal` takes the rule with `display.tv_60hz_games` of the case (default `60hz`): a case at the default shows the TV that kept the 60 Hz picture. `--set display.tv_60hz_games=50hz` shows the fall-back, the picture of today (`docs/spec/screen-simulator.md`).
+
+**Tests.** The rule (`neptron-modeline`, every standard, rates at both sides of the limit). The setting and its row (`neptron-settings`, the app pages, the crawler on a TV). In the app, tier 2 (`apps/neptron/tests/app/tv.rs`): the prompt at the first 60 Hz game and the stored `60hz` after a Keep; the revert with no answer, the notice and the stored `50hz`; no prompt at the next game in both cases; a 50 Hz game on PAL unchanged; NTSC unchanged; the menu in 288p. A real PAL TV at 60 Hz is a line of `docs/hardware-checklist.md`.
+
 ### Rates against real consoles
 
 | | Rate | Comment |
