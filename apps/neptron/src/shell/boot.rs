@@ -28,7 +28,7 @@ use super::{ControlInput, Devices, GameStage, ListStage, Runtime, Shell, Stage};
 use crate::config::{Config, GameContext};
 use crate::display::{Detected, MonitorError};
 use crate::game_files::{self, GameFiles};
-use crate::library::{ARCADE_CORE, Library, ScanKind, runs_arcade_boards};
+use crate::library::{ARCADE_CORE, Library, ScanKind, console_timing, runs_arcade_boards};
 use crate::nav::Navigator;
 use crate::network::{NetworkInfo, NetworkWatch};
 use crate::notices::ShownNotices;
@@ -118,14 +118,24 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
             files
         });
-        let context = game.as_ref().zip(files.as_ref()).map(|(g, f)| GameContext {
-            system: g.system.clone(),
-            game: f.key(),
-            arcade: runs_arcade_boards(&catalog, &g.system),
-            widths: catalog
-                .system(&g.system)
-                .map(|s| s.widths.clone())
-                .unwrap_or_default(),
+        let context = game.as_ref().zip(files.as_ref()).map(|(g, f)| {
+            let (console, issue) = console_timing(
+                &catalog,
+                &g.system,
+                &f.stem,
+                &paths.arcade_index(ARCADE_CORE),
+            );
+            found.warn_all(issue);
+            GameContext {
+                system: g.system.clone(),
+                game: f.key(),
+                arcade: runs_arcade_boards(&catalog, &g.system),
+                widths: catalog
+                    .system(&g.system)
+                    .map(|s| s.widths.clone())
+                    .unwrap_or_default(),
+                console,
+            }
         });
         let (config, issues) = Config::load(&storage, context);
         found.warn_all(issues);

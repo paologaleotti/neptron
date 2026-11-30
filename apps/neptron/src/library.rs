@@ -13,6 +13,8 @@ use neptron_library::arcade::{self, ArcadeIndex, Verdict};
 use neptron_library::bios::BiosSurvey;
 use neptron_library::cache::{self, CacheError, CacheLoad};
 use neptron_library::{Catalog, Changes, CoreDef, Game, Index, SystemDef, changes, refresh};
+use neptron_platform::Timings;
+use neptron_types::ConsoleTiming;
 use neptron_ui::snapshot::{
     GameEntry, GameId, GameMarks, GameSource, GameWindow, SystemEntry, SystemId,
 };
@@ -91,6 +93,41 @@ pub fn runs_arcade_boards(catalog: &Catalog, system: &str) -> bool {
     catalog
         .core_for(system)
         .is_some_and(|core| core.id == ARCADE_CORE)
+}
+
+/// The console timing of a game (`data/timing`): the board of the set in
+/// a folder of arcade boards, read from the arcade index at `index`, else
+/// the system. The video policy gives the picture its active time on a
+/// 15 kHz CRT. `None` with a log line when the index or the timing data
+/// cannot be read: the game then keeps the width of the preset.
+pub fn console_timing(
+    catalog: &Catalog,
+    system: &str,
+    stem: &str,
+    index: &Path,
+) -> (Option<&'static ConsoleTiming>, Option<String>) {
+    let timings = match Timings::shared() {
+        Ok(timings) => timings,
+        Err(e) => {
+            return (
+                None,
+                Some(format!("the console timing data is refused: {e}")),
+            );
+        }
+    };
+    let boards = runs_arcade_boards(catalog, system);
+    let (board, issue) = if boards {
+        match arcade::board_of(index, stem) {
+            Ok(board) => (board, None),
+            Err(e) => (None, Some(format!("the board of {stem} is unknown: {e}"))),
+        }
+    } else {
+        (None, None)
+    };
+    let timing = timings
+        .for_game(system, board.as_deref(), boards)
+        .map(|file| &file.timing);
+    (timing, issue)
 }
 
 /// The arcade index of the frontend. The first scan thread of the process
@@ -988,6 +1025,73 @@ mod tests {
         for console in ["nes", "snes", "megadrive", "unknown"] {
             assert!(!runs_arcade_boards(&catalog, console), "{console}");
         }
+    }
+
+    /// A Neo Geo set gets the timing of its board from the `neogeo` and
+    /// the `arcade` folder; a console gets the timing of its system; a set
+    /// of a board with no timing, and a missing index, get none.
+    #[test]
+    fn a_game_gets_the_timing_of_its_board_or_its_system() {
+        use neptron_library::arcade::{IndexSource, SetRecord};
+        let catalog = Catalog::builtin().expect("catalog");
+        let dir =
+            std::env::temp_dir().join(format!("neptron-console-timing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("fbneo.idx");
+        let set = |name: &str, board: &str| {
+            let mut set = SetRecord::new(name.to_owned(), name.to_owned());
+            set.board = board.to_owned();
+            set
+        };
+        let source = IndexSource {
+            core: ARCADE_CORE.to_owned(),
+            ..IndexSource::default()
+        };
+        let sets = vec![
+            set("mslug", "neogeo/d_neogeo.cpp"),
+            set("kof98a", "neogeo/d_neogeo.cpp"),
+            set("ms5pcb", "neogeo/d_neogeo.cpp"),
+            set("sf2", "capcom/d_cps1.cpp"),
+            set("ssf2t", "capcom/d_cps2.cpp"),
+            set("rtype", "irem/d_m72.cpp"),
+        ];
+        let index = ArcadeIndex::from_sets(source, sets).expect("valid");
+        std::fs::write(&path, arcade::encode(&index).expect("encodes")).expect("index file");
+        let timings = Timings::shared().expect("timing data");
+        let neogeo = &timings
+            .for_board("neogeo/d_neogeo.cpp")
+            .expect("neogeo")
+            .timing;
+        for stem in ["mslug", "KOF98A", "ms5pcb"] {
+            for system in ["neogeo", "arcade"] {
+                let (got, issue) = console_timing(&catalog, system, stem, &path);
+                assert_eq!(got, Some(neogeo), "{system}/{stem}");
+                assert_eq!(issue, None);
+            }
+        }
+        for stem in ["sf2", "ssf2t"] {
+            let (got, _) = console_timing(&catalog, "arcade", stem, &path);
+            assert_eq!(
+                got.and_then(|t| t.time_for(384, 59_637)),
+                Some(neptron_types::ActiveTime::DotClockHz(8_000_000)),
+                "{stem}"
+            );
+        }
+        assert_eq!(
+            console_timing(&catalog, "arcade", "rtype", &path),
+            (None, None)
+        );
+        assert_eq!(
+            console_timing(&catalog, "arcade", "nothere", &path),
+            (None, None)
+        );
+        let (snes, _) = console_timing(&catalog, "snes", "mslug", &path);
+        assert_eq!(snes, timings.for_system("snes").map(|f| &f.timing));
+        let (none, issue) = console_timing(&catalog, "neogeo", "mslug", &dir.join("missing.idx"));
+        assert_eq!(none, None);
+        assert!(issue.is_some_and(|i| i.contains("mslug")));
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn write_arcade_index(path: &Path) {

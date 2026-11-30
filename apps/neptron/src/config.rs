@@ -9,7 +9,7 @@ use neptron_settings::{
     INPUT_MENU_HOLD_START_SECONDS, Layer, Layers, Level, PICTURE_MODE_COVERS, Resolved, Schema,
     SetError, Storage, Target, Value, resolve_key,
 };
-use neptron_types::{Orientation, Rotation};
+use neptron_types::{ConsoleTiming, Orientation, Rotation};
 use neptron_video::{
     PolicySettings, ScanlineSettings, SettingsError, SixtyHzGames, flicker_filter, policy_settings,
     scanline_settings, tv_60hz_games, wide_strategy, with_display_choices,
@@ -37,6 +37,10 @@ pub struct GameContext {
     /// data key `widths`): the policy of the game takes one wide mode for
     /// them on a CRT. Empty for a system with no key.
     pub widths: Vec<u16>,
+    /// The active time of the picture of the game's console or board
+    /// ([`console_timing`](crate::library::console_timing)): the policy of
+    /// the game gives a 15 kHz CRT mode this time.
+    pub console: Option<&'static ConsoleTiming>,
 }
 
 /// One key that a write changed, with its value before and after, for the
@@ -337,6 +341,7 @@ impl Config {
         )?;
         Ok(PolicySettings {
             arcade: self.context.as_ref().is_some_and(|c| c.arcade),
+            console: self.context.as_ref().and_then(|c| c.console),
             ..settings
         })
     }
@@ -385,8 +390,12 @@ impl Config {
             &text(DISPLAY_VERTICAL),
             &text(DISPLAY_PANEL_SCALE),
         )?;
-        let arcade = level != Level::Global && self.context.as_ref().is_some_and(|c| c.arcade);
-        Ok(PolicySettings { arcade, ..settings })
+        let game = self.context.as_ref().filter(|_| level != Level::Global);
+        Ok(PolicySettings {
+            arcade: game.is_some_and(|c| c.arcade),
+            console: game.and_then(|c| c.console),
+            ..settings
+        })
     }
 
     /// The scanline settings of the global level, which the Settings panel
@@ -597,6 +606,7 @@ mod tests {
             game: "astro".into(),
             arcade: false,
             widths: Vec::new(),
+            console: None,
         };
         let mut c = Config::load(&Storage::new("/nonexistent/config"), Some(context)).0;
         assert_eq!(c.orientation(), Orientation::NORMAL);
@@ -758,6 +768,7 @@ mod tests {
             game: "Game".to_owned(),
             arcade: false,
             widths: Vec::new(),
+            console: None,
         };
         let (config, issues) = Config::load(&Storage::new(&dir), Some(context));
         assert!(issues.is_empty(), "{issues:?}");
@@ -777,6 +788,25 @@ mod tests {
         assert!(!c.global_policy().expect("policy").arcade);
         let (list, _) = Config::load(&Storage::new(std::env::temp_dir().join("none")), None);
         assert!(!list.policy().expect("policy").arcade, "the game list");
+    }
+
+    #[test]
+    fn a_game_with_a_console_timing_takes_it_and_the_global_level_does_not() {
+        let mut c = config("", "", "");
+        assert_eq!(c.policy().expect("policy").console, None, "no timing");
+        let timing = neptron_platform::Timings::shared()
+            .expect("timing data")
+            .for_system("nes")
+            .map(|f| &f.timing);
+        if let Some(context) = c.context.as_mut() {
+            context.console = timing;
+        }
+        assert_eq!(c.policy().expect("policy").console, timing);
+        assert_eq!(
+            c.policy_up_to(Level::System).expect("policy").console,
+            timing
+        );
+        assert_eq!(c.global_policy().expect("policy").console, None);
     }
 
     #[test]
