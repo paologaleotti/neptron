@@ -602,6 +602,27 @@ Results recorded:
   - Expect: the pad has its layout at once, with no notice of the generic layout. Two pads of the model both have it.
   - Record: the pad and the ports.
 
+### Input: 3D pads (S03)
+
+`docs/spec/pad-model.md` has the rules. Run `cargo run -p neptron-input --features sdl3 --example gamepads` for the read-outs, then the checks in the menus and in a game. The PlayStation and Dreamcast checks wait for S10 and S11.
+
+- [ ] `needs-hardware` **A DualShock-class pad (DualShock 4, Xbox or 8BitDo Pro).**
+  - Do: on the PC and on a Pi 4, move both sticks to each end, press L3 and R3, and press each trigger slowly to full travel.
+  - Expect: LeftX, LeftY, RightX and RightY reach -32767 and 32767 and give 0 at rest. L2Analog and R2Analog rise from 0 to 32767 with the travel, L2 and R2 go down at half travel, and both read 0 at rest. In the game list the left stick moves the focus as the D-pad and repeats when held.
+  - Record: the pad, the SDL3 name, and the value of each trigger at rest and at full travel.
+- [ ] `needs-hardware` **A pad with digital triggers only (Switch Pro, or an 8BitDo pad in Switch mode).**
+  - Do: press ZL and ZR.
+  - Expect: L2Analog and R2Analog read 0 or 32767, never a value between, and L2 and R2 follow them.
+  - Record: the pad and the values.
+- [ ] `needs-hardware` **An arcade stick with 8 buttons.**
+  - Do: move the lever and press each button, in the menus and in a 2D game.
+  - Expect: the lever is the D-pad. The buttons of L2 and R2 give 0 or 32767 on their trigger axes. With a Dreamcast game (S11), L and R of a pad that has no L2 and no R2 press the triggers at full travel.
+  - Record: the stick, its SDL3 mapping or generic layout, and which buttons are L2 and R2.
+- [ ] `needs-hardware` **A worn stick at rest.**
+  - Do: leave an old pad at rest in the game list for one minute.
+  - Expect: the focus does not move, and the sticks read 0. A drift past the dead zone becomes an open point.
+  - Record: the pad and the largest value at rest.
+
 ### App and launcher (T27)
 
 The boot of the image, the crash of the frontend and the blind recovery from each device are in "The PC image (T28)", "KMS backend (T23) and blank (C07)" and "Input (T18)".

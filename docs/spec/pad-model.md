@@ -168,6 +168,8 @@ New section "Input: 3D pads (S03)" in `docs/hardware-checklist.md` (`needs-hardw
 
 ## 7. Work breakdown
 
+As built, the commits follow this order with two more: `feat(input): the left stick as the D-pad` and `feat(app): the pad of a game and the Controller row` carry the stick rule and the Controller row. The Controller row shows in the quick menu of every game, and is disabled with `Not for this system` for a core with no `pad_device`: so the UI crawler finds it in a game of any system.
+
 | # | Commit | Size |
 | --- | --- | --- |
 | 1 | `docs(adr): trigger axes and the controller device of a port` | S |
