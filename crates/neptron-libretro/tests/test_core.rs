@@ -926,3 +926,56 @@ fn the_test_core_gets_its_analog_pad_and_reports_the_triggers_and_the_stick() {
     host.run_frame().unwrap();
     assert!(report(&host).is_empty(), "no change, no line");
 }
+
+#[test]
+fn the_test_core_declares_version_2_options_and_reports_what_it_reads() {
+    let dir = temp_dir("options_v2");
+    let content = use_script(&dir, "neptron-testcore 8\noptions_v2\n");
+    let mut host = open(&dir);
+    host.hold_options(&[("neptron_testcore_restart".to_owned(), "on".to_owned())]);
+    load(&mut host, &content);
+    let report = |host: &Host| -> Vec<String> {
+        host.logs()
+            .iter()
+            .filter(|r| r.source == LogSource::Core && r.text.starts_with("option "))
+            .map(|r| r.text.clone())
+            .collect()
+    };
+    assert_eq!(
+        report(&host),
+        [
+            "option neptron_testcore_mode = alpha",
+            "option neptron_testcore_level = 2",
+            "option neptron_testcore_restart = on",
+        ]
+    );
+    let level = host
+        .options()
+        .iter()
+        .find(|o| o.key() == "neptron_testcore_level")
+        .expect("the level");
+    assert_eq!(level.default_value(), "2");
+    assert_eq!(level.label_of("3"), Some("Three"));
+    let restart_shown = |host: &Host| {
+        host.options()
+            .iter()
+            .find(|o| o.key() == "neptron_testcore_restart")
+            .is_some_and(|o| o.is_visible())
+    };
+    assert!(restart_shown(&host));
+
+    host.set_option("neptron_testcore_level", "3").unwrap();
+    assert!(!restart_shown(&host), "the core hides it at level 3");
+    host.set_option("neptron_testcore_restart", "off").unwrap();
+    host.run_frame().unwrap();
+    assert_eq!(
+        report(&host),
+        [
+            "option neptron_testcore_mode = alpha",
+            "option neptron_testcore_level = 3",
+        ],
+        "the core reads only its live options again"
+    );
+    host.run_frame().unwrap();
+    assert!(report(&host).is_empty(), "no update, no line");
+}

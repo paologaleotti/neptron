@@ -37,7 +37,10 @@ use crate::gl_card::{
     gl_card,
 };
 use crate::model::{Core, Request, Step, UNKNOWN_ENVIRONMENT_COMMAND, Video};
-use crate::options::{CORE_OPTIONS, VALUE_NOT_LISTED, VALUE_NOT_SET, scale_of, value_code};
+use crate::options::{
+    CORE_OPTIONS, RESTART_KEY, V2_OPTIONS, VALUE_NOT_LISTED, VALUE_NOT_SET, restart_visible,
+    scale_of, value_code,
+};
 use crate::pads::{CONTROLLER_PORTS, CONTROLLER_TYPES, InputReport};
 use crate::script::{
     AudioMode, AvInfo, Geometry, HwContext, HwRender, LoadOutcome, LogLevel, OptionTiming,
@@ -421,6 +424,17 @@ pub extern "C" fn retro_run() {
         if with_global(|g| g.core.as_ref().is_some_and(Core::reports_input)) == Some(true) {
             report_input(&callbacks);
         }
+        if with_global(|g| g.core.as_ref().is_some_and(Core::reports_options)) == Some(true) {
+            let mut updated = false;
+            if env(
+                &callbacks,
+                RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE,
+                &raw mut updated,
+            ) && updated
+            {
+                report_options(&callbacks, true);
+            }
+        }
         let Some(Some(step)) = with_global(|g| g.core.as_mut().map(|core| core.step(buttons)))
         else {
             return;
@@ -554,6 +568,11 @@ pub extern "C" fn retro_load_game(_game: *const retro_game_info) -> bool {
         }
         if script.controllers {
             announce_controllers(&callbacks);
+        }
+        if script.options_v2 {
+            declare_v2_options(&callbacks);
+            update_display(&callbacks);
+            report_options(&callbacks, false);
         }
         if let Some(text) = &script.load_error {
             log(&callbacks, RETRO_LOG_ERROR, text);
@@ -1140,6 +1159,184 @@ fn log_option_values(callbacks: &Callbacks) {
         };
         log(callbacks, RETRO_LOG_INFO, &text);
     }
+}
+
+/// Declares [`V2_OPTIONS`] with `SET_CORE_OPTIONS_V2` when the frontend
+/// answers version 2 or more, else with `SET_VARIABLES` and the default
+/// first, as the template of libretro-common does. Then gives the update
+/// display callback. libretro.h makes the frontend copy what it keeps, so
+/// the strings live only for the calls.
+fn declare_v2_options(callbacks: &Callbacks) {
+    let mut version: c_uint = 0;
+    let has_v2 = env(
+        callbacks,
+        RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION,
+        &raw mut version,
+    ) && version >= 2;
+    let text = |s: &str| CString::new(s).unwrap_or_default();
+    if has_v2 {
+        // The C strings of each option: key, description, info, default,
+        // then each value and its label.
+        let strings: Vec<Vec<CString>> = V2_OPTIONS
+            .iter()
+            .map(|o| {
+                let mut s = vec![
+                    text(o.key),
+                    text(o.description),
+                    text(o.info),
+                    text(o.default),
+                ];
+                for (value, label) in o.values {
+                    s.push(text(value));
+                    s.push(text(label));
+                }
+                s
+            })
+            .collect();
+        let empty = retro_core_option_value {
+            value: ptr::null(),
+            label: ptr::null(),
+        };
+        let mut definitions: Vec<retro_core_option_v2_definition> = strings
+            .iter()
+            .map(|s| {
+                let mut values = [empty; RETRO_NUM_CORE_OPTION_VALUES_MAX as usize];
+                for (slot, pair) in values.iter_mut().zip(s[4..].chunks(2)) {
+                    *slot = retro_core_option_value {
+                        value: pair[0].as_ptr(),
+                        label: pair[1].as_ptr(),
+                    };
+                }
+                retro_core_option_v2_definition {
+                    key: s[0].as_ptr(),
+                    desc: s[1].as_ptr(),
+                    desc_categorized: ptr::null(),
+                    info: s[2].as_ptr(),
+                    info_categorized: ptr::null(),
+                    category_key: ptr::null(),
+                    values,
+                    default_value: s[3].as_ptr(),
+                }
+            })
+            .collect();
+        definitions.push(retro_core_option_v2_definition {
+            key: ptr::null(),
+            desc: ptr::null(),
+            desc_categorized: ptr::null(),
+            info: ptr::null(),
+            info_categorized: ptr::null(),
+            category_key: ptr::null(),
+            values: [empty; RETRO_NUM_CORE_OPTION_VALUES_MAX as usize],
+            default_value: ptr::null(),
+        });
+        let mut options = retro_core_options_v2 {
+            categories: ptr::null_mut(),
+            definitions: definitions.as_mut_ptr(),
+        };
+        // The answer says whether the frontend shows categories; the core
+        // has none.
+        let _categories = env(
+            callbacks,
+            RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2,
+            &raw mut options,
+        );
+    } else {
+        let strings: Vec<(CString, CString)> = V2_OPTIONS
+            .iter()
+            .map(|o| {
+                let rest = o.values.iter().map(|(v, _)| *v).filter(|v| *v != o.default);
+                let list: Vec<&str> = std::iter::once(o.default).chain(rest).collect();
+                (
+                    text(o.key),
+                    text(&format!("{}; {}", o.description, list.join("|"))),
+                )
+            })
+            .collect();
+        let mut variables: Vec<retro_variable> = strings
+            .iter()
+            .map(|(k, v)| retro_variable {
+                key: k.as_ptr(),
+                value: v.as_ptr(),
+            })
+            .collect();
+        variables.push(retro_variable {
+            key: ptr::null(),
+            value: ptr::null(),
+        });
+        let _declared = env(
+            callbacks,
+            RETRO_ENVIRONMENT_SET_VARIABLES,
+            variables.as_mut_ptr(),
+        );
+    }
+    let mut callback = retro_core_options_update_display_callback {
+        callback: Some(display_callback),
+    };
+    // A frontend that refuses the callback shows every option.
+    let _given = env(
+        callbacks,
+        RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK,
+        &raw mut callback,
+    );
+}
+
+/// The update display callback of the core: [`update_display`].
+extern "C" fn display_callback() -> bool {
+    guarded(false, || {
+        let callbacks = with_global(|g| g.callbacks).unwrap_or(Callbacks::NONE);
+        update_display(&callbacks);
+        true
+    })
+}
+
+/// Shows or hides [`RESTART_KEY`] by the rule of [`restart_visible`].
+fn update_display(callbacks: &Callbacks) {
+    let level = string_value(callbacks, "neptron_testcore_level");
+    let key = text_c(RESTART_KEY);
+    let mut display = retro_core_option_display {
+        key: key.as_ptr(),
+        visible: restart_visible(level.as_deref()),
+    };
+    // A frontend that refuses shows the option.
+    let _shown = env(
+        callbacks,
+        RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY,
+        &raw mut display,
+    );
+}
+
+/// Logs `option <key> = <value>` at info level for each option of
+/// [`V2_OPTIONS`]: all of them at load, the live ones after an update.
+fn report_options(callbacks: &Callbacks, live_only: bool) {
+    for option in V2_OPTIONS.iter().filter(|o| o.live || !live_only) {
+        let text = match string_value(callbacks, option.key) {
+            Some(value) => format!("option {} = {value}", option.key),
+            None => format!("option {} has no value", option.key),
+        };
+        log(callbacks, RETRO_LOG_INFO, &text);
+    }
+}
+
+/// The value of the option `key` from `GET_VARIABLE`, or `None`.
+fn string_value(callbacks: &Callbacks, key: &str) -> Option<String> {
+    let key = text_c(key);
+    let mut var = retro_variable {
+        key: key.as_ptr(),
+        value: ptr::null(),
+    };
+    if !env(callbacks, RETRO_ENVIRONMENT_GET_VARIABLE, &raw mut var) || var.value.is_null() {
+        return None;
+    }
+    // SAFETY: the environment callback conforms to libretro.h (the contract
+    // of `retro_set_environment`). On success it sets `value` to a
+    // NUL-terminated string, valid until the next call into the frontend.
+    // It is copied before the next call.
+    let value = unsafe { CStr::from_ptr(var.value) };
+    value.to_str().ok().map(str::to_owned)
+}
+
+fn text_c(s: &str) -> CString {
+    CString::new(s).unwrap_or_default()
 }
 
 fn send_video(callbacks: &Callbacks, step: &Step) {

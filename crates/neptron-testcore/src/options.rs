@@ -46,6 +46,64 @@ pub const SCALE_OPTION: CoreOption = CoreOption {
     values: &["1", "2", "3", "4"],
 };
 
+/// One option of the version 2 declaration of `options_v2`: each value
+/// with its label, and a default that is not always the first value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LabelledOption {
+    /// The key.
+    pub key: &'static str,
+    /// The description.
+    pub description: &'static str,
+    /// The help text.
+    pub info: &'static str,
+    /// Each value with its label.
+    pub values: &'static [(&'static str, &'static str)],
+    /// The default value.
+    pub default: &'static str,
+    /// The core reads the option again after `GET_VARIABLE_UPDATE`. Else it
+    /// reads it only in `retro_load_game`, so a change waits for the next
+    /// start.
+    pub live: bool,
+}
+
+/// The key of the option that the core reads only at load.
+pub const RESTART_KEY: &str = "neptron_testcore_restart";
+
+/// The options that a script with `options_v2` declares in
+/// `retro_load_game` with `SET_CORE_OPTIONS_V2`.
+pub const V2_OPTIONS: [LabelledOption; 3] = [
+    LabelledOption {
+        key: "neptron_testcore_mode",
+        description: "Test mode",
+        info: "The mode of the test core.",
+        values: &[("alpha", "Alpha"), ("beta", "Beta"), ("gamma", "Gamma")],
+        default: "alpha",
+        live: true,
+    },
+    LabelledOption {
+        key: "neptron_testcore_level",
+        description: "Test level",
+        info: "The level of the test core.",
+        values: &[("1", "One"), ("2", "Two"), ("3", "Three")],
+        default: "2",
+        live: true,
+    },
+    LabelledOption {
+        key: RESTART_KEY,
+        description: "Test restart",
+        info: "Read only when the game starts.",
+        values: &[("off", "Off"), ("on", "On")],
+        default: "off",
+        live: false,
+    },
+];
+
+/// Whether the update display callback shows [`RESTART_KEY`] for the
+/// value of `neptron_testcore_level`: it hides it at level 3.
+pub fn restart_visible(level: Option<&str>) -> bool {
+    level != Some("3")
+}
+
 /// The option with index `option`: the [`CORE_OPTIONS`], then
 /// [`LOAD_OPTION`], then [`SCALE_OPTION`].
 pub fn option(option: usize) -> Option<&'static CoreOption> {

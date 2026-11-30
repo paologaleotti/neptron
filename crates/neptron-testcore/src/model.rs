@@ -212,6 +212,12 @@ impl Core {
         self.script.controllers
     }
 
+    /// True when the script asks the core for the version 2 options and
+    /// the report of their values (`options_v2`).
+    pub fn reports_options(&self) -> bool {
+        self.script.options_v2
+    }
+
     /// Makes the core for a script and allocates every buffer. `can_dupe` is
     /// the answer of the frontend to `GET_CAN_DUPE`.
     pub fn new(script: Script, can_dupe: bool) -> Self {

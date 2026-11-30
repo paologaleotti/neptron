@@ -19,8 +19,8 @@ pub const HEADER_KEYWORD: &str = "neptron-testcore";
 /// `message`, version 4 the setup line `pattern`, version 5 the setup line
 /// `hw_render` and the actions `hw_null`, `hw_none`, `hw_dirty` and
 /// `hw_fbo0`, version 6 the setup line `discs`, version 7 the setup line
-/// `controllers`.
-pub const SCRIPT_VERSION: u32 = 7;
+/// `controllers`, version 8 the setup line `options_v2`.
+pub const SCRIPT_VERSION: u32 = 8;
 /// The first script version with the setup lines `load` and `load_error`.
 pub const LOAD_LINES_VERSION: u32 = 2;
 /// The first script version with the actions `log` and `message`.
@@ -34,6 +34,8 @@ pub const HW_RENDER_VERSION: u32 = 5;
 pub const DISCS_VERSION: u32 = 6;
 /// The first script version with the setup line `controllers`.
 pub const CONTROLLERS_VERSION: u32 = 7;
+/// The first script version with the setup line `options_v2`.
+pub const OPTIONS_V2_VERSION: u32 = 8;
 /// The most discs that a `discs` line gives the core at load.
 pub const MAX_DISCS: u32 = 16;
 /// Largest GL version number of a `hw_render` line, major or minor.
@@ -319,6 +321,10 @@ pub struct Script {
     /// The core announces its controller types in `retro_load_game` and
     /// reports what it reads on port 0 (`controllers`).
     pub controllers: bool,
+    /// The core declares its options again in `retro_load_game` with the
+    /// version 2 call, gives an update display callback, and reports the
+    /// values it reads (`options_v2`).
+    pub options_v2: bool,
     /// A line that `retro_load_game` logs at error level, if any.
     pub load_error: Option<String>,
     /// The texts of the `log` and `message` actions.
@@ -624,6 +630,7 @@ struct Builder {
     hw_render: Option<HwRender>,
     discs: Option<u32>,
     controllers: Option<()>,
+    options_v2: Option<()>,
     texts: Vec<String>,
     max_line: usize,
     events: Vec<(usize, Event)>,
@@ -666,6 +673,7 @@ impl Builder {
             || (keyword == "hw_render" && self.version < HW_RENDER_VERSION)
             || (keyword == "discs" && self.version < DISCS_VERSION)
             || (keyword == "controllers" && self.version < CONTROLLERS_VERSION)
+            || (keyword == "options_v2" && self.version < OPTIONS_V2_VERSION)
         {
             return Err(ScriptError::UnknownKeyword {
                 line,
@@ -728,6 +736,7 @@ impl Builder {
                 a.number(0, "disc count", 1, MAX_DISCS)
             }),
             "controllers" => set_once(&mut self.controllers, &a, |a| a.count(0)),
+            "options_v2" => set_once(&mut self.options_v2, &a, |a| a.count(0)),
             _ => Err(ScriptError::UnknownKeyword {
                 line,
                 keyword: keyword.to_owned(),
@@ -931,6 +940,7 @@ impl Builder {
             hw_render: self.hw_render,
             discs: self.discs,
             controllers: self.controllers.is_some(),
+            options_v2: self.options_v2.is_some(),
             load_error: self.load_error,
             texts: self.texts,
             events: self.events.into_iter().map(|(_, e)| e).collect(),
@@ -947,7 +957,7 @@ fn hw_action_name(action: Action) -> &'static str {
     }
 }
 
-const SETUP_KEYWORDS: [&str; 14] = [
+const SETUP_KEYWORDS: [&str; 15] = [
     "pixel_format",
     "geometry",
     "max_size",
@@ -962,6 +972,7 @@ const SETUP_KEYWORDS: [&str; 14] = [
     "hw_render",
     "discs",
     "controllers",
+    "options_v2",
 ];
 
 /// The setup keywords that a script of version 1 does not have.
@@ -1609,10 +1620,10 @@ rotation 2"
             Err(ScriptError::Header { .. })
         ));
         assert_eq!(
-            Script::parse("neptron-testcore 8"),
+            Script::parse("neptron-testcore 9"),
             Err(ScriptError::Version {
                 line: 1,
-                version: 8
+                version: 9
             })
         );
         assert!(matches!(
@@ -2001,6 +2012,23 @@ rotation 2"
             "neptron-testcore 7\ncontrollers 2\n",
             "neptron-testcore 7\ncontrollers\ncontrollers\n",
             "neptron-testcore 7\nat 1 reset\ncontrollers\n",
+        ] {
+            assert!(Script::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn version_8_has_the_options_v2_line() {
+        assert!(
+            Script::parse("neptron-testcore 8\noptions_v2\n")
+                .unwrap()
+                .options_v2
+        );
+        assert!(!parse("").unwrap().options_v2);
+        for bad in [
+            "neptron-testcore 7\noptions_v2\n",
+            "neptron-testcore 8\noptions_v2 on\n",
+            "neptron-testcore 8\noptions_v2\noptions_v2\n",
         ] {
             assert!(Script::parse(bad).is_err(), "{bad}");
         }
