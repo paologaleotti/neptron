@@ -178,6 +178,21 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: LANDSCAPE,
     },
     SceneDef {
+        name: "screens/display-tv-pal",
+        build: display_tv_pal,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/tv-60hz-games",
+        build: tv_60hz_games,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-tv-60hz",
+        build: notice_tv_60hz,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/confirm-10s",
         build: confirm_10s,
         forms: BOTH,
@@ -1139,8 +1154,10 @@ fn display_style(frame: &mut UiFrame, theme: &Theme, form: Form) {
 
 /// The rows of the display page on the composite output of a Raspberry
 /// Pi: the TV standard and the TV picture width show, and the monitor
-/// profile has no effect.
-fn display_tv_rows() -> Vec<MenuItem> {
+/// profile has no effect. `standard` is the index of the standard in use
+/// in the option list; the row of 60 Hz games is disabled on every
+/// standard but PAL.
+fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
     let global = Scopes {
         global: true,
         ..Scopes::NONE
@@ -1181,10 +1198,11 @@ fn display_tv_rows() -> Vec<MenuItem> {
         setting(
             TV_STANDARD,
             "TV standard",
-            choice(4, standards),
+            choice(standard, standards),
             Level::Global,
             global,
         ),
+        sixty_hz_row(standard == PAL_OPTION),
         setting(
             TV_WIDTH,
             "TV picture width",
@@ -1215,6 +1233,42 @@ fn display_tv_rows() -> Vec<MenuItem> {
 const TV_STANDARD: SettingKey = SettingKey(30);
 /// The key of the TV picture width row of the TV scenes.
 const TV_WIDTH: SettingKey = SettingKey(31);
+/// The key of the row of 60 Hz games on a PAL TV in the TV scenes.
+const TV_60HZ_GAMES: SettingKey = SettingKey(32);
+/// The index of PAL 60 in the option list of the TV standard.
+const PAL_60_OPTION: usize = 4;
+/// The index of PAL in the option list of the TV standard.
+const PAL_OPTION: usize = 6;
+
+/// The options of the row of 60 Hz games on a PAL TV, as the app gives
+/// them.
+fn sixty_hz_options() -> Vec<ChoiceOption> {
+    vec![
+        ChoiceOption::new("60 Hz").with_help(texts::TV_60HZ_GAMES_60_HELP),
+        ChoiceOption::new("50 Hz").with_help(texts::TV_60HZ_GAMES_50_HELP),
+    ]
+}
+
+/// The row of 60 Hz games on a PAL TV at its default, `60 Hz`. It applies
+/// at the next game, and only on PAL.
+fn sixty_hz_row(pal: bool) -> MenuItem {
+    let mut row = setting(
+        TV_60HZ_GAMES,
+        "60 Hz games on a PAL TV",
+        choice(0, sixty_hz_options()),
+        Level::Default,
+        Scopes {
+            global: true,
+            ..Scopes::NONE
+        },
+    );
+    row.live = false;
+    if pal {
+        row
+    } else {
+        row.unavailable(texts::ONLY_WITH_PAL)
+    }
+}
 
 /// A snapshot of the display panel on the composite output of a
 /// Raspberry Pi, in PAL 60 240p.
@@ -1222,8 +1276,46 @@ fn with_display_tv() -> Snapshot {
     let mut snap = with_systems();
     snap.display =
         Some(DisplayInfo::new("Composite-1", "PAL 60 240p 60.05 Hz").monitor("Composite TV"));
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", display_tv_rows());
+    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", display_tv_rows(PAL_60_OPTION));
     snap
+}
+
+/// A snapshot of the display panel on the composite output in PAL 288p,
+/// where the row of 60 Hz games applies.
+fn with_display_tv_pal() -> Snapshot {
+    let mut snap = with_systems();
+    snap.display =
+        Some(DisplayInfo::new("Composite-1", "PAL 288p 50.08 Hz").monitor("Composite TV"));
+    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", display_tv_rows(PAL_OPTION));
+    snap
+}
+
+/// The display panel on a PAL TV, with the focus on the row of 60 Hz
+/// games: its label takes two lines in landscape.
+fn display_tv_pal(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let snap = with_display_tv_pal();
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_DISPLAY, frame);
+    screens.update(&snap, &[UiAction::Down; 3], frame);
+}
+
+/// The options of the row of 60 Hz games on a PAL TV, `60 Hz` focused:
+/// its help is the longer one and fits the help box.
+fn tv_60hz_games(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let snap = with_display_tv_pal();
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_DISPLAY, frame);
+    screens.update(
+        &snap,
+        &[
+            UiAction::Down,
+            UiAction::Down,
+            UiAction::Down,
+            UiAction::Accept,
+        ],
+        frame,
+    );
+    screens.update(&snap, &[], frame);
 }
 
 /// The display panel on a TV, with the focus on the TV standard.
@@ -1848,6 +1940,18 @@ fn notice(frame: &mut UiFrame, theme: &Theme, form: Form) {
         form,
         "Astro Racer did not start: the core for this system is missing.",
         NoticeKind::Error,
+    );
+}
+
+/// The notice after the first 60 Hz game on a PAL TV went back to 50 Hz
+/// with no answer.
+fn notice_tv_60hz(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        texts::TV_60HZ_NOT_SHOWN,
+        NoticeKind::Info,
     );
 }
 

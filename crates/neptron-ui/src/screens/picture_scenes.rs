@@ -74,6 +74,18 @@ pub mod picture_texts {
     /// The help of the `on` option of the flicker filter.
     pub const FLICKER_FILTER_ON_HELP: &str =
         "Blends each line with its neighbours: less flicker, a softer picture.";
+    /// The help of the option `60 Hz` of the row of 60 Hz games on a PAL
+    /// TV.
+    pub const TV_60HZ_GAMES_60_HELP: &str =
+        "Games made for 60 Hz run at full speed and full height. The TV must show 60 Hz.";
+    /// The help of the option `50 Hz` of the row of 60 Hz games on a PAL
+    /// TV.
+    pub const TV_60HZ_GAMES_50_HELP: &str =
+        "Every game uses 50 Hz. A 60 Hz game runs slower, with black bars.";
+    /// The reason of the row of 60 Hz games on a TV with another standard.
+    pub const ONLY_WITH_PAL: &str = "Only with PAL";
+    /// The notice after a 60 Hz picture on a PAL TV was not kept.
+    pub const TV_60HZ_NOT_SHOWN: &str = "This TV did not show the 60 Hz picture. Games use 50 Hz.";
     /// The tag of an option that some reference games do not get.
     pub const NOT_ALL_GAMES: &str = "Not all games";
     /// The message of the confirm dialog of a new picture, as the app
