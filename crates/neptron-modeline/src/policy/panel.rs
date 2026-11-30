@@ -1,5 +1,6 @@
 use neptron_types::Modeline;
 
+use super::picture::PictureOutcome;
 use super::placement::{panel_placement, scale_milli};
 use super::settings::Effective;
 use super::{
@@ -141,6 +142,7 @@ pub(crate) fn panel_plan(
                 padding: None,
                 overscan_crop: None,
                 console_width: ConsoleWidth::Switchres(SwitchresReason::NotCrt),
+                picture: PictureOutcome::default(),
             };
             (
                 key,

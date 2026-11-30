@@ -14,6 +14,7 @@ use width::LineSystem;
 use neptron_types::{GpuCaps, Modeline, Rect, TvStandard};
 
 use super::fit::fit_larger;
+use super::picture::tv_adjusted;
 use super::placement::{centre, filter_for, line_crop, whole_u32};
 use super::settings::Effective;
 use super::source::div_round;
@@ -314,6 +315,8 @@ impl Tv<'_> {
             Fit::Exact { crop } => crop,
             Fit::Fill => None,
         };
+        let (placement, picture) =
+            tv_adjusted(self.placement(&mode, fit), &mode, self.settings.picture);
         Considered {
             rung,
             target,
@@ -321,7 +324,7 @@ impl Tv<'_> {
                 mode,
                 source_index: index,
                 horizontal: None,
-                placement: self.placement(&mode, fit),
+                placement,
                 timing: Timing {
                     game_mhz: self.source.refresh_mhz,
                     target,
@@ -333,6 +336,7 @@ impl Tv<'_> {
                 padding: None,
                 overscan_crop: crop,
                 console_width: ConsoleWidth::Switchres(SwitchresReason::NotCrt),
+                picture,
             }),
         }
     }

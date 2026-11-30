@@ -12,6 +12,7 @@ mod policy_golden;
 mod policy_interlaced;
 mod policy_modes;
 mod policy_offer;
+mod policy_picture;
 mod policy_property;
 mod policy_sweep;
 mod policy_table;

@@ -7,6 +7,7 @@ use super::clock::{onto_line_band, whole_khz};
 use super::console_line::console_line;
 use super::crt::Crt;
 use super::padding::padding;
+use super::picture::{PictureOutcome, adjusted};
 use super::placement::{Vertical, crt_placement};
 use super::settings::Effective;
 use super::shape::Shape;
@@ -119,7 +120,11 @@ struct Ask<'a> {
     console: Result<(ActiveTime, u16), SwitchresReason>,
 }
 
-type Picked = Result<(Candidate, HorizontalScale, ConsoleWidth), Dropped>;
+/// What decides the width of a CRT mode, and what the picture position
+/// and width of the player got in it.
+type Line = (ConsoleWidth, PictureOutcome);
+
+type Picked = Result<(Candidate, HorizontalScale, Line), Dropped>;
 
 impl Ask<'_> {
     fn multiple(&self, k: u16) -> Result<Picked, ModelineError> {
@@ -212,7 +217,7 @@ impl Ask<'_> {
         // One rate takes few clocks of a narrow mode: the console's width
         // may then miss by more than a pixel, and a multiple has finer
         // steps for it too.
-        let fine = |c: &Candidate, width: &ConsoleWidth| match width {
+        let fine = |c: &Candidate, (width, _): &Line| match width {
             ConsoleWidth::Console {
                 target_ps,
                 active_ps,
@@ -287,10 +292,7 @@ impl Ask<'_> {
         }))
     }
 
-    fn call(
-        &self,
-        width: u16,
-    ) -> Result<Result<(Candidate, ConsoleWidth), Dropped>, ModelineError> {
+    fn call(&self, width: u16) -> Result<Result<(Candidate, Line), Dropped>, ModelineError> {
         let request = SourceGeometry {
             width,
             height: self.shape.lines,
@@ -326,15 +328,22 @@ impl Ask<'_> {
                 Some(range) => onto_line_band(candidate.modeline, range),
                 None => candidate.modeline,
             };
-            let (mode, console_width) = match range {
-                Some(range) => self.console_mode(onto, range),
+            let (mode, line) = match range {
+                Some(range) => {
+                    let (mode, console_width) = self.console_mode(onto, range);
+                    let (mode, picture) = adjusted(mode, range, self.settings.picture);
+                    (mode, (console_width, picture))
+                }
                 None => (
                     whole_khz(onto, None),
-                    ConsoleWidth::Switchres(SwitchresReason::NoMode),
+                    (
+                        ConsoleWidth::Switchres(SwitchresReason::NoMode),
+                        PictureOutcome::default(),
+                    ),
                 ),
             };
             candidate.modeline = mode;
-            widths.push(console_width);
+            widths.push(line);
         }
         Ok(self
             .pick(&list, width)
@@ -356,7 +365,7 @@ impl Ask<'_> {
             return switchres(SwitchresReason::NotFifteenKhz);
         }
         let pclock = time.pclock_for(today.hactive, frame_width);
-        match console_line(today, range, pclock, REFRESH_MATCH_MHZ) {
+        match console_line(today, range, pclock, REFRESH_MATCH_MHZ, 0) {
             Some(found) if found.clamped => (
                 found.mode,
                 ConsoleWidth::Clamped {
@@ -439,7 +448,7 @@ fn proposal(
     target: RefreshTarget,
     source: &OrientedSource,
     ranges: &[CrtRange],
-    (candidate, horizontal, console_width): (Candidate, HorizontalScale, ConsoleWidth),
+    (candidate, horizontal, (console_width, picture)): (Candidate, HorizontalScale, Line),
 ) -> Proposal {
     let mode = candidate.modeline;
     let vertical = if shape.rung == Rung::Fitted {
@@ -480,6 +489,7 @@ fn proposal(
         padding: padded,
         overscan_crop: shape.crop,
         console_width,
+        picture,
     }
 }
 
@@ -515,9 +525,16 @@ mod tests {
         panel_scanlines: false,
         arcade: false,
         console: None,
+        picture: crate::policy::PictureAdjust::ZERO,
     };
 
-    const NO_TIMING: ConsoleWidth = ConsoleWidth::Switchres(SwitchresReason::NoTiming);
+    const NO_TIMING: Line = (
+        ConsoleWidth::Switchres(SwitchresReason::NoTiming),
+        PictureOutcome {
+            asked: crate::policy::PictureAdjust::ZERO,
+            got: crate::policy::PictureAdjust::ZERO,
+        },
+    );
 
     const CAPS: GpuCaps = GpuCaps {
         pclock_min_hz: 25_000_000,

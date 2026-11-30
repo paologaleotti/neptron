@@ -3,6 +3,7 @@ use std::fmt;
 use neptron_types::{ConsoleTiming, GpuCaps};
 
 use super::OrientedSource;
+use super::picture::PictureAdjust;
 use crate::Settings;
 
 /// The picture mode: the rung of the pixel-perfect ladder that a game
@@ -141,6 +142,11 @@ pub struct PolicySettings {
     /// width that the porches of the preset give. A reference keeps the
     /// settings small: the timing lives for the whole process.
     pub console: Option<&'static ConsoleTiming>,
+    /// The picture position and width of the player: the sum of the
+    /// monitor, system and game levels (OP-123). A CRT changes the timing
+    /// of the mode, a TV moves the picture in its fixed mode, and a flat
+    /// panel ignores it.
+    pub picture: PictureAdjust,
 }
 
 /// How wide the game is on a TV profile, in samples of the 720-sample
@@ -437,6 +443,7 @@ impl Default for PolicySettings {
             panel_scanlines: false,
             arcade: false,
             console: None,
+            picture: PictureAdjust::ZERO,
         }
     }
 }
@@ -484,6 +491,7 @@ pub(crate) struct Effective {
     pub(crate) panel_scanlines: bool,
     pub(crate) arcade: bool,
     pub(crate) console: Option<&'static ConsoleTiming>,
+    pub(crate) picture: PictureAdjust,
 }
 
 impl Effective {
@@ -528,6 +536,7 @@ pub(crate) fn read_settings(settings: &PolicySettings, caps: &GpuCaps) -> Effect
         panel_scanlines: settings.panel_scanlines,
         arcade: settings.arcade,
         console: settings.console,
+        picture: settings.picture,
     }
 }
 

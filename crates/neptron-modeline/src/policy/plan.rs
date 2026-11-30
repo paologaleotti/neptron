@@ -2,6 +2,7 @@ use std::fmt;
 
 use neptron_types::Modeline;
 
+use super::picture::PictureOutcome;
 use super::units::{Hz, KHz};
 use super::{
     Dropped, HorizontalScale, HorizontalStrategy, OrientedSource, OverscanCrop, Padding,
@@ -103,6 +104,10 @@ pub struct Proposal {
     pub overscan_crop: Option<OverscanCrop>,
     /// Whether the mode has the active time of the console, and why not.
     pub console_width: ConsoleWidth,
+    /// The picture position and width that the settings ask for, and what
+    /// the mode got: a CRT changes the timing, a TV moves the placement,
+    /// and a flat panel has none.
+    pub picture: PictureOutcome,
 }
 
 /// What decides the width of the picture of a CRT mode.

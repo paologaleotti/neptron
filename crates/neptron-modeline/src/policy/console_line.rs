@@ -68,11 +68,17 @@ pub(crate) struct ConsoleMode {
 /// them, the porches and the sync as `whole_khz` keeps them, and its field
 /// rate within `REFRESH_MATCH_MHZ` of the aim. `None` when no total gives
 /// such a mode.
+///
+/// `shift_ps` moves the centre of the picture by that time after the sync
+/// edge: a positive time moves the picture to the right. The picture
+/// position of the player uses it (`picture::adjusted`); the console step
+/// gives 0.
 pub(crate) fn console_line(
     mode: Modeline,
     range: &CrtRange,
     pclock: (u64, u64),
     field_match_mhz: u64,
+    shift_ps: i64,
 ) -> Option<ConsoleMode> {
     let (num, den) = pclock;
     if mode.htotal == 0 || mode.vtotal == 0 || mode.pclock_hz == 0 || num == 0 || den == 0 {
@@ -86,6 +92,8 @@ pub(crate) fn console_line(
     // Twice the time from the leading edge of the sync to the centre of
     // the picture, so that half a pixel stays whole.
     let centre2_ps = (2 * u128::from(mode.htotal - mode.hsync_start) + hactive) * PS_PER_S / before;
+    let centre2_ps =
+        u128::try_from(i128::try_from(centre2_ps).ok()? + 2 * i128::from(shift_ps)).ok()?;
     let line_ps = htotal * PS_PER_S / before;
     let floors_ps = u128::from(min_ns(range.h_front_porch_ns) + min_ns(range.h_back_porch_ns))
         * u128::from(PS_PER_NS);
@@ -302,7 +310,7 @@ mod tests {
     #[test]
     fn a_mega_drive_gets_its_time_and_keeps_its_centre() {
         let before = md_1280();
-        let got = console_line(before, &generic_15(), (6_711_647 * 1_280, 320), 5).unwrap();
+        let got = console_line(before, &generic_15(), (6_711_647 * 1_280, 320), 5, 0).unwrap();
         let m = got.mode;
         assert!(!got.clamped);
         assert!(m.pclock_is_whole_khz());
@@ -324,7 +332,7 @@ mod tests {
     #[test]
     fn a_neo_geo_stops_at_the_floors_of_the_porches() {
         let before = neogeo_1520();
-        let got = console_line(before, &generic_15(), (6_000_000 * 1_520, 304), 5).unwrap();
+        let got = console_line(before, &generic_15(), (6_000_000 * 1_520, 304), 5, 0).unwrap();
         let m = got.mode;
         assert!(got.clamped);
         assert_eq!(got.target_ps, 50_666_666);
@@ -344,7 +352,7 @@ mod tests {
     #[test]
     fn a_shorter_time_widens_both_porches() {
         let before = md_1280();
-        let m = console_line(before, &generic_15(), (6_711_647 * 1_280, 320), 5)
+        let m = console_line(before, &generic_15(), (6_711_647 * 1_280, 320), 5, 0)
             .unwrap()
             .mode;
         let ps = |px: u16, mode: &Modeline| {
@@ -360,10 +368,10 @@ mod tests {
     fn no_mode_when_the_field_rate_cannot_stay() {
         // A match of 0 mHz cannot be met: the step gives up.
         assert_eq!(
-            console_line(md_1280(), &generic_15(), (6_711_647 * 1_280, 320), 0),
+            console_line(md_1280(), &generic_15(), (6_711_647 * 1_280, 320), 0, 0),
             None
         );
-        assert_eq!(console_line(md_1280(), &generic_15(), (0, 1), 5), None);
+        assert_eq!(console_line(md_1280(), &generic_15(), (0, 1), 5, 0), None);
     }
 
     #[test]
@@ -391,7 +399,7 @@ mod tests {
             ..before
         };
         assert_eq!(before.field_rate_mhz(), 59_940);
-        let got = console_line(before, &ntsc, (6_711_647 * 1_600, 320), 5).unwrap();
+        let got = console_line(before, &ntsc, (6_711_647 * 1_600, 320), 5, 0).unwrap();
         assert_eq!(got.mode.field_rate_mhz(), 59_940);
         assert!(
             got.active_ps.abs_diff(got.target_ps) * 500 < got.target_ps,

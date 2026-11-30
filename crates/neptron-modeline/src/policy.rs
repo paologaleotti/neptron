@@ -36,6 +36,7 @@ mod ladder;
 mod offer;
 mod padding;
 mod panel;
+mod picture;
 mod placement;
 mod plan;
 mod reason;
@@ -63,6 +64,10 @@ pub use offer::{
 };
 pub use padding::{PADDED_FILL_MIN_PERCENT, Padding, SMALL_PICTURE_MIN_PERCENT};
 pub use panel::PANEL_FILL_MIN_SCALE_MILLI;
+pub use picture::{
+    PICTURE_STEP_PER_MILLE, PICTURE_STEPS_MAX, PictureAdjust, PictureAxis, PictureOutcome,
+    TV_POSITION_STEP_SAMPLES, h_step_ps, press_stops, tv_rect,
+};
 pub use placement::{
     HorizontalScale, Placement, ScaleClaim, UiPlacement, ui_placement, whole_multiple,
 };
