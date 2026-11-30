@@ -91,9 +91,20 @@ impl Inputs {
     /// Steps 1 to 6 for `source`, with the fallback of a picture mode that
     /// has no picture (`neptron_modeline::policy::decide_shown`).
     pub(crate) fn decide(&self, source: &SourceGeometry) -> Decision {
+        self.decide_with(source, &self.settings)
+    }
+
+    /// [`Inputs::decide`] with `settings` in place of the settings of the
+    /// engine: the picture position screen asks what a press gives before
+    /// it applies.
+    pub(crate) fn decide_with(
+        &self,
+        source: &SourceGeometry,
+        settings: &PolicySettings,
+    ) -> Decision {
         let shown = match decide_shown(
             source,
-            &self.settings,
+            settings,
             self.monitor.profile(),
             &self.caps,
             |mode| self.check(mode),

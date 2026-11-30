@@ -8,7 +8,7 @@ use neptron_types::{
 
 use crate::odren::{AfterModeSet, ModeOrder};
 use crate::{
-    Content, Current, Directive, Monitor, Odren, Outcome, ScanlineSettings, SwitchTrace,
+    Content, Current, Directive, Monitor, Odren, Outcome, ScanlineSettings, SwitchTrace, UiBand,
     Unshowable, Veto, VideoStatusText,
 };
 
@@ -116,6 +116,12 @@ impl<D: Display> VideoEngine<D> {
     /// no modeset. See [`Odren::set_flicker_filter`].
     pub fn set_flicker_filter(&mut self, on: bool) {
         self.odren.set_flicker_filter(on);
+    }
+
+    /// The rows of the UI canvas that the UI frame of the next presents
+    /// holds, or `None` for the whole canvas ([`SceneInputs::ui_band`]).
+    pub fn set_ui_band(&mut self, band: Option<UiBand>) {
+        self.odren.set_ui_band(band);
     }
 
     /// The screen orientation and the game override, for this engine and
@@ -389,6 +395,16 @@ impl<D: Display> VideoEngine<D> {
     /// [`Unshowable`] when the policy gives no plan.
     pub fn answers_now(&self, request: &AnswerRequest) -> Result<PictureChoices, Unshowable> {
         self.odren.answers_now(request)
+    }
+
+    /// The winner that `settings` would give for the core source `source`,
+    /// with no change to the engine (see [`Odren::winner_with`]).
+    pub fn winner_with(
+        &self,
+        source: &SourceGeometry,
+        settings: &PolicySettings,
+    ) -> Option<neptron_modeline::policy::Proposal> {
+        self.odren.winner_with(source, settings)
     }
 
     /// The answer of `neptron_modeline::policy::offer` for the settings of

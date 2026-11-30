@@ -1,4 +1,4 @@
-use neptron_modeline::policy::{Placement, ui_placement, whole_multiple};
+use neptron_modeline::policy::{PictureAdjust, Placement, tv_rect, ui_placement, whole_multiple};
 use neptron_types::{
     Filter, Form, Frame, GamePicture, Modeline, MonitorKind, Rect, Rotation, Scene, ScreenClass,
     SourceGeometry, VerticalBlend, scanlines_for,
@@ -41,6 +41,25 @@ pub struct SceneInputs<'p> {
     /// middle lines: a 480i frame that the engine holds back in a 240p
     /// mode keeps every line.
     pub frame_interlaced: bool,
+    /// The picture position of the settings. On a TV the UI canvas moves
+    /// with it, as the game does ([`tv_rect`]); a CRT moves the UI by the
+    /// timing of the mode, and a flat panel ignores it.
+    pub ui_picture: PictureAdjust,
+    /// The UI frame holds only these rows of the canvas of the form, and
+    /// the scene places it where those rows go: the rest of the screen
+    /// shows the game. `None` for the whole canvas.
+    pub ui_band: Option<UiBand>,
+}
+
+/// Rows of the UI canvas: the UI frame of a scene that shows only a band
+/// of the canvas over the game, such as the picture position screen over
+/// a live game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiBand {
+    /// The first row, from the top of the canvas.
+    pub top: u16,
+    /// The number of rows.
+    pub rows: u16,
 }
 
 /// The one place where the engine builds a `Scene`: the run and the preview
@@ -158,15 +177,52 @@ fn vertical_blend(inputs: &SceneInputs<'_>) -> VerticalBlend {
 
 /// The destination and the filter of the UI canvas `ui` (the canvas of
 /// the form when the scene has none) after the turn of the inputs.
+///
+/// On a TV the canvas moves by the picture position of the settings. A
+/// band takes the part of the destination of its rows; a turn across the
+/// lines shows the whole canvas, so a band then has no place of its own.
 fn ui_place(inputs: &SceneInputs<'_>, ui: Option<&Frame<'_>>) -> (Rect, Filter) {
-    let (width, height) = ui.map_or(inputs.form.canvas(), |f| (f.width, f.height));
+    let band = inputs.ui_band.filter(|_| !inputs.ui_turn.across());
+    let (width, height) = match (band, ui) {
+        (Some(_), _) | (None, None) => inputs.form.canvas(),
+        (None, Some(f)) => (f.width, f.height),
+    };
     let turned = if inputs.ui_turn.across() {
         (height, width)
     } else {
         (width, height)
     };
     let placed = ui_placement(inputs.monitor, inputs.mode, turned);
-    (placed.dest, placed.filter)
+    let mut dest = placed.dest;
+    if matches!(inputs.monitor, MonitorKind::Tv { .. }) {
+        dest = tv_rect(dest, inputs.mode, inputs.ui_picture).0;
+    }
+    if let Some(band) = band {
+        dest = band_rect(dest, band, height, inputs.ui_turn);
+    }
+    (dest, placed.filter)
+}
+
+/// The part of `dest`, the place of a canvas of `height` rows, that the
+/// rows of `band` take. A canvas turned by 180 degrees has its first row
+/// at the bottom.
+fn band_rect(dest: Rect, band: UiBand, height: u16, turn: Rotation) -> Rect {
+    let height = u64::from(height.max(1));
+    let rows = u64::from(band.rows).min(height);
+    let top = u64::from(band.top).min(height - rows);
+    let top = if turn == Rotation::R180 {
+        height - top - rows
+    } else {
+        top
+    };
+    let full = u64::from(dest.h);
+    let y0 = top * full / height;
+    let y1 = (top + rows) * full / height;
+    Rect {
+        y: dest.y + i32::try_from(y0).unwrap_or(0),
+        h: u32::try_from(y1 - y0).unwrap_or(0),
+        ..dest
+    }
 }
 
 /// The scale `k` of a picture of `width` by `height` at the internal
@@ -415,6 +471,8 @@ mod tests {
             picture_scale: 1,
             flicker_filter: false,
             frame_interlaced: false,
+            ui_picture: PictureAdjust::ZERO,
+            ui_band: None,
         };
         build_scene(&inputs, game.map(GamePicture::Memory), ui)
     }
@@ -444,8 +502,71 @@ mod tests {
             picture_scale: 1,
             flicker_filter: false,
             frame_interlaced: false,
+            ui_picture: PictureAdjust::ZERO,
+            ui_band: None,
         };
         build_scene(&inputs, Some(GamePicture::Memory(frame(256, 224))), ui)
+    }
+
+    #[test]
+    fn a_band_of_the_canvas_takes_the_place_of_its_rows() {
+        let dest = rect(0, 0, 1280, 480);
+        let band = UiBand { top: 180, rows: 48 };
+        assert_eq!(
+            band_rect(dest, band, 240, Rotation::R0),
+            rect(0, 360, 1280, 96)
+        );
+        // Turned upside down, the rows are at the top of the screen.
+        assert_eq!(
+            band_rect(dest, band, 240, Rotation::R180),
+            rect(0, 24, 1280, 96)
+        );
+        // A band past the canvas stays inside it.
+        let late = UiBand { top: 230, rows: 48 };
+        assert_eq!(
+            band_rect(dest, late, 240, Rotation::R0),
+            rect(0, 384, 1280, 96)
+        );
+    }
+
+    #[test]
+    fn the_ui_of_a_tv_moves_with_the_picture_position_and_a_crt_ui_does_not() {
+        let tv = MonitorKind::Tv {
+            standard: neptron_types::TvStandard::Ntsc,
+        };
+        let tv_mode = neptron_types::TvStandard::Ntsc.modes()[0];
+        let p = placement();
+        let place = |monitor: &MonitorKind, mode: &Modeline, picture| {
+            let inputs = SceneInputs {
+                placement: &p,
+                source: &SOURCE,
+                monitor,
+                mode,
+                scanlines: ScanlineSettings::OFF,
+                ui_turn: Rotation::R0,
+                form: Form::Landscape,
+                picture_scale: 1,
+                flicker_filter: false,
+                frame_interlaced: false,
+                ui_picture: picture,
+                ui_band: None,
+            };
+            ui_place(&inputs, None).0
+        };
+        let moved = PictureAdjust {
+            h: 2,
+            v: -1,
+            width: 3,
+        };
+        let zero = place(&tv, &tv_mode, PictureAdjust::ZERO);
+        let got = place(&tv, &tv_mode, moved);
+        assert_eq!((got.x, got.y), (zero.x + 8, zero.y.max(1) - 1));
+        assert_eq!((got.w, got.h), (zero.w, zero.h));
+        let crt = crt();
+        assert_eq!(
+            place(&crt, &MODE_448P, moved),
+            place(&crt, &MODE_448P, PictureAdjust::ZERO)
+        );
     }
 
     fn mode(hactive: u16, vactive: u16, interlace: bool) -> Modeline {
@@ -644,6 +765,8 @@ mod tests {
             picture_scale: k,
             flicker_filter: false,
             frame_interlaced: false,
+            ui_picture: PictureAdjust::ZERO,
+            ui_band: None,
         };
         let gpu = GpuFrame {
             image: GpuImageId(1),
@@ -799,6 +922,8 @@ mod tests {
             picture_scale: 1,
             flicker_filter: false,
             frame_interlaced: true,
+            ui_picture: PictureAdjust::ZERO,
+            ui_band: None,
         };
         let held = frame(640, 480);
         let scene = build_scene(&inputs, Some(GamePicture::Memory(held)), None);
@@ -845,6 +970,8 @@ mod tests {
                 picture_scale: 1,
                 flicker_filter,
                 frame_interlaced: false,
+                ui_picture: PictureAdjust::ZERO,
+                ui_band: None,
             };
             let scene = build_scene(&inputs, Some(GamePicture::Memory(frame(256, 224))), None);
             assert_eq!(

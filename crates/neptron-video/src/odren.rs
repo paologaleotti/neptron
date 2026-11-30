@@ -11,7 +11,7 @@ use crate::cache::Cache;
 use crate::decision::{Decision, Inputs};
 use crate::{
     Chosen, Content, Monitor, Outcome, READ_BACK_RATE_NOTICE_MHZ, ScanlineSettings, SceneInputs,
-    StatusInputs, SwitchRecord, SwitchTrace, Trigger, Unshowable, Veto, VideoStatusText,
+    StatusInputs, SwitchRecord, SwitchTrace, Trigger, UiBand, Unshowable, Veto, VideoStatusText,
     build_scene, form_of, menu_source, write_video_status,
 };
 
@@ -109,6 +109,8 @@ pub struct Odren {
     scanlines: ScanlineSettings,
     /// The setting `display.flicker_filter`: it changes the scene only.
     flicker_filter: bool,
+    /// The rows of the UI canvas that the UI frame of the run holds.
+    ui_band: Option<UiBand>,
     /// The screen orientation and the game override.
     orientation: Orientation,
     /// What the engine shows: games, or the menu.
@@ -186,6 +188,7 @@ impl Odren {
             answers_generation: 0,
             scanlines: ScanlineSettings::OFF,
             flicker_filter: false,
+            ui_band: None,
             orientation: Orientation::NORMAL,
             content: Content::Game,
             cache: Cache::new(),
@@ -282,6 +285,12 @@ impl Odren {
     /// or a TV ([`build_scene`]).
     pub fn set_flicker_filter(&mut self, on: bool) {
         self.flicker_filter = on;
+    }
+
+    /// The rows of the UI canvas that the UI frame of the next scenes
+    /// holds, or `None` for the whole canvas ([`SceneInputs::ui_band`]).
+    pub fn set_ui_band(&mut self, band: Option<UiBand>) {
+        self.ui_band = band;
     }
 
     /// The setting `display.flicker_filter`.
@@ -403,6 +412,8 @@ impl Odren {
                 .request
                 .as_ref()
                 .map_or(current.source.interlaced, |r| r.source.interlaced),
+            ui_picture: self.inputs.settings.picture,
+            ui_band: self.ui_band,
         };
         Some(build_scene(&inputs, game, ui))
     }
@@ -430,6 +441,8 @@ impl Odren {
             picture_scale: 1,
             flicker_filter: self.flicker_filter,
             frame_interlaced: source.interlaced,
+            ui_picture: self.inputs.settings.picture,
+            ui_band: None,
         };
         build_scene(&inputs, game.map(GamePicture::Memory), ui)
     }
@@ -995,6 +1008,20 @@ impl Odren {
             }
             while !self.step_answers([request], usize::MAX) {}
         }
+    }
+
+    /// The winner that `settings` would give for the core source `source`
+    /// on the monitor and the content of the engine, with no change to the
+    /// engine. `None` when no proposal validates.
+    pub fn winner_with(
+        &self,
+        source: &SourceGeometry,
+        settings: &PolicySettings,
+    ) -> Option<neptron_modeline::policy::Proposal> {
+        self.inputs
+            .decide_with(&self.plan_source(source), settings)
+            .winner
+            .map(|chosen| chosen.proposal)
     }
 
     /// The answer of `neptron_modeline::policy::offer` for the settings

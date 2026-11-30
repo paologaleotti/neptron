@@ -37,7 +37,7 @@ pub use monitor::Monitor;
 pub use odren::{
     Current, DEBOUNCE_FRAMES, Directive, MODESET_ATTEMPTS, MODESET_MIN_INTERVAL_NS, Odren,
 };
-pub use scene::{SceneInputs, build_scene};
+pub use scene::{SceneInputs, UiBand, build_scene};
 pub use settings::{
     ScanlineSettings, SettingsError, flicker_filter, policy_settings, scanline_settings,
     tv_60hz_games, wide_strategy, with_display_choices,
@@ -57,11 +57,12 @@ pub use neptron_modeline::Aspect;
 /// depend on `neptron-modeline`.
 pub use neptron_modeline::policy::{
     CableSignal, DeclineReason, Declined, Dropped, GameWidths, HorizontalStrategy, Notice,
-    NoticeReason, Offer, Offered, PanelScale, PictureChoices, PictureStyle, Placement, PolicyError,
-    PolicySettings, Proposal, REFERENCE_SOURCES, RefreshKind, RefreshPolicy, RefreshTarget,
-    Refused, RowAnswer, RowChoice, Rung, ScanlineOutcome, SixtyHzGames, SoftReason, SomeGames,
-    TV_60HZ_GAME_MIN_MHZ, TV_525_CONSOLE_WIDTH_SAMPLES, TV_525_PICTURE_LINES,
-    TV_625_CONSOLE_WIDTH_SAMPLES, TV_625_PICTURE_LINES, TV_CONSOLE_LINES_MIN,
-    TV_SAFE_WIDTH_SAMPLES, TV_SPEED_SILENT_PPM, Timing, TvWidth, VerticalMode, WholeReason,
-    cable_signal, for_every_game, standard_for_game,
+    NoticeReason, Offer, Offered, PICTURE_STEPS_MAX, PanelScale, PictureAdjust, PictureAxis,
+    PictureChoices, PictureOutcome, PictureStyle, Placement, PolicyError, PolicySettings, Proposal,
+    REFERENCE_SOURCES, RefreshKind, RefreshPolicy, RefreshTarget, Refused, RowAnswer, RowChoice,
+    Rung, ScanlineOutcome, SixtyHzGames, SoftReason, SomeGames, TV_60HZ_GAME_MIN_MHZ,
+    TV_525_CONSOLE_WIDTH_SAMPLES, TV_525_PICTURE_LINES, TV_625_CONSOLE_WIDTH_SAMPLES,
+    TV_625_PICTURE_LINES, TV_CONSOLE_LINES_MIN, TV_SAFE_WIDTH_SAMPLES, TV_SPEED_SILENT_PPM, Timing,
+    TvWidth, VerticalMode, WholeReason, cable_signal, for_every_game, press_stops,
+    standard_for_game,
 };
