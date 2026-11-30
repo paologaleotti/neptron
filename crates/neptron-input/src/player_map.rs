@@ -7,7 +7,7 @@ use std::fmt;
 use neptron_types::Control;
 
 use crate::generic_layout::JoystickCounts;
-use crate::pad_map::stick_value;
+use crate::pad_map::{TRIGGER_DEAD_ZONE, stick_value};
 use crate::raw::HatState;
 use crate::raw_state::{MAX_RAW_AXES, MAX_RAW_BUTTONS, MAX_RAW_HATS, RawReads, RawState};
 use crate::state::{MAPPED_CONTROLS, MAPPED_COUNT, index};
@@ -423,6 +423,29 @@ pub fn is_axis(control: Control) -> bool {
     )
 }
 
+/// The travel (0 to 32767) of one side of an axis, as a trigger axis reads
+/// it: from an end rest over the whole range, from the centre over half of
+/// it. Up to [`TRIGGER_DEAD_ZONE`] it is 0. The travel is at
+/// [`TRIGGER_THRESHOLD`](crate::TRIGGER_THRESHOLD) or more exactly when
+/// [`half_axis_value`] gives 1.
+pub(crate) fn half_axis_travel(raw: i16, positive: bool, full: bool) -> i16 {
+    let raw = i32::from(raw);
+    let travel = match (positive, full) {
+        (true, false) => raw,
+        (false, false) => -raw,
+        (true, true) => (raw + 32_768) / 2,
+        (false, true) => (32_768 - raw) / 2,
+    };
+    let travel = travel.clamp(0, i32::from(i16::MAX));
+    // The clamp keeps it in the range of `i16`.
+    let travel = i16::try_from(travel).unwrap_or(0);
+    if travel <= TRIGGER_DEAD_ZONE {
+        0
+    } else {
+        travel
+    }
+}
+
 /// The button value (0 or 1) of one side of an axis.
 pub(crate) fn half_axis_value(raw: i16, positive: bool, full: bool) -> i16 {
     let down = match (positive, full) {
@@ -646,6 +669,33 @@ mod tests {
         assert_eq!(half_axis_value(0, true, true), 1);
         assert_eq!(half_axis_value(32_767, false, true), 0);
         assert_eq!(half_axis_value(0, false, true), 1);
+    }
+
+    #[test]
+    fn the_travel_of_a_half_axis_agrees_with_its_button() {
+        for (positive, full) in [(true, false), (false, false), (true, true), (false, true)] {
+            for raw in (i16::MIN..=i16::MAX).step_by(7).chain([0, -1, 1, i16::MAX]) {
+                let travel = half_axis_travel(raw, positive, full);
+                assert!((0..=i16::MAX).contains(&travel), "{raw}");
+                assert_eq!(
+                    i16::from(travel >= crate::TRIGGER_THRESHOLD),
+                    half_axis_value(raw, positive, full),
+                    "{raw} {positive} {full}"
+                );
+            }
+        }
+        assert_eq!(
+            half_axis_travel(-32_768, true, true),
+            0,
+            "a trigger at rest"
+        );
+        assert_eq!(half_axis_travel(32_767, true, true), i16::MAX);
+        assert_eq!(half_axis_travel(32_767, false, true), 0);
+        assert_eq!(half_axis_travel(-32_768, false, true), i16::MAX);
+        assert_eq!(half_axis_travel(-32_768, false, false), i16::MAX);
+        assert_eq!(half_axis_travel(-20_000, true, false), 0);
+        assert_eq!(half_axis_travel(TRIGGER_DEAD_ZONE, true, false), 0);
+        assert_eq!(half_axis_travel(TRIGGER_DEAD_ZONE + 1, true, false), 1_025);
     }
 
     #[test]

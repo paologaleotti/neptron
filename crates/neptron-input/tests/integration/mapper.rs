@@ -1,7 +1,7 @@
 use neptron_input::{
     DeviceIdentity, GAMEPAD_DEVICE_BASE, HatState, KEYBOARD_DEVICE_BASE, KeyAction, KeyCode,
     MAX_KEYBOARDS, MAX_PORTS, Mapper, MapperError, PadAxis, PadButton, PadId, PadInfo, PortRule,
-    RawInput, Roster, RosterEntry, STICK_DEAD_ZONE, TRIGGER_THRESHOLD, port_of,
+    RawInput, Roster, RosterEntry, STICK_DEAD_ZONE, TRIGGER_DEAD_ZONE, TRIGGER_THRESHOLD, port_of,
 };
 use neptron_types::{Control, InputEvent};
 
@@ -131,6 +131,7 @@ fn a_disconnect_releases_every_held_control_and_frees_the_port() {
             ev(device, Control::Left, 0),
             ev(device, Control::R2, 0),
             ev(device, Control::LeftX, 0),
+            ev(device, Control::R2Analog, 0),
         ]
     );
     assert!(!mapper.is_connected(device));
@@ -441,7 +442,7 @@ fn only_a_change_gives_an_event() {
         mapper
             .apply(
                 device,
-                axis(PadAxis::LeftTrigger, TRIGGER_THRESHOLD - 1),
+                axis(PadAxis::LeftTrigger, TRIGGER_DEAD_ZONE),
                 &mut out,
             )
             .unwrap();
@@ -464,7 +465,37 @@ fn only_a_change_gives_an_event() {
         out,
         [
             ev(device, Control::L2, 1),
+            ev(device, Control::L2Analog, TRIGGER_THRESHOLD),
+            ev(device, Control::L2Analog, i16::MAX),
             ev(device, Control::LeftY, -i16::MAX)
+        ]
+    );
+}
+
+#[test]
+fn a_trigger_gives_its_travel_and_its_button_from_half_travel() {
+    let mut mapper = Mapper::new();
+    let mut out = Vec::new();
+    let device = connect(&mut mapper, pad(1));
+    for value in [
+        TRIGGER_DEAD_ZONE + 1,
+        TRIGGER_THRESHOLD - 1,
+        TRIGGER_THRESHOLD,
+        0,
+    ] {
+        mapper
+            .apply(device, axis(PadAxis::RightTrigger, value), &mut out)
+            .unwrap();
+    }
+    assert_eq!(
+        out,
+        [
+            ev(device, Control::R2Analog, TRIGGER_DEAD_ZONE + 1),
+            ev(device, Control::R2Analog, TRIGGER_THRESHOLD - 1),
+            ev(device, Control::R2, 1),
+            ev(device, Control::R2Analog, TRIGGER_THRESHOLD),
+            ev(device, Control::R2, 0),
+            ev(device, Control::R2Analog, 0),
         ]
     );
 }

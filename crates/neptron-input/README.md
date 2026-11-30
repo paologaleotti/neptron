@@ -28,8 +28,8 @@ Four layers. The device backends read devices and decide nothing: `SdlGamepads` 
 | Mapping files | `MAPPING_FILE`, `COMMUNITY_MAPPING_FILE`, `read_mapping_file`, `parse_mappings`, `Mappings`, `MappingLineError` |
 | Silent pad | `SilentPads` (`new(checked)`, `update`, `checked`, `checked_count`), `PadActivity`, `PadSignal`, `SilentPad`, `SILENT_PAD_AFTER_NS`, `SILENT_PAD_OTHER_PRESSES` |
 | Ports and hotkeys | `PortStates` (`apply`, `value`, `is_held`), `Hotkeys` (`update`, `set_start_hold_ns`, `start_hold_ns`, `cancel_quick_menu`), `Hotkey` (`QuickMenu { port }`, `BlindRecovery { port }`), `port_of`, `DeviceIdentity`, the id bases and limits |
-| Tables | `PAD_BUTTON_MAP`, `pad_control`, `axis_target`, `stick_value`, `trigger_value`, `hat_values`, `KEY_MAP`, `key_control`, `looks_like_keyboard`, `mapped_keys_down` |
-| Sources | `InputSource`, `InputNotice` (log text by `Display`); `ScriptedPads` and `ScriptedPad` for frontend tests, through the same mapper, maps and notices as SDL3; feature `sdl3`: `SdlGamepads: InputSource + PadRoster` (`open(rule, earlier, mappings)`), `SdlInputError`; feature `evdev` on Linux: `EvdevKeyboards: InputSource` (`new()`, `in_dir(dir)`) |
+| Tables | `PAD_BUTTON_MAP`, `pad_control`, `axis_target`, `stick_value`, `trigger_value`, `trigger_travel`, `trigger_axis`, `TRIGGER_DEAD_ZONE`, `TRIGGER_FULL`, `hat_values`, `KEY_MAP`, `key_control`, `looks_like_keyboard`, `mapped_keys_down` |
+| Sources | `InputSource`, `InputNotice` (log text by `Display`); `ScriptedPads` and `ScriptedPad` for frontend tests (`set_axis` sets a stick or a trigger of a gamepad), through the same mapper, maps and notices as SDL3; feature `sdl3`: `SdlGamepads: InputSource + PadRoster` (`open(rule, earlier, mappings)`), `SdlInputError`; feature `evdev` on Linux: `EvdevKeyboards: InputSource` (`new()`, `in_dir(dir)`) |
 
 `PadRoster` is what a source of pads gives the frontend. `take_notices`, `activity`, `captured` and `pad_map` take a shared reference, because a game session owns the source, and allocate nothing when nothing is new. `set_player_maps` and `capture` take effect at the next poll. The frontend shows the notices `GenericLayout`, `NotAGamepad` and `NoFreePort` to the player.
 
@@ -45,11 +45,12 @@ SDL3 maps every controller of its database to one standard layout and names the 
 | Left and right shoulder | L, R |
 | Left and right stick press | L3, R3 |
 | D-pad | D-pad |
-| Left and right trigger | L2, R2, down from `TRIGGER_THRESHOLD` (16384, half travel) |
+| Left and right trigger | L2, R2, down from `TRIGGER_THRESHOLD` (16384, half travel); and L2Analog, R2Analog, the travel |
 | Left and right stick | LeftX, LeftY, RightX, RightY |
 | Guide, paddles, touchpad, misc | nothing |
 
 - A stick value with a magnitude up to `STICK_DEAD_ZONE` (4096) gives 0. Above it the value is scaled from 0 to 32767. -32768 gives -32767. Negative Y is up, in SDL3 and in libretro.
+- A trigger axis (L2Analog, R2Analog) is 0 up to `TRIGGER_DEAD_ZONE` (1024), then the raw value, up to `TRIGGER_FULL` (32767). So L2 is down exactly when L2Analog is at `TRIGGER_THRESHOLD` or more. Every input of L2 or R2 with no travel (a button, a hat, a key, a digital trigger) gives the axis 0 or 32767 with the button. A half axis of a map of the player gives its travel: from an end rest over the whole range, from the centre over half of it.
 - A hat sets the D-pad.
 - A joystick with no SDL3 gamepad mapping opens as a plain joystick with the generic layout.
 

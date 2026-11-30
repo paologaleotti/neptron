@@ -18,6 +18,14 @@ pub const STICK_DEAD_ZONE: i16 = 4096;
 /// triggers from 0 to 32767, so this is half travel.
 pub const TRIGGER_THRESHOLD: i16 = 16_384;
 
+/// The trigger travel, in axis units, up to which a trigger axis stays at
+/// 0, so the noise of a trigger at rest gives no value.
+pub const TRIGGER_DEAD_ZONE: i16 = 1_024;
+
+/// The value of a trigger axis at full travel, and of a trigger with no
+/// travel that is down.
+pub const TRIGGER_FULL: i16 = i16::MAX;
+
 /// Each button of the standard layout that has a RetroPad control, and the
 /// control. The guide button and the other buttons have none.
 pub const PAD_BUTTON_MAP: [(PadButton, Control); 14] = [
@@ -85,6 +93,23 @@ pub fn stick_value(raw: i16) -> i16 {
 /// The RetroPad button value (0 or 1) of a raw trigger value.
 pub fn trigger_value(raw: i16) -> i16 {
     i16::from(raw >= TRIGGER_THRESHOLD)
+}
+
+/// The trigger axis value of a raw trigger value: 0 up to
+/// [`TRIGGER_DEAD_ZONE`], then the raw value. So the axis is at
+/// [`TRIGGER_THRESHOLD`] or more exactly when [`trigger_value`] gives 1.
+pub fn trigger_travel(raw: i16) -> i16 {
+    if raw <= TRIGGER_DEAD_ZONE { 0 } else { raw }
+}
+
+/// The trigger axis that goes with the button `control`: L2Analog for L2,
+/// R2Analog for R2, `None` for any other control.
+pub fn trigger_axis(control: Control) -> Option<Control> {
+    match control {
+        Control::L2 => Some(Control::L2Analog),
+        Control::R2 => Some(Control::R2Analog),
+        _ => None,
+    }
 }
 
 /// The value of each D-pad direction for a hat state.
@@ -175,6 +200,31 @@ mod tests {
         assert_eq!(trigger_value(TRIGGER_THRESHOLD), 1);
         assert_eq!(trigger_value(i16::MAX), 1);
         assert_eq!(trigger_value(i16::MIN), 0);
+    }
+
+    #[test]
+    fn the_trigger_travel_has_a_dead_zone_and_agrees_with_the_button() {
+        assert_eq!(trigger_travel(i16::MIN), 0);
+        assert_eq!(trigger_travel(0), 0);
+        assert_eq!(trigger_travel(TRIGGER_DEAD_ZONE), 0);
+        assert_eq!(trigger_travel(TRIGGER_DEAD_ZONE + 1), TRIGGER_DEAD_ZONE + 1);
+        assert_eq!(trigger_travel(i16::MAX), TRIGGER_FULL);
+        for raw in (i16::MIN..=i16::MAX).step_by(13) {
+            assert_eq!(
+                i16::from(trigger_travel(raw) >= TRIGGER_THRESHOLD),
+                trigger_value(raw),
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_l2_and_r2_have_a_trigger_axis() {
+        assert_eq!(trigger_axis(Control::L2), Some(Control::L2Analog));
+        assert_eq!(trigger_axis(Control::R2), Some(Control::R2Analog));
+        for control in [Control::L, Control::L3, Control::A, Control::L2Analog] {
+            assert_eq!(trigger_axis(control), None, "{control:?}");
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The pure mapper: raw device input to RetroPad events, with ports and
 //! hotplug.
 
-use neptron_types::InputEvent;
+use neptron_types::{Control, InputEvent};
 
 use crate::device::{
     MAX_KEYBOARDS, MAX_PORTS, gamepad_device, gamepad_port, keyboard_device, keyboard_slot,
@@ -9,10 +9,11 @@ use crate::device::{
 use crate::generic_layout::dpad_axis_values;
 use crate::key_map::key_control;
 use crate::pad_map::{
-    AxisTarget, axis_target, hat_values, pad_control, stick_value, trigger_value,
+    AxisTarget, TRIGGER_FULL, axis_target, hat_values, pad_control, stick_value, trigger_axis,
+    trigger_travel, trigger_value,
 };
 use crate::pad_maps::PadMap;
-use crate::player_map::{Binding, half_axis_value, stick};
+use crate::player_map::{Binding, half_axis_travel, half_axis_value, stick};
 use crate::port_table::{PadId, PortTable, pad_index};
 use crate::raw::{KeyAction, RawInput};
 use crate::roster::{PadInfo, PadKey, PortRule, Roster};
@@ -478,50 +479,44 @@ fn map(
     input: RawInput,
     out: &mut Vec<InputEvent>,
 ) {
-    let mut set = |control, value| {
-        if state.set(control, value) {
-            out.push(InputEvent {
-                device,
-                control,
-                value,
-            });
-        }
-    };
+    let mut emit = Emit { state, out, device };
     match input {
         RawInput::Button { button, pressed } => {
             if let Some(control) = pad_control(button) {
-                set(control, i16::from(pressed));
+                emit.press(control, pressed);
             }
         }
         RawInput::Axis { axis, value } => match axis_target(axis) {
-            AxisTarget::Stick(control) => set(control, stick_value(value)),
-            AxisTarget::Trigger(control) => set(control, trigger_value(value)),
+            AxisTarget::Stick(control) => emit.set(control, stick_value(value)),
+            AxisTarget::Trigger(control) => {
+                emit.trigger(control, trigger_value(value), trigger_travel(value));
+            }
         },
         RawInput::Hat(hat) => {
             for (control, value) in hat_values(hat) {
-                set(control, value);
+                emit.press(control, value != 0);
             }
         }
         RawInput::Key { code, action } => {
-            let value = match action {
-                KeyAction::Press => 1,
-                KeyAction::Release => 0,
+            let pressed = match action {
+                KeyAction::Press => true,
+                KeyAction::Release => false,
                 KeyAction::Repeat => return,
             };
             if let Some(control) = key_control(code) {
-                set(control, value);
+                emit.press(control, pressed);
             }
         }
         RawInput::JoyButton { index, pressed } => match pad_map {
             PadMap::Generic(layout) => {
                 if let Some(control) = layout.button(index) {
-                    set(control, i16::from(pressed));
+                    emit.press(control, pressed);
                 }
             }
             PadMap::Player(player) => {
                 for (control, binding) in player.bindings() {
                     if binding == Binding::Button(index) {
-                        set(control, i16::from(pressed));
+                        emit.press(control, pressed);
                     }
                 }
             }
@@ -531,7 +526,7 @@ fn map(
             PadMap::Generic(layout) => {
                 if layout.hat_is_dpad(index) {
                     for (control, value) in hat_values(hat) {
-                        set(control, value);
+                        emit.press(control, value != 0);
                     }
                 }
             }
@@ -543,7 +538,7 @@ fn map(
                     } = binding
                         && i == index
                     {
-                        set(control, i16::from(hat.has(direction.bit())));
+                        emit.press(control, hat.has(direction.bit()));
                     }
                 }
             }
@@ -552,10 +547,10 @@ fn map(
         RawInput::JoyAxis { index, value } => match pad_map {
             PadMap::Generic(layout) => {
                 if let Some(role) = layout.axis(index) {
-                    set(role.stick, stick_value(value));
+                    emit.set(role.stick, stick_value(value));
                     if let Some(pair) = role.dpad {
                         for (control, digital) in dpad_axis_values(pair, value) {
-                            set(control, digital);
+                            emit.press(control, digital != 0);
                         }
                     }
                 }
@@ -567,9 +562,13 @@ fn map(
                             index: i,
                             positive,
                             full,
-                        } if i == index => set(control, half_axis_value(value, positive, full)),
+                        } if i == index => emit.trigger(
+                            control,
+                            half_axis_value(value, positive, full),
+                            half_axis_travel(value, positive, full),
+                        ),
                         Binding::Stick { index: i, inverted } if i == index => {
-                            set(control, stick(value, inverted));
+                            emit.set(control, stick(value, inverted));
                         }
                         _ => {}
                     }
@@ -577,6 +576,44 @@ fn map(
             }
             PadMap::Known => {}
         },
+    }
+}
+
+/// Sets the controls of one device and appends an event for each change.
+struct Emit<'a> {
+    state: &'a mut ControlState,
+    out: &'a mut Vec<InputEvent>,
+    device: u32,
+}
+
+impl Emit<'_> {
+    fn set(&mut self, control: Control, value: i16) {
+        if self.state.set(control, value) {
+            self.out.push(InputEvent {
+                device: self.device,
+                control,
+                value,
+            });
+        }
+    }
+
+    /// A button from an input with no travel: L2 and R2 take their trigger
+    /// axis at rest or at full travel with them.
+    fn press(&mut self, control: Control, pressed: bool) {
+        self.trigger(
+            control,
+            i16::from(pressed),
+            if pressed { TRIGGER_FULL } else { 0 },
+        );
+    }
+
+    /// A button with its trigger axis: for L2 and R2 the axis takes
+    /// `travel`; any other control takes `digital` alone.
+    fn trigger(&mut self, control: Control, digital: i16, travel: i16) {
+        self.set(control, digital);
+        if let Some(axis) = trigger_axis(control) {
+            self.set(axis, travel);
+        }
     }
 }
 

@@ -58,7 +58,7 @@ All values are `i16`. All limits are named constants in axis units.
 | Constant | Value | Rule |
 | --- | --- | --- |
 | `STICK_DEAD_ZONE` | 4096 | No change: per axis, scaled from 0 to 32767 past it |
-| `TRIGGER_DEAD_ZONE` | 1024 | Travel up to it gives 0. Above it the travel is scaled to 0 to 32767 |
+| `TRIGGER_DEAD_ZONE` | 1024 | Travel up to it gives 0. Above it the axis is the raw travel, so L2 and L2Analog agree at the threshold |
 | `TRIGGER_THRESHOLD` | 16384 | No change |
 
 The stick keeps the dead zone of today (Q6). A radial dead zone is a later choice of the code, if the bench asks for it.

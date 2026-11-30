@@ -167,6 +167,7 @@ fn the_mapper_reads_each_kind_of_binding_of_a_player_map() {
             (PAD0, Control::Left, 1),
             (PAD0, Control::LeftX, 32_767),
             (PAD0, Control::L2, 1),
+            (PAD0, Control::L2Analog, 16_434),
         ],
         "one raw input drives two controls, and a trigger counts past the middle"
     );

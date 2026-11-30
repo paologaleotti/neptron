@@ -13,7 +13,7 @@ use crate::notice::{InputNotice, NoticeQueue};
 use crate::pad_map::PAD_BUTTON_MAP;
 use crate::pad_maps::{PadLayout, PadMap, PadMaps, PlayerMaps};
 use crate::port_table::PadId;
-use crate::raw::{HatState, PadButton, RawInput};
+use crate::raw::{HatState, PadAxis, PadButton, RawInput};
 use crate::raw_state::{MAX_RAW_AXES, RawReads, RawState};
 use crate::roster::{Capture, PadInfo, PadKey, PadRoster, PortRule, Roster};
 use crate::scan::{Found, connect_found};
@@ -28,6 +28,17 @@ const GAMEPAD_COUNTS: JoystickCounts = JoystickCounts {
 
 /// The raw buttons that a scripted joystick holds.
 const JOY_BUTTONS: usize = 16;
+
+/// The axes of the standard layout, in the order that a scripted gamepad
+/// keeps them.
+const PAD_AXES: [PadAxis; 6] = [
+    PadAxis::LeftX,
+    PadAxis::LeftY,
+    PadAxis::RightX,
+    PadAxis::RightY,
+    PadAxis::LeftTrigger,
+    PadAxis::RightTrigger,
+];
 
 /// Gamepads with no hardware, for tests of the frontend.
 ///
@@ -112,6 +123,19 @@ impl ScriptedPads {
             if let Some(slot) = at.and_then(|i| fake.joy.buttons.get_mut(i)) {
                 *slot = pressed;
             }
+        }
+    }
+
+    /// Sets an axis of the standard layout of `pad`: a stick from -32768
+    /// to 32767, a trigger from 0 to 32767. The next `poll` reads it.
+    pub fn set_axis(&self, pad: ScriptedPad, axis: PadAxis, value: i16) {
+        if let Some(fake) = self.lock().pads.get_mut(pad.0)
+            && let Some(slot) = PAD_AXES
+                .iter()
+                .position(|a| *a == axis)
+                .and_then(|i| fake.joy.pad_axes.get_mut(i))
+        {
+            *slot = value;
         }
     }
 
@@ -253,6 +277,9 @@ struct Joy {
     buttons: [bool; JOY_BUTTONS],
     hat: HatState,
     axes: [i16; MAX_RAW_AXES as usize],
+    /// The axes of the standard layout of a gamepad, in the order of
+    /// `PAD_AXES`.
+    pad_axes: [i16; PAD_AXES.len()],
 }
 
 impl State {
@@ -412,6 +439,9 @@ impl Fake {
                         button: *button,
                         pressed,
                     });
+                }
+                for (axis, value) in PAD_AXES.iter().zip(self.joy.pad_axes) {
+                    apply(RawInput::Axis { axis: *axis, value });
                 }
             }
         }

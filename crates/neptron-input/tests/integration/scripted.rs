@@ -1,7 +1,7 @@
 use neptron_backend::InputSource;
 use neptron_input::{
-    DeviceIdentity, GAMEPAD_DEVICE_BASE, PadButton, PadInfo, PadRoster, PortRule, Roster,
-    ScriptedPads,
+    DeviceIdentity, GAMEPAD_DEVICE_BASE, PadAxis, PadButton, PadInfo, PadRoster, PortRule, Roster,
+    ScriptedPads, stick_value,
 };
 use neptron_types::{Control, InputEvent};
 
@@ -131,4 +131,28 @@ fn a_name_that_is_not_utf8_is_read_lossy_and_a_non_ascii_name_is_kept() {
         .map(|e| e.as_ref().unwrap().pad.name.as_str())
         .collect();
     assert_eq!(names, ["Pad \u{fffd}\u{fffd}", "Manette \u{e9}t\u{e9}"]);
+}
+
+#[test]
+fn a_scripted_gamepad_gives_its_sticks_and_the_travel_of_its_triggers() {
+    let mut pads = ScriptedPads::new(PortRule::Menus, &Roster::new());
+    let test = pads.clone();
+    let one = test.plug(pad(1));
+    poll(&mut pads);
+    test.set_axis(one, PadAxis::LeftX, -20_000);
+    test.set_axis(one, PadAxis::RightTrigger, 9_000);
+    test.set_axis(one, PadAxis::LeftTrigger, i16::MAX);
+    assert_eq!(
+        poll(&mut pads),
+        [
+            ev(0x100, Control::LeftX, stick_value(-20_000)),
+            ev(0x100, Control::L2, 1),
+            ev(0x100, Control::L2Analog, i16::MAX),
+            ev(0x100, Control::R2Analog, 9_000),
+        ]
+    );
+    test.unplug(one);
+    let released = poll(&mut pads);
+    assert!(released.contains(&ev(0x100, Control::L2Analog, 0)));
+    assert!(released.contains(&ev(0x100, Control::R2Analog, 0)));
 }
