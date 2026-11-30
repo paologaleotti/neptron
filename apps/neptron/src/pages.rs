@@ -9,8 +9,8 @@ use neptron_settings::{
     AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
     DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
     DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
-    DISPLAY_TV_WIDTH, DisplayClass, Entry, INPUT_MENU_HOLD_START_SECONDS, Kind, Level, Source,
-    Value,
+    DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DisplayClass, Entry, INPUT_MENU_HOLD_START_SECONDS,
+    Kind, Level, Source, Value,
 };
 use neptron_types::{ScanlineMode, TvStandard};
 use neptron_ui::Value as UiValue;
@@ -138,6 +138,24 @@ pub const FLICKER_FILTER_OFF_HELP: &str = "Thin lines on an interlaced picture c
 pub const FLICKER_FILTER_ON_HELP: &str =
     "Blends each line with its neighbours: less flicker, a softer picture.";
 
+/// The help line of the `60 Hz` option of the row of 60 Hz games on a PAL
+/// TV.
+pub const TV_60HZ_GAMES_60_HELP: &str =
+    "Games made for 60 Hz run at full speed and full height. The TV must show 60 Hz.";
+
+/// The help line of the `50 Hz` option of the row of 60 Hz games on a PAL
+/// TV.
+pub const TV_60HZ_GAMES_50_HELP: &str =
+    "Every game uses 50 Hz. A 60 Hz game runs slower, with black bars.";
+
+/// The reason of the row of 60 Hz games on a TV whose standard is not
+/// PAL: the row has an effect on PAL only.
+pub const ONLY_WITH_PAL: &str = "Only with PAL";
+
+/// The notice after the first 60 Hz picture on a PAL TV went back to 50 Hz
+/// with no Keep.
+pub const TV_60HZ_NOT_SHOWN: &str = "This TV did not show the 60 Hz picture. Games use 50 Hz.";
+
 /// The standard of the `auto` option of the TV standard.
 pub const TV_AUTO_STANDARD: TvStandard = crate::display::TV_SAFE_STANDARD;
 
@@ -171,10 +189,11 @@ const ADDRESS_KEY_BASE: u32 = ACTION_KEY_BASE + 0x100;
 /// The rows of the display panel, written at the global level. The TV
 /// rows show only on a TV. The expert keys that the picture mode covers
 /// (vertical games, panel scale) have no row.
-pub const DISPLAY_KEYS: [&str; 12] = [
+pub const DISPLAY_KEYS: [&str; 13] = [
     DISPLAY_OUTPUT,
     DISPLAY_MONITOR,
     DISPLAY_TV,
+    DISPLAY_TV_60HZ_GAMES,
     DISPLAY_ORIENTATION,
     DISPLAY_TV_WIDTH,
     DISPLAY_STYLE,
@@ -1249,6 +1268,10 @@ fn row(config: &Config, names: Names<'_>, key: &str, view: View) -> Option<MenuI
     item.live = entry.live;
     if let Some(reason) = not_used(entry, names.class) {
         item = item.unavailable(reason);
+    } else if key == DISPLAY_TV_60HZ_GAMES
+        && crate::display::tv_standard(&config.tv()) != Some(TvStandard::Pal)
+    {
+        item = item.unavailable(ONLY_WITH_PAL);
     }
     Some(item)
 }
@@ -1382,6 +1405,11 @@ fn choice_option(key: &str, choice: &str, names: Names<'_>) -> ChoiceOption {
         DISPLAY_FLICKER_FILTER => match choice {
             "off" => ChoiceOption::new("Off").with_help(FLICKER_FILTER_OFF_HELP),
             "on" => ChoiceOption::new("On").with_help(FLICKER_FILTER_ON_HELP),
+            _ => ChoiceOption::new(choice),
+        },
+        DISPLAY_TV_60HZ_GAMES => match choice {
+            "60hz" => ChoiceOption::new("60 Hz").with_help(TV_60HZ_GAMES_60_HELP),
+            "50hz" => ChoiceOption::new("50 Hz").with_help(TV_60HZ_GAMES_50_HELP),
             _ => ChoiceOption::new(choice),
         },
         DISPLAY_TV => tv_option(choice, names.detected),
@@ -1847,7 +1875,7 @@ mod tests {
         assert!(page.is_for(DISPLAY_PAGE));
         assert_eq!(
             page.rows.len(),
-            DISPLAY_KEYS.len() - 2 + 1,
+            DISPLAY_KEYS.len() - 3 + 1,
             "no TV row on a CRT"
         );
         assert_eq!(page.rows[0].scopes, Scopes::NONE, "the output is read-only");
@@ -2593,6 +2621,20 @@ mod tests {
         );
         assert_eq!(NOT_USED_ON_A_TV, scenes::picture_texts::NOT_USED_ON_A_TV);
         assert_eq!(
+            [
+                TV_60HZ_GAMES_60_HELP,
+                TV_60HZ_GAMES_50_HELP,
+                ONLY_WITH_PAL,
+                TV_60HZ_NOT_SHOWN
+            ],
+            [
+                scenes::picture_texts::TV_60HZ_GAMES_60_HELP,
+                scenes::picture_texts::TV_60HZ_GAMES_50_HELP,
+                scenes::picture_texts::ONLY_WITH_PAL,
+                scenes::picture_texts::TV_60HZ_NOT_SHOWN
+            ]
+        );
+        assert_eq!(
             [FLICKER_FILTER_OFF_HELP, FLICKER_FILTER_ON_HELP],
             [
                 scenes::picture_texts::FLICKER_FILTER_OFF_HELP,
@@ -2776,7 +2818,11 @@ mod tests {
             ] {
                 for row in page.rows.iter().filter(|r| r.key.0 < ACTION_KEY_BASE) {
                     let entry = entry(&config, row.key).expect("a setting");
-                    let expected = not_used(entry, class).map(str::to_owned);
+                    // `auto` is NTSC, and the row of 60 Hz games applies on PAL
+                    // only.
+                    let expected = not_used(entry, class)
+                        .or((entry.key == DISPLAY_TV_60HZ_GAMES).then_some(ONLY_WITH_PAL))
+                        .map(str::to_owned);
                     assert_eq!(row.unavailable, expected, "{} {class:?}", entry.key);
                     assert!(entry.shown(class), "{} {class:?}", entry.key);
                 }
@@ -2808,6 +2854,76 @@ mod tests {
             flicker.and_then(|r| r.unavailable.as_deref()),
             Some(NOT_USED_ON_A_PANEL),
             "the reason column of a row holds 24 characters"
+        );
+    }
+
+    /// The row of 60 Hz games on a PAL TV: after the TV standard, at 60 Hz
+    /// by default with the texts of the spec, enabled on PAL only, and
+    /// absent on a display that is no TV.
+    #[test]
+    fn the_60_hz_games_row_applies_on_pal_only() {
+        let presets = Presets::default();
+        let detected = Detected::default();
+        let names = |class| Names {
+            presets: &presets,
+            detected: &detected,
+            choices: None,
+            judging: false,
+            scope: Scope::EveryGame,
+            class,
+            outputs: &[],
+        };
+        let label = "60 Hz games on a PAL TV";
+        let find = |page: &SettingsPage| page.rows.iter().find(|r| r.label == label).cloned();
+        let mut config = config();
+        for class in [DisplayClass::Crt, DisplayClass::FlatPanel] {
+            assert!(find(&display_page(&config, names(class), false)).is_none());
+        }
+        let page = display_page(&config, names(DisplayClass::Tv), false);
+        let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
+        let at = labels.iter().position(|l| *l == label).expect("the row");
+        assert_eq!(labels[at - 1], "TV standard");
+        let row = find(&page).expect("the row");
+        assert_eq!(
+            row.unavailable.as_deref(),
+            Some(ONLY_WITH_PAL),
+            "auto is NTSC"
+        );
+        assert!(!row.live, "it applies at the next game");
+        for tv in ["pal_60", "pal_n", "secam", "ntsc"] {
+            config
+                .set(Level::Global, DISPLAY_TV, Value::Text(tv.to_owned()))
+                .expect("a standard");
+            let row = find(&display_page(&config, names(DisplayClass::Tv), false));
+            assert_eq!(
+                row.and_then(|r| r.unavailable),
+                Some(ONLY_WITH_PAL.to_owned()),
+                "{tv}"
+            );
+        }
+        config
+            .set(Level::Global, DISPLAY_TV, Value::Text("pal".to_owned()))
+            .expect("PAL");
+        let row = find(&display_page(&config, names(DisplayClass::Tv), false)).expect("the row");
+        assert!(row.is_enabled());
+        let SettingValue::Choice { index, options } = &row.value else {
+            panic!("a choice");
+        };
+        assert_eq!(*index, 0, "60 Hz by default");
+        let texts: Vec<_> = options
+            .iter()
+            .map(|o| (o.label.as_str(), o.help.as_str()))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                ("60 Hz", TV_60HZ_GAMES_60_HELP),
+                ("50 Hz", TV_60HZ_GAMES_50_HELP)
+            ]
+        );
+        assert!(
+            find(&video_page(&config, names(DisplayClass::Tv))).is_none(),
+            "no game level"
         );
     }
 
@@ -2952,6 +3068,7 @@ mod tests {
                 "Output",
                 "Monitor profile",
                 "TV standard",
+                "60 Hz games on a PAL TV",
                 "Screen orientation",
                 "TV picture width",
                 "Picture mode",
@@ -2966,7 +3083,7 @@ mod tests {
         );
         assert_eq!(page.rows[1].unavailable.as_deref(), Some(NOT_USED_ON_A_TV));
         assert_eq!(
-            page.rows[6].unavailable.as_deref(),
+            page.rows[7].unavailable.as_deref(),
             Some(NOT_USED_ON_A_TV),
             "the standard fixes the rate"
         );
@@ -2994,7 +3111,7 @@ mod tests {
             value_of(tv, UiValue::Choice(6), names, &config),
             Some(Value::Text("pal".to_owned()))
         );
-        let SettingValue::Choice { options, .. } = &page.rows[4].value else {
+        let SettingValue::Choice { options, .. } = &page.rows[5].value else {
             panic!("a choice");
         };
         let widths: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();

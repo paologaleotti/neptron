@@ -193,6 +193,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             safe.settings
         });
         let wanted = DisplayConfig { monitor, settings };
+        let wanted_monitor = wanted.monitor.clone();
         let scanlines = config.scanlines().unwrap_or_else(|e| {
             found.warn(format!("{e}; no scanlines are drawn"));
             ScanlineSettings::OFF
@@ -209,7 +210,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         let input = ControlInput::new(source, queue.clone(), frame.clone());
 
         let now_ns = devices.clock.now_ns();
-        let (stage, guard, mut step, library) = match &game {
+        let (stage, guard, mut step, library, game_mhz) = match &game {
             None => {
                 let mut engine =
                     VideoEngine::new(devices.display, wanted.monitor.clone(), wanted.settings);
@@ -238,7 +239,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     hotkeys,
                     fired: Vec::new(),
                 };
-                (Stage::List(Box::new(list)), guard, step, None)
+                (Stage::List(Box::new(list)), guard, step, None, None)
             }
             // A game run follows a relaunch file, so the run before it
             // has counted this boot already, and it had the boot prompt:
@@ -298,15 +299,33 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                         });
                     }
                 };
+                // The rate at the launch decides the TV standard of the game
+                // for the whole run.
+                let game_mhz = game.session.source().refresh_mhz;
+                let monitor = super::sixty_hz::game_monitor(
+                    &detected,
+                    &config,
+                    wanted.monitor.clone(),
+                    game_mhz,
+                );
                 let (guard, step) = Guard::continue_boot(
                     record,
-                    wanted,
+                    DisplayConfig {
+                        monitor,
+                        settings: wanted.settings,
+                    },
                     safe.clone(),
                     trusted,
                     now_ns,
                     game.session.video_mut(),
                 );
-                (Stage::Game(Box::new(game)), guard, step, Some(library))
+                (
+                    Stage::Game(Box::new(game)),
+                    guard,
+                    step,
+                    Some(library),
+                    Some(game_mhz),
+                )
             }
         };
         let storage = match StorageStatus::read(&paths.run) {
@@ -444,6 +463,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             network_builds: 0,
             pad_changes: 0,
             screensaver,
+            game_mhz,
+            sixty_hz_asking: false,
             outcome: None,
         };
         shell.first_snapshot();
@@ -499,6 +520,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 shell.with_engine(|guard, engine| guard.follow_settings(settings, engine))
             {
                 shell.on_guard(step, now_ns);
+            }
+            if shell.asks_sixty_hz(&wanted_monitor) {
+                shell.ask_sixty_hz(now_ns);
             }
         }
         for (kind, text) in found.issues {

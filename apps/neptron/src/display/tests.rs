@@ -1240,3 +1240,43 @@ fn a_record_entry_of_a_cut_is_dropped_or_narrowed_after_a_change_of_edid() {
     assert!(inside(rebuilt.profile(), d9200));
     assert!(inside(rebuilt.profile(), &narrower.profile));
 }
+
+#[test]
+fn a_60_hz_game_on_pal_gets_the_pal_60_profile_when_the_output_offers_it() {
+    let pal = Monitor::Profile(TvStandard::Pal.profile());
+    let pal_60 = Monitor::Profile(TvStandard::Pal60.profile());
+    let every = composite(&TvStandard::ALL);
+    assert_eq!(
+        every.game_monitor(pal.clone(), SixtyHzGames::Sixty, 60_099),
+        pal_60
+    );
+    assert_eq!(
+        every.game_monitor(pal.clone(), SixtyHzGames::Sixty, 50_007),
+        pal,
+        "a 50 Hz game keeps PAL"
+    );
+    assert_eq!(
+        every.game_monitor(pal.clone(), SixtyHzGames::Fifty, 60_099),
+        pal,
+        "the answer 50 Hz keeps PAL"
+    );
+    let ntsc = Monitor::Profile(TvStandard::Ntsc.profile());
+    assert_eq!(
+        every.game_monitor(ntsc.clone(), SixtyHzGames::Sixty, 50_007),
+        ntsc,
+        "a 50 Hz game on NTSC keeps NTSC"
+    );
+    let only_625 = composite(&[TvStandard::Pal, TvStandard::Secam]);
+    assert_eq!(
+        only_625.game_monitor(pal.clone(), SixtyHzGames::Sixty, 60_099),
+        pal,
+        "an output that offers no 525-line PAL keeps PAL"
+    );
+    let crt = presets().get("generic_15").cloned().map(Monitor::Profile);
+    if let Some(crt) = crt {
+        assert_eq!(
+            Detected::default().game_monitor(crt.clone(), SixtyHzGames::Sixty, 60_099),
+            crt
+        );
+    }
+}

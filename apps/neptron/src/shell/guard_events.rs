@@ -67,6 +67,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 let changes = std::mem::take(&mut self.pending);
                 self.write_pending(changes);
                 self.snap.confirm = None;
+                self.sixty_hz_ended(None);
                 self.follow_stored_monitor();
             }
             GuardEvent::Reverted {
@@ -79,12 +80,14 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     self.rewrite_global(&config);
                 }
                 self.snap.confirm = None;
-                if let Some(text) = reverted_text(reason).filter(|_| changed) {
+                let replaced = self.sixty_hz_ended(Some(reason));
+                if let Some(text) = reverted_text(reason).filter(|_| changed && !replaced) {
                     self.notice(NoticeKind::Info, text.to_owned());
                 }
             }
             GuardEvent::SafeMode(reason) => {
                 self.roll_back();
+                self.sixty_hz_ended(None);
                 self.snap.confirm = None;
                 if reason == SafeReason::Recovery {
                     self.play_cue();

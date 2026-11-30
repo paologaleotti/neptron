@@ -5,14 +5,14 @@ use neptron_settings::{
     AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
     DISPLAY_OUTPUT, DISPLAY_PANEL_SCALE, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION,
     DISPLAY_SCANLINE_STRENGTH, DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES,
-    DISPLAY_STYLE, DISPLAY_TV, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL, INPUT_MENU_HOLD_START_SECONDS,
-    Layer, Layers, Level, PICTURE_MODE_COVERS, Resolved, Schema, SetError, Storage, Target, Value,
-    resolve_key,
+    DISPLAY_STYLE, DISPLAY_TV, DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL,
+    INPUT_MENU_HOLD_START_SECONDS, Layer, Layers, Level, PICTURE_MODE_COVERS, Resolved, Schema,
+    SetError, Storage, Target, Value, resolve_key,
 };
 use neptron_types::{Orientation, Rotation};
 use neptron_video::{
-    PolicySettings, ScanlineSettings, SettingsError, flicker_filter, policy_settings,
-    scanline_settings, wide_strategy, with_display_choices,
+    PolicySettings, ScanlineSettings, SettingsError, SixtyHzGames, flicker_filter, policy_settings,
+    scanline_settings, tv_60hz_games, wide_strategy, with_display_choices,
 };
 
 use crate::outbox::FileTarget;
@@ -479,6 +479,17 @@ impl Config {
         self.text(DISPLAY_TV)
     }
 
+    /// The answer of the TV to the 60 Hz picture: the value of
+    /// `display.tv_60hz_games` in the global file. `None` when the file
+    /// holds none: the TV has not answered, and the default does not
+    /// count as an answer.
+    pub fn tv_60hz_answer(&self) -> Option<SixtyHzGames> {
+        match self.get(Level::Global, DISPLAY_TV_60HZ_GAMES)? {
+            Value::Text(text) => tv_60hz_games(text).ok(),
+            _ => None,
+        }
+    }
+
     /// The output setting: `auto` or a connector name.
     pub fn output(&self) -> String {
         self.text(DISPLAY_OUTPUT)
@@ -828,6 +839,17 @@ mod tests {
         let (none, _) = Config::load(&Storage::new("/nonexistent/config"), None);
         assert_eq!(none.tv(), "auto");
         assert_eq!(none.policy().expect("policy").tv_width.key(), "aspect");
+    }
+
+    #[test]
+    fn only_a_value_in_the_global_file_answers_the_60_hz_prompt() {
+        let (none, _) = Config::load(&Storage::new("/nonexistent/config"), None);
+        assert_eq!(none.tv_60hz_answer(), None, "the default is no answer");
+        assert_eq!(none.text(DISPLAY_TV_60HZ_GAMES), "60hz");
+        let kept = config("[display]\ntv_60hz_games = \"60hz\"\n", "", "");
+        assert_eq!(kept.tv_60hz_answer(), Some(SixtyHzGames::Sixty));
+        let fifty = config("[display]\ntv_60hz_games = \"50hz\"\n", "", "");
+        assert_eq!(fifty.tv_60hz_answer(), Some(SixtyHzGames::Fifty));
     }
 
     #[test]

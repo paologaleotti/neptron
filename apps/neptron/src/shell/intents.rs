@@ -5,7 +5,7 @@ use neptron_input::PadRoster;
 use neptron_session::{ExitReport, Flush};
 use neptron_settings::{
     AUDIO_VOLUME, DISPLAY_MONITOR, DISPLAY_ORIENTATION, DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY,
-    DISPLAY_STYLE, INPUT_MENU_HOLD_START_SECONDS, Level, Safety, Value,
+    DISPLAY_STYLE, DISPLAY_TV_60HZ_GAMES, INPUT_MENU_HOLD_START_SECONDS, Level, Safety, Value,
 };
 use neptron_ui::Intent;
 use neptron_ui::screens::INPUT_PAGE;
@@ -509,6 +509,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         if key == DISPLAY_ORIENTATION && self.in_game() {
             return;
         }
+        // A pick of 60 Hz removes the stored answer, so the next 60 Hz game
+        // asks the TV again under the keep prompt: only a Keep stores it.
+        let value = match value {
+            Some(Value::Text(text)) if key == DISPLAY_TV_60HZ_GAMES && text == "60hz" => None,
+            other => other,
+        };
         let old = self.config.get(level, key).cloned();
         let changed = match value.clone() {
             Some(v) => self.config.set(level, key, v).map(drop),
@@ -654,13 +660,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     }
 
     /// The display configuration that the settings in memory ask for: the
-    /// global monitor (on a TV, the profile of the global standard), and
-    /// the policy of the game, or the global policy in the game list.
+    /// global monitor (on a TV, the profile of the global standard, or in
+    /// a game the standard of the game), and the policy of the game, or
+    /// the global policy in the game list.
     fn display_config(&self) -> Option<DisplayConfig> {
-        let monitor = self
+        let wanted = self
             .detected
             .wanted(&self.config.monitor(), &self.config.tv(), &self.presets)
             .unwrap_or_else(|_| self.safe.monitor.clone());
+        let monitor = self.game_monitor(wanted);
         let settings = if self.in_game() {
             self.config.policy()
         } else {

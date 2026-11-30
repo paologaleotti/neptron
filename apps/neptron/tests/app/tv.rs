@@ -15,7 +15,7 @@ use neptron_types::{
 };
 use neptron_video::{Phase, SafeReason};
 
-use crate::rig::{Rig, in_child, in_children, test_name};
+use crate::rig::{Rig, in_child, in_children, in_children_with, test_name};
 
 /// The caps of the composite entry of the capability table.
 const COMPOSITE_CAPS: GpuCaps = GpuCaps {
@@ -458,7 +458,11 @@ timing 59940 48000
 fn interlaced_game(dir: &Path, stage: u32, standard: &str) -> Option<(Modeline, Rect)> {
     let mut rig = composite_rig(dir);
     if stage == 0 {
-        write_global(&rig, &format!("[display]\ntv = \"{standard}\"\n"));
+        // The 576i picture of a 60 Hz game is the answer 50 Hz on PAL.
+        write_global(
+            &rig,
+            &format!("[display]\ntv = \"{standard}\"\ntv_60hz_games = \"50hz\"\n"),
+        );
         rig.boot(None);
         rig.frames(2);
         rig.until(600, "the scan", |r| {
@@ -608,6 +612,330 @@ fn the_keep_or_revert_dialog_over_a_game_misses_no_field() {
             rig.frames(60);
             assert_eq!(fields_missed(&mut rig), 0);
             rig.finish();
+        },
+    );
+}
+
+/// The first run of a boot on a PAL TV: the game list in 288p, and the
+/// scan that lists the game.
+fn pal_menu_first(rig: &mut Rig, global: &str) {
+    write_global(rig, &format!("[display]\ntv = \"pal\"\n{global}"));
+    rig.boot(None);
+    rig.frames(2);
+    rig.until(600, "the scan", |r| {
+        !r.shell().snapshot().systems.is_empty()
+    });
+    assert_eq!(on_wire(rig), (TV_625_288P, TvStandard::Pal));
+    rig.finish();
+}
+
+/// The global settings file as the writer thread left it.
+fn global_text(rig: &Rig) -> String {
+    std::fs::read_to_string(rig.paths.config().join("global.toml")).unwrap_or_default()
+}
+
+/// Runs frames and asserts that no keep prompt opens.
+fn no_prompt_for(rig: &mut Rig, frames: u32) {
+    for _ in 0..frames {
+        rig.frames(1);
+        assert_ne!(rig.screen(), "confirm");
+    }
+}
+
+/// A 50 Hz game: the PAL rate of the NES.
+const SCRIPT_50HZ: &str = "\
+neptron-testcore 1
+pixel_format rgb565
+geometry 256 240 1333
+max_size 256 240
+timing 50007 48000
+";
+
+/// The first 60 Hz game on a PAL TV opens the keep prompt over the game in
+/// the 60 Hz mode with PAL colour. A Keep stores `60hz`, and the next game
+/// starts in it with no prompt. The game list stays in 288p.
+#[test]
+#[ignore = "tier 2"]
+fn a_kept_60_hz_picture_on_pal_is_stored_and_never_asked_again() {
+    in_children(
+        &test_name(
+            module_path!(),
+            "a_kept_60_hz_picture_on_pal_is_stored_and_never_asked_again",
+        ),
+        4,
+        |dir, stage| {
+            let mut rig = composite_rig(dir);
+            match stage {
+                0 => pal_menu_first(&mut rig, ""),
+                1 => {
+                    rig.boot(Some(game()));
+                    rig.frames(2);
+                    assert_eq!(rig.screen(), "confirm");
+                    assert!(matches!(rig.shell().guard().phase(), Phase::Pending(_)));
+                    assert_eq!(on_wire(&rig), (TV_525_240P, TvStandard::Pal60));
+                    assert_eq!(
+                        rig.display.mode_calls().first().map(|c| c.tv_standard),
+                        Some(Some(TvStandard::Pal60)),
+                        "the first mode of the game is the 60 Hz mode"
+                    );
+                    rig.keep();
+                    assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+                    assert_eq!(on_wire(&rig), (TV_525_240P, TvStandard::Pal60));
+                    let notices = notice_texts(&mut rig);
+                    assert!(!notices.iter().any(|n| n.contains("60 Hz")), "{notices:?}");
+                    assert_only_tv_modes(&rig);
+                    rig.finish();
+                    assert!(
+                        global_text(&rig).contains("tv_60hz_games = \"60hz\""),
+                        "{}",
+                        global_text(&rig)
+                    );
+                }
+                2 => {
+                    rig.boot(Some(game()));
+                    no_prompt_for(&mut rig, 2 * CONFIRM_WINDOW_FRAMES);
+                    assert_eq!(on_wire(&rig), (TV_525_240P, TvStandard::Pal60));
+                    let shell = rig.shell();
+                    let mut status = neptron_video::VideoStatusText::default();
+                    let status = shell
+                        .engine()
+                        .and_then(|e| e.video_status(&mut status).cloned())
+                        .expect("a status");
+                    assert_eq!(status.mode, "PAL 60 240p 15.73 kHz 60.054 Hz");
+                    assert!(!status.alert, "the game runs at its own speed");
+                    assert_only_tv_modes(&rig);
+                    rig.finish();
+                }
+                _ => {
+                    rig.boot(None);
+                    rig.frames(30);
+                    assert_eq!(on_wire(&rig), (TV_625_288P, TvStandard::Pal));
+                    assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+                    rig.finish();
+                }
+            }
+        },
+    );
+}
+
+/// With no answer, the first 60 Hz game goes back to the 288p picture of
+/// today, stores `50hz` and says so. The next game starts in 288p with no
+/// prompt.
+#[test]
+#[ignore = "tier 2"]
+fn an_unanswered_60_hz_picture_on_pal_goes_back_to_50_hz_for_good() {
+    in_children(
+        &test_name(
+            module_path!(),
+            "an_unanswered_60_hz_picture_on_pal_goes_back_to_50_hz_for_good",
+        ),
+        3,
+        |dir, stage| {
+            let mut rig = composite_rig(dir);
+            match stage {
+                0 => pal_menu_first(&mut rig, ""),
+                1 => {
+                    rig.boot(Some(game()));
+                    rig.frames(2);
+                    assert_eq!(rig.screen(), "confirm");
+                    assert_eq!(on_wire(&rig), (TV_525_240P, TvStandard::Pal60));
+                    rig.frames(CONFIRM_WINDOW_FRAMES);
+                    assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+                    assert_eq!(on_wire(&rig), (TV_625_288P, TvStandard::Pal));
+                    let notices = notice_texts(&mut rig);
+                    assert!(
+                        notices
+                            .iter()
+                            .any(|n| n == neptron::pages::TV_60HZ_NOT_SHOWN),
+                        "{notices:?}"
+                    );
+                    assert!(!notices.iter().any(|n| n.contains("undone")), "{notices:?}");
+                    assert_eq!(
+                        rig.shell().config().tv_60hz_answer(),
+                        Some(neptron_video::SixtyHzGames::Fifty)
+                    );
+                    assert_only_tv_modes(&rig);
+                    rig.finish();
+                    assert!(
+                        global_text(&rig).contains("tv_60hz_games = \"50hz\""),
+                        "{}",
+                        global_text(&rig)
+                    );
+                }
+                _ => {
+                    rig.boot(Some(game()));
+                    no_prompt_for(&mut rig, 2 * CONFIRM_WINDOW_FRAMES);
+                    assert_eq!(on_wire(&rig), (TV_625_288P, TvStandard::Pal));
+                    let notices = notice_texts(&mut rig);
+                    assert!(
+                        !notices
+                            .iter()
+                            .any(|n| n == neptron::pages::TV_60HZ_NOT_SHOWN),
+                        "{notices:?}"
+                    );
+                    rig.finish();
+                }
+            }
+        },
+    );
+}
+
+/// The answer Revert in the prompt is an answer too: `50hz` and the
+/// notice.
+#[test]
+#[ignore = "tier 2"]
+fn a_revert_of_the_60_hz_picture_on_pal_stores_50_hz() {
+    in_children(
+        &test_name(
+            module_path!(),
+            "a_revert_of_the_60_hz_picture_on_pal_stores_50_hz",
+        ),
+        2,
+        |dir, stage| {
+            let mut rig = composite_rig(dir);
+            if stage == 0 {
+                pal_menu_first(&mut rig, "");
+                return;
+            }
+            rig.boot(Some(game()));
+            rig.frames(2);
+            assert_eq!(rig.screen(), "confirm");
+            rig.tap(&[Control::A]);
+            rig.frames(2);
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            assert_eq!(on_wire(&rig), (TV_625_288P, TvStandard::Pal));
+            let notices = notice_texts(&mut rig);
+            assert!(
+                notices
+                    .iter()
+                    .any(|n| n == neptron::pages::TV_60HZ_NOT_SHOWN),
+                "{notices:?}"
+            );
+            rig.finish();
+            assert!(global_text(&rig).contains("tv_60hz_games = \"50hz\""));
+        },
+    );
+}
+
+/// A stored `50hz` gives a 60 Hz game the 288p picture of today with no
+/// prompt, and a stored `60hz` the 60 Hz picture with no prompt.
+#[test]
+#[ignore = "tier 2"]
+fn a_stored_answer_decides_with_no_prompt() {
+    in_children(
+        &test_name(module_path!(), "a_stored_answer_decides_with_no_prompt"),
+        4,
+        |dir, stage| {
+            let mut rig = composite_rig(dir);
+            let answer = if stage < 2 { "50hz" } else { "60hz" };
+            if stage % 2 == 0 {
+                pal_menu_first(&mut rig, &format!("tv_60hz_games = \"{answer}\"\n"));
+                return;
+            }
+            rig.boot(Some(game()));
+            no_prompt_for(&mut rig, 60);
+            let expected = if answer == "50hz" {
+                (TV_625_288P, TvStandard::Pal)
+            } else {
+                (TV_525_240P, TvStandard::Pal60)
+            };
+            assert_eq!(on_wire(&rig), expected, "{answer}");
+            assert_eq!(rig.display.mode_calls().len(), 1, "one mode for the game");
+            rig.finish();
+        },
+    );
+}
+
+/// A 50 Hz game on PAL keeps the 288p mode of today, with no prompt, and
+/// stores no answer.
+#[test]
+#[ignore = "tier 2"]
+fn a_50_hz_game_on_pal_is_unchanged() {
+    in_children_with(
+        &test_name(module_path!(), "a_50_hz_game_on_pal_is_unchanged"),
+        SCRIPT_50HZ,
+        2,
+        |dir, stage| {
+            let mut rig = composite_rig(dir);
+            if stage == 0 {
+                pal_menu_first(&mut rig, "");
+                return;
+            }
+            rig.boot(Some(game()));
+            no_prompt_for(&mut rig, 120);
+            assert_eq!(on_wire(&rig), (TV_625_288P, TvStandard::Pal));
+            assert_eq!(rig.shell().config().tv_60hz_answer(), None);
+            rig.finish();
+            assert!(!global_text(&rig).contains("tv_60hz_games"));
+        },
+    );
+}
+
+/// On NTSC nothing changes: a 50 Hz game stays in 240p NTSC, and a 60 Hz
+/// game too, with no prompt.
+#[test]
+#[ignore = "tier 2"]
+fn a_50_hz_game_on_ntsc_is_unchanged() {
+    in_children_with(
+        &test_name(module_path!(), "a_50_hz_game_on_ntsc_is_unchanged"),
+        SCRIPT_50HZ,
+        2,
+        |dir, stage| {
+            let mut rig = composite_rig(dir);
+            if stage == 0 {
+                rig.boot(None);
+                rig.frames(2);
+                rig.until(600, "the scan", |r| {
+                    !r.shell().snapshot().systems.is_empty()
+                });
+                rig.finish();
+                return;
+            }
+            rig.boot(Some(game()));
+            no_prompt_for(&mut rig, 120);
+            assert_eq!(on_wire(&rig), (TV_525_240P, TvStandard::Ntsc));
+            rig.finish();
+            assert!(!global_text(&rig).contains("tv_60hz_games"));
+        },
+    );
+}
+
+/// The row in the menu: 50 Hz is stored, and a pick of 60 Hz removes the
+/// stored answer, so the next 60 Hz game asks again. The menu stays in
+/// 288p.
+#[test]
+#[ignore = "tier 2"]
+fn a_pick_of_60_hz_in_the_menu_asks_again_at_the_next_game() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_pick_of_60_hz_in_the_menu_asks_again_at_the_next_game",
+        ),
+        |dir| {
+            let mut rig = composite_rig(dir);
+            write_global(&rig, "[display]\ntv = \"pal\"\ntv_60hz_games = \"50hz\"\n");
+            rig.boot(None);
+            rig.frames(2);
+            open_options(&mut rig, "60 Hz games on a PAL TV");
+            rig.focus("60 Hz");
+            rig.tap(&[Control::A]);
+            rig.frames(2);
+            assert_ne!(rig.screen(), "confirm", "the menu does not change");
+            assert_eq!(on_wire(&rig), (TV_625_288P, TvStandard::Pal));
+            assert_eq!(rig.shell().config().tv_60hz_answer(), None);
+            rig.focus("60 Hz games on a PAL TV");
+            rig.tap(&[Control::A]);
+            assert_eq!(rig.screen(), "options");
+            rig.focus("50 Hz");
+            rig.tap(&[Control::A]);
+            rig.frames(2);
+            assert_eq!(
+                rig.shell().config().tv_60hz_answer(),
+                Some(neptron_video::SixtyHzGames::Fifty)
+            );
+            assert_eq!(on_wire(&rig), (TV_625_288P, TvStandard::Pal));
+            rig.finish();
+            assert!(global_text(&rig).contains("tv_60hz_games = \"50hz\""));
         },
     );
 }

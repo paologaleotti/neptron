@@ -8,7 +8,9 @@ use neptron_platform::{
     panel_profile_from_edid, profile_for_display,
 };
 use neptron_types::{GpuCaps, Modeline, MonitorKind, OutputKind, TvStandard};
-use neptron_video::{DisplayConfig, Monitor, PolicySettings, policy_settings};
+use neptron_video::{
+    DisplayConfig, Monitor, PolicySettings, SixtyHzGames, policy_settings, standard_for_game,
+};
 
 use crate::presets::Presets;
 use crate::record::MonitorRef;
@@ -394,6 +396,23 @@ impl Detected {
             .filter(|s| self.offers(*s))
             .map(|s| Monitor::Profile(s.profile()))
             .ok_or_else(|| MonitorError::TvStandard(tv.to_owned()))
+    }
+
+    /// The monitor of a game of `game_mhz` when the settings want
+    /// `wanted`: on a TV, the profile of the standard of the game
+    /// (`standard_for_game`), when this output offers it. Every other
+    /// monitor, and a standard the output does not offer, stays `wanted`.
+    pub fn game_monitor(&self, wanted: Monitor, games: SixtyHzGames, game_mhz: u32) -> Monitor {
+        let standard = match &wanted.profile().kind {
+            MonitorKind::Tv { standard } => *standard,
+            MonitorKind::Crt { .. } | MonitorKind::FlatPanel { .. } => return wanted,
+        };
+        let game = standard_for_game(standard, games, game_mhz);
+        if game != standard && self.offers(game) {
+            Monitor::Profile(game.profile())
+        } else {
+            wanted
+        }
     }
 
     /// Whether `auto` gives a flat panel.

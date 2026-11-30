@@ -17,6 +17,7 @@ pub use view::CONFIRM_TEXT;
 mod picture;
 mod protocol;
 mod screensaver;
+mod sixty_hz;
 mod view;
 
 use std::cell::{Cell, RefCell};
@@ -243,6 +244,12 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// The roster counter of the input source at the last check.
     pad_changes: u64,
     screensaver: screensaver::Screensaver,
+    /// The rate of the game of this run at its launch, in millihertz.
+    /// `None` in the game list. It decides the TV standard of the game.
+    game_mhz: Option<u32>,
+    /// True while the keep prompt of the first 60 Hz picture on a PAL TV
+    /// is open.
+    sixty_hz_asking: bool,
     outcome: Option<Outcome>,
 }
 
