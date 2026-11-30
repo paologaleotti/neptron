@@ -189,7 +189,25 @@ pub const DISPLAY_TV_60HZ_GAMES: &str = "display.tv_60hz_games";
 /// The choices of [`DISPLAY_TV_60HZ_GAMES`], in menu order.
 pub const TV_60HZ_GAMES: &[&str] = &["60hz", "50hz"];
 
-static BUILTIN: [Entry; 19] = [
+/// The key of the horizontal picture position, in steps to the right. The levels add
+/// (OP-123). The global level lives in the file of the monitor profile
+/// ([`crate::Target::Monitor`]); a value in `global.toml` is not read. An expert key: the
+/// "Picture position" screens set it.
+pub const DISPLAY_PICTURE_H: &str = "display.picture_h";
+
+/// The key of the vertical picture position, in lines down. As [`DISPLAY_PICTURE_H`].
+pub const DISPLAY_PICTURE_V: &str = "display.picture_v";
+
+/// The key of the picture width, in steps wider. As [`DISPLAY_PICTURE_H`]. A TV ignores it.
+pub const DISPLAY_PICTURE_WIDTH: &str = "display.picture_width";
+
+/// The picture position keys, in the order of the values on the screen.
+pub const PICTURE_KEYS: [&str; 3] = [DISPLAY_PICTURE_H, DISPLAY_PICTURE_V, DISPLAY_PICTURE_WIDTH];
+
+/// The most steps of a picture key at one level, either way.
+pub const PICTURE_STEPS_MAX: i64 = 20;
+
+static BUILTIN: [Entry; 22] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Output",
@@ -442,7 +460,30 @@ static BUILTIN: [Entry; 19] = [
         applies_to: AppliesTo::Tv,
         expert: false,
     },
+    picture_entry(DISPLAY_PICTURE_H, "Picture position, horizontal"),
+    picture_entry(DISPLAY_PICTURE_V, "Picture position, vertical"),
+    picture_entry(DISPLAY_PICTURE_WIDTH, "Picture width"),
 ];
+
+/// A picture position key: a whole number of steps at every level, applied at once, by
+/// the timing of the mode on a CRT, so every mode passes the validator. A flat panel
+/// ignores it.
+const fn picture_entry(key: &'static str, label: &'static str) -> Entry {
+    Entry {
+        key,
+        label,
+        kind: Kind::Int {
+            min: -PICTURE_STEPS_MAX,
+            max: PICTURE_STEPS_MAX,
+            default: 0,
+        },
+        levels: Levels::ALL,
+        live: true,
+        safety: Safety::Validated,
+        applies_to: AppliesTo::Crt,
+        expert: true,
+    }
+}
 
 impl Schema {
     /// The built-in schema: every setting that NEPTRON knows, in menu order.
@@ -524,6 +565,23 @@ mod tests {
         assert_eq!(default(DISPLAY_ROTATION), "auto");
         assert_eq!(default(DISPLAY_FLICKER_FILTER), "off");
         assert_eq!(default(DISPLAY_TV_60HZ_GAMES), "60hz");
+        assert_eq!(default(DISPLAY_PICTURE_H), "0");
+        assert_eq!(default(DISPLAY_PICTURE_V), "0");
+        assert_eq!(default(DISPLAY_PICTURE_WIDTH), "0");
+    }
+
+    #[test]
+    fn the_picture_keys_are_expert_steps_at_every_level() {
+        let schema = Schema::builtin();
+        for key in [DISPLAY_PICTURE_H, DISPLAY_PICTURE_V, DISPLAY_PICTURE_WIDTH] {
+            let entry = schema.get(key).unwrap();
+            assert_eq!(entry.levels, Levels::ALL, "{key}");
+            assert_eq!(entry.safety, Safety::Validated, "{key}");
+            assert!(entry.live && entry.expert, "{key}");
+            assert!(!entry.applies_to.applies(DisplayClass::FlatPanel), "{key}");
+            assert!(entry.kind.check(&Value::Int(-20)).is_ok(), "{key}");
+            assert!(entry.kind.check(&Value::Int(21)).is_err(), "{key}");
+        }
     }
 
     #[test]
@@ -1096,13 +1154,14 @@ mod tests {
     }
 
     #[test]
-    fn only_the_refresh_policy_and_the_flicker_filter_skip_a_flat_panel() {
+    fn only_the_refresh_policy_the_flicker_filter_and_the_picture_keys_skip_a_flat_panel() {
         let schema = Schema::builtin();
         for entry in schema.entries() {
             if [AppliesTo::Tv, AppliesTo::FlatPanel].contains(&entry.applies_to) {
                 continue;
             }
-            let crt_only = [DISPLAY_REFRESH_POLICY, DISPLAY_FLICKER_FILTER].contains(&entry.key);
+            let crt_only = [DISPLAY_REFRESH_POLICY, DISPLAY_FLICKER_FILTER].contains(&entry.key)
+                || PICTURE_KEYS.contains(&entry.key);
             assert!(entry.applies_to.applies(DisplayClass::Crt), "{}", entry.key);
             assert_eq!(
                 entry.applies_to.applies(DisplayClass::FlatPanel),
@@ -1144,7 +1203,14 @@ mod tests {
         let schema = Schema::builtin();
         for entry in schema.entries() {
             let expert = PICTURE_MODE_COVERS.contains(&entry.key);
-            assert_eq!(entry.expert, expert, "{}", entry.key);
+            // The picture position screens set the picture keys.
+            assert_eq!(
+                entry.expert,
+                expert || PICTURE_KEYS.contains(&entry.key),
+                "{}",
+                entry.key
+            );
+            let expert = expert || PICTURE_KEYS.contains(&entry.key);
             for class in [DisplayClass::Crt, DisplayClass::Tv, DisplayClass::FlatPanel] {
                 if expert {
                     assert!(!entry.shown(class), "{} {class:?}", entry.key);

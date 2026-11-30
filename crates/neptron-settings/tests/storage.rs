@@ -8,8 +8,9 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use neptron_settings::{
-    Change, DISPLAY_MONITOR, DISPLAY_OUTPUT, DISPLAY_STYLE, EditError, IssueKind, Layers, Level,
-    NEW_FILE_MODE, Schema, Source, Storage, StorageError, Target, Value, WriteStep, resolve_key,
+    Change, DISPLAY_MONITOR, DISPLAY_OUTPUT, DISPLAY_PICTURE_H, DISPLAY_PICTURE_WIDTH,
+    DISPLAY_STYLE, EditError, IssueKind, Layers, Level, NEW_FILE_MODE, Schema, Source, Storage,
+    StorageError, Target, Value, WriteStep, resolve_key,
 };
 
 /// A directory that is removed when the test ends.
@@ -342,6 +343,69 @@ fn apply_makes_the_folders_and_the_values_load_back() {
         (style.value, style.source),
         (text("native"), Source::System)
     );
+}
+
+#[test]
+fn a_monitor_file_holds_the_picture_keys_of_one_profile() {
+    let dir = TempDir::create("monitor-file");
+    let s = storage(&dir);
+    let schema = Schema::builtin();
+    let generic = Target::Monitor {
+        profile: "generic_15",
+    };
+    assert_eq!(
+        s.path(generic).unwrap(),
+        s.root().join("monitors").join("generic_15.toml")
+    );
+    assert_eq!(generic.level(), Level::Global);
+    s.apply(
+        &schema,
+        generic,
+        &[Change::Set {
+            key: DISPLAY_PICTURE_H,
+            value: Value::Int(-3),
+        }],
+    )
+    .unwrap();
+    let text = fs::read_to_string(s.root().join("monitors/generic_15.toml")).unwrap();
+    assert!(text.contains("picture_h = -3"), "{text}");
+    let parsed = s.load(&schema, generic).unwrap().parsed;
+    assert_eq!(parsed.issues, []);
+    assert_eq!(parsed.layer.get(DISPLAY_PICTURE_H), Some(&Value::Int(-3)));
+    // Another profile has its own file.
+    let other = s
+        .load(
+            &schema,
+            Target::Monitor {
+                profile: "pc_31_120",
+            },
+        )
+        .unwrap()
+        .parsed;
+    assert_eq!(other.layer.get(DISPLAY_PICTURE_H), None);
+    // A value outside the steps is refused, and the file stays.
+    assert!(
+        s.apply(
+            &schema,
+            generic,
+            &[Change::Set {
+                key: DISPLAY_PICTURE_WIDTH,
+                value: Value::Int(21),
+            }],
+        )
+        .is_err()
+    );
+    assert_eq!(
+        fs::read_to_string(s.root().join("monitors/generic_15.toml")).unwrap(),
+        text
+    );
+    assert!(matches!(
+        s.path(Target::Monitor { profile: "../x" }),
+        Err(StorageError::BadName {
+            what: "monitor",
+            ..
+        })
+    ));
 }
 
 #[test]

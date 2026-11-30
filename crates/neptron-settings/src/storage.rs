@@ -41,6 +41,12 @@ pub enum Target<'a> {
         /// plain file name (see [`StorageError::BadName`]).
         game: &'a str,
     },
+    /// `monitors/<profile>.toml`: the global level of the values that belong to one
+    /// monitor profile, the picture position keys. It is read and written as a global file.
+    Monitor {
+        /// The id of the monitor profile, such as `generic_15` or `tv_ntsc`.
+        profile: &'a str,
+    },
 }
 
 /// One settings file after a load.
@@ -59,7 +65,7 @@ pub enum StorageError {
     /// it is empty, starts with a dot, or holds `/`, `\` or NUL.
     #[error("{what} name \"{name}\" cannot be used as a file name")]
     BadName {
-        /// `system` or `game`.
+        /// `system`, `game` or `monitor`.
         what: &'static str,
         /// The name.
         name: String,
@@ -140,7 +146,7 @@ impl Target<'_> {
     /// The level of this file.
     pub fn level(&self) -> Level {
         match self {
-            Target::Global => Level::Global,
+            Target::Global | Target::Monitor { .. } => Level::Global,
             Target::System { .. } => Level::System,
             Target::Game { .. } => Level::Game,
         }
@@ -183,6 +189,10 @@ impl Storage {
                 }
                 path
             }
+            Target::Monitor { profile } => self
+                .root
+                .join("monitors")
+                .join(toml_name(file_name("monitor", profile)?)),
         })
     }
 
