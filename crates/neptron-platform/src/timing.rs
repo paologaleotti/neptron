@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use serde::Deserialize;
 
@@ -98,6 +99,21 @@ impl Timings {
     /// against it.
     pub fn builtin() -> Result<Self, TimingError> {
         Self::parse(BUILTIN)
+    }
+
+    /// The shipped files, parsed once for the whole process, so that a
+    /// game's `ConsoleTiming` can be held by reference in its policy
+    /// settings.
+    ///
+    /// # Errors
+    ///
+    /// The [`TimingError`] of [`Self::builtin`], as text.
+    pub fn shared() -> Result<&'static Self, &'static str> {
+        static SHARED: OnceLock<Result<Timings, String>> = OnceLock::new();
+        SHARED
+            .get_or_init(|| Self::builtin().map_err(|e| e.to_string()))
+            .as_ref()
+            .map_err(String::as_str)
     }
 
     /// Parses and checks files, each as `(id, text)`.
@@ -365,6 +381,13 @@ mod tests {
         assert_eq!(ng.dot_clock_hz(320, 50_000), Some(6_000_000));
         assert_eq!(ng.dot_clock_hz(288, 59_185), None);
         assert_eq!(ng.line_mhz, Some(15_625_000));
+    }
+
+    #[test]
+    fn the_shared_files_are_the_shipped_files() {
+        let shared = Timings::shared().expect("the shipped files");
+        assert_eq!(shared, &Timings::builtin().unwrap());
+        assert!(std::ptr::eq(shared, Timings::shared().unwrap()));
     }
 
     #[test]
