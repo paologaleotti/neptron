@@ -1156,6 +1156,48 @@ mod tests {
         }
     }
 
+    /// The `u8` of `pub const <name>: u8 = b'<c>';` in a source file of the
+    /// workspace.
+    fn const_byte(rel: &str, name: &str) -> char {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(rel);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let prefix = format!("pub const {name}: u8 = b'");
+        let line = text
+            .lines()
+            .find_map(|l| l.trim_start().strip_prefix(&prefix))
+            .unwrap_or_else(|| panic!("{rel} has no {name}"));
+        let mut chars = line.chars();
+        let byte = chars.next().unwrap_or_else(|| panic!("{rel}: {line}"));
+        assert_eq!(chars.as_str(), "';", "{rel}: {line}");
+        byte
+    }
+
+    #[test]
+    fn the_frontend_and_the_launcher_agree_on_the_heartbeat() {
+        let frontend = "apps/neptron/src/heartbeat.rs";
+        let launcher = "apps/neptron-launch/src/watchdog.rs";
+        for (name, value) in [
+            ("HEARTBEAT_ENV", "NEPTRON_HEARTBEAT"),
+            ("HUNG_ENV", "NEPTRON_HUNG"),
+        ] {
+            assert_eq!(const_text(frontend, name), value, "{name}");
+            assert_eq!(const_text(launcher, name), value, "{name}");
+        }
+        assert_eq!(
+            const_text(launcher, "HUNG_ENV_ON"),
+            "1",
+            "the value that the frontend takes as a hung game"
+        );
+        for name in ["BEAT", "DISARM"] {
+            assert_eq!(
+                const_byte(frontend, name),
+                const_byte(launcher, name),
+                "{name}"
+            );
+        }
+        assert_ne!(const_byte(launcher, "BEAT"), const_byte(launcher, "DISARM"));
+    }
+
     #[test]
     fn the_frontend_and_the_launcher_agree_on_the_power_variable() {
         let frontend = const_text("apps/neptron/src/power.rs", "POWER_ENV");
