@@ -32,6 +32,9 @@ image_data=$root/usr/share/neptron
 USAGE_EXIT_CODE=2
 
 mkdir -p "$run_dir" "$log_dir"
+# The heartbeat socket of the watchdog goes in the temp folder; see the
+# release launch script.
+export TMPDIR=$run_dir
 # svlogd reads its limits from the file config of its folder: size in
 # bytes, number of old files.
 printf 's4194304\nn2\n' > "$log_dir/config"

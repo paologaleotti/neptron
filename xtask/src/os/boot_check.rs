@@ -167,7 +167,7 @@ pub fn guest_script(timeout_secs: u64, arch: Arch) -> String {
         "/proc/mounts /run"
     };
     let mut steps = format!(
-        "ready && storage state {state} && storage share {share} && network_share && share_limits /proc/net/if_inet6 && ram_sizes {ram_sizes} && governor {CPU_SYSFS} && "
+        "ready && heartbeat {RUN_DIR} && storage state {state} && storage share {share} && network_share && share_limits /proc/net/if_inet6 && ram_sizes {ram_sizes} && governor {CPU_SYSFS} && "
     );
     if arch == Arch::X86_64 {
         steps.push_str(&format!("usb_scheme {USB_OLD_SCHEME_FIRST} && "));
@@ -195,6 +195,14 @@ ready() {
 		in_time "no control socket or no storage status" || return 1
 		sleep 1
 	done
+}
+heartbeat() {
+	# The launcher binds the socket of its watchdog in TMPDIR, which the
+	# launch script sets to $1, before it starts the frontend.
+	for socket in "$1"/neptron-launch-*.heartbeat; do
+		[ -S "$socket" ] && return 0
+	done
+	echo "neptron-check: no heartbeat socket of the launcher in $1: the watchdog of a hung game is off"; return 1
 }
 controlled() {
 	# A release of a button that is up changes nothing; it only asks
@@ -846,6 +854,9 @@ const DEFAULT_TIMEOUT_SECS: u64 = 900;
 const GUEST_MARGIN_SECS: u64 = 30;
 /// The library scan and the first frames settle before the capture.
 const SETTLE_MS: u64 = 3000;
+/// The RAM folder of the frontend and the temp folder of the launcher in
+/// the guest.
+const RUN_DIR: &str = "/run/neptron";
 /// The control socket of the frontend in the guest. The check calls
 /// `neptronctl` only once it exists: the check starts with the launcher,
 /// before the frontend.
@@ -980,12 +991,12 @@ mod tests {
     #[test]
     fn the_guest_script_states_the_storage_it_expects() {
         let x86 = guest_script(900, Arch::X86_64);
-        let checks = "ready && storage state partition && storage share partition && network_share && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run && governor /sys/devices/system/cpu && usb_scheme /sys/module/usbcore/parameters/old_scheme_first && neptron-capture";
+        let checks = "ready && heartbeat /run/neptron && storage state partition && storage share partition && network_share && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run && governor /sys/devices/system/cpu && usb_scheme /sys/module/usbcore/parameters/old_scheme_first && neptron-capture";
         assert!(x86.contains(checks), "{x86}");
         assert!(!x86.contains("&& dismiss "), "no notice to dismiss: {x86}");
         assert!(!x86.contains("&& controlled "), "no input needed: {x86}");
         let arm = guest_script(900, Arch::Aarch64);
-        let checks = "ready && storage state ram && storage share ram && network_share && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run /share && governor /sys/devices/system/cpu && controlled && dismiss state && dismiss share && neptron-capture";
+        let checks = "ready && heartbeat /run/neptron && storage state ram && storage share ram && network_share && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run /share && governor /sys/devices/system/cpu && controlled && dismiss state && dismiss share && neptron-capture";
         assert!(arm.contains(checks), "{arm}");
         assert!(arm.contains("this server does not serve"), "{arm}");
         assert!(!arm.contains("&& usb_scheme "), "{arm}");
@@ -1135,7 +1146,10 @@ mod tests {
                 .lines()
                 .find(|l| l.starts_with("ready && "))
                 .expect("the steps line");
-            assert!(main.starts_with("ready && storage "), "{main}");
+            assert!(
+                main.starts_with("ready && heartbeat /run/neptron && storage "),
+                "{main}"
+            );
             let ready = script
                 .split("ready() {")
                 .nth(1)
@@ -1218,6 +1232,63 @@ mod tests {
         );
         let out = governor("schedutil", &[Some("schedutil")]);
         assert!(!out.status.success(), "{out:?}");
+    }
+
+    /// Runs the `heartbeat` function of the guest script on a folder that
+    /// holds `file`: a socket when `socket` is true, else a plain file.
+    fn heartbeat(name: &str, file: Option<(&str, bool)>) -> std::process::Output {
+        let script = guest_script(900, Arch::Aarch64);
+        let function = script
+            .split("\nheartbeat() {")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}").next())
+            .expect("the heartbeat function");
+        // A socket path has at most 104 bytes on macOS, and the temp
+        // folder of macOS is long.
+        let dir = PathBuf::from("/tmp").join(format!("xtask-hb-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Bound only for the run of the script; it closes at the end of
+        // the function.
+        let _socket = file.map(|(file, socket)| {
+            let path = dir.join(file);
+            if socket {
+                Some(std::os::unix::net::UnixDatagram::bind(&path).unwrap())
+            } else {
+                std::fs::write(&path, b"").unwrap();
+                None
+            }
+        });
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("heartbeat() {{{function}\n}}\nheartbeat \"$1\""))
+            .arg("sh")
+            .arg(&dir)
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        out
+    }
+
+    /// The check passes only when the launcher bound its socket in the
+    /// folder that the launch script gives it.
+    #[test]
+    fn the_guest_script_finds_the_heartbeat_socket_of_the_launcher() {
+        let out = heartbeat("socket", Some(("neptron-launch-123.heartbeat", true)));
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        for (name, file) in [
+            ("empty", None),
+            ("plain", Some(("neptron-launch-123.heartbeat", false))),
+            ("other", Some(("control.sock", true))),
+        ] {
+            let out = heartbeat(name, file);
+            assert!(!out.status.success(), "{name}: {out:?}");
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(
+                text.contains("no heartbeat socket of the launcher"),
+                "{name}: {text}"
+            );
+        }
     }
 
     /// Runs the `usb_scheme` function of the guest script on a fake

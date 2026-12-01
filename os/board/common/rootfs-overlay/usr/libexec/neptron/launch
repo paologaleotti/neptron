@@ -10,6 +10,10 @@
 # System panel: it asks init, which runs the shutdown entries of inittab.
 
 mkdir -p /run/neptron
+# The launcher binds the heartbeat socket of its watchdog in the temp
+# folder. /run/neptron is a tmpfs with a size, and it exists before the
+# launcher starts; /tmp has no size of its own.
+export TMPDIR=/run/neptron
 while [ -e /run/neptron/hold ]; do
 	sleep 1
 done

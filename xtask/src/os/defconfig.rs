@@ -313,7 +313,22 @@ mod tests {
                 "{rel} does not source the Mesa cache script"
             );
         }
+        // The launcher binds its heartbeat socket in the temp folder, which
+        // must be the sized tmpfs /run/neptron.
+        for (rel, line) in [
+            (
+                "board/common/rootfs-overlay/usr/libexec/neptron/launch",
+                "export TMPDIR=/run/neptron\n",
+            ),
+            (
+                "board/pc/dev-overlay/usr/libexec/neptron/launch",
+                "export TMPDIR=$run_dir\n",
+            ),
+        ] {
+            assert!(launch(rel).contains(line), "{rel} sets no TMPDIR");
+        }
         let dev = launch("board/pc/dev-overlay/usr/libexec/neptron/launch");
+        assert!(dev.contains("run_dir=$root/run/neptron\n"), "{dev}");
         assert!(dev.contains("root=${1:-}\n"), "{dev}");
         assert!(
             !dev.contains("NEPTRON_ROOT"),
