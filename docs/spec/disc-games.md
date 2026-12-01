@@ -199,6 +199,8 @@ The core asks for its system folder (`GET_SYSTEM_DIRECTORY`) and opens the BIOS 
 
 A copy, not a link: a core that writes into its system folder must never change the user's file.
 
+Addition of task S10 (`docs/spec/playstation.md`, section 2): a region can have several entries, one for each version. Of the found entries of one region the first in file order is copied, and only that one. A core whose file has `bios_names` opens a fixed name for each region whatever its content; it gets, under each name, the first found entry of that region, else the first found entry of the region of the game, else the first found entry of any region. A file with the name of an entry or of `bios_names` that gets no copy is removed.
+
 A system with no BIOS entries keeps `share/bios` as its system folder, as before.
 
 ## 7. The core host

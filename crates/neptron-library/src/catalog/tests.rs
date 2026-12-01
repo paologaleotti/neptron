@@ -884,3 +884,40 @@ fn the_picture_options_of_the_cores_of_today_are_owned() {
         assert_eq!(resolved.ignored.len(), 1, "{core}: a user value is ignored");
     }
 }
+
+/// A core that opens a fixed BIOS name for each region names them in
+/// `bios_names`; the table is checked.
+#[test]
+fn a_core_names_the_bios_file_it_opens_for_each_region() {
+    let text = format!(
+        "{CORE_NES}[bios_names]\npal = \"eu.bin\"\nntsc-j = \"jp.bin\"\nntsc-u = \"us.bin\"\n"
+    );
+    let c = catalog(
+        &ok_systems(),
+        &[src("nescore", &text), src("mdcore", CORE_MD)],
+    )
+    .unwrap();
+    assert_eq!(
+        c.cores()[0].bios_names,
+        [
+            (Region::NtscJ, "jp.bin".to_owned()),
+            (Region::NtscU, "us.bin".to_owned()),
+            (Region::Pal, "eu.bin".to_owned()),
+        ]
+    );
+    assert!(c.cores()[1].bios_names.is_empty(), "no table");
+    for (table, what) in [
+        ("asia = \"a.bin\"", "region"),
+        ("pal = \"../a.bin\"", "BIOS file name"),
+        ("pal = \"a.bin\"\nntsc-u = \"A.BIN\"", "listed twice"),
+    ] {
+        let text = format!("{CORE_NES}[bios_names]\n{table}\n");
+        let err = catalog(
+            &ok_systems(),
+            &[src("nescore", &text), src("mdcore", CORE_MD)],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains(what), "{table}: {err}");
+    }
+}

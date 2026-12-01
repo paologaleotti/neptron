@@ -95,6 +95,11 @@ pub struct CoreDef {
     /// [`MACHINE_CLASSES`]. Every class when the file has no `machines`
     /// key.
     pub machines: Vec<MachineClass>,
+    /// The file name that the core opens for the BIOS of a game of each
+    /// region, whatever its content (the `bios_names` table), in the order
+    /// `ntsc-j`, `ntsc-u`, `pal`. Empty when the file has none: the core
+    /// finds a BIOS in its system folder by its content.
+    pub bios_names: Vec<(Region, String)>,
 }
 
 /// The analog pad of a core: a device that the core announces in
@@ -479,6 +484,8 @@ struct CoreFile {
     option: Vec<OptionFile>,
     #[serde(default)]
     machines: Option<Vec<String>>,
+    #[serde(default)]
+    bios_names: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -688,6 +695,7 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
     let option_specs = parse_specs(source, file.option, &file.options, &file.systems)?;
     let machine_options = parse_machines(source, file.machine, &option_specs)?;
     let machines = parse_machine_list(source, file.machines)?;
+    let bios_names = parse_bios_names(source, file.bios_names)?;
     Ok(CoreDef {
         id: file.id,
         name: file.name,
@@ -702,7 +710,31 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         machine_options,
         option_specs,
         machines,
+        bios_names,
     })
+}
+
+/// The `bios_names` table: each key a region (`ntsc-j`, `ntsc-u`, `pal`),
+/// each value a safe file name, each name once.
+fn parse_bios_names(
+    source: &Source<'_>,
+    table: BTreeMap<String, String>,
+) -> Result<Vec<(Region, String)>, CatalogError> {
+    let mut names: Vec<(Region, String)> = Vec::with_capacity(table.len());
+    for (region, name) in table {
+        let region = Region::of_token(&region)
+            .ok_or_else(|| bad_name(source, &region, "region (ntsc-j, ntsc-u or pal)"))?;
+        if !bios_name_ok(&name) {
+            return Err(bad_name(source, &name, "BIOS file name"));
+        }
+        if names.iter().any(|(_, n)| n.eq_ignore_ascii_case(&name)) {
+            return Err(bad_name(source, &name, "BIOS file name (listed twice)"));
+        }
+        names.push((region, name));
+    }
+    const ORDER: [Region; 3] = [Region::NtscJ, Region::NtscU, Region::Pal];
+    names.sort_by_key(|(region, _)| ORDER.iter().position(|r| r == region));
+    Ok(names)
 }
 
 /// The `machines` key: absent for every class, else a list of one to four

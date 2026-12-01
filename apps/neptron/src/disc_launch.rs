@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 
 use neptron_library::SystemDef;
 use neptron_library::bios::{self, BiosEntry, BiosProblem, BiosStatus, BiosSurvey};
-use neptron_library::disc::{self, DiscProblem};
+use neptron_library::disc::{self, DiscProblem, Region};
 
 /// What the launch of a disc game or a game with BIOS files needs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -62,8 +62,9 @@ pub fn disc_notice(game: &str, problem: &DiscProblem) -> String {
 
 /// Checks and prepares the launch of `content`, a game of `system`, named
 /// `game` in the list. `bios_root` is `share/bios`, `core_system` the
-/// folder for the BIOS copies of the system. A system with no disc formats
-/// and no BIOS files gets `bios_root` and nothing else.
+/// folder for the BIOS copies of the system, `bios_names` the names that
+/// the core opens for each region (`CoreDef::bios_names`). A system with
+/// no disc formats and no BIOS files gets `bios_root` and nothing else.
 ///
 /// # Errors
 ///
@@ -74,6 +75,7 @@ pub fn prepare(
     content: &Path,
     game: &str,
     (bios_root, core_system): (&Path, &Path),
+    bios_names: &[(Region, String)],
 ) -> Result<DiscLaunch, Stop> {
     let mut launch = DiscLaunch {
         system_dir: bios_root.to_path_buf(),
@@ -95,10 +97,12 @@ pub fn prepare(
     let survey = bios::survey_systems(bios_root, &[system], &AtomicBool::new(false));
     let entries = survey.entries(&system.folder);
     let log: Vec<String> = entries.iter().map(entry_line).collect();
-    if let Err(problem) = bios::check(entries, disc::region_of(game)) {
+    let region = disc::region_of(game);
+    if let Err(problem) = bios::check(entries, region) {
         return Err((bios_notice(game, &system.name, &problem), log));
     }
-    if let Err(e) = fill_system_folder(core_system, entries) {
+    let copies = plan_copies(entries, bios_names, region);
+    if let Err(e) = fill_system_folder(core_system, entries, bios_names, &copies) {
         let mut log = log;
         log.push(format!(
             "cannot write the BIOS copies in {}: {e}",
@@ -111,23 +115,91 @@ pub fn prepare(
     Ok(launch)
 }
 
-/// Puts a copy of each found BIOS file in `folder` under the name that the
-/// core opens (temp file, fsync, rename), unless the copy there is equal
-/// (size and CRC-32), and removes a file that carries the name of a BIOS
-/// file that is not found now: an old copy of NEPTRON. A file of any other
-/// name stays: a core can keep its own files there. A copy, so a core
-/// that writes into its system folder never changes a user's file.
-pub fn fill_system_folder(folder: &Path, entries: &[BiosEntry]) -> io::Result<()> {
-    fs::create_dir_all(folder)?;
-    for entry in entries {
-        let target = folder.join(&entry.file.file);
-        let BiosStatus::Found(source) = &entry.status else {
-            match fs::symlink_metadata(&target) {
-                Ok(meta) if !meta.is_dir() => fs::remove_file(&target)?,
-                _ => {}
+/// The copies of the system folder: each target name with the BIOS entry
+/// it gets (`docs/spec/disc-games.md`, section 6.5).
+///
+/// A core with no `bios_names` finds a BIOS by its content and picks the
+/// region itself: it gets every found file with no region, and for each
+/// region the first found entry of that region in file order.
+///
+/// A core with `bios_names` opens one name for each region of a disc,
+/// whatever the content, so it gets under each name the first found entry
+/// of that region; with none, the first found entry of the region of the
+/// game; with none, the first found entry of any region (OP-119, point
+/// 11).
+pub fn plan_copies<'a>(
+    entries: &'a [BiosEntry],
+    bios_names: &[(Region, String)],
+    game_region: Option<Region>,
+) -> Vec<(String, &'a BiosEntry)> {
+    let first_of = |region: Option<Region>| {
+        entries
+            .iter()
+            .find(|e| e.is_found() && e.file.region.is_some() && e.file.region == region)
+    };
+    let mut copies: Vec<(String, &BiosEntry)> = entries
+        .iter()
+        .filter(|e| e.is_found() && e.file.region.is_none())
+        .map(|e| (e.file.file.clone(), e))
+        .collect();
+    if bios_names.is_empty() {
+        let mut regions: Vec<Region> = Vec::new();
+        for entry in entries.iter().filter(|e| e.is_found()) {
+            if let Some(region) = entry.file.region
+                && !regions.contains(&region)
+            {
+                regions.push(region);
+                copies.push((entry.file.file.clone(), entry));
             }
+        }
+        return copies;
+    }
+    let any = entries
+        .iter()
+        .find(|e| e.is_found() && e.file.region.is_some());
+    for (region, name) in bios_names {
+        let source = first_of(Some(*region))
+            .or_else(|| game_region.and_then(|r| first_of(Some(r))))
+            .or(any);
+        if let Some(entry) = source {
+            copies.push((name.clone(), entry));
+        }
+    }
+    copies
+}
+
+/// Puts each copy of `copies` in `folder` under its name (temp file,
+/// fsync, rename), unless the copy there is equal (size and CRC-32), and
+/// removes a file that carries the name of a BIOS entry or of
+/// `bios_names` and is not a copy now: an old copy of NEPTRON. A file of
+/// any other name stays: a core can keep its own files there. A copy, so
+/// a core that writes into its system folder never changes a user's file.
+pub fn fill_system_folder(
+    folder: &Path,
+    entries: &[BiosEntry],
+    bios_names: &[(Region, String)],
+    copies: &[(String, &BiosEntry)],
+) -> io::Result<()> {
+    fs::create_dir_all(folder)?;
+    let names = entries
+        .iter()
+        .map(|e| e.file.file.as_str())
+        .chain(bios_names.iter().map(|(_, n)| n.as_str()));
+    for name in names {
+        if copies.iter().any(|(target, _)| target == name) {
+            continue;
+        }
+        let target = folder.join(name);
+        match fs::symlink_metadata(&target) {
+            Ok(meta) if !meta.is_dir() => fs::remove_file(&target)?,
+            _ => {}
+        }
+    }
+    for (name, entry) in copies {
+        let BiosStatus::Found(source) = &entry.status else {
             continue;
         };
+        let target = folder.join(name);
         let bytes = fs::read(source)?;
         let sum = bios::crc32(&bytes);
         if bytes.len() as u64 != entry.file.size || !entry.file.crc32.contains(&sum) {

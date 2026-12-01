@@ -10,6 +10,7 @@ fn run(dir: &Dir, content: &Path, game: &str) -> Result<DiscLaunch, Stop> {
         content,
         game,
         (&dir.0.join("bios"), &dir.0.join("state/system/testdisc")),
+        &[],
     )
 }
 
@@ -117,6 +118,7 @@ fn a_system_with_no_discs_and_no_bios_keeps_the_bios_folder() {
         &game,
         "Game",
         (&dir.0.join("bios"), &dir.0.join("sys")),
+        &[],
     )
     .unwrap();
     assert_eq!(launch.system_dir, dir.0.join("bios"));
@@ -157,7 +159,123 @@ fn a_source_that_changed_after_the_check_is_not_copied() {
     );
     fs::write(&source, b"other content 16").unwrap();
     let folder = dir.0.join("sys");
-    let err = fill_system_folder(&folder, survey.entries("testdisc")).unwrap_err();
+    let entries = survey.entries("testdisc");
+    let copies = plan_copies(entries, &[], None);
+    let err = fill_system_folder(&folder, entries, &[], &copies).unwrap_err();
     assert!(err.to_string().contains("changed after the check"), "{err}");
     assert!(!folder.join("td-eu.bin").exists());
+}
+
+fn entry(file: &str, region: Option<Region>, found: bool) -> BiosEntry {
+    BiosEntry {
+        file: bios::BiosFile {
+            file: file.to_owned(),
+            region,
+            size: 16,
+            crc32: vec![1],
+        },
+        status: if found {
+            BiosStatus::Found(PathBuf::from(format!("/bios/{file}")))
+        } else {
+            BiosStatus::Missing
+        },
+    }
+}
+
+fn targets(copies: &[(String, &BiosEntry)]) -> Vec<(String, String)> {
+    copies
+        .iter()
+        .map(|(name, e)| (name.clone(), e.file.file.clone()))
+        .collect()
+}
+
+fn pair(a: &str, b: &str) -> (String, String) {
+    (a.to_owned(), b.to_owned())
+}
+
+/// Two versions of one region and a file of no region: a core that finds
+/// its BIOS by content gets the file of no region and the first found
+/// version of each region, in file order.
+#[test]
+fn a_core_that_reads_the_content_gets_the_first_version_of_each_region() {
+    let entries = [
+        entry("us-new.bin", Some(Region::NtscU), false),
+        entry("us-a.bin", Some(Region::NtscU), true),
+        entry("us-b.bin", Some(Region::NtscU), true),
+        entry("eu.bin", Some(Region::Pal), true),
+        entry("all.bin", None, true),
+    ];
+    assert_eq!(
+        targets(&plan_copies(&entries, &[], Some(Region::Pal))),
+        [
+            pair("all.bin", "all.bin"),
+            pair("us-a.bin", "us-a.bin"),
+            pair("eu.bin", "eu.bin")
+        ]
+    );
+}
+
+/// A core that opens one name for each region gets the first version of
+/// that region under its name; a region with none gets the BIOS of the
+/// game's region, and else any found BIOS (OP-119, point 11).
+#[test]
+fn a_core_that_opens_names_gets_the_bios_of_the_rule_under_each_name() {
+    let names = [
+        (Region::NtscJ, "jp.bin".to_owned()),
+        (Region::NtscU, "us.bin".to_owned()),
+        (Region::Pal, "eu.bin".to_owned()),
+    ];
+    let entries = [
+        entry("scph-us-1.bin", Some(Region::NtscU), false),
+        entry("scph-us-2.bin", Some(Region::NtscU), true),
+        entry("scph-eu.bin", Some(Region::Pal), true),
+    ];
+    assert_eq!(
+        targets(&plan_copies(&entries, &names, Some(Region::Pal))),
+        [
+            pair("jp.bin", "scph-eu.bin"),
+            pair("us.bin", "scph-us-2.bin"),
+            pair("eu.bin", "scph-eu.bin")
+        ]
+    );
+    assert_eq!(
+        targets(&plan_copies(&entries, &names, None))[0],
+        pair("jp.bin", "scph-us-2.bin"),
+        "no region known: the first found BIOS"
+    );
+    let none = [entry("scph-us-1.bin", Some(Region::NtscU), false)];
+    assert!(plan_copies(&none, &names, None).is_empty());
+}
+
+/// The copies go in under the names of the core only, and an old copy
+/// under the name of an entry is removed.
+#[test]
+fn the_names_of_the_core_get_the_copies_and_old_copies_go() {
+    let dir = Dir::new("names");
+    dir.put("bios/my us bios.bin", US);
+    dir.put("state/system/testdisc/td-eu.bin", b"an old copy");
+    dir.put("state/system/testdisc/memcard.bin", b"a file of the core");
+    let game = dir.put("roms/Quest (Europe).chd", b"");
+    let catalog = catalog();
+    let system = catalog.system("testdisc").unwrap().clone();
+    let names = [(Region::NtscU, "core-us.bin".to_owned())];
+    let launch = prepare(
+        &system,
+        &game,
+        "Quest (Europe)",
+        (&dir.0.join("bios"), &dir.0.join("state/system/testdisc")),
+        &names,
+    )
+    .expect("a BIOS of another region serves");
+    let folder = launch.system_dir;
+    assert_eq!(fs::read(folder.join("core-us.bin")).unwrap(), US);
+    assert!(!folder.join("td-eu.bin").exists(), "an old copy goes");
+    assert!(
+        !folder.join("td-us.bin").exists(),
+        "only the names of the core"
+    );
+    assert_eq!(
+        fs::read(folder.join("memcard.bin")).unwrap(),
+        b"a file of the core"
+    );
 }

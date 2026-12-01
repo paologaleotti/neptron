@@ -749,6 +749,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         &content,
         &title,
         (&paths.bios(), &paths.core_system(&system.folder)),
+        &core.bios_names,
     )?;
     let system_dir = discs.system_dir.clone();
     let save_dir = paths.saves(&system.folder);
