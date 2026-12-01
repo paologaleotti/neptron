@@ -1214,5 +1214,5 @@ name = "PAL PlayStation games as the console shows them: the speed of a 49.76 Hz
 owns = ["crates/neptron-modeline", "crates/neptron-video", "crates/neptron-ui", "apps/neptron", "data/cores", "crates/neptron-testkit", "docs/spec"]
 needs = ["S10"]
 gate = "T2; screen gate; core-trace; the owner looks at the pictures"
-status = "pending"
+status = "in_progress"
 priority = 1
