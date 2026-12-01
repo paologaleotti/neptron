@@ -1062,7 +1062,7 @@ name = "PlayStation: the core and its licence check, the system in the library a
 owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07"]
 gate = "T2; core-trace; image builds"
-status = "pending"
+status = "in_progress"
 priority = 1
 
 [[task]]
@@ -1195,4 +1195,14 @@ name = "More room to move and widen the picture by hand on a CRT: a lower porch 
 owns = ["crates/neptron-safety", "crates/neptron-modeline", "apps/neptron", "docs/adr", "docs/spec"]
 needs = ["S08", "M13"]
 gate = "T2; a review of monitor safety; screen gate"
+status = "pending"
+
+[[task]]
+id = "T107"
+wave = 16
+release = "later"
+name = "PlayStation with more than two players and special controllers: the multitap, the light gun and the mouse (OP-127)"
+owns = ["crates/neptron-input", "crates/neptron-libretro", "crates/neptron-session", "apps/neptron", "data/cores", "docs/spec"]
+needs = ["S10"]
+gate = "T2"
 status = "pending"
