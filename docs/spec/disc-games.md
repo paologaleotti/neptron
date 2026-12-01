@@ -259,9 +259,10 @@ The quick menu gets a row "Disc" after "Video" when the game has a disc control 
 
 Settings > System gets a row "BIOS files", before "Reboot". It opens the page "BIOS files". The row is enabled in a game too, because the page changes nothing.
 
-- One row for each region of each system that has entries, in catalog order, then the order of the first entry of each region; an entry with no region has a row of its own. A region with several versions (task S10) shows the version that a game gets, the first found in file order (`Found: <file>`); with none found, the first file of a wrong copy (`Wrong file: <file>`); else its preferred file, the first entry of the region (`Missing: <file>`). The page has no help line for a row, so it does not show how many versions a region accepts.
+- One row for each region of each system that has entries, in catalog order, then the order of the first entry of each region; an entry with no region has a row of its own. A region with several versions (task S10) shows the version that a game gets, the first found in file order (`Found: <file>`); with none found, the first file of a wrong copy (`Wrong file: <file>`); else its preferred file, the first entry of the region (`Missing: <file>`).
 - The label is the system name, with the region in brackets for an entry with a region: "PlayStation (USA)". `ntsc-j` is "Japan", `ntsc-u` "USA", `pal` "Europe".
 - The value is "Found: <file>", "Missing: <file>" or "Wrong file: <file>".
+- Each row has a help line (OP-128): the number of versions that the row accepts, then a sentence for its state. "<n> versions of this BIOS work." (for one: "1 version of this BIOS works."), then "Games use the file shown." (found), "The file shown is not a good copy." (wrong file) or "Put a good copy in the bios folder." (missing). The help box under the rows shows the line of the focused row, in at most two lines.
 - With no system that needs a BIOS, one row: "BIOS files" with "None needed".
 - Before the first status of the run: one row "BIOS files" with "Reading...".
 
@@ -282,6 +283,7 @@ Every text that the player sees. `<game>` is the name in the list, `<system>` th
 | System panel row | `BIOS files` |
 | BIOS page title | `BIOS files` |
 | BIOS page values | `Found: <file>`, `Missing: <file>`, `Wrong file: <file>` |
+| BIOS page help | `<n> versions of this BIOS work.` or `1 version of this BIOS works.`, then `Games use the file shown.`, `The file shown is not a good copy.` or `Put a good copy in the bios folder.` |
 | BIOS page, no BIOS needed | `BIOS files`: `None needed` |
 | BIOS page, before the first status | `BIOS files`: `Reading...` |
 | Region words | `Japan`, `USA`, `Europe` |

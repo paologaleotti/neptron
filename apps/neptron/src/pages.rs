@@ -1108,6 +1108,15 @@ pub const BIOS_FILES_LABEL: &str = "BIOS files";
 /// The text of the row of the BIOS files page when no system needs one.
 pub const NO_BIOS_NEEDED: &str = "None needed";
 
+/// The second sentence of the help line of a BIOS row with a good copy.
+pub const BIOS_HELP_FOUND: &str = "Games use the file shown.";
+
+/// The second sentence of the help line of a BIOS row with a wrong file.
+pub const BIOS_HELP_WRONG: &str = "The file shown is not a good copy.";
+
+/// The second sentence of the help line of a BIOS row with no copy.
+pub const BIOS_HELP_MISSING: &str = "Put a good copy in the bios folder.";
+
 /// The text of the row of the BIOS files page before the first survey.
 pub const BIOS_READING: &str = "Reading...";
 
@@ -1149,19 +1158,27 @@ pub fn bios_page(survey: Option<&BiosSurvey>) -> SettingsPage {
             .flat_map(|system| {
                 bios_rows(&system.entries)
                     .into_iter()
-                    .map(move |(region, text)| (system.name.as_str(), region, text))
+                    .map(move |row| (system.name.as_str(), row))
             })
             .zip(LIST_KEY_BASE..)
-            .map(|((name, region, text), key)| {
-                let label = match region {
+            .map(|((name, row), key)| {
+                let label = match row.region {
                     Some(region) => format!("{name} ({})", region.word()),
                     None => name.to_owned(),
                 };
-                MenuItem::new(SettingKey(key), label, SettingValue::Text(text))
+                MenuItem::new(SettingKey(key), label, SettingValue::Text(row.text))
+                    .with_help(row.help)
             })
             .collect(),
     };
     SettingsPage::new(BIOS_PAGE, BIOS_FILES_LABEL, rows)
+}
+
+/// One row of the BIOS files page.
+struct BiosRow {
+    region: Option<Region>,
+    text: String,
+    help: String,
 }
 
 /// The rows of the BIOS files page for the entries of one system: each
@@ -1169,12 +1186,16 @@ pub fn bios_page(survey: Option<&BiosSurvey>) -> SettingsPage {
 /// A region shows the found version that a game gets (the first found in
 /// file order), else the first file of a wrong copy, else its preferred
 /// file (the first entry) as missing.
-fn bios_rows(entries: &[BiosEntry]) -> Vec<(Option<Region>, String)> {
-    let mut rows: Vec<(Option<Region>, String)> = Vec::new();
+fn bios_rows(entries: &[BiosEntry]) -> Vec<BiosRow> {
+    let mut rows: Vec<BiosRow> = Vec::new();
     let mut done: Vec<Region> = Vec::new();
     for entry in entries {
         let Some(region) = entry.file.region else {
-            rows.push((None, bios_text(entry)));
+            rows.push(BiosRow {
+                region: None,
+                text: bios_text(entry),
+                help: bios_help(1, &entry.status),
+            });
             continue;
         };
         if done.contains(&region) {
@@ -1190,9 +1211,29 @@ fn bios_rows(entries: &[BiosEntry]) -> Vec<(Option<Region>, String)> {
             .find(|e| e.is_found())
             .or_else(|| group().find(|e| matches!(e.status, BiosStatus::Wrong(_))))
             .unwrap_or(entry);
-        rows.push((Some(region), bios_text(shown)));
+        rows.push(BiosRow {
+            region: Some(region),
+            text: bios_text(shown),
+            help: bios_help(group().count(), &shown.status),
+        });
     }
     rows
+}
+
+/// The help line of a BIOS row: how many versions the row accepts, and
+/// what its state asks of the player (`docs/spec/disc-games.md`, section
+/// 10.2).
+fn bios_help(versions: usize, status: &BiosStatus) -> String {
+    let next = match status {
+        BiosStatus::Found(_) => BIOS_HELP_FOUND,
+        BiosStatus::Wrong(_) => BIOS_HELP_WRONG,
+        BiosStatus::Missing => BIOS_HELP_MISSING,
+    };
+    if versions == 1 {
+        format!("1 version of this BIOS works. {next}")
+    } else {
+        format!("{versions} versions of this BIOS work. {next}")
+    }
 }
 
 /// The value of a BIOS row: its state and the file name.
@@ -3919,15 +3960,53 @@ mod tests {
             entry("jp-1.bin", Some(Region::NtscJ), BiosStatus::Missing),
             entry("jp-2.bin", Some(Region::NtscJ), BiosStatus::Missing),
         ];
+        let rows: Vec<_> = bios_rows(&entries)
+            .into_iter()
+            .map(|r| (r.region, r.text, r.help))
+            .collect();
+        let row = |region, text: &str, help: &str| (region, text.to_owned(), help.to_owned());
         assert_eq!(
-            bios_rows(&entries),
+            rows,
             [
-                (us, "Found: us-3.bin".to_owned()),
-                (eu, "Wrong file: eu-2.bin".to_owned()),
-                (None, "Missing: all.bin".to_owned()),
-                (Some(Region::NtscJ), "Missing: jp-1.bin".to_owned()),
+                row(
+                    us,
+                    "Found: us-3.bin",
+                    "4 versions of this BIOS work. Games use the file shown."
+                ),
+                row(
+                    eu,
+                    "Wrong file: eu-2.bin",
+                    "2 versions of this BIOS work. The file shown is not a good copy."
+                ),
+                row(
+                    None,
+                    "Missing: all.bin",
+                    "1 version of this BIOS works. Put a good copy in the bios folder."
+                ),
+                row(
+                    Some(Region::NtscJ),
+                    "Missing: jp-1.bin",
+                    "2 versions of this BIOS work. Put a good copy in the bios folder."
+                ),
             ]
         );
+    }
+
+    #[test]
+    fn the_help_line_counts_the_versions_of_a_region() {
+        let builtin = neptron_library::bios::survey(
+            std::path::Path::new("/nonexistent"),
+            &neptron_library::Catalog::builtin().unwrap(),
+            &std::sync::atomic::AtomicBool::new(false),
+        );
+        let helps: Vec<_> = bios_page(Some(&builtin))
+            .rows
+            .into_iter()
+            .map(|r| r.help)
+            .collect();
+        let missing = |n: usize| format!("{n} versions of this BIOS work. {BIOS_HELP_MISSING}");
+        assert_eq!(helps, [missing(6), missing(4), missing(5)]);
+        assert!(bios_page(None).rows.iter().all(|r| r.help.is_empty()));
     }
 
     #[test]
