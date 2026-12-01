@@ -83,8 +83,6 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                 .core_render()
                 .map_or(ContextOffer::NONE, |render| render.offer())
         });
-        let mut host = Host::open(game.core, config)?;
-        host.set_hw_offer(offer);
         let mut scale_rule = game
             .internal_scale
             .map(|scale| ScaleRule::new(&scale, options.machine));
@@ -99,7 +97,9 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             .cloned()
             .chain(scale_pair)
             .collect();
-        host.hold_options(&held);
+        // Held before `retro_init`: a core can read an option there.
+        let mut host = Host::open_holding(game.core, config, &held)?;
+        host.set_hw_offer(offer);
         host.set_pad_device(game.pad.device);
         let request = game.content.map(|path| ContentRequest {
             path,

@@ -47,6 +47,7 @@ struct Script {
     memory_size: usize,
     av: retro_system_av_info,
     on_set_environment: Option<Hook>,
+    on_init: Option<Hook>,
     on_load: Option<Hook>,
     on_run: Option<Hook>,
     on_reset: Option<Hook>,
@@ -96,6 +97,7 @@ static FAKE: Mutex<Fake> = Mutex::new(Fake {
             },
         },
         on_set_environment: None,
+        on_init: None,
         on_load: None,
         on_run: None,
         on_reset: None,
@@ -187,6 +189,7 @@ extern "C" fn set_input_state(cb: retro_input_state_t) {
 }
 extern "C" fn init() {
     record("init");
+    run_hook(|s| s.on_init);
 }
 extern "C" fn deinit() {
     record("deinit");
@@ -1226,6 +1229,46 @@ fn declare_and_read_dip(cb: &Callbacks) {
     // SAFETY: the host gave a NUL-terminated value.
     let value = unsafe { CStr::from_ptr(var.value) }.to_string_lossy();
     fake().seen.calls.push(format!("dip {value}"));
+}
+
+/// PCSX ReARMed declares its options with the environment and reads some
+/// of them only in `retro_init`: the values held at the open reach it.
+#[test]
+fn held_values_reach_a_core_that_reads_them_in_init() {
+    script(|s| {
+        s.on_set_environment = Some(|cb| {
+            let mut vars = [
+                retro_variable {
+                    key: c"fake_logo".as_ptr(),
+                    value: c"Logo; off|on".as_ptr(),
+                },
+                retro_variable {
+                    key: std::ptr::null(),
+                    value: std::ptr::null(),
+                },
+            ];
+            assert!(cb.env(RETRO_ENVIRONMENT_SET_VARIABLES, vars.as_mut_ptr()));
+        });
+        s.on_init = Some(|cb| {
+            let mut var = retro_variable {
+                key: c"fake_logo".as_ptr(),
+                value: std::ptr::null(),
+            };
+            assert!(cb.env(RETRO_ENVIRONMENT_GET_VARIABLE, &raw mut var));
+            // SAFETY: the host gave a NUL-terminated value.
+            let value = unsafe { CStr::from_ptr(var.value) }.to_string_lossy();
+            fake().seen.calls.push(format!("init logo {value}"));
+        });
+    });
+    let mut state = State::new(c"/bios".to_owned(), c"/saves".to_owned());
+    state.hold_options(&[("fake_logo".to_owned(), "on".to_owned())]);
+    let host = Host::start(Core::with_entry_points(None, entry_points()), state).unwrap();
+    assert!(
+        seen().calls.contains(&"init logo on".to_owned()),
+        "{:?}",
+        seen().calls
+    );
+    assert_eq!(host.options()[0].value(), "on");
 }
 
 #[test]

@@ -95,6 +95,19 @@ impl Host {
     /// and the API version, gives the callbacks, calls `retro_init` and
     /// reads the system info.
     pub fn open(path: &Path, config: HostConfig) -> Result<Self, OpenError> {
+        Self::open_holding(path, config, &[])
+    }
+
+    /// Opens the core as [`Host::open`] does, with `values` held from the
+    /// start, as [`Host::hold_options`] holds them. A core that declares its
+    /// options in `retro_set_environment` and reads some of them only in
+    /// `retro_init` (PCSX ReARMed reads its BIOS and boot logo options
+    /// there) gets the held values, not its defaults.
+    pub fn open_holding(
+        path: &Path,
+        config: HostConfig,
+        values: &[(String, String)],
+    ) -> Result<Self, OpenError> {
         if PROCESS_USED.swap(true, Ordering::SeqCst) {
             return Err(OpenError::ProcessAlreadyUsed);
         }
@@ -110,7 +123,9 @@ impl Host {
                 name,
             },
         })?;
-        Self::start(core, State::new(system_dir, save_dir))
+        let mut state = State::new(system_dir, save_dir);
+        state.hold_options(values);
+        Self::start(core, state)
     }
 
     /// Checks the API version, gives the callbacks, calls `retro_init`,

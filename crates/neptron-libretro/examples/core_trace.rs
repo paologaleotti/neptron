@@ -70,6 +70,9 @@ struct Args {
     work: PathBuf,
     presses: Vec<Press>,
     dumps: Vec<u32>,
+    /// Core options held from the open: for a run by hand with the values
+    /// of a core file. The cases of `xtask` hold none.
+    options: Vec<(String, String)>,
 }
 
 /// Buttons held from frame `start` for `frames` frames, on port 0.
@@ -92,6 +95,7 @@ impl Args {
         let mut work = None;
         let mut presses = Vec::new();
         let mut dumps = Vec::new();
+        let mut options = Vec::new();
         while let Some(flag) = it.next() {
             let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
             match flag.as_str() {
@@ -104,6 +108,12 @@ impl Args {
                 "--work" => work = Some(PathBuf::from(value)),
                 "--press" => presses.push(Press::parse(&value)?),
                 "--dump" => dumps.push(number(&flag, &value)?),
+                "--option" => {
+                    let (key, value) = value
+                        .split_once('=')
+                        .ok_or_else(|| format!("--option {value:?} is not KEY=VALUE"))?;
+                    options.push((key.to_owned(), value.to_owned()));
+                }
                 other => return Err(format!("unknown argument {other:?}")),
             }
         }
@@ -121,6 +131,7 @@ impl Args {
             work: work.ok_or("--work is missing")?,
             presses,
             dumps,
+            options,
         })
     }
 
@@ -270,7 +281,9 @@ fn run(args: &Args, out: &Out<'_>) -> bool {
         system_dir,
         save_dir: save_dir.clone(),
     };
-    let mut host = match Host::open(&args.core, config) {
+    // Held from the open, as the product holds them: a core can read an
+    // option in `retro_init`.
+    let mut host = match Host::open_holding(&args.core, config, &args.options) {
         Ok(host) => host,
         Err(e) => {
             out.line(&format!("open error {}", escape(&e.to_string())));
@@ -298,6 +311,11 @@ fn run(args: &Args, out: &Out<'_>) -> bool {
     for option in host.options() {
         if !declared_at_open.iter().any(|k| k == option.key()) {
             out.option(option);
+        }
+    }
+    for (key, _) in &args.options {
+        if let Some(option) = host.options().iter().find(|o| o.key() == key) {
+            out.line(&format!("option_after_load {key} = {:?}", option.value()));
         }
     }
     let av = match loaded {
