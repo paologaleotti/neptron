@@ -1,0 +1,14 @@
+config BR2_PACKAGE_LIBRETRO_PCSX_REARMED
+	bool "libretro-pcsx-rearmed"
+	depends on BR2_aarch64
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	help
+	  PCSX ReARMed, the libretro core for the Sony PlayStation with
+	  a recompiler and a software renderer for ARM. NEPTRON runs it
+	  for the system "psx" on the Raspberry Pi. Licence: GNU General
+	  Public License 2.0 or later.
+
+	  https://github.com/libretro/pcsx_rearmed
+
+comment "libretro-pcsx-rearmed needs an aarch64 toolchain w/ threads"
+	depends on !BR2_aarch64 || !BR2_TOOLCHAIN_HAS_THREADS

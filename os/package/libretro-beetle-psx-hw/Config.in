@@ -1,0 +1,15 @@
+config BR2_PACKAGE_LIBRETRO_BEETLE_PSX_HW
+	bool "libretro-beetle-psx-hw"
+	depends on BR2_PACKAGE_HAS_LIBGLES
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  Beetle PSX HW, the libretro core for the Sony PlayStation from
+	  Mednafen, with its OpenGL ES 3 renderer. NEPTRON runs it for
+	  the system "psx" on the PC. Licence: GNU General Public License
+	  2.0 or later.
+
+	  https://github.com/libretro/beetle-psx-libretro
+
+comment "libretro-beetle-psx-hw needs OpenGL ES and a toolchain w/ C++, threads"
+	depends on !BR2_PACKAGE_HAS_LIBGLES || !BR2_TOOLCHAIN_HAS_THREADS || !BR2_INSTALL_LIBSTDCPP

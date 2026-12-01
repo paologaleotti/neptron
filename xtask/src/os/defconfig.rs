@@ -834,7 +834,7 @@ mod tests {
 
     /// The core packages, their make prefix, and the core name of their
     /// library `<core>_libretro.so`.
-    const CORE_PACKAGES: [(&str, &str, &str); 4] = [
+    const CORE_PACKAGES: [(&str, &str, &str); 6] = [
         ("libretro-fceumm", "LIBRETRO_FCEUMM", "fceumm"),
         ("libretro-snes9x", "LIBRETRO_SNES9X", "snes9x"),
         (
@@ -843,10 +843,34 @@ mod tests {
             "genesis_plus_gx",
         ),
         ("libretro-fbneo", "LIBRETRO_FBNEO", "fbneo"),
+        (
+            "libretro-pcsx-rearmed",
+            "LIBRETRO_PCSX_REARMED",
+            "pcsx_rearmed",
+        ),
+        (
+            "libretro-beetle-psx-hw",
+            "LIBRETRO_BEETLE_PSX_HW",
+            "mednafen_psx_hw",
+        ),
     ];
 
-    /// The cores that have a file in `data/cores`.
-    const CORES_WITH_DATA: [&str; 4] = ["fceumm", "snes9x", "genesis_plus_gx", "fbneo"];
+    /// The cores of one machine only (OP-118), by make prefix, with the
+    /// targets that build them. The aarch64 test image holds Beetle PSX HW
+    /// too, for its trace. Every other core is on every target.
+    const MACHINE_CORES: [(&str, &[Arch]); 2] = [
+        ("LIBRETRO_PCSX_REARMED", &[Arch::Aarch64]),
+        ("LIBRETRO_BEETLE_PSX_HW", &[Arch::Aarch64, Arch::X86_64]),
+    ];
+
+    /// The cores that have a file in `data/cores`, by the id of the file
+    /// and the core name of its library.
+    const CORES_WITH_DATA: [(&str, &str); 4] = [
+        ("fceumm", "fceumm"),
+        ("snes9x", "snes9x"),
+        ("genesis_plus_gx", "genesis_plus_gx"),
+        ("fbneo", "fbneo"),
+    ];
 
     #[test]
     fn both_targets_build_every_core() {
@@ -854,7 +878,16 @@ mod tests {
             let options = defconfig(arch);
             for (_, prefix, _) in CORE_PACKAGES {
                 let name = format!("BR2_PACKAGE_{prefix}");
-                assert_eq!(options.get(&name).map(String::as_str), Some("y"), "{name}");
+                let wanted = MACHINE_CORES
+                    .iter()
+                    .find(|(p, _)| *p == prefix)
+                    .is_none_or(|(_, arches)| arches.contains(&arch));
+                let value = options.get(&name).map(String::as_str);
+                if wanted {
+                    assert_eq!(value, Some("y"), "{name} on {arch:?}");
+                } else {
+                    assert_eq!(value, None, "{name} on {arch:?}");
+                }
             }
         }
         let menu = std::fs::read_to_string(os_dir().join("Config.in")).unwrap();
@@ -1025,16 +1058,16 @@ mod tests {
 
     #[test]
     fn each_core_with_data_names_the_library_of_its_package() {
-        for core in CORES_WITH_DATA {
+        for (core, stem) in CORES_WITH_DATA {
             assert!(
-                CORE_PACKAGES.iter().any(|(_, _, c)| *c == core),
+                CORE_PACKAGES.iter().any(|(_, _, c)| *c == stem),
                 "{core} has no package"
             );
             let data = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../data/cores")
                 .join(format!("{core}.toml"));
             let data = std::fs::read_to_string(data).unwrap();
-            let library = format!("{core}_libretro.so");
+            let library = format!("{stem}_libretro.so");
             assert!(data.contains(&format!("library = \"{library}\"")), "{core}");
         }
     }

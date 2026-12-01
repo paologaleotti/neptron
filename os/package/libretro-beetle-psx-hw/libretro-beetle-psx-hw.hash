@@ -1,0 +1,6 @@
+# Computed locally from the GitHub archive of the pinned commit.
+sha256  be39a7631dd96045cb4effcf8a75882e52e52530f6f50bcfe7e30f46bd4ac082  libretro-beetle-psx-hw-b76bfc5f3ea1e4894aa4dda5682cb3326d977921.tar.gz
+# Licence files.
+sha256  a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb  COPYING
+sha256  72e0fb9a2bb11045572f6909948148225b7ce1f6e8eabc6a553f130b0f2ddd61  deps/openbios/LICENSE.txt
+sha256  2cdd0851f1ae4f537b9f0e99e802ee3d85d504bf38ee1f23b40f3aff92d02412  libretro-common/file/file_path.c

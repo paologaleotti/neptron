@@ -1,0 +1,10 @@
+# Computed locally from the GitHub archive of the pinned commit.
+sha256  65afd1cd1d5de2fd9c32a3dd90b826e70fda7f867dd0d072ca56e9781b2aed47  libretro-pcsx-rearmed-921faa093e588c892d702b96419af2196f3d08dc.tar.gz
+# Licence files.
+sha256  0efb4db8000c609bd2f06e61fcbc59af05519d122f5b3597b7c493224946c61d  COPYING
+sha256  e3989a7aee74a91b8cdbdfe204a6b8d03288863ec7533a21c51f1a987ba73539  deps/libchdr/LICENSE.txt
+sha256  06721414a6decad6d6677feb470f01f47126e154d895d85bc1e17628697715e5  deps/libchdr/deps/lzma-26.02/LICENSE
+sha256  9b4bc8245565c98ccfc61c07749928b57e7c0f6fddb0530c4f6aa1971893d88b  deps/libchdr/deps/zstd-1.5.7/zstd.h
+sha256  e2c1aeb66eef9191d8c3feb164db2def2335a61d039bf04ed849f6b042433b30  deps/libchdr/deps/miniz-3.1.2/miniz.c
+sha256  a35468f278f17cf9538ce189debf76a5854a77e139980f7b5185d67566a0c837  deps/libchdr/include/dr_libs/dr_flac.h
+sha256  066ee56cce7cffa7629432368ca982069f4700810963b76fa126a7f80d384d04  deps/libretro-common/file/file_path.c

@@ -243,6 +243,8 @@ One package for each core, pinned to an exact upstream commit, with the SHA-256 
 | `libretro-snes9x` | `libretro/snes9x` `fae2fea08f74180759ef540ee94259213f503480` | `snes9x_libretro.so` | `LicenseRef-Snes9x (non-commercial)`, file `LICENSE` |
 | `libretro-genesis-plus-gx` | `libretro/Genesis-Plus-GX` `b9c2316441978d4015ba30e9a95d9b0e6f8ee981` | `genesis_plus_gx_libretro.so` | `LicenseRef-GenesisPlusGX (non-commercial)`, file `LICENSE.txt` |
 | `libretro-fbneo` | `libretro/FBNeo` `d7450cf138ef553c9ba00c86dd4fb5fb1d7646bb` | `fbneo_libretro.so` | `LicenseRef-FBNeo (non-commercial)`, file `src/license.txt` |
+| `libretro-pcsx-rearmed` | `libretro/pcsx_rearmed` `921faa093e588c892d702b96419af2196f3d08dc` | `pcsx_rearmed_libretro.so` | `GPL-2.0+`, file `COPYING`, and the files of its libraries |
+| `libretro-beetle-psx-hw` | `libretro/beetle-psx-libretro` `b76bfc5f3ea1e4894aa4dda5682cb3326d977921` | `mednafen_psx_hw_libretro.so` | `GPL-2.0+`, file `COPYING`, and the files of OpenBIOS and libretro-common |
 
 The first three are the commits that `data/cores/README.md` names. Each package runs the upstream libretro makefile with `platform=unix` and the Buildroot cross toolchain, and installs the library in `/usr/lib/libretro`. The makefiles ask git for the version, and the build directory is no git checkout, so each package gives `GIT_VERSION` from its pin. These three packages have no architecture-specific flags, so the same files build for every target.
 
@@ -254,6 +256,11 @@ The first three are the commits that `data/cores/README.md` names. Each package 
 - The package sets `INCLUDE_7Z_SUPPORT=0`, because NEPTRON reads zip sets only. The CHD code stays in: at the pin `intf/cd/cd_img.inc` uses it with no condition, and the build fails with `INCLUDE_CHD_SUPPORT=0`. `USE_X64_DRC` stays unset: no source reads it at the pin, and the tree has no Xbyak.
 - The dependency files of the build name the third-party code in the library: zlib, MiniZip, libretro-common, uGUI with a Source Han Sans bitmap font, libchdr, the LZMA decoder of the LZMA SDK, the Zstandard decoder, dr_libs and stb_vorbis. `LIBRETRO_FBNEO_LICENSE_FILES` lists the licence text of each, and `board/*/LICENCES.txt` lists them.
 - The three images build the core, and `data/cores/fbneo.toml` gives it to the `arcade` and `neogeo` folders.
+
+The two PlayStation cores (`docs/spec/playstation.md`, section 1, has the licence of each part they compile in):
+
+- `libretro-pcsx-rearmed` runs `Makefile.libretro` with `platform=rpi3_64` (the arm64 `ari64` recompiler and the NEON renderer) and `HAVE_PHYSICAL_CDROM=0`. It builds on aarch64 only. The Pi image and the QEMU aarch64 image hold it; `data/cores/pcsx_rearmed.toml` gives it to `psx` on the Pi machine classes.
+- `libretro-beetle-psx-hw` runs the top `Makefile` with `platform=unix-gles HAVE_OPENGL=1 GLES3=1 HAVE_VULKAN=0 HAVE_LIGHTREC=0 HAVE_CDROM=0`, and `IS_X86=1` on x86\_64 (the makefile asks `uname`, which names the build machine). The images have no desktop GL library, so the renderer is the GLES 3 build; it links `libGLESv2.so`. The PC image and the QEMU aarch64 image hold it, the second only for `cargo xtask core-trace`; `data/cores/beetle_psx_hw.toml` gives it to `psx` on the PC.
 
 Snes9x, Genesis Plus GX and FinalBurn Neo allow non-commercial use only. The owner decided (OP-054): NEPTRON is open source and not commercial, so the image holds them, with their licence texts and the `make legal-info` output, and it is never sold. The FB Neo licence also forbids requests for donations for a project that uses its source; the owner accepted it, and NEPTRON takes no donations (ADR 0014). `board/pc/LICENCES.txt` and `board/rpi/LICENCES.txt` say so on the boot partition.
 

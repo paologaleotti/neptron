@@ -181,6 +181,17 @@ Libretro cores
   - stb_vorbis: the MIT licence or public domain, at your choice.
   The licence folder of the image holds the text of each one, under
   `libretro-fbneo`.
+- PCSX ReARMed (`pcsx_rearmed_libretro.so`): GNU General Public License
+  2.0 or later. The library also contains these parts, each under its
+  own licence:
+  - libchdr: the BSD 3-Clause licence.
+  - The LZMA decoder of the LZMA SDK: public domain.
+  - Zstandard (the decoder): the BSD 3-Clause licence or GPL 2.0, at
+    your choice.
+  - miniz and libretro-common: the MIT licence.
+  - dr_flac: public domain or MIT No Attribution, at your choice.
+  The licence folder of the image holds the text of each one, under
+  `libretro-pcsx-rearmed`.
 - The list of arcade games (`/usr/share/neptron/arcade/fbneo.idx`) is
   made from the game list (DAT) in the source of FinalBurn Neo. It is
   under the FB Neo licence too.

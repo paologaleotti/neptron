@@ -116,6 +116,12 @@ fn the_pi_image_makes_the_os_decisions_of_the_pc_image() {
     }
     assert_eq!(pi["BR2_aarch64"], "y");
     assert_eq!(pi["BR2_cortex_a53"], "y");
+    // PlayStation runs on PCSX ReARMed on a Pi and on Beetle PSX HW on the
+    // PC (OP-118).
+    assert_eq!(pi["BR2_PACKAGE_LIBRETRO_PCSX_REARMED"], "y");
+    assert!(!pi.contains_key("BR2_PACKAGE_LIBRETRO_BEETLE_PSX_HW"));
+    assert!(!pc.contains_key("BR2_PACKAGE_LIBRETRO_PCSX_REARMED"));
+    assert_eq!(pc["BR2_PACKAGE_LIBRETRO_BEETLE_PSX_HW"], "y");
     // The common post-build step (the network share files) runs first.
     assert!(
         pi["BR2_ROOTFS_POST_BUILD_SCRIPT"].starts_with(
