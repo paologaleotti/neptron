@@ -19,6 +19,7 @@
 
 use neptron_session::RunRateSource;
 use neptron_testkit::{AudioWrite, DisplayOptions, Jitter, LateFlips, Render};
+use neptron_types::TvStandard;
 
 use crate::harness::{DEVICE_RATE_HZ, Rig, Setup};
 use crate::with_script;
@@ -289,6 +290,73 @@ fn check6_measured_flip_rate_follows_the_display() {
             let run_rate = rig.session.run_rate_mhz().unwrap();
             assert!(run_rate.abs_diff(60_100) <= 31, "run rate {run_rate}");
         }
+    );
+}
+
+/// A PAL PlayStation game (49.761 Hz) on a screen with a fixed field rate
+/// runs at the rate of the screen (OP-128, decision 1): one core frame per
+/// flip, no repeated and no dropped frame, the audio run rate is the field
+/// rate read back, and the rate control holds the queue. The game is not
+/// slow, so no slow-machine notice and no mute.
+fn runs_at_the_rate_of_the_screen(test: &str, setup: Setup, field_mhz: u32) {
+    with_script!(test, &script(49_761, 44_100), |dir| {
+        let mut rig = Rig::launch(dir, setup);
+        let check = Check {
+            frames: 1_500,
+            sample_rate_hz: 44_100,
+            fps_mhz: 49_761,
+            level_bounds: (0.40, 0.60),
+            underruns_from_late_flips: false,
+            converged_bounds: Some((0.45, 0.55)),
+        };
+        run_check(&mut rig, &check);
+        assert_eq!(rig.session.run_rate_mhz(), Some(u64::from(field_mhz)));
+        let flips: Vec<u64> = rig
+            .display
+            .frames()
+            .iter()
+            .filter_map(|f| f.flip.map(|e| e.time_ns))
+            .collect();
+        let intervals = u64::try_from(flips.len() - 1).unwrap();
+        let span_ns = flips[flips.len() - 1] - flips[0];
+        let rate_mhz = intervals * 1_000_000_000_000 / span_ns;
+        assert!(
+            rate_mhz.abs_diff(u64::from(field_mhz)) <= 2,
+            "the game runs at {rate_mhz} mHz"
+        );
+        assert_eq!(rig.session.slow_speed_percent(), None);
+        assert!(!rig.session.sound_too_slow());
+    });
+}
+
+#[test]
+fn a_pal_game_on_a_pal_tv_runs_at_the_field_rate() {
+    let setup = Setup {
+        monitor_profile: Some(TvStandard::Pal.profile()),
+        display: DisplayOptions {
+            tv_standards: Some(vec![TvStandard::Pal]),
+            ..jittered(0x288)
+        },
+        ..Setup::default()
+    };
+    runs_at_the_rate_of_the_screen(
+        "a_pal_game_on_a_pal_tv_runs_at_the_field_rate",
+        setup,
+        50_080,
+    );
+}
+
+#[test]
+fn a_pal_game_on_the_pal_rgb_preset_runs_at_50_hz() {
+    let setup = Setup {
+        monitor: "pal",
+        display: jittered(0x50),
+        ..Setup::default()
+    };
+    runs_at_the_rate_of_the_screen(
+        "a_pal_game_on_the_pal_rgb_preset_runs_at_50_hz",
+        setup,
+        50_000,
     );
 }
 
