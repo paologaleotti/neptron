@@ -117,7 +117,7 @@ A GPU with `interlace = false` on a 15 kHz CRT cannot send 480i. A 480i game the
 
 The notice reason is new: `SoftReason::InterlaceNotSent { lines }`. The policy gives it when the source is interlaced, the winner is the fitted rung on a mode of the 15 kHz class (line rate below `CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ`), a range of the profile declares interlaced lines, and the GPU sends no interlaced mode (`Plan::interlace_held_by_gpu`). On a profile with no interlaced range the reason stays the one of today (`SoftReason::TooTall`): the monitor, not the PC, stops the interlaced mode. Text:
 
-> This game is interlaced. This PC cannot send an interlaced picture to a 15 kHz monitor, so the picture is soft.
+> This game is interlaced. This machine cannot send an interlaced picture to a 15 kHz monitor, so the picture is soft.
 
 A 240p game on the same PC is not touched: 240p at 1:1.
 
@@ -168,7 +168,7 @@ The measures of each case are in section 12.
 | --- | --- | --- | --- |
 | W1 | Which systems get the wide mode? | Answered by the owner on 2026-11-27: every system whose real console changes its width with no new sync, from its data (section 3). | SNES, Mega Drive; PlayStation in task S10 |
 | W2 | What a held-back frame shows (decision 3), for at most one second: | (a) The rule of today: whole steps, centred, the middle 240 lines of a 480i frame in a 240p mode. (b) A 480i frame pressed into the 240p mode, smoothed, every line shown. | Answered by the owner on 2026-11-27: (b) |
-| W3 | The text of decision 5 says "This PC". A Raspberry Pi on DPI has the same limit. | (a) The text as decided on every machine. (b) "This Raspberry Pi" on a Pi. | (a), as built; the Pi 3 DPI with a 480i game is rare |
+| W3 | Decision 5 writes "This PC". A Raspberry Pi on DPI has the same limit. | (a) The text as decided on every machine. (b) "This Raspberry Pi" on a Pi. (c) "This machine" on every machine. | (c), owner, OP-128 |
 | W4 | The flicker filter on a TV (decision 4 names a CRT; a TV in 480i flickers the same way). | (a) Every interlaced mode, CRT and TV. (b) A CRT monitor only. | (a) |
 
 ## 12. The measures

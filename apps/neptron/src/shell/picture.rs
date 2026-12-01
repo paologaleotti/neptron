@@ -62,7 +62,7 @@ fn reason_text(reason: NoticeReason) -> String {
             "Soft picture: the game needs {lines} lines, and this monitor profile has no interlaced mode."
         ),
         NoticeReason::Soft(SoftReason::InterlaceNotSent { .. }) => {
-            "This game is interlaced. This PC cannot send an interlaced picture to a 15 kHz monitor, so the picture is soft."
+            "This game is interlaced. This machine cannot send an interlaced picture to a 15 kHz monitor, so the picture is soft."
                 .to_owned()
         }
         NoticeReason::Soft(SoftReason::NoRate) => {
@@ -362,7 +362,7 @@ mod tests {
             ),
             (
                 SoftReason::InterlaceNotSent { lines: 480 },
-                "This game is interlaced. This PC cannot send an interlaced picture to a 15 kHz monitor, so the picture is soft.",
+                "This game is interlaced. This machine cannot send an interlaced picture to a 15 kHz monitor, so the picture is soft.",
             ),
             (
                 SoftReason::NoRate,

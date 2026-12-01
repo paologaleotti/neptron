@@ -286,7 +286,7 @@ Each check is `needs-hardware`. `docs/spec/display-guard.md` describes the rules
   - Record: the mode and the pixel clock of the log.
 - [ ] `needs-hardware` **A 480i game on the PC at 15 kHz.** PC i3-6100T on a 15 kHz CRT.
   - Do: start a game that sends 640x480 interlaced frames (the 240p Test Suite of a system with 480i, or the test core at 640x480).
-  - Expect: 1280x240p, every line pressed into 240, soft, and the notice "This game is interlaced. This PC cannot send an interlaced picture to a 15 kHz monitor, so the picture is soft."
+  - Expect: 1280x240p, every line pressed into 240, soft, and the notice "This game is interlaced. This machine cannot send an interlaced picture to a 15 kHz monitor, so the picture is soft."
   - Record: a photo and the notice.
 - [ ] `needs-hardware` **One modeset in a second.** PC i3-6100T on a 15 kHz CRT.
   - Do: play a game that changes its line count often (a SNES game that switches 224 and 239 lines, or the test core in a mode that changes every half second).
