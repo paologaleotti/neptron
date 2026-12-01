@@ -9,7 +9,7 @@ pub use width::{
     TV_WHOLE_FACTOR_TOLERANCE_PERCENT,
 };
 
-use width::LineSystem;
+use width::{FOUR_THIRDS_MILLI, LineSystem};
 
 use neptron_types::{GpuCaps, Modeline, Rect, TvStandard};
 
@@ -391,8 +391,14 @@ impl Tv<'_> {
         };
         let fields = if mode.interlace { 2 } else { 1 };
         let field_lines = u16::try_from(frame_lines.div_ceil(fields)).unwrap_or(u16::MAX);
+        let clock = match fit {
+            Fit::Exact { .. } => self.clock_width(mode),
+            Fit::Fill => None,
+        };
         let w = if fit == Fit::Fill && self.fit_mode() {
             self.fill_size(mode).0
+        } else if let Some(w) = clock {
+            w
         } else if self.settings.arcade && self.settings.tv_width == TvWidth::Aspect {
             width::board_samples(
                 self.system,
@@ -427,6 +433,32 @@ impl Tv<'_> {
             filter: filter_for(scale),
             scale,
         }
+    }
+
+    /// The width of a console picture whose lines sit one on one line of
+    /// `mode`, from the console's active time: the timing row of the
+    /// game's width for the consoles of the mode's field rate. A PAL
+    /// console draws its 288 lines at the width of its 240 lines, so the
+    /// lines of the frame do not change it. `None` for the rules
+    /// `integer` and `fill`, an arcade board, a turned frame, a frame
+    /// that is not 4:3, or a console with no timing row for the width.
+    fn clock_width(&self, mode: &Modeline) -> Option<u32> {
+        let source = self.source;
+        let four_thirds = source.aspect_milli.abs_diff(FOUR_THIRDS_MILLI) <= 1;
+        if self.settings.tv_width != TvWidth::Aspect
+            || self.settings.arcade
+            || source.turned
+            || !four_thirds
+        {
+            return None;
+        }
+        let rate = u32::try_from(mode.field_rate_mhz()).unwrap_or(u32::MAX);
+        let time = self.settings.console?.time_for(source.width, rate)?;
+        Some(width::clock_samples(
+            source.width,
+            time.picture_ps(source.width),
+            mode.pclock_hz,
+        ))
     }
 
     /// The field rate of the mode. A game near half of it shows each

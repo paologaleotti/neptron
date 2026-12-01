@@ -138,8 +138,11 @@ pub struct PolicySettings {
     pub arcade: bool,
     /// The active time of the picture of the game's console or board
     /// (`data/timing`): on a 15 kHz CRT the mode gives the picture this
-    /// time, so it has the width of the real hardware. `None` keeps the
-    /// width that the porches of the preset give. A reference keeps the
+    /// time, so it has the width of the real hardware. On a TV a 4:3
+    /// console picture with its lines 1:1 gets this time in samples, with
+    /// the `aspect` width rule. `None` keeps the width that the porches of
+    /// the preset give, and the console width of the line system on a TV.
+    /// A reference keeps the
     /// settings small: the timing lives for the whole process.
     pub console: Option<&'static ConsoleTiming>,
     /// The picture position and width of the player: the sum of the

@@ -44,7 +44,7 @@ pub const TV_WHOLE_FACTOR_TOLERANCE_PERCENT: u32 = 3;
 
 /// The display aspect 4:3, in thousandths. A core gives 4/3 as a float,
 /// so the source carries 1333 or 1334.
-const FOUR_THIRDS_MILLI: u32 = 1_333;
+pub(crate) const FOUR_THIRDS_MILLI: u32 = 1_333;
 
 /// The line system of a TV standard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +105,21 @@ pub(crate) fn board_samples(
     };
     snap(width, plain_aspect_samples(system, aspect, field_lines))
 }
+
+/// The width of a console picture that the console draws in `picture_ps`
+/// picoseconds, in samples of a line at `sample_hz`, snapped to a whole or
+/// half factor of `width` as for a console. The console draws each frame
+/// line in this time whatever its lines, so the lines do not change it.
+/// At least 1 and at most [`TV_SAFE_WIDTH_SAMPLES`].
+pub(crate) fn clock_samples(width: u16, picture_ps: u64, sample_hz: u32) -> u32 {
+    let samples = div_round(picture_ps.saturating_mul(u64::from(sample_hz)), PS_PER_S);
+    snap(
+        u32::from(width.max(1)),
+        samples.clamp(1, u32::from(TV_SAFE_WIDTH_SAMPLES)),
+    )
+}
+
+const PS_PER_S: u64 = 1_000_000_000_000;
 
 /// The width that gives the game its shape over `field_lines` lines, with
 /// no clamp to the safe width and no snap to a whole factor: the aspect
@@ -311,6 +326,18 @@ mod tests {
         // Square pixels.
         assert_eq!(shape_samples(false, L525, 160, 144, 0, 144), 352);
         assert_eq!(shape_samples(false, L525, 0, 0, 0, 0), 1);
+    }
+
+    #[test]
+    fn the_clock_width_is_the_active_time_in_samples_snapped() {
+        // 320 pixels at 6.650428 MHz: 48.117 us, 649.6 samples, 2x.
+        assert_eq!(clock_samples(320, 48_117_000, 13_500_000), 640);
+        // 368 pixels at 7.670454 MHz: 647.7 samples, no factor near.
+        assert_eq!(clock_samples(368, 47_976_000, 13_500_000), 648);
+        // 512 pixels at 10.640685 MHz: 649.6 samples, no factor near.
+        assert_eq!(clock_samples(512, 48_117_000, 13_500_000), 650);
+        assert_eq!(clock_samples(320, u64::MAX, 13_500_000), 704);
+        assert_eq!(clock_samples(0, 0, 0), 1);
     }
 
     #[test]

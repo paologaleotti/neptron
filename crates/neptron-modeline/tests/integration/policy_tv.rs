@@ -11,8 +11,9 @@ use neptron_modeline::policy::{
 };
 use neptron_safety::validate;
 use neptron_types::{
-    Filter, Form, GpuCaps, MonitorProfile, Rect, Rotation, SourceGeometry, TV_525_240P,
-    TV_525_480I, TV_625_288P, TV_625_576I, TvStandard,
+    ActiveTime, ConsoleTiming, Filter, Form, GpuCaps, MonitorProfile, Rect, Rotation,
+    SourceGeometry, TV_525_240P, TV_525_480I, TV_625_288P, TV_625_576I, TimingRegion, TimingRow,
+    TvStandard,
 };
 
 use crate::presets::{gpu_table, open_caps};
@@ -505,6 +506,64 @@ fn the_interlaced_width_follows_the_lines_of_one_field() {
         TvStandard::Ntsc,
     );
     assert_eq!((w.dest.w, w.filter), (640, Filter::Nearest));
+}
+
+/// The dot clocks of the PlayStation in `data/timing/playstation.toml`.
+fn playstation() -> &'static ConsoleTiming {
+    let row = |region, width, hz| TimingRow {
+        region,
+        width: Some(width),
+        time: ActiveTime::DotClockHz(hz),
+    };
+    let rows = [
+        row(TimingRegion::Ntsc, 320, 6_711_647),
+        row(TimingRegion::Ntsc, 368, 7_670_454),
+        row(TimingRegion::Ntsc, 640, 13_423_294),
+        row(TimingRegion::Pal, 320, 6_650_428),
+        row(TimingRegion::Pal, 640, 13_300_856),
+    ];
+    Box::leak(Box::new(ConsoleTiming::from_rows(&rows).unwrap()))
+}
+
+/// With the console's dot clock, one frame line sits on one line of the
+/// field and the width is the active time of the console in samples, at
+/// every frame height: 320 pixels at 6.650 MHz are 48.12 us, 649.6
+/// samples, snapped to 2x. The aspect width of 288 lines (704) is not the
+/// console's.
+#[test]
+fn a_frame_with_the_console_clock_gets_the_width_of_that_clock() {
+    let settings = PolicySettings {
+        console: Some(playstation()),
+        ..PolicySettings::default()
+    };
+    let rows = [
+        (game(320, 288, 49_761, false), TvStandard::Pal, 640, 288),
+        (game(320, 256, 49_761, false), TvStandard::Pal, 640, 256),
+        (game(320, 240, 49_761, false), TvStandard::Pal, 640, 240),
+        (game(640, 576, 49_761, true), TvStandard::Pal, 640, 576),
+        (game(320, 240, 59_826, false), TvStandard::Ntsc, 640, 240),
+        (game(640, 480, 59_940, true), TvStandard::Ntsc, 640, 480),
+        // 368 pixels at 7.670 MHz: 647.7 samples, no whole or half factor.
+        (game(368, 240, 59_826, false), TvStandard::Ntsc, 648, 240),
+    ];
+    for (source, standard, width, lines) in rows {
+        let w = won(&source, &settings, standard);
+        assert_eq!(
+            (w.dest.w, w.dest.h, w.dest.x),
+            (width, lines, i32::try_from((720 - width) / 2).unwrap()),
+            "{}x{} on {}",
+            source.width,
+            source.height,
+            standard.key()
+        );
+    }
+    // With no timing a 4:3 frame of 288 lines keeps its aspect.
+    let w = won(
+        &game(320, 288, 49_761, false),
+        &PolicySettings::default(),
+        TvStandard::Pal,
+    );
+    assert_eq!(w.dest.w, 704);
 }
 
 /// The 320x240 UI canvas sits at whole factors, centred, so its columns

@@ -281,12 +281,7 @@ pub const ACCEPTED: &[Accepted] = &[
     limit("md_256-pal-50hz", -15, PAL_SAMPLES),
     limit("nes_pal-pal", -15, PAL_SAMPLES),
     limit("ps1_320_pal_pi-pal", -15, PAL_SAMPLES),
-    Accepted {
-        case: "ps1_320_pal-pal",
-        error_permille: 85,
-        reason: "fault: a PAL TV gets the 288 lines of Beetle PSX HW over the whole field, so the picture is 8.5 % wider than the console's",
-        open_point: Some("OP-128"),
-    },
+    limit("ps1_320_pal-pal", -15, PAL_SAMPLES),
     Accepted {
         case: "snes_256-generic_15-wider5",
         error_permille: 17,
@@ -1025,8 +1020,9 @@ pub const PINNED: &[Pinned] = &[
         4802,
         true,
     ),
-    // Fault of OP-128: the 288 lines of Beetle PSX HW fill the PAL field,
-    // 8.5 % wider than the console, and the game runs 0.64 % fast.
+    // The 288 lines of Beetle PSX HW, one on each line of the PAL field, at
+    // the width of the console's dot clock. Fault of OP-128: the game runs
+    // 0.64 % fast, with the speed alert.
     pin(
         "ps1_320_pal-pal",
         [0, 0, 0, 0],
