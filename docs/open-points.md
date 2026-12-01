@@ -1244,3 +1244,18 @@ The state column is one line. The full entry below is the reference.
 - Decision: Owner, 2026-12-01: (1) on a screen with a fixed field rate (a PAL TV, the PAL RGB preset) a PAL game runs at the rate of the screen, 0.5 to 0.6 % fast, with no repeated frame; (2) the speed notice does not show for a difference below 1 %; (3) the PC core sends the nominal picture of the console, 320 pixels, without the strip of 15 pixels at each side; the 256 PAL lines of the Pi core are accepted for release 0.2, with a bench line and a note in the known limits of the system; (4) the notice says "This machine" on each machine; (5) the BIOS files page gets a help line for the selected row, for example "5 versions of this BIOS work." The frame of 288 lines that reads 8.5 % wide on a PAL TV is a fault and is repaired in task T108: one line of the frame on one line of the TV, the width from the clock of the console.
 - As built in T108: the frame of 288 lines on a PAL TV reads 1.5 % narrow, the value of each PAL composite case (whole samples for each game pixel on the 13.5 MHz clock, accepted in OP-122); the cause of the 8.5 % was the TV width rule, which took the larger of the console's width and the 4:3 width of the lines for a frame above 240 lines. The limit of the speed notice is `SPEED_ALERT_MIN_PPM`, 1 %. Defaults of the implementer: on a flat panel and in the `speed` picture mode the limit stays at 0.5 %, the range of the audio rate control; on the PAL RGB preset the status page still shows the two rates, with no notice.
 
+### OP-129: One image with a developer mode (task T109).
+
+- Raised by: the owner (2026-12-01)
+- Status: decided
+- Decision: Owner, 2026-12-01: (1) the release image holds the SSH server, off by default; (2) one switch, Settings > System > "Developer mode", turns on the SSH server, the log file on disk, the hot folder and the control commands; (3) the switch is set only at the machine, with a pad, and its value is on the state partition, which the network share cannot write; (4) the login is a password that NEPTRON makes and shows on the Developer page with the address, and the user can make a new one there; a public key is an option, kept on the state partition; no fixed password and no key in the image; (5) a line on the System page and at boot shows that the mode is on; (6) release 0.2. The check of the release image changes from "no SSH server" to "present, off by default, no fixed password, no key", with an ADR. The validator checks each mode with the control commands on or off.
+- Stays as it is: the build option without the 15 kHz kernel patches, for a comparison with the stock kernel; the QEMU test image turns the mode on by its test setup; the serial console of the Pi is an edit of its boot files.
+
+### OP-130: Two NEPTRON machines on one network (task T110).
+
+- Raised by: the owner (2026-12-01)
+- Status: open; task T110 researches it first
+- Question: each machine shows with the same name on the network, so the names of the share collide. What name does a machine get with no setup, and how does the user change it?
+- Default: the behaviour of today, one fixed name.
+- How to change: the research of T110, then the owner's answers.
+

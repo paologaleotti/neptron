@@ -1215,3 +1215,25 @@ owns = ["crates/neptron-modeline", "crates/neptron-video", "crates/neptron-ui", 
 needs = ["S10"]
 gate = "T2; screen gate; core-trace; the owner looks at the pictures"
 status = "merged"
+
+[[task]]
+id = "T109"
+wave = 16
+release = "0.2"
+name = "One image for each machine with a developer mode: Settings > System > Developer mode, off by default and set only at the machine, turns on the SSH server, the log file, the hot folder and the control commands; the login is a password that NEPTRON makes and shows on the screen, with a public key as an option; the development variant of the images and its build folder go away; an ADR for the change to the release check of the image (OP-129)"
+owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/neptron", "crates/neptron-ui", ".github", "docs/adr", "docs/spec"]
+needs = ["M13"]
+gate = "T2; image builds; boot-check; a review of the security of the image"
+status = "pending"
+priority = 10
+
+[[task]]
+id = "T110"
+wave = 16
+release = "0.2"
+name = "Two or more NEPTRON machines on one network each show with their own name: research first (how the name of the network share is made today and why it collides, how Recalbox, Batocera and others name a machine, the limits of SMB, NetBIOS and mDNS names), then a name that is unique with no setup and that the user can change (OP-130)"
+owns = ["os", "crates/neptron-settings", "apps/neptron", "crates/neptron-ui", "docs/spec"]
+needs = []
+gate = "T2; share-check; a check with two guests"
+status = "pending"
+priority = 11
