@@ -1,0 +1,34 @@
+#!/bin/sh
+# Reads the log lines of mdnsd -n on standard input, gives each one to
+# syslog with the tag mdnsd, and writes /run/neptron/name-conflict when
+# mdnsd reports that another machine on the network has the name of this
+# one. mdnsd then takes <name>-2 in memory only, so the frontend shows a
+# notice from the file (docs/spec/machine-name.md). It ends when mdnsd
+# ends and closes the pipe.
+
+# mdnsd starts from an init script that can have umask 0.
+umask 022
+
+# NEPTRON_RUN changes /run/neptron for a test.
+RUN=${NEPTRON_RUN:-/run/neptron}
+CONFLICT=$RUN/name-conflict
+
+while IFS= read -r line; do
+	logger -t mdnsd -- "$line" 2>/dev/null
+	case $line in
+	*"conflicting name detected "*)
+		# The record name, with only the characters of a DNS name: the
+		# line comes from the network.
+		name=${line#*conflicting name detected }
+		name=$(printf '%s' "${name%% *}" | tr -cd 'A-Za-z0-9._-')
+		tmp=$RUN/.name-conflict.$$.new
+		if mkdir -p "$RUN" && printf '%s\n' "$name" > "$tmp" && mv -f "$tmp" "$CONFLICT"; then
+			logger -t neptron-name "another machine on the network has the name $name" 2>/dev/null
+		else
+			rm -f "$tmp" 2>/dev/null
+			logger -t neptron-name "$CONFLICT cannot be written" 2>/dev/null
+		fi
+		;;
+	esac
+done
+exit 0

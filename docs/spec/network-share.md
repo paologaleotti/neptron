@@ -1,6 +1,6 @@
 # Network share: SMB for the games folder
 
-The network share of the MVP (OP-079). Owner decision: an SMB share of the games folder in every image, development and release, on by default, as Batocera does. A user on the same network copies ROMs to `\\NEPTRON\share` (or to the address of the PC) with no login. The share also has one fixed account with a published password, only for Windows 11 24H2 (section 1).
+The network share of the MVP (OP-079). Owner decision: an SMB share of the games folder in every image, development and release, on by default, as Batocera does. A user on the same network copies ROMs to `\\<name>\share` (or to the address of the PC) with no login. Each machine has its own name, for example `neptron-7f3a` (`docs/spec/machine-name.md`). The share also has one fixed account with a published password, only for Windows 11 24H2 (section 1).
 
 Every image (PC release and development, Raspberry Pi release and development, and the aarch64 QEMU test image) has DHCP through `S40neptron-network` and the SMB server.
 
@@ -15,7 +15,7 @@ From the pinned Buildroot (2026.08.1, in the container image `neptron-dev`):
 | `mdnsd` (troglobit) | 1.1 | BSD-3-Clause | nothing (about 90 kB) |
 | `avahi` | | LGPL-2.1-or-later | D-Bus or its own daemon, expat, libdaemon |
 
-Buildroot has no package for a WS-Discovery responder (`wsdd`, `wsdd2`) and no NetBIOS name server outside Samba (`nmbd`).
+Buildroot has no package for a WS-Discovery responder (`wsdd`, `wsdd2`) and no NetBIOS name server outside Samba (`nmbd`). The tree adds `package/wsdd2` (`docs/spec/machine-name.md`, section 8).
 
 From `ksmbd-tools` 3.5.2 (`ksmbd.conf.5.in`, `tools/config_parser.c`, `include/tools.h`):
 
@@ -55,7 +55,7 @@ So no server lets Windows 11 24H2 connect as guest with no change on the Windows
 
 **The fixed account for Windows 11 24H2.** **Its password is public and gives no protection.** It exists only because Windows 11 24H2 refuses guest sessions: a login with a password gives an NTLMv2 session key, so the session can sign, and Windows accepts it with no change on Windows. The account has exactly the rights of a guest, and every other client is still a guest.
 
-- **Name `neptron`, password `neptron`.** A Windows 11 client first sends its own account name. ksmbd does not know that name and maps it to a guest, and Windows 11 24H2 then refuses the guest session, most likely with an error and no prompt for a name and password. So a plain open of `\\NEPTRON\share` in Explorer is not expected to work (a hardware check). The ways that give Windows the account first: `net use \\NEPTRON\share /user:neptron neptron`; "Map network drive" in Explorer with "Connect using different credentials"; or a credential in Credential Manager for the address `NEPTRON` (and `neptron.local`, or the IP address, for the names used), each with the name `neptron` and the password `neptron`.
+- **Name `neptron`, password `neptron`.** A Windows 11 client first sends its own account name. ksmbd does not know that name and maps it to a guest, and Windows 11 24H2 then refuses the guest session, most likely with an error and no prompt for a name and password. So a plain open of `\\<NAME>\share` in Explorer is not expected to work (a hardware check). The ways that give Windows the account first: `net use \\<NAME>\share /user:neptron neptron`; "Map network drive" in Explorer with "Connect using different credentials"; or a credential in Credential Manager for the address `<NAME>` (and `<name>.local`, or the IP address, for the names used), each with the name `neptron` and the password `neptron`.
 - **The user database** `/etc/ksmbd/ksmbdpwd.db` is in the image, on the read-only root: one line, `neptron:GVMrF6dHlJsKwpNZhfO/3Q==`. Buildroot builds no host `ksmbd.adduser`, so the file is committed. Its format is the one of `ksmbd-tools` 3.5.2 (`adduser/user_admin.c`): the name, a colon, and base64 of the MD4 hash of the UTF-16LE password (the NT hash). The `ksmbd.mountd` parser (`tools/config_parser.c`) accepts base64 characters with `=` padding only at the end. An xtask test computes the line again from the password, with an MD4 that the test checks against the RFC 1320 vectors.
 - **A system user.** `ksmbd.mountd` takes the uid and gid of a login from the system user of the same name (`getpwnam`). `board/common/users.table` makes the user `neptron` (uid and gid 1000) with the password field `*` (no login), no home folder and the shell `/bin/false`. The release image has no SSH server and no getty; on the development image Dropbear refuses the user (no shell, no password, no key). The post-fakeroot step (`board/common/post-fakeroot.sh`) fails the build when the user is missing, has a shell, or has a password hash in `/etc/shadow`.
 - **The rights of a guest.** The share sets `force user = nobody` and `force group = nobody`, so the account and a guest both work as `nobody`, and the files stay owned by `nobody`.
@@ -69,7 +69,7 @@ So no server lets Windows 11 24H2 connect as guest with no change on the Windows
 
 ## 2. What is shared
 
-- One share, named `share`: `\\NEPTRON\share`, `smb://neptron.local/share`.
+- One share, named `share`: `\\<NAME>\share`, `smb://<name>.local/share`, with the name of the machine (`docs/spec/machine-name.md`).
 - Its path is `/share`, the exFAT partition with `roms/<system>` and `bios`. Never `/state` and never the root.
 - Read-write for guests and for the account `neptron`, with the rules of section 1: both work as `nobody`, so a client that logs in gets the same access as one that does not.
 - The share partition is mounted with `uid=65534,gid=65534` (the user `nobody`), `dmask=0022,fmask=0133`, and `nosuid,nodev,noexec`. exFAT stores no owner, so every file shows as owned by `nobody`. The guest owns what it writes and can change and delete it; no other user but root can write there. The frontend runs as root and reads and writes all of it. Nothing on the share can run as a program.
@@ -80,11 +80,11 @@ So no server lets Windows 11 24H2 connect as guest with no change on the Windows
 
 ## 3. The network on every image
 
-**DHCP.** The init script `S40neptron-network` (every image, common overlay) starts one `udhcpc` for each wired interface (`eth*`, `en*`) as a background job, with `-f` (it stays in the foreground of its own job, so the script never waits), `-R` (release the lease at stop), `-S` (log to syslog), and the host name `neptron` in the request (option 12). A router that keeps a local DNS (a Fritz!Box, for example) then resolves `neptron`. With no cable, `udhcpc` tries again every 20 s. A port that appears after the boot (the USB Ethernet chip of a Raspberry Pi, a USB adapter), or that is unplugged and plugged in again, gets its client from mdev: `board/common/post-build.sh` adds the rule that runs `/usr/libexec/neptron/net-hotplug`, which runs `S40neptron-network start` on an add and `S40neptron-network port-gone <port>` on a remove. No image uses the Buildroot `ifup` DHCP (`BR2_SYSTEM_DHCP`): the post-build step writes `/etc/network/interfaces` with the loopback only.
-- **Host name**: `neptron`, from `BR2_TARGET_GENERIC_HOSTNAME`.
-- **Name discovery.** Only mDNS, with `mdnsd`: it answers for `neptron.local` and announces the service `_smb._tcp` on port 445. macOS Finder and the GNOME and KDE file managers list the PC under "Network" from that service. Windows 10 and 11 resolve `neptron.local` over mDNS, so `\\neptron.local\share` works there.
-  - No WS-Discovery: the Windows "Network" view lists computers through it, but Buildroot has no responder for it, and `wsdd` needs Python on the target. A later step (`wsdd2` is a small C program, but it would be a new package of this tree).
-  - No NetBIOS name service: only Samba has one (`nmbd`), and Windows 10 and 11 do not list computers through NetBIOS browsing. `\\NEPTRON` resolves through the router's DNS when the router registers DHCP host names; else the user types `\\neptron.local` or the address. A hardware check.
+**DHCP.** The init script `S40neptron-network` (every image, common overlay) starts one `udhcpc` for each wired interface (`eth*`, `en*`) as a background job, with `-f` (it stays in the foreground of its own job, so the script never waits), `-R` (release the lease at stop), `-S` (log to syslog), and the host name in the request (option 12). A router that keeps a local DNS (a Fritz!Box, for example) then resolves the name. With no cable, `udhcpc` tries again every 20 s. A port that appears after the boot (the USB Ethernet chip of a Raspberry Pi, a USB adapter), or that is unplugged and plugged in again, gets its client from mdev: `board/common/post-build.sh` adds the rule that runs `/usr/libexec/neptron/net-hotplug`, which runs `S40neptron-network start` on an add and `S40neptron-network port-gone <port>` on a remove. No image uses the Buildroot `ifup` DHCP (`BR2_SYSTEM_DHCP`): the post-build step writes `/etc/network/interfaces` with the loopback only.
+- **Host name**: the name of the machine, which `S39neptron-name` sets before the network starts (`docs/spec/machine-name.md`). `BR2_TARGET_GENERIC_HOSTNAME` (`neptron`) is the name only until then.
+- **Name discovery.** mDNS, with `mdnsd -H <name>`: it answers for `<name>.local` and announces the service `_smb._tcp` on port 445. macOS Finder and the GNOME and KDE file managers list the PC under "Network" from that service. Windows 10 and 11 resolve `<name>.local` over mDNS, so `\\<name>.local\share` works there.
+  - WS-Discovery and LLMNR with `wsdd2` (`docs/spec/machine-name.md`, section 8): the Windows "Network" view lists the machine, and `\\<name>` resolves on Windows with no router DNS.
+  - No NetBIOS name service: only Samba has one (`nmbd`), and Windows 10 and 11 do not list computers through NetBIOS browsing. `\\<NAME>` resolves through LLMNR, or through the router's DNS when the router registers DHCP host names; else the user types `\\<name>.local` or the address. A hardware check.
 - **No Wi-Fi.** A later step (`iwd`, as the definition says).
 - **The boot.** Nothing waits for the network. `S40neptron-network` sets the links up and starts `udhcpc` as background jobs. The share script starts `ksmbd.mountd` and `mdnsd` in a background job. The kernel server listens on each interface when it comes up, so a cable plugged in later works too. A PC with no cable boots as fast as one with a cable.
 
@@ -198,6 +198,5 @@ The test image gets the same server so that the boot check can see port 445 list
 ## Later steps
 
 - The settings row "Network share" (the hook in section 4).
-- WS-Discovery (`wsdd2`), so Windows lists the PC under "Network".
 - Wi-Fi with `iwd`.
 - The shares of `docs/definition/10-os-layer.md` for `config`, `saves` and `states` on the state partition. Only `/share` is shared now, as the owner asked.

@@ -72,14 +72,19 @@ if grep -q 'inet dhcp' "$interfaces"; then
 	echo "post-build: /etc/network/interfaces of the image still starts DHCP; S40neptron-network does it" >&2
 	exit 1
 fi
-for path in etc/init.d/S45neptron-share etc/ksmbd/ksmbd.conf etc/ksmbd/ksmbd.subauth etc/ksmbd/ksmbdpwd.db \
-	etc/neptron/mdns.d/smb.service; do
+for path in etc/init.d/S39neptron-name etc/init.d/S45neptron-share etc/ksmbd/ksmbd.conf.in \
+	etc/ksmbd/ksmbd.subauth etc/ksmbd/ksmbdpwd.db etc/neptron/mdns.d/smb.service \
+	usr/libexec/neptron/mdns-watch usr/sbin/wsdd2; do
 	if [ ! -f "$target/$path" ]; then
 		echo "post-build: the image has no /$path of the network share" >&2
 		exit 1
 	fi
 done
 "$(dirname "$0")/check-share-filter.sh" "$target"
+
+# wsdd2 takes its endpoint id from /etc/machine-id. The root is read-only,
+# so the file is a link to the id that S39neptron-name writes at boot.
+ln -sfn ../run/neptron/machine-id "$target/etc/machine-id"
 
 fstab=$target/etc/fstab
 if [ ! -f "$fstab" ]; then

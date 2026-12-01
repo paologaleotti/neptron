@@ -1,8 +1,10 @@
 #!/bin/sh
 # The network share: /share for guests on the local network over SMB 2 and
-# 3, with the kernel server ksmbd (/etc/ksmbd/ksmbd.conf), and the name
-# neptron.local with the SMB service over mDNS. It is on unless the file
-# OFF_SWITCH is on the state partition. A settings row turns it off or on
+# 3, with the kernel server ksmbd, the name of the machine (<name>.local)
+# with the SMB service over mDNS, and the listing in the Network view of
+# Windows with wsdd2 (WS-Discovery and LLMNR). The name is the host name,
+# which S39neptron-name set (docs/spec/machine-name.md). It is on unless
+# the file OFF_SWITCH is on the state partition. A settings row turns it off or on
 # by writing or removing that file, then running this script with restart.
 #
 # Start must never delay the boot to the game list, so the daemons start
@@ -14,9 +16,21 @@
 # systems: it closes every session of a client, so no file is open on the
 # share partition at the unmount, and the data of a copy reaches the disk.
 
-# NEPTRON_STATE and NEPTRON_PROC_NET change /state and /proc/net for a test.
+# NEPTRON_STATE, NEPTRON_PROC_NET, NEPTRON_RUN, NEPTRON_ETC and
+# NEPTRON_MDNS_WATCH change /state, /proc/net, /run/neptron, /etc and the
+# conflict watcher for a test.
 OFF_SWITCH=${NEPTRON_STATE:-/state}/network-share-off
 MDNS_SERVICES=/etc/neptron/mdns.d
+RUN=${NEPTRON_RUN:-/run/neptron}
+ETC=${NEPTRON_ETC:-/etc}
+# The configuration of ksmbd with the name of the machine. ksmbd.conf has
+# no include, so the whole file is made from the template at each start.
+KSMBD_TEMPLATE=$ETC/ksmbd/ksmbd.conf.in
+KSMBD_CONF=$RUN/ksmbd.conf
+# mdns-watch writes this file when mdnsd reports that another machine has
+# the name. A start of the share forgets an old collision.
+CONFLICT=$RUN/name-conflict
+MDNS_WATCH=${NEPTRON_MDNS_WATCH:-/usr/libexec/neptron/mdns-watch}
 PROC_NET=${NEPTRON_PROC_NET:-/proc/net}
 # How long stop waits for the kernel server to close its sockets and for
 # the daemons to end, in tenths of a second. The kernel closes the sockets
@@ -34,7 +48,17 @@ smb_sockets() {
 
 # 0 while the server has a socket or a daemon of the share runs.
 running() {
-	smb_sockets || pidof mdnsd ksmbd.mountd > /dev/null
+	smb_sockets || pidof mdnsd ksmbd.mountd wsdd2 > /dev/null
+}
+
+# Writes the configuration of ksmbd with the name $1 in upper case. The
+# name passed the check of S39neptron-name, or is the name of
+# /etc/hostname: letters, digits and -, so sed needs no escape.
+ksmbd_conf() {
+	upper=$(printf '%s' "$1" | tr 'a-z' 'A-Z')
+	mkdir -p "$RUN" &&
+		sed "s/@NAME@/$upper/g" "$KSMBD_TEMPLATE" > "$KSMBD_CONF.new" &&
+		mv -f "$KSMBD_CONF.new" "$KSMBD_CONF"
 }
 
 start() {
@@ -42,23 +66,37 @@ start() {
 		echo "neptron-share: off, because $OFF_SWITCH is there"
 		return
 	fi
+	name=$(hostname | tr -cd 'a-z0-9-')
+	upper=$(printf '%s' "$name" | tr 'a-z' 'A-Z')
+	rm -f "$CONFLICT"
 	(
 		if ! iptables-legacy-restore /etc/neptron/share-filter.rules; then
 			echo "neptron-share: the packet filter did not load, so the share stays off"
 			exit 0
 		fi
-		if ksmbd.mountd; then
-			echo "neptron-share: the SMB server serves /share"
+		if ! ksmbd_conf "$name"; then
+			echo "neptron-share: $KSMBD_CONF cannot be written; the SMB server does not start"
+		elif ksmbd.mountd -C "$KSMBD_CONF"; then
+			echo "neptron-share: the SMB server serves /share as $upper"
 		else
 			echo "neptron-share: ksmbd.mountd did not start"
 		fi
-		start-stop-daemon --start --quiet --exec /usr/sbin/mdnsd -- "$MDNS_SERVICES" ||
-			echo "neptron-share: mdnsd did not start"
+		# -N and -G: else wsdd2 asks testparm of Samba, which the image
+		# does not have. -4: the images have no IPv6.
+		start-stop-daemon --start --quiet --background --exec /usr/sbin/wsdd2 -- \
+			-4 -H "$name" -N "$upper" -G WORKGROUP ||
+			echo "neptron-share: wsdd2 did not start"
+		# mdnsd stays in the foreground (-n) and logs to its standard
+		# error, so mdns-watch sees a conflict of the name. This job waits
+		# here until mdnsd ends.
+		start-stop-daemon --start --quiet --exec /usr/sbin/mdnsd -- \
+			-n -H "$name" "$MDNS_SERVICES" 2>&1 | "$MDNS_WATCH"
 	) < /dev/null &
 }
 
 stop() {
 	start-stop-daemon --stop --quiet --exec /usr/sbin/mdnsd
+	start-stop-daemon --stop --quiet --exec /usr/sbin/wsdd2
 	# The command fails when the server does not run, which is no error.
 	ksmbd.control --shutdown > /dev/null 2>&1
 	waited=0
@@ -67,7 +105,7 @@ stop() {
 		waited=$((waited + 1))
 	done
 	if running; then
-		echo "neptron-share: the SMB server or mdnsd still runs after $((SHARE_STOP_WAIT_DS / 10)) s"
+		echo "neptron-share: the SMB server, mdnsd or wsdd2 still runs after $((SHARE_STOP_WAIT_DS / 10)) s"
 	fi
 	sync
 }

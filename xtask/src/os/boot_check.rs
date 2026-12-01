@@ -167,7 +167,7 @@ pub fn guest_script(timeout_secs: u64, arch: Arch) -> String {
         "/proc/mounts /run"
     };
     let mut steps = format!(
-        "ready && heartbeat {RUN_DIR} && storage state {state} && storage share {share} && network_share && share_limits /proc/net/if_inet6 && ram_sizes {ram_sizes} && governor {CPU_SYSFS} && "
+        "ready && heartbeat {RUN_DIR} && storage state {state} && storage share {share} && network_share && machine_name && share_limits /proc/net/if_inet6 && ram_sizes {ram_sizes} && governor {CPU_SYSFS} && "
     );
     if arch == Arch::X86_64 {
         steps.push_str(&format!("usb_scheme {USB_OLD_SCHEME_FIRST} && "));
@@ -226,6 +226,21 @@ network_share() {
 	# mDNS responder.
 	until cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$2 ~ /:01BD$/ && $4 == "0A" { found = 1 } END { exit !found }' && pidof mdnsd > /dev/null; do
 		in_time "the network share does not listen on port 445, or mdnsd does not run; was the image built before the network share? rebuild it" || return 1
+		sleep 1
+	done
+}
+machine_name() {
+	# S39neptron-name set the host name that neptronctl decided, and the
+	# share runs the Windows discovery with it (docs/spec/machine-name.md).
+	name=$(sed -n 's/^name = "\(.*\)"$/\1/p' /run/neptron/name.toml 2>/dev/null)
+	if [ -z "$name" ] || [ "$(hostname)" != "$name" ]; then
+		echo "neptron-check: the host name $(hostname) is not the name of /run/neptron/name.toml ($name)"; return 1
+	fi
+	grep -qx '[0-9a-f]\{32\}' /etc/machine-id 2>/dev/null || {
+		echo "neptron-check: /etc/machine-id holds no machine id"; return 1
+	}
+	until pidof wsdd2 > /dev/null; do
+		in_time "wsdd2 does not run; was the image built before the machine name? rebuild it" || return 1
 		sleep 1
 	done
 }
@@ -997,12 +1012,12 @@ mod tests {
     #[test]
     fn the_guest_script_states_the_storage_it_expects() {
         let x86 = guest_script(900, Arch::X86_64);
-        let checks = "ready && heartbeat /run/neptron && storage state partition && storage share partition && network_share && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run && governor /sys/devices/system/cpu && usb_scheme /sys/module/usbcore/parameters/old_scheme_first && neptron-capture";
+        let checks = "ready && heartbeat /run/neptron && storage state partition && storage share partition && network_share && machine_name && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run && governor /sys/devices/system/cpu && usb_scheme /sys/module/usbcore/parameters/old_scheme_first && neptron-capture";
         assert!(x86.contains(checks), "{x86}");
         assert!(!x86.contains("&& dismiss "), "no notice to dismiss: {x86}");
         assert!(!x86.contains("&& controlled "), "no input needed: {x86}");
         let arm = guest_script(900, Arch::Aarch64);
-        let checks = "ready && heartbeat /run/neptron && storage state ram && storage share ram && network_share && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run /share && governor /sys/devices/system/cpu && controlled && dismiss state && dismiss share && neptron-capture";
+        let checks = "ready && heartbeat /run/neptron && storage state ram && storage share ram && network_share && machine_name && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run /share && governor /sys/devices/system/cpu && controlled && dismiss state && dismiss share && neptron-capture";
         assert!(arm.contains(checks), "{arm}");
         assert!(arm.contains("this server does not serve"), "{arm}");
         assert!(!arm.contains("&& usb_scheme "), "{arm}");
@@ -1027,6 +1042,20 @@ mod tests {
                 "was the image built before the network share? rebuild it",
             ] {
                 assert!(share.contains(part), "{part}: {share}");
+            }
+            let name = script
+                .split("machine_name() {")
+                .nth(1)
+                .and_then(|rest| rest.split("\n}").next())
+                .expect("the machine name function");
+            for part in [
+                "/run/neptron/name.toml",
+                "\"$(hostname)\" != \"$name\"",
+                "/etc/machine-id",
+                "pidof wsdd2",
+                "in_time",
+            ] {
+                assert!(name.contains(part), "{part}: {name}");
             }
             let limits = script
                 .split("share_limits() {")

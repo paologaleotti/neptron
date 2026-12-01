@@ -1,10 +1,13 @@
 ; The network share of NEPTRON: the share partition /share, open to guests
 ; on the local network, read-write. docs/spec/network-share.md has the
-; reasons and the attack surface. The file is on the read-only root.
+; reasons and the attack surface. This template is on the read-only root:
+; S45neptron-share puts the name of the machine in upper case in place of
+; the placeholder of the two names below (docs/spec/machine-name.md) and
+; writes /run/neptron/ksmbd.conf, which ksmbd.mountd reads with -C.
 
 [global]
-	netbios name = NEPTRON
-	server string = NEPTRON
+	netbios name = @NAME@
+	server string = @NAME@
 	workgroup = WORKGROUP
 	; SMB1 is never served.
 	server min protocol = SMB2_10

@@ -70,7 +70,7 @@ fn no_variant_starts_the_ifup_dhcp_that_waits_at_boot() {
 
 #[test]
 fn the_server_shares_only_the_share_partition_to_guests_over_smb2_or_newer() {
-    let sections = ksmbd_sections(&read(&format!("{OVERLAY}/etc/ksmbd/ksmbd.conf")));
+    let sections = ksmbd_sections(&read(&format!("{OVERLAY}/etc/ksmbd/ksmbd.conf.in")));
     assert_eq!(
         sections.keys().map(String::as_str).collect::<Vec<_>>(),
         ["global", "share"],
@@ -78,7 +78,9 @@ fn the_server_shares_only_the_share_partition_to_guests_over_smb2_or_newer() {
     );
     let global = &sections["global"];
     for (key, value) in [
-        ("netbios name", "NEPTRON"),
+        // S45neptron-share puts the name of the machine there.
+        ("netbios name", "@NAME@"),
+        ("server string", "@NAME@"),
         ("server min protocol", "SMB2_10"),
         ("map to guest", "bad user"),
         ("guest account", "nobody"),
@@ -167,11 +169,13 @@ fn both_images_and_both_variants_have_the_share() {
     let post_build = read("board/common/post-build.sh");
     assert!(post_build.contains("rm -f \"$target/etc/init.d/S50mdnsd\""));
     for path in [
+        "etc/init.d/S39neptron-name",
         "etc/init.d/S45neptron-share",
-        "etc/ksmbd/ksmbd.conf",
+        "etc/ksmbd/ksmbd.conf.in",
         "etc/ksmbd/ksmbd.subauth",
         "etc/ksmbd/ksmbdpwd.db",
         "etc/neptron/mdns.d/smb.service",
+        "usr/libexec/neptron/mdns-watch",
     ] {
         assert!(post_build.contains(path), "{path}");
         assert!(os_dir().join(OVERLAY).join(path).is_file(), "{path}");
@@ -287,7 +291,7 @@ fn the_share_partition_belongs_to_the_guest_and_runs_nothing() {
     assert!(storage.contains("[ \"$1\" = share ] && options=$SHARE_RAM_OPTIONS"));
     assert!(storage.contains("chown -R \"$SHARE_OWNER:$SHARE_OWNER\" \"$SHARE\""));
     assert!(storage.lines().any(|l| l == "SHARE=$R/share"));
-    let passwd_owner = read(&format!("{OVERLAY}/etc/ksmbd/ksmbd.conf"));
+    let passwd_owner = read(&format!("{OVERLAY}/etc/ksmbd/ksmbd.conf.in"));
     assert!(passwd_owner.contains("guest account = nobody"));
 }
 
@@ -369,6 +373,13 @@ impl TempDir {
             .env("NEPTRON_DEV_MARK", self.path("development"))
             .env("NEPTRON_CONSOLE", self.path("console"))
             .env("NEPTRON_ADDRESS", self.path("bin/net-address"))
+            .env("NEPTRON_ETC", os_dir().join(OVERLAY).join("etc"))
+            .env(
+                "NEPTRON_MDNS_WATCH",
+                os_dir()
+                    .join(OVERLAY)
+                    .join("usr/libexec/neptron/mdns-watch"),
+            )
             .envs(env.iter().copied())
             .stdin(Stdio::null())
             .stdout(out.try_clone().unwrap())
@@ -538,7 +549,7 @@ fn the_filter_check_refuses_an_image_without_the_address_limit() {
         "comments change no rule: {comment:?}"
     );
     type Change = Box<dyn FnOnce(&Path)>;
-    let cases: [(&str, Change, &str); 9] = [
+    let cases: [(&str, Change, &str); 10] = [
         (
             "nodrop",
             Box::new(|t| edit(t, RULES, "-A neptron-lan -j DROP\n", "")),
@@ -568,6 +579,18 @@ fn the_filter_check_refuses_an_image_without_the_address_limit() {
                     t,
                     RULES,
                     "-A INPUT -p tcp -m tcp --dport 445 -j neptron-lan\n",
+                    "",
+                )
+            }),
+            "are not the ones",
+        ),
+        (
+            "nowsd",
+            Box::new(|t| {
+                edit(
+                    t,
+                    RULES,
+                    "-A INPUT -p udp -m udp --dport 3702 -j neptron-lan\n",
                     "",
                 )
             }),
@@ -727,10 +750,12 @@ fn the_share_starts_in_the_background_and_never_delays_the_boot() {
     dir.fake(
         "start-stop-daemon",
         &format!(
-            "echo \"start-stop-daemon $*\" >> \"$LOG\"; echo done > \"{}\"",
+            "echo \"start-stop-daemon $*\" >> \"$LOG\"\n\
+             case \"$*\" in *mdnsd*) echo done > \"{}\" ;; esac",
             done.display()
         ),
     );
+    dir.fake("hostname", "echo neptron-7f3a");
     let (ok, out) = dir.run(SHARE_SCRIPT, "start");
     assert!(ok, "{out}");
     assert!(
@@ -741,10 +766,26 @@ fn the_share_starts_in_the_background_and_never_delays_the_boot() {
     assert_eq!(read_fifo(&done), "done\n");
     assert_eq!(
         dir.log(),
-        "iptables-legacy-restore /etc/neptron/share-filter.rules\n\
-         ksmbd.mountd \n\
-         start-stop-daemon --start --quiet --exec /usr/sbin/mdnsd -- /etc/neptron/mdns.d\n",
+        format!(
+            "iptables-legacy-restore /etc/neptron/share-filter.rules\n\
+             ksmbd.mountd -C {run}/ksmbd.conf\n\
+             start-stop-daemon --start --quiet --background --exec /usr/sbin/wsdd2 -- \
+             -4 -H neptron-7f3a -N NEPTRON-7F3A -G WORKGROUP\n\
+             start-stop-daemon --start --quiet --exec /usr/sbin/mdnsd -- \
+             -n -H neptron-7f3a /etc/neptron/mdns.d\n",
+            run = dir.path("run").display()
+        ),
         "the filter is in place before the server listens"
+    );
+    let conf = std::fs::read_to_string(dir.path("run/ksmbd.conf")).unwrap();
+    let global = &ksmbd_sections(&conf)["global"];
+    assert_eq!(global["netbios name"], "NEPTRON-7F3A");
+    assert_eq!(global["server string"], "NEPTRON-7F3A");
+    assert!(!conf.contains("@NAME@"), "{conf}");
+    assert_eq!(
+        conf.matches("NEPTRON-7F3A").count(),
+        2,
+        "the two names, and no comment: {conf}"
     );
 }
 
@@ -782,6 +823,11 @@ fn stop_closes_the_server_waits_for_its_sockets_and_syncs() {
         );
         assert_eq!(
             lines.get(1).copied(),
+            Some("start-stop-daemon --stop --quiet --exec /usr/sbin/wsdd2"),
+            "{name}"
+        );
+        assert_eq!(
+            lines.get(2).copied(),
             Some("ksmbd.control --shutdown"),
             "{name}"
         );
@@ -823,34 +869,40 @@ fn restart_starts_the_daemons_only_after_the_old_ones_ended() {
         "start-stop-daemon",
         &format!(
             "echo \"start-stop-daemon $*\" >> \"$LOG\"\n\
-             case \"$*\" in *--start*) echo done > \"{}\" ;; esac",
+             case \"$*\" in *--start*mdnsd*) echo done > \"{}\" ;; esac",
             done.display()
         ),
     );
+    dir.fake("hostname", "echo neptron-7f3a");
     std::fs::create_dir_all(dir.path("net")).unwrap();
     let (ok, out) = dir.run(SHARE_SCRIPT, "restart");
     assert!(ok, "{out}");
     assert_eq!(read_fifo(&done), "done\n");
     let log = dir.log();
     let lines: Vec<&str> = log.lines().map(str::trim_end).collect();
+    let mount = format!("ksmbd.mountd -C {}/ksmbd.conf", dir.path("run").display());
     assert_eq!(
         lines,
         [
             "start-stop-daemon --stop --quiet --exec /usr/sbin/mdnsd",
+            "start-stop-daemon --stop --quiet --exec /usr/sbin/wsdd2",
             "ksmbd.control --shutdown",
-            "pidof mdnsd ksmbd.mountd",
+            "pidof mdnsd ksmbd.mountd wsdd2",
             "usleep 100000",
-            "pidof mdnsd ksmbd.mountd",
+            "pidof mdnsd ksmbd.mountd wsdd2",
             "usleep 100000",
-            "pidof mdnsd ksmbd.mountd",
+            "pidof mdnsd ksmbd.mountd wsdd2",
             "usleep 100000",
-            "pidof mdnsd ksmbd.mountd",
+            "pidof mdnsd ksmbd.mountd wsdd2",
             // The check for the line that says a daemon still runs.
-            "pidof mdnsd ksmbd.mountd",
+            "pidof mdnsd ksmbd.mountd wsdd2",
             "sync",
             "iptables-legacy-restore /etc/neptron/share-filter.rules",
-            "ksmbd.mountd",
-            "start-stop-daemon --start --quiet --exec /usr/sbin/mdnsd -- /etc/neptron/mdns.d",
+            mount.as_str(),
+            "start-stop-daemon --start --quiet --background --exec /usr/sbin/wsdd2 -- \
+             -4 -H neptron-7f3a -N NEPTRON-7F3A -G WORKGROUP",
+            "start-stop-daemon --start --quiet --exec /usr/sbin/mdnsd -- \
+             -n -H neptron-7f3a /etc/neptron/mdns.d",
         ],
         "{out}"
     );
@@ -910,11 +962,14 @@ fn post_build(dir: &TempDir, interfaces: &str, read_only: bool) -> (bool, String
     use std::os::unix::fs::PermissionsExt;
     let target = dir.path("target");
     for path in [
+        "etc/init.d/S39neptron-name",
         "etc/init.d/S45neptron-share",
-        "etc/ksmbd/ksmbd.conf",
+        "etc/ksmbd/ksmbd.conf.in",
         "etc/ksmbd/ksmbd.subauth",
         "etc/ksmbd/ksmbdpwd.db",
         "etc/neptron/mdns.d/smb.service",
+        "usr/libexec/neptron/mdns-watch",
+        "usr/sbin/wsdd2",
         "etc/init.d/S50mdnsd",
         "etc/init.d/S35iptables",
     ] {

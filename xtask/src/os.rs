@@ -19,6 +19,8 @@ mod host;
 #[cfg(test)]
 mod licences;
 #[cfg(test)]
+mod machine_name;
+#[cfg(test)]
 mod network_share;
 mod psx_exe;
 mod qemu;

@@ -1,0 +1,56 @@
+#!/bin/sh
+# Sets the name of the machine on the network before the network starts.
+# neptronctl decides the name (docs/spec/machine-name.md): the custom name
+# of the setting network.name when it is valid, else the automatic name
+# neptron-xxxx from a hash of the Pi serial, the wired port or the board
+# UUID. It writes /run/neptron/name.toml and /run/neptron/machine-id, and
+# prints the name. This script only applies it: the DHCP client, mDNS,
+# the SMB server and wsdd2 take the host name.
+#
+# The state partition is mounted (S06neptron-storage), so the stored name
+# and the setting are there. A failure never stops the boot: the machine
+# keeps the host name of /etc/hostname, and the network still starts.
+
+# NEPTRON_NAME_TOOL changes the program for a test.
+TOOL=${NEPTRON_NAME_TOOL:-/usr/bin/neptronctl}
+
+log() {
+	echo "neptron-name: $1"
+	logger -t neptron-name "$1" 2>/dev/null
+}
+
+# 0 for a name of 1 to 14 characters of a-z, 0-9 and -, with no - first
+# or last: the check of neptron-platform, again, because the name goes to
+# the kernel and into a generated configuration file.
+valid() {
+	case $1 in
+	'' | -* | *- | *[!a-z0-9-]*) return 1 ;;
+	???????????????*) return 1 ;;
+	esac
+	return 0
+}
+
+start() {
+	name=$("$TOOL" machine-name < /dev/null)
+	code=$?
+	[ "$code" -eq 0 ] || log "neptronctl machine-name ended with exit code $code"
+	if ! valid "$name"; then
+		log "no valid name came; the host name stays $(hostname)"
+		return
+	fi
+	if hostname "$name"; then
+		log "the name of this machine is $name"
+	else
+		log "hostname $name failed; the host name stays $(hostname)"
+	fi
+}
+
+case "$1" in
+start) start ;;
+stop) ;;
+*)
+	echo "usage: $0 start|stop"
+	exit 1
+	;;
+esac
+exit 0
