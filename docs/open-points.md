@@ -1254,8 +1254,8 @@ The state column is one line. The full entry below is the reference.
 ### OP-130: Two NEPTRON machines on one network (task T110).
 
 - Raised by: the owner (2026-12-01)
-- Status: open; task T110 researches it first
+- Status: decided; task T110 builds it
 - Question: each machine shows with the same name on the network, so the names of the share collide. What name does a machine get with no setup, and how does the user change it?
-- Default: the behaviour of today, one fixed name.
-- How to change: the research of T110, then the owner's answers.
+- What the research found (`target/orchestrator/t110-research.md`): each name is one fixed string of the build (the host name, the name for the router, `neptron.local`, the name `NEPTRON` of the share); a second machine is renamed only by mDNS and only in memory; no service answers the discovery of Windows 10 and 11, so Windows does not list a machine; a new write of the image clears the state partition.
+- Decision: Owner, 2026-12-01: (1) the default name has a short suffix, for example `neptron-7f3a`, and never changes by itself; (2) the suffix is a short hash of the serial number of the Pi, or of the address of the wired network port of a PC, so it is the same after a new write of the image; a random value is the last resort; (3) a row "Name" under Settings > Network with a pick list (automatic, `neptron`, a few room words such as `neptron-living`), and a key in the settings file for any other name; a bad name is ignored with a notice; a free keyboard comes with the UI rework; (4) a machine with the old name takes the new name at its first boot of the new image, with a notice one time (the owner has no preference; this is the default of the orchestrator); (5) two machines with the same name give a notice on the screen and in the Network panel; (6) lower case, at most 14 characters, letters, digits and the hyphen; (7) the machine shows in the Network view of Windows: the image gets the service for that discovery, after a licence check.
 
