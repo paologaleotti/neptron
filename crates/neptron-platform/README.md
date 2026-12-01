@@ -1,6 +1,6 @@
 # neptron-platform
 
-GPU and board detection from sysfs, the capability table, the console timing, a monitor profile from an EDID (a CRT profile from its range limits, or a flat-panel profile from its listed modes), and the parse of the network status file of the image.
+GPU and board detection from sysfs, the capability table, the console timing, a monitor profile from an EDID (a CRT profile from its range limits, or a flat-panel profile from its listed modes), the parse of the network status file of the image, and the name of the machine on the network.
 
 ## Must never depend on
 
@@ -23,6 +23,7 @@ GPU and board detection from sysfs, the capability table, the console timing, a 
 - `panel_profile_from_edid(&[u8]) -> Result<EdidProfile, ProfileError>`: a flat-panel profile of the listed modes, preferred mode first, whatever the input type.
 - `EdidProfile::fit_panel(&GpuCaps, max_width, max_height) -> Option<PanelFit>`: the listed modes the GPU and the buffers can send. When the preferred mode does not fit, the largest mode of at least `GAME_RATE_MIN_MHZ` (50 Hz) that fits comes first (2160p30 would halve the speed of a 60 Hz game, so 1080p60 wins), then a slower one. `PanelFit::native_left_out` names the preferred mode for a notice.
 - `parse_network(&str) -> Result<NetworkStatus, NetworkError>`: the text of `/run/neptron/network.toml` ("The network file").
+- The name of the machine (`docs/spec/machine-name.md`): `check_name(&str) -> Result<MachineName, NameError>`, the rule of a custom name (1 to `MACHINE_NAME_MAX_CHARS` (14) of `a-z`, `0-9` and `-`, no `-` first or last). `automatic_name(&NameInputs) -> Automatic`: `neptron-` and 4 hex digits from the first usable input (`usable_pi_serial`, `usable_mac`, `usable_board_uuid`, then random bits), with a machine id of 32 hex digits. `name_setting`, `name_in_use` and `setting_from_global` decide the name in use from the setting `network.name`. `StoredName` and `NameRecord` are the texts of `/state/machine-name.toml` and `/run/neptron/name.toml` (`parse_stored_name`, `parse_name_record`, `to_text`).
 - `Timings::builtin()`, `Timings::shared()` (parsed once, `&'static`), `Timings::parse(&[(id, text)])`: the checked console timing of `data/timing` (`data/timing/README.md`). `for_game(system, board, boards_folder)` gives the `TimingFile` of a game: the board of the set in a folder of arcade boards, else the system. `TimingFile::timing` is the `ConsoleTiming` that the video policy reads.
 
 ## EDID rules
@@ -70,6 +71,10 @@ For a 30 to 71 kHz, 50 to 160 Hz monitor the range is: porches 817, 3334 ns hori
 ## The network file
 
 `/run/neptron/network.toml` holds the host name and the IPv4 address of each wired port with a lease. The address script of the image writes it, and the Network panel of the app shows it. `docs/spec/network-panel.md`, "The reader", has every rule of the parse: the version first (`NETWORK_FILE_VERSION`, 1), unknown fields ignored, the bounds (`NETWORK_FILE_MAX_BYTES`, `ADDRESSES_MAX`), the port, address and host name rules, and where the reader is stricter than the script. An empty or invalid host name gives `host_name: None`, not an error. The parse does no I/O. The app reads the file off the frame thread.
+
+## The name of the machine
+
+The hash is FNV-1a with 64 bits, a small function with the published test values (the workspace has no hash crate, and the name needs a spread, not protection). The text `<source key>:<input>` goes in, so the same digits from two sources give two names; the hash is folded to 16 bits. The inputs and the order, the files and the reasons are in `docs/spec/machine-name.md`. `neptronctl machine-name` reads the files at boot; this crate only decides. The files are written by hand as TOML text: the crate has the parser of `toml` and not its writer.
 
 ## Unknown hardware
 
