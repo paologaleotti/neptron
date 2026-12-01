@@ -24,6 +24,15 @@ pub const TV_OVERSCAN_PERMILLE: u32 = 50;
 /// vertical size of the 60 Hz 240-line picture fills the screen. A slower
 /// field scans longer, so its picture is taller.
 pub const TUBE_15KHZ_FIELD_MHZ: u64 = 60_000;
+/// The lines of a field that split the two line systems: a mode with at
+/// least this many lines per field (line rate over field rate) is of the
+/// 625-line family (312.5 lines a field), one with fewer of the 525-line
+/// family (262.5). The value is half-way.
+pub const FIELD_LINES_625_MIN: u64 = 287;
+/// The picture lines of a field of the 625-line system (ITU-R BT.470: 576
+/// active lines a frame). A 15 kHz tube that shows both standards shows
+/// this many lines of a 50 Hz mode, at its own height.
+pub const PICTURE_LINES_625: u32 = 288;
 /// The aspect of the glass of a tube, width to height.
 pub const TUBE_ASPECT: (u32, u32) = (4, 3);
 /// The size of the glass picture, in pixels.
@@ -349,12 +358,21 @@ impl Tube {
         if class == TubeClass::PerMode {
             return Self::sized_to(mode, spot_lines, overscan_permille);
         }
+        // A tube that shows both standards has a vertical size for each: a
+        // mode of the 625-line family gets the picture height of that
+        // standard where the tube is set up for a 60 Hz picture. A tube of
+        // one 50 Hz range is already set up for it.
+        let v_len_ns = if is_625(line_mhz, field_mhz) && !is_625(line_mhz, field_ref_mhz) {
+            f64::from(PICTURE_LINES_625) * line_ns
+        } else {
+            field_ns - v_blank_ns(range)
+        };
         Self {
             class,
             h_start_ns: f64::from(range.h_back_porch_ns),
             h_len_ns: (line_ns - h_blank).max(1.0),
             v_start_ns: f64::from(range.v_back_porch_ns),
-            v_len_ns: (field_ns - v_blank_ns(range)).max(1.0),
+            v_len_ns: v_len_ns.max(1.0),
             spot_lines,
             overscan_permille,
         }
@@ -439,6 +457,11 @@ fn holding_range(ranges: &[CrtRange], line_mhz: u64, field_mhz: u64) -> Option<&
                 mid.abs_diff(line_mhz)
             })
         })
+}
+
+/// True when a scan at these rates has the field of the 625-line family.
+fn is_625(line_mhz: u64, field_mhz: u64) -> bool {
+    line_mhz / field_mhz.max(1) >= FIELD_LINES_625_MIN
 }
 
 /// [`TUBE_15KHZ_FIELD_MHZ`] inside the field rates of `range`.
@@ -603,6 +626,34 @@ mod tests {
         let bottom = glass.y(&MODE_320, 240.0);
         assert!(close(top, 0.0, 0.01), "{top}");
         assert!(close(bottom - top, 0.981, 0.01), "{}", bottom - top);
+    }
+
+    /// A 50 Hz mode of 288 lines on the same tube, which shows both
+    /// standards: its 288 lines take the height of the glass, where the
+    /// window of the 60 Hz picture would show about 245 of them.
+    #[test]
+    fn a_625_line_mode_gets_the_height_of_its_standard() {
+        let mode = Modeline {
+            vactive: 288,
+            vsync_start: 290,
+            vsync_end: 293,
+            vtotal: 320,
+            ..MODE_320
+        };
+        assert!(is_625(mode.line_rate_mhz(), mode.field_rate_mhz()));
+        assert!(!is_625(MODE_320.line_rate_mhz(), MODE_320.field_rate_mhz()));
+        let profile = MonitorProfile {
+            id: "t".into(),
+            kind: MonitorKind::Crt {
+                ranges: vec![range_320()],
+            },
+        };
+        let glass = Glass::of(&profile, &mode, Some(0));
+        let height = glass.y(&mode, 288.0) - glass.y(&mode, 0.0);
+        assert!(close(height, 1.0, 0.001), "{height}");
+        let sixty = crt_320();
+        let window = sixty.y(&MODE_320, 288.0) - sixty.y(&MODE_320, 0.0);
+        assert!(window > 1.15, "the 60 Hz window: {window}");
     }
 
     #[test]
