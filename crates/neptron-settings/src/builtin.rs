@@ -195,6 +195,18 @@ pub const TV_60HZ_GAMES: &[&str] = &["60hz", "50hz"];
 /// names no analog pad always plays on the plain pad. A game reads it at its start.
 pub const INPUT_PAD_TYPE: &str = "input.pad_type";
 
+/// The key of the name of the machine on the network (`docs/spec/machine-name.md`): `auto`
+/// for the automatic name `neptron-xxxx`, or a custom name. The boot checks a custom name
+/// (`neptron_platform::check_name`: 1 to 14 characters of `a-z`, `0-9` and `-`, no `-` first
+/// or last) and uses the automatic name for a bad one, so the schema keeps any text and the
+/// frontend can tell the user. The new name comes at the next start.
+///
+/// Help text: "The name of this machine on the network. A new name comes at the next start."
+pub const NETWORK_NAME: &str = "network.name";
+
+/// The longest value of [`NETWORK_NAME`], in bytes: a DNS label.
+pub const NETWORK_NAME_MAX_LEN: usize = 63;
+
 /// The choices of [`INPUT_PAD_TYPE`], in menu order.
 pub const PAD_TYPES: &[&str] = &["analog", "digital"];
 
@@ -216,7 +228,7 @@ pub const PICTURE_KEYS: [&str; 3] = [DISPLAY_PICTURE_H, DISPLAY_PICTURE_V, DISPL
 /// The most steps of a picture key at one level, either way.
 pub const PICTURE_STEPS_MAX: i64 = 20;
 
-static BUILTIN: [Entry; 23] = [
+static BUILTIN: [Entry; 24] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Output",
@@ -482,6 +494,21 @@ static BUILTIN: [Entry; 23] = [
             default: "analog",
         },
         levels: Levels::new(true, true, false),
+        live: false,
+        safety: Safety::None,
+        applies_to: AppliesTo::Every,
+        expert: false,
+    },
+    // The machine has one name, so the key is global only. The boot reads it; the DHCP
+    // client, mDNS, the SMB server and the Windows discovery take it at the next start.
+    Entry {
+        key: NETWORK_NAME,
+        label: "Name",
+        kind: Kind::Text {
+            max_len: NETWORK_NAME_MAX_LEN,
+            default: "auto",
+        },
+        levels: Levels::GLOBAL,
         live: false,
         safety: Safety::None,
         applies_to: AppliesTo::Every,
