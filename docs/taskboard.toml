@@ -821,11 +821,11 @@ status = "merged"
 id = "M13"
 wave = 14
 release = "0.2"
-name = "Bench session on the images of release 0.1.1: the PC with the CRT and with a flat panel, and the Raspberry Pi 3, by the hardware checklist; with Fit and TATE (holds the former task P09); from S03: diagonal movement on a real stick with the dead zone for each axis, and the 3D pad lines of the hardware checklist; from S10: development images of the PC and the Pi 3 with the PlayStation cores from a clean build output (the PC image did not build from the shared output), then the PlayStation lines of the hardware checklist with a real BIOS and a game"
+name = "Bench session on the images of release 0.1.1: the PC with the CRT and with a flat panel, and the Raspberry Pi 3, by the hardware checklist; with Fit and TATE (holds the former task P09); from S03: diagonal movement on a real stick with the dead zone for each axis, and the 3D pad lines of the hardware checklist; from S10: development images of the PC and the Pi 3 with the PlayStation cores from a clean build output (the PC image did not build from the shared output), then the PlayStation lines of the hardware checklist with a real BIOS and a game; the development images of 2026-12-01 from `04d71527` are built for the PC and the Pi 3 with the PlayStation cores (`neptron-pc-dev-04d7152.img`, `neptron-pi-dev-04d7152.img`); the checklist has 341 open lines, so each bench round takes a short list that the orchestrator makes from the work since the last round"
 owns = ["docs/hardware-checklist.md"]
 needs = ["M01", "M04", "M07c", "M08a"]
 gate = "Every check of the checklist has a recorded result"
-status = "pending"
+status = "in_progress"
 priority = 1
 
 [[task]]
