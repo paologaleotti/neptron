@@ -43,16 +43,19 @@ pub const SNES_WIDTHS: [u16; 2] = [256, 512];
 /// The widths of the Mega Drive in play: the key `widths` of
 /// `data/systems/megadrive.toml`.
 pub const MEGA_DRIVE_WIDTHS: [u16; 2] = [320, 256];
-/// The widths of a PlayStation game, the most used first. Its system file
-/// comes with its core (task S10); until then the list is a fixture here.
+/// The widths of a PlayStation game, the most used first: the key `widths`
+/// of `data/systems/psx.toml`.
 pub const PLAYSTATION_WIDTHS: [u16; 5] = [320, 256, 640, 512, 368];
 
 /// The sources of a system with the widths that its system data names, as
 /// the app runs a game of that system: the SNES and the Mega Drive at each
 /// width they draw in play, the PlayStation at its five widths in 240p at
-/// 59.826 Hz and in 480i at 59.940 Hz, and a 640x480 progressive VGA frame
-/// at 60 Hz with no widths (DOS, the Dreamcast VGA cable).
-pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 11] = [
+/// 59.826 Hz and in 480i at 59.940 Hz, a PAL PlayStation game at 49.761 Hz
+/// with the full frame of each core (`docs/spec/playstation.md`, section
+/// 5): 288 lines from Beetle PSX HW on the PC, 256 lines from PCSX ReARMed
+/// on a Pi, and a 640x480 progressive VGA frame at 60 Hz with no widths (DOS, the
+/// Dreamcast VGA cable).
+pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 13] = [
     (
         "snes_256",
         &SNES_WIDTHS,
@@ -102,6 +105,16 @@ pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 11] = [
         "ps1_480i",
         &PLAYSTATION_WIDTHS,
         system_source(640, 480, 59_940, true),
+    ),
+    (
+        "ps1_320_pal",
+        &PLAYSTATION_WIDTHS,
+        system_source(320, 288, 49_761, false),
+    ),
+    (
+        "ps1_320_pal_pi",
+        &PLAYSTATION_WIDTHS,
+        system_source(320, 256, 49_761, false),
     ),
     ("vga_480p", &[], system_source(640, 480, 60_000, false)),
 ];
@@ -847,6 +860,7 @@ mod tests {
         for (system, widths) in [
             ("snes", &SNES_WIDTHS[..]),
             ("megadrive", &MEGA_DRIVE_WIDTHS),
+            ("psx", &PLAYSTATION_WIDTHS),
         ] {
             let path = root.join("data/systems").join(format!("{system}.toml"));
             let text = std::fs::read_to_string(&path).unwrap();

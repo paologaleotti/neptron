@@ -31,7 +31,7 @@ A system that changes its width in play names its widths in its data. The policy
 | --- | --- | --- |
 | SNES | 256, 512 | Snes9x sends each frame at 256 or 512 pixels, with no geometry event. The session reads the size of each frame, so the engine sees the change. The trace of the repository has 256-pixel frames only, so a 512 frame of the core is not checked here (hardware checklist). |
 | Mega Drive | 320, 256 | Genesis Plus GX sends 320 or 256 pixels (overscan `disabled`) and reports a new geometry at the change (`tests/traces/genesis_plus_gx.trace`: 256x192 at load, then 320x224). |
-| PlayStation | 320, 256, 640, 512, 368 | Its system file comes with its core in task S10. Until then the list is a test fixture: `crates/neptron-modeline/tests/integration/policy_interlaced.rs`, `crates/neptron-video/tests/integration/playstation.rs` and `PLAYSTATION_WIDTHS` of the screen simulator (`crates/neptron-testkit/src/screen/case.rs`). |
+| PlayStation | 320, 256, 640, 512, 368 | `data/systems/psx.toml` (task S10). The tests `crates/neptron-modeline/tests/integration/policy_interlaced.rs` and `crates/neptron-video/tests/integration/playstation.rs` keep the list as a fixture; `PLAYSTATION_WIDTHS` of the screen simulator (`crates/neptron-testkit/src/screen/case.rs`) is tested equal to the file. |
 
 The NES, the Neo Geo and the arcade boards draw one width per game and have no key.
 

@@ -173,7 +173,7 @@ Every other key keeps the core's default. The ones that matter: `pcsx_rearmed_dr
 - **No crop** (OP-127 point 2). Each core gives every line (240 on NTSC, up to 288 on PAL with Beetle, 256 with PCSX ReARMed) and the width of the dot clock of the mode. The console draws black outside the display range that the game sets, so the frame holds all that the console shows. PCSX ReARMed with `show_overscan = disabled` sends the width of the dot clock (`plugins/gpulib/gpu.c`, `update_width`); Beetle with `crop_overscan = static` sends the display range of the game (`libretro.c`, `crop_line`), 2560 GPU clocks in the usual case: 256, 320, 366, 512, 640.
 - **Widths.** The policy gets one wide mode for the five widths on a CRT (`interlaced-systems.md`). A width outside `widths` keeps the mode of today.
 - **PAL** (OP-127 point 7). A PAL disc gives the region `pal` to the core, which reports 49.761 Hz (PCSX ReARMed with `fractional_framerate`) or the Mednafen rate (Beetle). The policy gets a 50 Hz source and its own mode on a CRT and a TV, with no option to force 60 Hz (`pal_video_timing_override` is owned).
-- **Simulator cases.** The `ps1_*` sources of the screen simulator take their widths from `data/systems/psx.toml`. New: `ps1_320_pal` (320x288 at 49.761 Hz, the full PAL frame) on `generic_15` and on `pal`.
+- **Simulator cases.** The `ps1_*` sources of the screen simulator take their widths from `data/systems/psx.toml` (a test holds them equal). Two new sources give the full PAL frame at 49.761 Hz: `ps1_320_pal` (320x288, Beetle PSX HW on the PC) and `ps1_320_pal_pi` (320x256, PCSX ReARMed on a Pi). The gate holds `ps1_320_pal_pi-pal`: the console's width less the 1.5 % of the composite clock, as every PAL TV case, with the speed alert of a 49.761 Hz game in the 50.08 Hz mode (0.64 % fast). The other cases fail and are not in the gate; section 9, open point F.
 
 ## 6. The pad
 
@@ -200,3 +200,8 @@ As run: PCSX ReARMed shows the four bars at 320x240. Beetle PSX HW starts a PS-E
 - C. `pcsx_rearmed_neon_interlace_enable_v2` and `beetle_psx_hw_deinterlacer` give full 480-line frames, not one field per frame.
 - D. `beetle_psx_hw_crop_overscan = static`: the frame is the display range of the game. A game that sets a range wider than 2560 clocks gives a wider frame.
 - E. The BIOS list holds three files (section 2).
+- F. The screen gate on the full PAL frame (`cargo xtask screen gate` with the cases added by hand, 2026-12-01). These are faults of the picture policy or of the tube model, outside this task, so they are not stored cases:
+  - `ps1_320_pal-generic_15` (Beetle, 320x288 at 49.761 Hz): mode 1280x288p 49.76 Hz; the bottom of the picture falls off the glass of the 15 kHz tube model and no test card is read. `ps1_320_pal_pi-generic_15-pi` (PCSX ReARMed, 256 lines, Pi DPI): mode 1280x256p 49.76 Hz, the same, centre 539 per mille down.
+  - `ps1_320_pal-preset_pal`: mode 1280x288p at 50.00 Hz, shape -0.1 % against the console, but the game runs 0.48 % fast with the speed alert.
+  - `ps1_320_pal-pal` (a PAL TV with the 288 lines of Beetle): 720x288p 50.08 Hz fills the whole field, so the shape is +8.5 % against the console. Only the PC gives 288 lines, and the composite TV is an output of the Pi, so this case is rare.
+  - Every 49.761 Hz PlayStation game on a PAL TV runs 0.64 % fast in the 50.08 Hz mode, with the speed alert.

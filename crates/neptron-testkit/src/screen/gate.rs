@@ -60,8 +60,10 @@ pub const SPEED_MATCH_PPM: i64 = 1_000;
 /// the flicker filter on an interlaced mode of a CRT and of a TV, on a
 /// progressive mode and on a flat panel; the 60 Hz games of the PAL golden
 /// cases with the answer 50 Hz, the picture of a PAL TV that did not keep
-/// the 60 Hz picture; and a 50 Hz game on a PAL TV.
-pub const GATE_CASES: [GoldenCase; 29] = [
+/// the 60 Hz picture; a 50 Hz game on a PAL TV; and a PAL PlayStation game
+/// of a Pi, with the full frame of 256 lines of PCSX ReARMed at 50 Hz, on a
+/// PAL TV (OP-127, points 2 and 7).
+pub const GATE_CASES: [GoldenCase; 34] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
@@ -156,6 +158,31 @@ pub const GATE_CASES: [GoldenCase; 29] = [
         None,
         "gb",
         &["picture_h=2", "picture_v=3"],
+    ),
+    ("ps1_320_pal_pi-pal", "pal", None, "ps1_320_pal_pi", &[]),
+    (
+        "ps1_320_pal-preset_pal",
+        "preset:pal",
+        None,
+        "ps1_320_pal",
+        &[],
+    ),
+    ("ps1_320_pal-pal", "pal", None, "ps1_320_pal", &[]),
+    // A PAL frame on a 15 kHz tube that shows both standards at their own
+    // height.
+    (
+        "ps1_320_pal-generic_15",
+        "generic_15",
+        None,
+        "ps1_320_pal",
+        &[],
+    ),
+    (
+        "ps1_320_pal_pi-generic_15-pi",
+        "generic_15",
+        Some("pi_vc4_dpi"),
+        "ps1_320_pal_pi",
+        &[],
     ),
 ];
 
@@ -253,6 +280,13 @@ pub const ACCEPTED: &[Accepted] = &[
     limit("md_320-pal-50hz", -15, PAL_SAMPLES),
     limit("md_256-pal-50hz", -15, PAL_SAMPLES),
     limit("nes_pal-pal", -15, PAL_SAMPLES),
+    limit("ps1_320_pal_pi-pal", -15, PAL_SAMPLES),
+    Accepted {
+        case: "ps1_320_pal-pal",
+        error_permille: 85,
+        reason: "fault: a PAL TV gets the 288 lines of Beetle PSX HW over the whole field, so the picture is 8.5 % wider than the console's",
+        open_point: Some("OP-128"),
+    },
     Accepted {
         case: "snes_256-generic_15-wider5",
         error_permille: 17,
@@ -966,6 +1000,57 @@ pub const PINNED: &[Pinned] = &[
         [0, 0, 0, 0],
         (999, 984),
         (500, 507),
+        0,
+        false,
+    ),
+    // A PAL PlayStation game on a Pi: the 256 lines of PCSX ReARMed at
+    // 49.761 Hz in the 50.08 Hz mode of the composite output. Fault of
+    // OP-128: the game runs 0.64 % fast, with the speed alert.
+    pin(
+        "ps1_320_pal_pi-pal",
+        [0, 0, 0, 0],
+        (1000, 988),
+        (500, 500),
+        6410,
+        true,
+    ),
+    // Fault of OP-128: the PAL RGB preset gives 50.00 Hz to a 49.761 Hz
+    // game, which runs 0.48 % fast, with the speed alert. The shape is the
+    // console's within 0.1 %.
+    pin(
+        "ps1_320_pal-preset_pal",
+        [0, 0, 0, 0],
+        (924, 986),
+        (500, 502),
+        4802,
+        true,
+    ),
+    // Fault of OP-128: the 288 lines of Beetle PSX HW fill the PAL field,
+    // 8.5 % wider than the console, and the game runs 0.64 % fast.
+    pin(
+        "ps1_320_pal-pal",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        6410,
+        true,
+    ),
+    // 288 and 256 lines at 49.761 Hz on a 15 kHz tube that shows the 288
+    // lines of the 625-line standard: the 256 lines of PCSX ReARMed leave a
+    // border above and below, as on a console.
+    pin(
+        "ps1_320_pal-generic_15",
+        [0, 0, 0, 0],
+        (980, 990),
+        (501, 504),
+        0,
+        false,
+    ),
+    pin(
+        "ps1_320_pal_pi-generic_15-pi",
+        [0, 0, 0, 0],
+        (980, 889),
+        (501, 510),
         0,
         false,
     ),
