@@ -821,7 +821,7 @@ status = "merged"
 id = "M13"
 wave = 14
 release = "0.2"
-name = "Bench session on the images of release 0.1.1: the PC with the CRT and with a flat panel, and the Raspberry Pi 3, by the hardware checklist; with Fit and TATE (holds the former task P09); from S03: diagonal movement on a real stick with the dead zone for each axis, and the 3D pad lines of the hardware checklist"
+name = "Bench session on the images of release 0.1.1: the PC with the CRT and with a flat panel, and the Raspberry Pi 3, by the hardware checklist; with Fit and TATE (holds the former task P09); from S03: diagonal movement on a real stick with the dead zone for each axis, and the 3D pad lines of the hardware checklist; from S10: development images of the PC and the Pi 3 with the PlayStation cores from a clean build output (the PC image did not build from the shared output), then the PlayStation lines of the hardware checklist with a real BIOS and a game"
 owns = ["docs/hardware-checklist.md"]
 needs = ["M01", "M04", "M07c", "M08a"]
 gate = "Every check of the checklist has a recorded result"
@@ -1062,8 +1062,7 @@ name = "PlayStation: the core and its licence check, the system in the library a
 owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07"]
 gate = "T2; core-trace; image builds"
-status = "in_progress"
-priority = 1
+status = "merged"
 
 [[task]]
 id = "S11"
@@ -1180,7 +1179,7 @@ status = "merged"
 id = "T105"
 wave = 16
 release = "0.2"
-name = "A real game launch is checked in the guest: one xtask command boots the development image in QEMU with game sets from a folder outside the repository, starts each game with the real core, reads the mode on the wire and compares the full modeline (sync values included) with the stored simulator case; a missing set skips its case; first cases Neo Geo from both folders and one arcade fall-back (the run by hand of 2026-11-30 is in OP-122); from S05: the Neo Geo BIOS option of the game options, after a trace of a Neo Geo set confirms the values of the core"
+name = "A real game launch is checked in the guest: one xtask command boots the development image in QEMU with game sets from a folder outside the repository, starts each game with the real core, reads the mode on the wire and compares the full modeline (sync values included) with the stored simulator case; a missing set skips its case; first cases Neo Geo from both folders and one arcade fall-back (the run by hand of 2026-11-30 is in OP-122); from S05: the Neo Geo BIOS option of the game options, after a trace of a Neo Geo set confirms the values of the core; from S10: the PlayStation run with a BIOS and a disc from a folder outside the repository (done by hand on 2026-12-01, OP-127)"
 owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
@@ -1206,3 +1205,14 @@ owns = ["crates/neptron-input", "crates/neptron-libretro", "crates/neptron-sessi
 needs = ["S10"]
 gate = "T2"
 status = "pending"
+
+[[task]]
+id = "T108"
+wave = 16
+release = "0.2"
+name = "PAL PlayStation games as the console shows them: the speed of a 49.76 Hz game on a PAL TV and on the PAL RGB preset (0.5 to 0.6 % fast today), the 288-line frame on a PAL TV (8.5 % wide today), the frame that each core sends (the PC core cuts the border or loses the wide mode, the Pi core drops lines 257 to 288); also the text of the interlace notice on a machine that is not a PC, and a help line on the BIOS files page that says how many versions a region accepts (OP-128)"
+owns = ["crates/neptron-modeline", "crates/neptron-video", "crates/neptron-ui", "apps/neptron", "data/cores", "crates/neptron-testkit", "docs/spec"]
+needs = ["S10"]
+gate = "T2; screen gate; core-trace; the owner looks at the pictures"
+status = "pending"
+priority = 1
