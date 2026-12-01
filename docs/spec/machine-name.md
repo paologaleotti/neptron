@@ -97,7 +97,7 @@ refused = "Living Room"
 
 | Value | Shows as |
 | --- | --- |
-| `auto` | `Automatic (neptron-7f3a)`, with the automatic name of this machine |
+| `auto` | `Automatic (neptron-7f3a)` in the list, with the automatic name of this machine; `Automatic` in the row |
 | `neptron` | `neptron` |
 | `neptron-living` | `neptron-living` |
 | `neptron-den` | `neptron-den` |
@@ -118,7 +118,7 @@ A custom name from the file that is not in the list is added at the end, so the 
 
 The shell pattern of `S39neptron-name` is the same rule. Every entry of the pick list passes it, and a test proves it.
 
-**A bad custom name** is ignored. The machine uses its automatic name, and the file keeps the value. `refused` in the run file tells the frontend, which shows the notice `Bad name` at each start while the value stays (section 7). The panel shows the row `At next start` only for a valid change, so a bad name gives no such row.
+**A bad custom name** is ignored. The machine uses its automatic name, and the file keeps the value. `refused` in the run file tells the frontend, which shows the notice `Bad name` at each start while the value stays (section 7). The row `At next start` shows the name that the next start gives: for a bad name it is the automatic name, and with the automatic name in use there is no such row.
 
 ## 4. When a change takes effect
 
@@ -157,7 +157,7 @@ The reason column of a row holds 24 characters. The help box holds two lines.
 | --- | --- |
 | Row label | `Name` |
 | Row help (help box) | `The name of this machine on the network. A new name comes at the next start.` |
-| Option of `auto` | `Automatic (<automatic name>)`, at most 24 characters |
+| Option of `auto` | `Automatic (<automatic name>)` in the option list (24 characters); `Automatic` in the value column of the row, which holds 14 characters |
 | Information row | `At next start` with the name, for example `neptron-office` |
 | Information row | `Warning` with `Another machine has this name` |
 | Notice `New name` | `This machine has a new name on the network: <N>. Settings > Network > Name gives back the old name neptron.` |
@@ -170,7 +170,7 @@ The Network panel, one port with a lease, share on, with a pending change:
 
 ```
 Address eth0                       192.168.0.112
-Name                    Automatic (neptron-7f3a)
+Name                    neptron-office    global
 At next start                     neptron-office
 Host name                           neptron-7f3a
 Network name                  neptron-7f3a.local
@@ -181,7 +181,7 @@ Share user                               neptron
 Share password                           neptron
 ```
 
-The longest name (14 characters) fits every row: `Network name` and `neptron-office.local` are 33 characters, and `smb://neptron-office.local/share` with its label is 45.
+The value column of a choice row holds 14 characters, so the longest name fits the `Name` row. The longest name fits every other row too: `Network name` and `neptron-office.local` are 33 characters, and `smb://neptron-office.local/share` with its label is 45.
 
 ## 8. The Windows discovery service
 
@@ -212,6 +212,8 @@ Pure, in `neptron-platform` (`machine_name`):
 - the run file and the stored file go through their text; another version is refused.
 
 `neptronctl machine-name` with a fake root folder: a Pi serial, a PC port, a PC with only a UUID, nothing usable (random), a stored file kept, a damaged stored file written again, a bad custom name, the migration flag with `config` and none without it, and two fake machines with two serials that get two names (the two-machine check with fakes).
+
+The guest boot check (`cargo xtask os boot-check`) checks that the host name is the name of `/run/neptron/name.toml`, that `/etc/machine-id` holds an id, and that `wsdd2` runs.
 
 `xtask` (`os/network_share.rs`, `os/machine_name.rs`): no fixed `neptron` or `NEPTRON` in the generated ksmbd file, the template has the placeholders; `S39neptron-name` sets the host name from the program and refuses a name that fails the pattern; `S45neptron-share` writes the ksmbd file with the name in upper case, starts `wsdd2` with the names and `mdnsd -H`; `mdns-watch` writes the conflict file on the conflict line only and passes each line to `logger`; the packet filter covers the ports of `wsdd2`; every image has `wsdd2` and the link `/etc/machine-id`.
 
