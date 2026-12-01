@@ -386,6 +386,11 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: LANDSCAPE,
     },
     SceneDef {
+        name: "screens/network-name",
+        build: network_name,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/input",
         build: input,
         forms: BOTH,
@@ -1877,11 +1882,47 @@ fn input_empty(frame: &mut UiFrame, theme: &Theme, form: Form) {
     input_with(frame, theme, form, input_rows(["None"; 4], &[]));
 }
 
+/// The automatic name of the machine of the Network scenes.
+const MACHINE_NAME: &str = "neptron-7f3a";
+
+/// The `Name` row of the Network panel as the app gives it: `Automatic`
+/// with the automatic name, then the pick list, at `index`.
+fn name_row(index: usize) -> MenuItem {
+    let mut options =
+        vec![ChoiceOption::new(format!("Automatic ({MACHINE_NAME})")).with_short("Automatic")];
+    options.extend(
+        [
+            "neptron",
+            "neptron-living",
+            "neptron-den",
+            "neptron-office",
+            "neptron-study",
+            "neptron-kids",
+            "neptron-games",
+            "neptron-attic",
+            "neptron-garage",
+        ]
+        .map(ChoiceOption::new),
+    );
+    MenuItem::new(SettingKey(23), "Name", choice(index, options))
+}
+
 /// The rows of the Network panel as the app gives them for `addresses`
 /// (port and address), with the share on or off. No address gives the row
 /// of a valid file with no lease. The network name is announced only with
 /// the share on.
 pub(super) fn network_rows(addresses: &[(&str, &str)], share_on: bool) -> Vec<MenuItem> {
+    network_rows_named(addresses, share_on, MACHINE_NAME, Vec::new())
+}
+
+/// [`network_rows`] for the host name `host`, with `name_rows` after the
+/// `Name` row.
+pub(super) fn network_rows_named(
+    addresses: &[(&str, &str)],
+    share_on: bool,
+    host: &str,
+    name_rows: Vec<MenuItem>,
+) -> Vec<MenuItem> {
     let text = |key: u32, label: String, text: &str| {
         MenuItem::new(SettingKey(key), label, SettingValue::Text(text.to_owned()))
     };
@@ -1897,10 +1938,13 @@ pub(super) fn network_rows(addresses: &[(&str, &str)], share_on: bool) -> Vec<Me
             "None (no cable or no network)",
         ));
     }
-    let target = addresses.first().map_or("neptron.local", |&(_, ipv4)| ipv4);
-    rows.push(text(30, "Host name".to_owned(), "neptron"));
+    let mdns = format!("{host}.local");
+    let target = addresses.first().map_or(mdns.as_str(), |&(_, ipv4)| ipv4);
+    rows.push(name_row(0));
+    rows.extend(name_rows);
+    rows.push(text(30, "Host name".to_owned(), host));
     if share_on {
-        rows.push(text(31, "Network name".to_owned(), "neptron.local"));
+        rows.push(text(31, "Network name".to_owned(), &mdns));
     }
     rows.push(text(
         32,
@@ -1961,14 +2005,37 @@ fn network_no_address(frame: &mut UiFrame, theme: &Theme, form: Form) {
     network_with(frame, theme, form, network_rows(&[], true));
 }
 
-/// No file, a damaged file, or a file of another version.
+/// No file, a damaged file, or a file of another version: the address row
+/// and the name row.
 fn network_unknown(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let row = MenuItem::new(
         SettingKey(20),
         "Address",
         SettingValue::Text("Not known".to_owned()),
     );
-    network_with(frame, theme, form, vec![row]);
+    network_with(frame, theme, form, vec![row, name_row(0)]);
+}
+
+/// The longest name in use (14 characters) with no address, so the share
+/// paths are the longest they get; a picked name for the next start, and
+/// the collision warning.
+fn network_name(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let text = |key: u32, label: &str, text: &str| {
+        MenuItem::new(SettingKey(key), label, SettingValue::Text(text.to_owned()))
+    };
+    let mut rows = network_rows_named(
+        &[],
+        true,
+        "neptron-office",
+        vec![
+            text(40, "At next start", "neptron-garage"),
+            text(41, "Warning", "Another machine has this name"),
+        ],
+    );
+    let mut picked = name_row(9);
+    picked.source = crate::snapshot::Level::Global;
+    rows[1] = picked;
+    network_with(frame, theme, form, rows);
 }
 
 /// One address, the share switched off.

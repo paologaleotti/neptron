@@ -2661,8 +2661,9 @@ fn the_network_panel_shows_information_rows_and_takes_no_change() {
         rows,
         [
             ("Address eth0", Some("192.168.0.112"), info, false),
-            ("Host name", Some("neptron"), info, false),
-            ("Network name", Some("neptron.local"), info, false),
+            ("Name", Some("Automatic"), Some(crate::RowKind::Page), false),
+            ("Host name", Some("neptron-7f3a"), info, false),
+            ("Network name", Some("neptron-7f3a.local"), info, false),
             ("Share", Some("On"), info, false),
             ("Windows", Some("\\\\192.168.0.112\\share"), info, false),
             (
@@ -2678,7 +2679,7 @@ fn the_network_panel_shows_information_rows_and_takes_no_change() {
     run.step(&snap, &[Accept, Left, Right, Menu]);
     assert_eq!(run.intents(), []);
     assert_eq!(run.screen(), "network");
-    run.step(&snap, &[Down, Down, Down, Down, Down, Down, Down]);
+    run.step(&snap, &[Down, Down, Down, Down, Down, Down, Down, Down]);
     assert_eq!(run.focused(), Some("Share password"));
     run.step(&snap, &[Back]);
     assert_eq!((run.screen(), run.focused()), ("settings", Some("Network")));
@@ -2713,6 +2714,32 @@ fn the_longest_network_rows_fit() {
             .tree
             .rows()
             .any(|r| r.value == Some("smb://255.255.255.255/share"))
+    );
+}
+
+#[test]
+fn the_rows_of_the_longest_name_fit() {
+    let mut run = Run::new();
+    let mut snap = with_systems();
+    snap.settings = crate::snapshot::SettingsPage::new(
+        super::NETWORK_PAGE,
+        "Network",
+        super::scenes::network_rows_named(&[], true, "neptron-office", Vec::new()),
+    );
+    run.step(&snap, &super::scenes::TO_NETWORK);
+    let clipped: Vec<_> = run
+        .frame
+        .tree
+        .rows()
+        .filter(|r| r.clipped)
+        .map(|r| r.label)
+        .collect();
+    assert_eq!(clipped, Vec::<&str>::new());
+    assert!(
+        run.frame
+            .tree
+            .rows()
+            .any(|r| r.value == Some("smb://neptron-office.local/share"))
     );
 }
 
