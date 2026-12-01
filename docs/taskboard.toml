@@ -1235,5 +1235,5 @@ name = "Two or more NEPTRON machines on one network each show with their own nam
 owns = ["os", "crates/neptron-settings", "apps/neptron", "crates/neptron-ui", "docs/spec"]
 needs = []
 gate = "T2; share-check; a check with two guests"
-status = "pending"
+status = "in_progress"
 priority = 11
