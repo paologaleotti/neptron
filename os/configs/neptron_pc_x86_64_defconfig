@@ -81,11 +81,14 @@ BR2_PACKAGE_HOST_RUSTC=y
 BR2_PACKAGE_NEPTRON=y
 BR2_PACKAGE_NEPTRON_LAUNCH=y
 BR2_PACKAGE_NEPTRONCTL=y
-# The network share: the user-space part of the kernel SMB server, and the
-# mDNS responder that names the PC neptron.local
-# (docs/spec/network-share.md). S45neptron-share starts both.
+# The network share: the user-space part of the kernel SMB server, the
+# mDNS responder that gives the name of the machine (<name>.local), and
+# the WS-Discovery server that lists it in the Network view of Windows
+# (docs/spec/network-share.md, docs/spec/machine-name.md).
+# S45neptron-share starts all three.
 BR2_PACKAGE_KSMBD_TOOLS=y
 BR2_PACKAGE_MDNSD=y
+BR2_PACKAGE_WSDD2=y
 # The packet filter of the network share: only clients on the local
 # network reach it (etc/neptron/share-filter.rules). The legacy tool, with
 # no nftables library; the package turns on the kernel options it needs.

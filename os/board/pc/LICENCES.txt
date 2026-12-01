@@ -152,8 +152,12 @@ The network share (SMB) uses these programs:
 - GLib (`libglib2`) and `libnl`, which `ksmbd-tools` needs: GNU Lesser
   General Public License 2.1 or later. GLib also uses PCRE2 (BSD
   3-Clause licence) and libffi (MIT licence).
-- `mdnsd`, which gives the name `neptron.local` on the network: BSD
-  3-Clause licence.
+- `mdnsd`, which gives the name of the machine (`<name>.local`) on the
+  network: BSD 3-Clause licence.
+- `wsdd2`, which lists the machine in the Network view of Windows
+  (WS-Discovery and LLMNR): GNU General Public License 3.0 or later. Its
+  source is the last commit of the NETGEAR repository, from the fork
+  RMerl/wsdd2 on GitHub.
 - `iptables`, which limits the share to the local network: GNU General
   Public License 2.0.
 

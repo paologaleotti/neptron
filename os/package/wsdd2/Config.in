@@ -1,0 +1,10 @@
+config BR2_PACKAGE_WSDD2
+	bool "wsdd2"
+	help
+	  wsdd2, the WS-Discovery and LLMNR server of NETGEAR. It
+	  lists the machine in the Network view of Windows 10 and 11,
+	  with the name of the network share. NEPTRON starts it with
+	  the share. Licence: GPL-3.0 or later.
+
+	  The NETGEAR repository is no longer on GitHub; the source
+	  is the same commit in the fork RMerl/wsdd2.
