@@ -100,6 +100,10 @@ fn run(args: &[String], socket_env: Option<OsString>, out: &mut dyn Write) -> Re
             let socket = socket_path(invocation.socket.clone(), socket_env);
             return selftest::video(video, &socket, out).map_err(|e| selftest_failure(&e));
         }
+        Action::MachineName { root } => {
+            return crate::machine_name::run(root, out, &mut std::io::stderr())
+                .map_err(|e| Failure::new(exit::LOCAL_FILE, "local_file", e.to_string()));
+        }
         Action::Call(command) => command.clone(),
         Action::Screenshot { stage, .. } => Command::Screenshot(ScreenshotArgs { stage: *stage }),
         Action::InputScript { file } => Command::InputScript(InputScriptArgs {

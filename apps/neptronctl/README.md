@@ -38,6 +38,7 @@ neptronctl [--socket PATH] [--timeout-ms N] COMMAND
   settings get KEY [--level LEVEL]
   settings set KEY LEVEL VALUE
   log tail [LINES]
+  machine-name [--root DIR]
   selftest video --profile ID|edid [--monitors DIR] [--sysfs DIR]
                  [--connector NAME] [--report FILE] [--device PATH]
                  [--seconds-per-mode N]
@@ -50,6 +51,7 @@ neptronctl [--socket PATH] [--timeout-ms N] COMMAND
 - Names (stage, control, state, level) are the wire names: `ui`, `left_x`, `quick_menu`, `global`.
 - `screenshot` writes the PNG to `FILE` and prints `{"stage","width","height","path","bytes"}`.
 - `input script` reads a JSON array of events, each `{"frame","port","control","value"}`.
+- `machine-name` uses no socket. It runs at boot (`S39neptron-name`): it decides the name of the machine on the network with `neptron-platform` (`docs/spec/machine-name.md`), writes `state/machine-name.toml` when it is missing or damaged, writes `run/neptron/name.toml` and `run/neptron/machine-id`, and prints the name. `--root` puts every path under another folder, for a test. A run file that cannot be written gives exit code 5, after the name is printed.
 - `settings set` reads `VALUE` as JSON. A text that is not JSON is a string, so `native` and `"native"` are the same value.
 
 ## Exit codes

@@ -30,6 +30,7 @@ Commands:
   settings get KEY [--level LEVEL]
   settings set KEY LEVEL VALUE
   log tail [LINES]
+  machine-name [--root DIR]
   selftest video --profile ID|edid [--monitors DIR] [--sysfs DIR]
                  [--connector NAME] [--report FILE] [--device PATH]
                  [--seconds-per-mode N]
@@ -44,6 +45,10 @@ error prints as one JSON line on stderr.
 profile, prints the plan and writes a JSON report. Only with
 --i-have-checked-the-monitor and the profile id does it show the modes on
 the DRM device; the README describes it.
+
+`machine-name` runs at boot with no socket: it decides the name of the
+machine on the network, writes /run/neptron/name.toml and
+/run/neptron/machine-id, and prints the name.
 
 Exit codes: 0 ok, 1 the server answered an error, 2 usage error,
 3 cannot connect, 4 no response or a broken response, 5 local file error,
@@ -88,6 +93,11 @@ pub enum Action {
     },
     /// Run the video self-test.
     SelftestVideo(VideoArgs),
+    /// Decide the name of the machine under a root folder.
+    MachineName {
+        /// `/` on the image.
+        root: PathBuf,
+    },
 }
 
 /// A command line that does not follow the usage.
@@ -194,6 +204,12 @@ fn action(words: &[&str]) -> Result<Action, UsageError> {
         ["log", "tail", lines] => call(Command::LogTail(LogTailArgs {
             lines: number("LINES", lines)?,
         })),
+        ["machine-name"] => Ok(Action::MachineName {
+            root: PathBuf::from("/"),
+        }),
+        ["machine-name", "--root", root] => Ok(Action::MachineName {
+            root: PathBuf::from(root),
+        }),
         ["selftest", "video", options @ ..] => Ok(Action::SelftestVideo(
             selftest::parse_video(options).map_err(|e| usage(&e))?,
         )),
@@ -253,6 +269,23 @@ mod tests {
         assert_eq!(inv.socket, Some(PathBuf::from("/tmp/s")));
         assert_eq!(inv.timeout_ms, Some(250));
         assert_eq!(inv.action, Action::Call(Command::Hello));
+    }
+
+    #[test]
+    fn machine_name_takes_a_root_or_the_root_of_the_image() {
+        assert_eq!(
+            parse_words("machine-name").unwrap().action,
+            Action::MachineName {
+                root: PathBuf::from("/")
+            }
+        );
+        assert_eq!(
+            parse_words("machine-name --root /tmp/r").unwrap().action,
+            Action::MachineName {
+                root: PathBuf::from("/tmp/r")
+            }
+        );
+        assert!(parse_words("machine-name --root").is_err());
     }
 
     #[test]

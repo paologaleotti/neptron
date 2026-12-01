@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod args;
+mod machine_name;
 mod run;
 mod selftest;
 
