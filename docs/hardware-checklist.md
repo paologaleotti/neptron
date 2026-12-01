@@ -1263,3 +1263,44 @@ The checks of `docs/spec/picture-position.md` that only a real screen can prove.
   - Do: open the quick menu, Game options, change that option, choose Restart.
   - Expect: the game starts again within a few seconds, with the new value, and its save RAM of before the restart is in the save folder.
   - Record: the time from Restart to the first picture, and the save file time.
+
+## PlayStation (S10)
+
+The checks of `docs/spec/playstation.md` that only a real machine, a BIOS file and a real disc can prove. The trace of `cargo xtask core-trace` runs each core with a test program and no BIOS; it proves no game, no disc and no GL picture. Use the owner's own discs and BIOS files, outside the repository. Each check names its machine.
+
+- [ ] `needs-hardware` **Speed on the Pi 3.** Pi 3 B+ on composite and on DPI, PCSX ReARMed at 1x, no frame skip (OP-127 point 8).
+  - Do: play a 2D game and a 3D game for 5 minutes each, with "Dithering" On and Off.
+  - Expect: a number for the owner, who decides whether PlayStation stays on the Pi 3. Full speed is not expected for every 3D game.
+  - Record: the slow-speed counter of each, the CPU temperature, and the frame time p50 and p99 from the frame statistics.
+- [ ] `needs-hardware` **The GLES 3 renderer of Beetle PSX HW on Intel.** PC i3-6100T (HD 530, `iris`), a 15 kHz CRT and a 1080p panel.
+  - Do: start a 3D game. Read the log line `[rhi_gl_open] requesting hardware render context` and the log of the host.
+  - Expect: the core gets an `OPENGLES3` context, not its software renderer; 1x on the CRT and 4x on the panel; the picture is upright with no black border.
+  - Record: the log lines, a photo of each display, and the time to the first picture.
+- [ ] `needs-hardware` **A 480i game.** PC i3-6100T and Pi 3, a 15 kHz CRT, a TV and a panel. A game that changes between 240p and 480i (a menu in 480i, play in 240p).
+  - Do: play through the change of mode three times.
+  - Expect: the rules of `docs/spec/interlaced-systems.md`: a mode change at each change on a 15 kHz CRT and a TV, the notice of decision 5 on Intel at 15 kHz, full frames with no comb on the panel (`docs/spec/playstation.md`, open point C).
+  - Record: a photo of each mode and the log lines of each mode change.
+- [ ] `needs-hardware` **A multi-disc game.** Any machine. A game of two discs as a group of files with "(Disc 1)" and "(Disc 2)" and no m3u file, and the same game with an m3u file.
+  - Do: play to the change of disc, open the quick menu, Disc, pick Disc 2, resume.
+  - Expect: the game sees the lid open and then the new disc, and goes on (`DISC_TRAY_OPEN_FRAMES` = 60, `docs/spec/disc-games.md`, section 9). The core takes the second disc with no m3u file (both cores give `replace_image_index`).
+  - Record: whether the game asked to change the disc, and the frame count that worked.
+- [ ] `needs-hardware` **The memory card.** Any machine.
+  - Do: save in a game, quit, start the game again, load. Then copy a standard memory card file (`.mcd` or `.mcr`, 131072 bytes) of the same game into the saves folder with the name of the game and `.srm`, and start it.
+  - Expect: the save loads both times; the save file is `<game>.srm` in the save folder of the game, with a `.bak` after a second session; no file is written in `bios` or in the system folder of the core.
+  - Record: the file names and sizes in the save folder.
+- [ ] `needs-hardware` **A PAL game.** PC with a 15 kHz CRT on `generic_15` and a Pi 3 on a PAL TV.
+  - Do: start a PAL game.
+  - Expect: its own 50 Hz mode, with every line of the frame; no 60 Hz prompt on the PAL TV.
+  - Record: the mode of `neptronctl video state` and a photo.
+- [ ] `needs-hardware` **The BIOS of another region.** PC and Pi, only `scph1001.bin` in the `bios` folder, a PAL game.
+  - Do: start the game.
+  - Expect: the game starts with that USA BIOS (OP-119 point 11). On the PC the log of the core says "Firmware found but has invalid SHA1" for `scph5502.bin`, the copy that NEPTRON made, and no OpenBIOS runs.
+  - Record: the log lines of the BIOS of the core, and whether the game runs.
+- [ ] `needs-hardware` **A 50 Hz picture on a 15 kHz monitor.** PC with a 15 kHz display on `generic_15`, a PAL game of 288 lines (Beetle PSX HW).
+  - Do: start the game on a monitor that switches its vertical size between 50 and 60 Hz, then on one with one fixed height set up for 60 Hz games.
+  - Expect: the first shows the 288 lines at the height of a 60 Hz picture, as the screen simulator models it; the second shows the picture taller, with lines below the bottom edge (`docs/spec/screen-simulator.md`, the vertical size by line system).
+  - Record: a photo of each, and the lines that the second hides.
+- [ ] `needs-hardware` **The DualShock.** PC and Pi, a pad with two sticks.
+  - Do: start a game that needs the analog mode and a game that is digital only, with the Controller row on "DualShock" and on "Digital pad".
+  - Expect: the DualShock starts in digital mode, as the real pad; the analog game turns it to analog itself or with the button combination of the core; the digital pad has no sticks.
+  - Record: which games worked in each mode.
