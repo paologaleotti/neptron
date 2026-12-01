@@ -3,7 +3,8 @@
 
 use neptron_audio::OutputDevice;
 use neptron_input::{MapKind, PLAYER_PORTS, Roster, RosterEntry};
-use neptron_library::bios::{BiosStatus, BiosSurvey};
+use neptron_library::bios::{BiosEntry, BiosStatus, BiosSurvey};
+use neptron_library::disc::Region;
 use neptron_session::DiscState;
 use neptron_settings::{
     AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
@@ -1146,31 +1147,62 @@ pub fn bios_page(survey: Option<&BiosSurvey>) -> SettingsPage {
             .systems()
             .iter()
             .flat_map(|system| {
-                system
-                    .entries
-                    .iter()
-                    .map(move |entry| (system.name.as_str(), entry))
+                bios_rows(&system.entries)
+                    .into_iter()
+                    .map(move |(region, text)| (system.name.as_str(), region, text))
             })
             .zip(LIST_KEY_BASE..)
-            .map(|((name, entry), key)| {
-                let label = match entry.file.region {
+            .map(|((name, region, text), key)| {
+                let label = match region {
                     Some(region) => format!("{name} ({})", region.word()),
                     None => name.to_owned(),
                 };
-                let state = match entry.status {
-                    BiosStatus::Found(_) => "Found",
-                    BiosStatus::Wrong(_) => "Wrong file",
-                    BiosStatus::Missing => "Missing",
-                };
-                MenuItem::new(
-                    SettingKey(key),
-                    label,
-                    SettingValue::Text(format!("{state}: {}", entry.file.file)),
-                )
+                MenuItem::new(SettingKey(key), label, SettingValue::Text(text))
             })
             .collect(),
     };
     SettingsPage::new(BIOS_PAGE, BIOS_FILES_LABEL, rows)
+}
+
+/// The rows of the BIOS files page for the entries of one system: each
+/// entry with no region alone, and one row for each region, in file order.
+/// A region shows the found version that a game gets (the first found in
+/// file order), else the first file of a wrong copy, else its preferred
+/// file (the first entry) as missing.
+fn bios_rows(entries: &[BiosEntry]) -> Vec<(Option<Region>, String)> {
+    let mut rows: Vec<(Option<Region>, String)> = Vec::new();
+    let mut done: Vec<Region> = Vec::new();
+    for entry in entries {
+        let Some(region) = entry.file.region else {
+            rows.push((None, bios_text(entry)));
+            continue;
+        };
+        if done.contains(&region) {
+            continue;
+        }
+        done.push(region);
+        let group = || {
+            entries
+                .iter()
+                .filter(move |e| e.file.region == Some(region))
+        };
+        let shown = group()
+            .find(|e| e.is_found())
+            .or_else(|| group().find(|e| matches!(e.status, BiosStatus::Wrong(_))))
+            .unwrap_or(entry);
+        rows.push((Some(region), bios_text(shown)));
+    }
+    rows
+}
+
+/// The value of a BIOS row: its state and the file name.
+fn bios_text(entry: &BiosEntry) -> String {
+    let state = match entry.status {
+        BiosStatus::Found(_) => "Found",
+        BiosStatus::Wrong(_) => "Wrong file",
+        BiosStatus::Missing => "Missing",
+    };
+    format!("{state}: {}", entry.file.file)
 }
 
 /// The rows of the Disc page: one for each disc of the core, at most
@@ -3861,6 +3893,44 @@ mod tests {
     }
 
     #[test]
+    fn a_region_shows_the_version_in_use_or_its_preferred_file() {
+        use neptron_library::bios::BiosFile;
+        let entry = |file: &str, region: Option<Region>, status: BiosStatus| BiosEntry {
+            file: BiosFile {
+                file: file.to_owned(),
+                region,
+                size: 16,
+                crc32: vec![1],
+            },
+            status,
+        };
+        let found = || BiosStatus::Found(std::path::PathBuf::from("/bios/x"));
+        let wrong = || BiosStatus::Wrong(std::path::PathBuf::from("/bios/y"));
+        let us = Some(Region::NtscU);
+        let eu = Some(Region::Pal);
+        let entries = [
+            entry("us-1.bin", us, BiosStatus::Missing),
+            entry("us-2.bin", us, wrong()),
+            entry("us-3.bin", us, found()),
+            entry("us-4.bin", us, found()),
+            entry("eu-1.bin", eu, BiosStatus::Missing),
+            entry("eu-2.bin", eu, wrong()),
+            entry("all.bin", None, BiosStatus::Missing),
+            entry("jp-1.bin", Some(Region::NtscJ), BiosStatus::Missing),
+            entry("jp-2.bin", Some(Region::NtscJ), BiosStatus::Missing),
+        ];
+        assert_eq!(
+            bios_rows(&entries),
+            [
+                (us, "Found: us-3.bin".to_owned()),
+                (eu, "Wrong file: eu-2.bin".to_owned()),
+                (None, "Missing: all.bin".to_owned()),
+                (Some(Region::NtscJ), "Missing: jp-1.bin".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
     fn the_bios_page_lists_each_file_with_its_state() {
         use crate::test_disc::{Dir, US, catalog};
         let texts = |page: &SettingsPage| -> Vec<(String, String)> {
@@ -3902,16 +3972,14 @@ mod tests {
             &neptron_library::Catalog::builtin().unwrap(),
             &std::sync::atomic::AtomicBool::new(false),
         );
-        let rows = texts(&bios_page(Some(&builtin)));
-        assert_eq!(rows.len(), 15, "every PlayStation BIOS version");
         assert_eq!(
-            rows[0],
-            pair("PlayStation (Japan)", "Missing: scph5500.bin")
-        );
-        assert!(rows.contains(&pair("PlayStation (USA)", "Missing: scph1001.bin")));
-        assert_eq!(
-            rows[14],
-            pair("PlayStation (Europe)", "Missing: scph1002.bin")
+            texts(&bios_page(Some(&builtin))),
+            [
+                pair("PlayStation (Japan)", "Missing: scph5500.bin"),
+                pair("PlayStation (USA)", "Missing: scph5501.bin"),
+                pair("PlayStation (Europe)", "Missing: scph5502.bin"),
+            ],
+            "one row for each region, with its preferred file"
         );
         let dir = Dir::new("bios-page");
         dir.put("bios/x/any name.bin", US);
