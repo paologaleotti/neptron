@@ -59,22 +59,27 @@ Why `HAVE_LIGHTREC=0`: GNU Lightning is LGPL-3.0-or-later. Many files of Beetle 
 
 ## 2. BIOS files
 
-NEPTRON checks a BIOS by its size and CRC-32 (`docs/spec/disc-games.md`, section 6). The values come from `dat/System.dat` of `libretro/libretro-database`, commit `ede7f0e392cc58af98e9755363bafa3e0bc6bc01`, lines 512 to 514. These are facts about files; no BIOS file is in the repository, a test or an image.
+NEPTRON checks a BIOS by its size and CRC-32 (`docs/spec/disc-games.md`, section 6). The values come from `dat/System.dat` of `libretro/libretro-database`, commit `ede7f0e392cc58af98e9755363bafa3e0bc6bc01` (the section "Sony - PlayStation"). These are facts about files; no BIOS file is in the repository, a test or an image.
 
-| `file` | `region` | `size` | `crc32` |
-| --- | --- | --- | --- |
-| `scph5500.bin` | `ntsc-j` | 524288 | `ff3eeb8c` |
-| `scph5501.bin` | `ntsc-u` | 524288 | `8d8cb7e4` |
-| `scph5502.bin` | `pal` | 524288 | `d786f0b9` |
+**What each core accepts, at the pin.**
 
-Both cores open these three names. `scph5552.bin` has the content of `scph5502.bin` (the same CRC-32); a user file of that name is found by its content and copied as `scph5502.bin`.
+- PCSX ReARMed takes any file of 512 KiB whose header is a PlayStation BIOS (`bios_probe`, `frontend/libretro.c`, line 3781), whatever its name. It reads the region from the version text at offset 0x7FF51 (` A`, ` E`, ` J`; the two oldest Japanese dumps by their CRC-32, `try_use_bios`). It keeps one file for each region, the listed names first (`listed_bios`, line 3696: `scph5500`, `scph5501`, `scph5502`, `psxonpsp660`, `scph101`, `scph7001`, `scph1001`), then the others in name order. At reset it loads the file of the region of the disc, and with none the file of another region: "prefer wrong region bios to HLE" (`psxMemReset`, `libpcsxcore/psxmem.c`, line 290). So every version is accepted.
+- Beetle PSX HW opens one name for the region of the disc (`firmware_is_present`, `libretro.c`, line 683): `scph5500.bin` (Japan), `scph5501.bin`, `scph5503.bin`, `scph7003.bin` (USA), `scph5502.bin`, `scph5552.bin` (Europe), in three spellings each. A file of that name is used whatever its content: another version only gives a log line "Firmware found but has invalid SHA1". With no such name it searches the folder for the SHA-1 of the one version it knows; with none it runs its OpenBIOS image. So Beetle takes every version too, but only under its name for the region of the disc.
 
-Other dumps (`scph1001.bin`, `scph7001.bin` and others) are not entries: Beetle PSX HW opens only the three names above, so a file that only PCSX ReARMed opens would let a game start on a Pi and not on the PC. The list is append-only and can grow when both cores take a file.
+**The entries.** Every console BIOS of 512 KiB in `System.dat`, one entry for each content, grouped by region (the region code of the model: SCPH-x000 Japan, x001 USA, x002 Europe). `psxonpsp660.bin` and `ps1_rom.bin` (the BIOS of the PSP and of the PS3) are not console BIOS files and are not entries.
 
-**The region that each core takes** (fact 7 of `disc-games.md`, section 12). NEPTRON copies every found entry into the system folder of the core.
+| Region | `file`, CRC-32, in the order of the file |
+| --- | --- |
+| `ntsc-j` | `scph5500.bin` `ff3eeb8c`, `scph100.bin` `f2af798b`, `scph5000.bin` `8c93a399`, `scph3500.bin` `bc190209`, `scph3000.bin` `3539def6`, `scph1000.bin` `3b601fc8` |
+| `ntsc-u` | `scph5501.bin` `8d8cb7e4` (also `scph7003.bin`), `scph7001.bin` `502224b6`, `scph101.bin` `171bdcec`, `scph1001.bin` `37157331` |
+| `pal` | `scph5502.bin` `d786f0b9` (also `scph5552.bin`), `scph7002.bin` `318178bf` (also `scph7502.bin`, `scph9002(7502).bin`), `scph102A.bin` `0bad7ea9`, `scph102B.bin` `76b880e5` (also `scph102C.bin`), `scph1002.bin` `9bb87c4b` |
 
-- PCSX ReARMed: one BIOS for each region, from the files in its folder (`loadPSXBios`, `prepare_bios`), and the one of the region of the disc.
-- Beetle PSX HW: the file of the region of the disc. When that file is missing it runs its OpenBIOS image, not the BIOS of another region (`libretro.c`, lines 3395 to 3480). So on the PC a game whose region has no BIOS starts with OpenBIOS, where the rule of OP-119 point 11 asks for "any region". See section 9, open point A.
+Every size is 524288. The names in brackets have the same content as the entry, so their files are found by the entry.
+
+**Which BIOS a game gets** (OP-119, point 11; fact 7 of `disc-games.md`, section 12). The check of `disc-games.md`, section 6.4, does not change: one entry of any region must be found, and the notice names the first entry of the game's region. With two found entries of one region the first in the order of the table wins. NEPTRON then fills the system folder of the core (`disc-games.md`, section 6.5, with one addition):
+
+- PCSX ReARMed: for each region, the first found entry of that region, under its own name. The core takes the one of the disc's region, and another region when that one is missing.
+- Beetle PSX HW: its core file has the new optional table `bios_names` (`data/cores/README.md`): the name it opens for each region. Under each name NEPTRON puts the first found entry of that region; with none, the first found entry of the game's region (from its name); with none, the first found entry of any region. So the core always opens a real BIOS: the disc's region when there is one, any found one else, and never its OpenBIOS. A file of another region under the name gives the log line of the SHA-1, and the game runs.
 
 **Other files in the system folder** (fact 3). Neither core needs one with the options of section 4: the first memory card is the save RAM, the second slot is empty, no card is shared.
 
@@ -134,7 +139,7 @@ PCSX ReARMed:
 | `pcsx_rearmed_display_fps_v2`, `pcsx_rearmed_display_info` | 438, 453 | `disabled` | No text on the picture |
 | `pcsx_rearmed_fractional_framerate` | 467 | `enabled` | The true rate of the console (59.826 Hz, 49.761 Hz), which the picture policy needs |
 | `pcsx_rearmed_scale_hires` | 511 | `disabled` | The full 480 lines |
-| `pcsx_rearmed_show_overscan` | 544 | `disabled` | The frame has the width of the dot clock (256, 320, 368, 512, 640), section 5 |
+| `pcsx_rearmed_show_overscan` | 544 | `auto` | The whole display range of the game, section 5 |
 | `pcsx_rearmed_screen_centering` | 559 | `game` | The position that the game sets, as on the console |
 | `pcsx_rearmed_neon_interlace_enable_v2` | 618 | `disabled` | Each 480i frame holds both fields, so a panel shows no comb (OP-120 point 8) and a CRT gets its fields from the mode |
 | `pcsx_rearmed_neon_enhancement_enable` | 633 | `disabled` | No enhanced resolution (OP-127 point 3) |
@@ -150,7 +155,7 @@ Beetle PSX HW (keys without the prefix):
 | `filter`, `depth`, `color_format` | 842, 794, 364 | `nearest`, `16bpp(native)`, `24bit` | No enhancement (OP-127 point 3) |
 | `widescreen_hack` | 1715 | `disabled` | No enhancement (OP-127 point 3) |
 | `aspect_ratio` | 1936 | `corrected` | The 4:3 of the console |
-| `crop_overscan` | 1952 | `static` | Section 5 |
+| `crop_overscan` | 1952 | `static` | Section 5 and open point D |
 | `image_crop`, `image_offset` | 1967, 2000 | `disabled` | No crop |
 | `initial_scanline`, `last_scanline` | 2132, 2185 | `0`, `239` | Every line of NTSC (OP-127 point 2) |
 | `initial_scanline_pal`, `last_scanline_pal` | 2227, 2280 | `0`, `287` | Every line of PAL |
@@ -170,10 +175,19 @@ Every other key keeps the core's default. The ones that matter: `pcsx_rearmed_dr
 
 ## 5. The picture
 
-- **No crop** (OP-127 point 2). Each core gives every line (240 on NTSC, up to 288 on PAL with Beetle, 256 with PCSX ReARMed) and the width of the dot clock of the mode. The console draws black outside the display range that the game sets, so the frame holds all that the console shows. PCSX ReARMed with `show_overscan = disabled` sends the width of the dot clock (`plugins/gpulib/gpu.c`, `update_width`); Beetle with `crop_overscan = static` sends the display range of the game (`libretro.c`, `crop_line`), 2560 GPU clocks in the usual case: 256, 320, 366, 512, 640.
+- **No crop** (OP-127 point 2). What each core sends, from the source at the pin. The console's line has 3413 GPU clocks (NTSC); the picture part of the raster runs from clock 488 to 3288, 2800 clocks (`libretro.c` of Beetle, `crop_line`). A game sets its display range in it; the standard range is clocks 608 to 3168 (2560 clocks), lines 16 to 256 on NTSC. Outside the display range the console sends black. For a 320-wide game (8 clocks a dot) with the standard range:
+
+| Core and value | NTSC frame | PAL frame | Left out against the raster |
+| --- | --- | --- | --- |
+| Beetle, `crop_overscan = static` (owned) | 320x240 | 320x288 | 15 columns each side (the black border of 240 clocks); no line |
+| Beetle, `crop_overscan = disabled` | 350x240 | 350x288 | nothing: the whole 2800 clocks |
+| PCSX ReARMed, `show_overscan = auto` (owned) | 320x240 | 320x256 | the black border; on PAL every line after 256 (32 of 288) |
+| PCSX ReARMed, `show_overscan = disabled` | 320x240 | 320x256 | as `auto`, and a display range wider than 2560 clocks is cut to 320 |
+
+  `show_overscan = auto` gives a frame as wide as the game's display range when it is wider than the standard (`plugins/gpulib/gpu.c`, `update_width`), so no drawn column is lost; no value of PCSX ReARMed gives the black border, and its PAL frame has at most 256 lines (`update_height`). Beetle with `disabled` gives the whole raster with its border, at the widths 280, 350, 400, 560 and 700: none of them is in `widths` or in `data/timing/playstation.toml`, so on the PC a PlayStation game would lose the one wide mode and the console's line width on a CRT (OP-120 point 2, OP-122). The two cores cannot give the same frame. Beetle keeps `static` until the owner decides (open point D).
 - **Widths.** The policy gets one wide mode for the five widths on a CRT (`interlaced-systems.md`). A width outside `widths` keeps the mode of today.
 - **PAL** (OP-127 point 7). A PAL disc gives the region `pal` to the core, which reports 49.761 Hz (PCSX ReARMed with `fractional_framerate`) or the Mednafen rate (Beetle). The policy gets a 50 Hz source and its own mode on a CRT and a TV, with no option to force 60 Hz (`pal_video_timing_override` is owned).
-- **Simulator cases.** The `ps1_*` sources of the screen simulator take their widths from `data/systems/psx.toml` (a test holds them equal). Two new sources give the full PAL frame at 49.761 Hz: `ps1_320_pal` (320x288, Beetle PSX HW on the PC) and `ps1_320_pal_pi` (320x256, PCSX ReARMed on a Pi). The gate holds `ps1_320_pal_pi-pal`: the console's width less the 1.5 % of the composite clock, as every PAL TV case, with the speed alert of a 49.761 Hz game in the 50.08 Hz mode (0.64 % fast). The other cases fail and are not in the gate; section 9, open point F.
+- **Simulator cases.** The `ps1_*` sources of the screen simulator take their widths from `data/systems/psx.toml` (a test holds them equal). Two new sources give the full PAL frame at 49.761 Hz: `ps1_320_pal` (320x288, Beetle PSX HW on the PC) and `ps1_320_pal_pi` (320x256, PCSX ReARMed on a Pi). Five gate cases hold them; their faults have the id OP-128 (open point F).
 
 ## 6. The pad
 
@@ -195,13 +209,13 @@ As run: PCSX ReARMed shows the four bars at 320x240. Beetle PSX HW starts a PS-E
 
 ## 9. Open points of this task
 
-- A. On the PC, a game whose region has no BIOS file runs with the OpenBIOS of Beetle, not with the BIOS of another region (section 2). Default: as built; NEPTRON still asks for a BIOS before the start. To change: the session gives Beetle the found BIOS under the name of the game's region, or the owner accepts OpenBIOS as "good" (OP-119 point 7).
+- A. Closed: the BIOS of another region on the PC follows OP-119 (section 2). Beetle never runs its OpenBIOS in a game that NEPTRON starts.
 - B. The values of "Fast disc loading": `enabled` (PCSX ReARMed) and `4x` (Beetle) for On.
 - C. `pcsx_rearmed_neon_interlace_enable_v2` and `beetle_psx_hw_deinterlacer` give full 480-line frames, not one field per frame.
-- D. `beetle_psx_hw_crop_overscan = static`: the frame is the display range of the game. A game that sets a range wider than 2560 clocks gives a wider frame.
-- E. The BIOS list holds three files (section 2).
-- F. The screen gate on the full PAL frame (`cargo xtask screen gate` with the cases added by hand, 2026-12-01). These are faults of the picture policy or of the tube model, outside this task, so they are not stored cases:
-  - `ps1_320_pal-generic_15` (Beetle, 320x288 at 49.761 Hz): mode 1280x288p 49.76 Hz; the bottom of the picture falls off the glass of the 15 kHz tube model and no test card is read. `ps1_320_pal_pi-generic_15-pi` (PCSX ReARMed, 256 lines, Pi DPI): mode 1280x256p 49.76 Hz, the same, centre 539 per mille down.
-  - `ps1_320_pal-preset_pal`: mode 1280x288p at 50.00 Hz, shape -0.1 % against the console, but the game runs 0.48 % fast with the speed alert.
-  - `ps1_320_pal-pal` (a PAL TV with the 288 lines of Beetle): 720x288p 50.08 Hz fills the whole field, so the shape is +8.5 % against the console. Only the PC gives 288 lines, and the composite TV is an output of the Pi, so this case is rare.
-  - Every 49.761 Hz PlayStation game on a PAL TV runs 0.64 % fast in the 50.08 Hz mode, with the speed alert.
+- D. For the owner: Beetle `crop_overscan` stays `static` (the game's display range, 320x240 and 320x288) against `disabled` (the whole raster, 350x240 and 350x288, with the loss of the wide mode and of the console's width on the PC), and PCSX ReARMed cannot give more than the display range and 256 PAL lines (section 5).
+- E. Closed: every console BIOS version is an entry (section 2). The BIOS files page shows one row for each of the 15 entries.
+- F. The five PAL cases of the gate. The two 15 kHz cases failed on the tube model of the simulator, which had one vertical size, for 60 Hz; it now shows a 625-line mode at the height of its own standard (`docs/spec/screen-simulator.md`), and both pass: `ps1_320_pal-generic_15` (1280x288p, 26.600 MHz, 1697x315, 49.761 Hz) +0.3 % against the console, `ps1_320_pal_pi-generic_15-pi` (1280x256p) +0.3 %, 89 % of the height with a border above and below as on a console. Three faults of the product stay, with the id OP-128:
+  - `ps1_320_pal-preset_pal`: shape -0.1 %, but the preset gives 50.00 Hz, so the game runs 0.48 % fast with the speed alert.
+  - `ps1_320_pal-pal`: accepted +8.5 %: the 288 lines of Beetle fill the PAL field, so the picture is 8.5 % wider than the console's, and 0.64 % fast.
+  - `ps1_320_pal_pi-pal`: accepted -1.5 % (the 13.5 MHz clock, as every PAL TV case); the game runs 0.64 % fast in the 50.08 Hz mode, with the speed alert.
+- G. The console logo. PCSX ReARMed reads `pcsx_rearmed_bios` and `pcsx_rearmed_show_bios_bootlogo` only in `retro_init` (`loadPSXBios`, `frontend/libretro.c`, line 4211, calls `get_bios_config`, line 4029). The host held the launch values after `retro_init`, so the core started with its defaults: no logo (the core sent one black 640x480 frame and repeated it for 91 frames, then the game's first frame). The host now holds the launch values from the open (`Host::open_holding`), before `retro_init`.
