@@ -1292,6 +1292,10 @@ The checks of `docs/spec/playstation.md` that only a real machine, a BIOS file a
   - Do: start a PAL game.
   - Expect: its own 50 Hz mode, with every line of the frame; no 60 Hz prompt on the PAL TV.
   - Record: the mode of `neptronctl video state` and a photo.
+- [ ] `needs-hardware` **A PAL game on a PAL TV, both cores (OP-128).** PC on a PAL TV (Beetle PSX HW, 320x288) and Pi 3 on a PAL TV on composite (PCSX ReARMed, 320x256). A PAL game with a picture to the bottom edge of the PAL frame (a status bar or a menu in the last lines).
+  - Do: start the game on each machine, and look at the bottom of the picture and the status of the Video page.
+  - Expect: on the PC every line to line 288, as wide as the 240 lines of an NTSC game (about 640 of the 720 samples); on the Pi the 256 lines centred, with the lines 257 to 288 of the game not shown (the known limit of `docs/spec/playstation.md`, section 10). No speed alert and no speed notice on either (0.64 % fast, below 1 %); the sound has no crackle.
+  - Record: a photo of each, what the Pi leaves out at the bottom, and the result line of the Video page.
 - [ ] `needs-hardware` **The BIOS of another region.** PC and Pi, only `scph1001.bin` in the `bios` folder, a PAL game.
   - Do: start the game.
   - Expect: the game starts with that USA BIOS (OP-119 point 11). On the PC the log of the core says "Firmware found but has invalid SHA1" for `scph5502.bin`, the copy that NEPTRON made, and no OpenBIOS runs.
