@@ -18,8 +18,9 @@
 // a copy of the launcher's descriptor with pidfd_getfd (the same open file
 // description, so the same master), and routes the writeback connector to
 // the CRTC. It changes no mode and no plane: the picture is the one that the
-// frontend put on the screen. The processes stay stopped; the guest stops
-// after the check.
+// frontend put on the screen. When it has the picture, it routes the
+// writeback connector off again and lets both processes go on (SIGCONT), on
+// a failure too, so a run can take more pictures.
 //
 // With --screen it first waits for the first frame of the frontend, then for
 // the screen. A first boot shows the confirm prompt of the guard before the
@@ -387,6 +388,35 @@ static int make_dumb(int fd, uint32_t w, uint32_t h, struct dumb *b)
 	return 0;
 }
 
+// The launcher and the frontend that main() stopped; 0 for none.
+static pid_t stopped_launcher, stopped_frontend;
+
+// Lets the stopped processes go on, the launcher first, so its watchdog
+// reads the heartbeats that the frontend sends next.
+static void resume(void)
+{
+	if (stopped_launcher)
+		kill(stopped_launcher, SIGCONT);
+	if (stopped_frontend)
+		kill(stopped_frontend, SIGCONT);
+	stopped_launcher = stopped_frontend = 0;
+}
+
+// Routes the writeback connector off: the next commit of the frontend then
+// carries no writeback state of this tool.
+static void detach_writeback(int fd, uint32_t wb_conn)
+{
+	drmModeAtomicReq *req = drmModeAtomicAlloc();
+
+	drmModeAtomicAddProperty(req, wb_conn,
+		prop_id(fd, wb_conn, DRM_MODE_OBJECT_CONNECTOR, "CRTC_ID"), 0);
+	drmModeAtomicAddProperty(req, wb_conn,
+		prop_id(fd, wb_conn, DRM_MODE_OBJECT_CONNECTOR, "WRITEBACK_FB_ID"), 0);
+	if (drmModeAtomicCommit(fd, req, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL))
+		printf("note: the writeback connector stays routed: %s\n", strerror(errno));
+	drmModeAtomicFree(req);
+}
+
 // Takes the writeback picture on the master descriptor fd and prints it.
 static int capture(int fd)
 {
@@ -487,6 +517,8 @@ static int capture(int fd)
 			ppm[size++] = row[x * 4];
 		}
 	}
+	detach_writeback(fd, wb_conn);
+	resume();
 	fflush(stdout);
 	set_console_level(QUIET_CONSOLE_LEVEL, old_level, sizeof(old_level));
 	printf("\nNEPTRON-CAPTURE-BEGIN %u %u\n", w, h);
@@ -504,7 +536,7 @@ int main(int argc, char **argv)
 	const char *screen = NULL, *device = DRM_PATH;
 	unsigned timeout_ms = 300000, settle_ms = 2000;
 	pid_t launcher, frontend;
-	int pidfd, drm_fd, fd;
+	int pidfd, drm_fd, fd, ret;
 
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc)
@@ -548,8 +580,13 @@ int main(int argc, char **argv)
 	frontend = find_process("neptron", launcher);
 	if (frontend && kill(frontend, SIGSTOP))
 		return failed("stop the frontend", errno);
-	if (kill(launcher, SIGSTOP))
-		return failed("stop the launcher", errno);
+	stopped_frontend = frontend;
+	if (kill(launcher, SIGSTOP)) {
+		ret = failed("stop the launcher", errno);
+		resume();
+		return ret;
+	}
+	stopped_launcher = launcher;
 	// A flip that the frontend queued before it stopped completes at the
 	// next vblank.
 	sleep_ms(FLIP_SETTLE_MS);
@@ -557,14 +594,23 @@ int main(int argc, char **argv)
 	drm_fd = find_drm_fd(launcher, device);
 	if (drm_fd < 0) {
 		printf("FAIL: the launcher holds no descriptor on %s\n", device);
+		resume();
 		return 1;
 	}
 	pidfd = (int)syscall(SYS_pidfd_open, launcher, 0);
-	if (pidfd < 0)
-		return failed("pidfd_open", errno);
+	if (pidfd < 0) {
+		ret = failed("pidfd_open", errno);
+		resume();
+		return ret;
+	}
 	fd = (int)syscall(SYS_pidfd_getfd, pidfd, drm_fd, 0);
-	if (fd < 0)
-		return failed("pidfd_getfd", errno);
 	close(pidfd);
-	return capture(fd);
+	if (fd < 0) {
+		ret = failed("pidfd_getfd", errno);
+		resume();
+		return ret;
+	}
+	ret = capture(fd);
+	resume();
+	return ret;
 }

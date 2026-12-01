@@ -204,6 +204,12 @@ heartbeat() {
 	done
 	echo "neptron-check: no heartbeat socket of the launcher in $1: the watchdog of a hung game is off"; return 1
 }
+resumed() {
+	# The capture tool stops the launcher and the frontend for the picture
+	# and must let them go on: the frontend answers again.
+	neptronctl hello > /dev/null && return 0
+	echo "neptron-check: the frontend does not answer after the picture"; return 1
+}
 controlled() {
 	# A release of a button that is up changes nothing; it only asks
 	# whether the frontend serves input_send (the control feature).
@@ -267,7 +273,7 @@ dismiss() {
 		in_time "the notice for /$1 stays" || return 1
 	done
 }
-STEPSneptron-capture --screen GAME_LIST --timeout-ms "$(left_ms)" --settle-ms SETTLE && exit 0
+STEPSneptron-capture --screen GAME_LIST --timeout-ms "$(left_ms)" --settle-ms SETTLE && resumed && exit 0
 for command in 'ui tree' 'video state' 'session state' stats 'log tail 40'; do
 	echo "neptronctl $command:"; neptronctl $command
 done
@@ -976,7 +982,7 @@ mod tests {
         );
         assert!(
             script.contains(
-                "neptron-capture --screen home --timeout-ms \"$(left_ms)\" --settle-ms 3000 && exit 0\n"
+                "neptron-capture --screen home --timeout-ms \"$(left_ms)\" --settle-ms 3000 && resumed && exit 0\n"
             ),
             "{script}"
         );
