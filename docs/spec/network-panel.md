@@ -2,7 +2,7 @@
 
 `Settings > Network` shows the local address of the machine, its host name, the state of the network share, and how to reach the share from another computer. It is the place where a user reads the address: nothing about the address goes to the share (`docs/spec/network-share.md`, section 3).
 
-The panel only shows. It changes no setting, no file and no network state.
+The panel shows the network state. Its one setting is the row `Name`, the name of the machine on the network (`docs/spec/machine-name.md`); every other row only shows.
 
 ## Facts that drive the design
 
@@ -23,6 +23,9 @@ The panel lists rows in this order. Every row is an information row (see "The in
 | Address | `Address` | `None (no cable or no network)` | the file is valid and has no `[[address]]` table |
 | Address | `Address` | `Not known` | the file is missing, cannot be read, does not parse, or has another version |
 | Address | `Address` | `Reading...` | the reader thread runs and no read has ended since the start of the run |
+| Name | `Name` | the setting `network.name`: `Automatic (<automatic name>)` or a name (a choice row, not an information row) | always |
+| At next start | `At next start` | the name that the setting gives at the next start | the boot wrote `/run/neptron/name.toml` and the setting gives another name than the one in use |
+| Warning | `Warning` | `Another machine has this name` | the boot wrote the name file and `/run/neptron/name-conflict` is there |
 | Host name | `Host name` | `host_name` of the file | the file is valid and its host name is valid |
 | Network name | `Network name` | `<host_name>.local` | the file is valid, its host name is valid, and the share is on |
 | Share | `Share` | `On`, or `Off` when `/state/network-share-off` is there | the file is valid |
@@ -37,7 +40,7 @@ The panel lists rows in this order. Every row is an information row (see "The in
 
 **A host name that is empty or not valid** (see "The reader") gives no `Host name` row and no `Network name` row. The address rows stay, and the share paths use the first address. A host name with dots is shown as it is, and its network name is `<host_name>.local`; what `mdnsd` announces for such a name is a hardware check.
 
-With `Not known` and `Reading...` the panel has the address row only. Nothing else in the panel is sure then: the host name comes from the same file.
+With `Not known` and `Reading...` the panel has the address row and the name rows only. Nothing else in the panel is sure then: the host name comes from the same file.
 
 With the share off, the panel does not show how to reach the share. `Off` follows the switch file as it is now. The share script reads that file only at its start, so a switch file made without a restart of the share shows `Off` while the share still runs. Only the development image can make the file (`docs/spec/network-share.md`, section 4).
 
@@ -49,8 +52,9 @@ One port with a lease, share on:
 
 ```
 Address eth0                       192.168.0.112
-Host name                                neptron
-Network name                       neptron.local
+Name                    Automatic (neptron-7f3a)
+Host name                           neptron-7f3a
+Network name                  neptron-7f3a.local
 Share                                         On
 Windows                    \\192.168.0.112\share
 macOS, Linux           smb://192.168.0.112/share
@@ -62,11 +66,12 @@ No lease (no cable, or no DHCP answer):
 
 ```
 Address            None (no cable or no network)
-Host name                                neptron
-Network name                       neptron.local
+Name                    Automatic (neptron-7f3a)
+Host name                           neptron-7f3a
+Network name                  neptron-7f3a.local
 Share                                         On
-Windows                    \\neptron.local\share
-macOS, Linux           smb://neptron.local/share
+Windows               \\neptron-7f3a.local\share
+macOS, Linux      smb://neptron-7f3a.local/share
 Share user                               neptron
 Share password                           neptron
 ```
@@ -101,7 +106,7 @@ In characters of the font. The row holds 45 characters: the label, one space, th
 | macOS and Linux, no address | `macOS, Linux` (12) | `smb://<host_name>.local/share`, so a host name of at most 14 | 45 |
 | Share password | `Share password` (14) | `neptron` (7) | 22 |
 
-Every image sets the host name `neptron` (7 characters): every row fits. A longer host name is not made by NEPTRON (changing the host name is out of scope). With one, a row that does not fit is cut with `...`, and the tree marks it as clipped.
+NEPTRON sets a host name of at most 14 characters (`docs/spec/machine-name.md`): every row fits. A longer host name is not made by NEPTRON. With one, a row that does not fit is cut with `...`, and the tree marks it as clipped.
 
 ## The reader
 
@@ -118,13 +123,13 @@ Every image sets the host name `neptron` (7 characters): every row fits. A longe
 - **Where the reader differs from the writer.** `net-address` keeps letters, digits, `.` and `-` of the host name with no length bound, and can write an empty name: the reader gives no host name then (see "The rows"). The script keeps a port name of any length; the reader refuses one over 15 characters, which the kernel never makes. The script keeps a group of an address with a leading zero, such as `10.0.0.01`; `Ipv4Addr` refuses it, so the whole file is damaged and the panel says `Not known`. A DHCP server does not give such an address, and `udhcpc` prints an address with no leading zero.
 - A file that is not TOML, or has a field of the wrong type, gives `NetworkError::Parse` with the message of the parser.
 
-**The I/O is in the app**, in `apps/neptron/src/network.rs`: it reads `<run>/network.toml` and the presence of `<state>/network-share-off`, and gives a `NetworkInfo`: the status and the share switch, or `Unknown` with the reason for the log.
+**The I/O is in the app**, in `apps/neptron/src/network.rs`: it reads `<run>/network.toml` and the presence of `<state>/network-share-off`, and gives a `NetworkInfo`: the status and the share switch, or `Unknown` with the reason for the log. The same read takes `<run>/name.toml` and the presence of `<run>/name-conflict` as a `NameInfo` (`docs/spec/machine-name.md`); a missing or damaged name file gives no record and no error.
 
 ## Which thread, and how often
 
 - A thread of the app, `network-watch`, does every read. The frame thread never reads the file.
 - The frame thread asks for a read over a bounded channel of one request (`sync_channel(1)`). A full channel means that a request waits already: the frame thread drops the new one and never waits.
-- It asks once at the start of the run, so the panel has its rows when the player opens it. It asks again in the first frame after the panel comes on screen, and then every `NETWORK_REFRESH_NS` (1 s, on the clock of the frame loop) while it stays on screen. The screen on show of the last frame (`NETWORK_SCREEN`, `network`) decides, not the page in the snapshot: the snapshot keeps the page after the panel closes. With the panel closed it asks nothing and builds no page; a confirm question or a notice over the panel counts as closed.
+- It asks once at the start of the run, so the panel has its rows when the player opens it. It asks again in the first frame after the panel comes on screen, and then every `NETWORK_REFRESH_NS` (1 s, on the clock of the frame loop) while it stays on screen. With the panel closed it asks every `NAME_CHECK_NS` (10 s), so the notice of a collision of the name shows (`docs/spec/machine-name.md`, section 5); such a read builds no page. The screen on show of the last frame (`NETWORK_SCREEN`, `network`) decides, not the page in the snapshot: the snapshot keeps the page after the panel closes. With the panel closed it builds no page; a confirm question or a notice over the panel counts as closed.
 - When the panel comes on screen again, the page is built from the last status at once, and the read of that frame updates it.
 - The thread sends a result only when it differs from the last result it sent, over a bounded channel of one result. When that channel is full, the thread drops the result and forgets it, so the next read sends again.
 - The frame thread takes a result with `try_recv` at each frame, keeps it, logs a changed reason of `Unknown` (`network: ...`), and builds the Network page again while the panel is on screen.
@@ -151,7 +156,6 @@ A run on a desktop or a bench has no `network.toml` in its run folder. The panel
 
 - Wi-Fi.
 - Static addresses, and any change of the network configuration.
-- A change of the host name.
 - IPv6: the images have none.
 - A settings row for the switch of the share (see "Open questions").
 - The share path as a QR code, or any picture.

@@ -29,6 +29,48 @@ pub const HORIZONTAL_INTERLACED_TEXT: &str = "This is a horizontal game on a tur
 pub const HORIZONTAL_ON_TURNED_SCREEN_TEXT: &str =
     "This game is horizontal. It shows small on a turned screen.";
 
+/// The notice of a machine that had the old fixed name `neptron` and got
+/// its own name at its first boot of an image with the name rule
+/// (`docs/spec/machine-name.md`).
+pub const MACHINE_NAME_NEW: &str = "machine_name_new";
+
+/// The text of [`MACHINE_NAME_NEW`] for the new name `name`.
+pub fn machine_name_new_text(name: &str) -> String {
+    format!(
+        "This machine has a new name on the network: {name}. Settings > Network > Name gives back the old name neptron."
+    )
+}
+
+/// The longest part of a refused name that the notice shows, in
+/// characters.
+pub const REFUSED_SHOWN_MAX_CHARS: usize = 20;
+
+/// The text of the notice of a custom name in the settings file that is
+/// not valid: `value` as the file has it, at most
+/// [`REFUSED_SHOWN_MAX_CHARS`] characters with `...` after a longer one and
+/// `?` for a control character, and `name`, the name in use.
+pub fn machine_name_refused_text(value: &str, name: &str) -> String {
+    let mut shown: String = value
+        .chars()
+        .take(REFUSED_SHOWN_MAX_CHARS)
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    if value.chars().count() > REFUSED_SHOWN_MAX_CHARS {
+        shown.push_str("...");
+    }
+    format!(
+        "The name \"{shown}\" in the settings file is not valid, so the network uses {name}. A name has 1 to 14 characters: a to z, 0 to 9 and -, not - first or last."
+    )
+}
+
+/// The text of the notice of a collision: another machine on the network
+/// has the name `name`.
+pub fn machine_name_conflict_text(name: &str) -> String {
+    format!(
+        "Another machine on the network has the name {name}. Pick another name in Settings > Network > Name."
+    )
+}
+
 /// The version of the file format. The format only grows.
 const FORMAT: u32 = 1;
 
@@ -108,6 +150,30 @@ impl ShownNotices {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_name_notices_say_the_name_and_cut_a_long_bad_value() {
+        assert_eq!(
+            machine_name_new_text("neptron-7f3a"),
+            "This machine has a new name on the network: neptron-7f3a. Settings > Network > Name gives back the old name neptron."
+        );
+        assert_eq!(
+            machine_name_conflict_text("neptron-den"),
+            "Another machine on the network has the name neptron-den. Pick another name in Settings > Network > Name."
+        );
+        let short = machine_name_refused_text("Living Room", "neptron-7f3a");
+        assert!(
+            short.starts_with("The name \"Living Room\" in the settings file is not valid, so the network uses neptron-7f3a. A name has 1 to 14"),
+            "{short}"
+        );
+        let long = machine_name_refused_text("abcdefghijklmnopqrstuvwxyz", "neptron-7f3a");
+        assert!(
+            long.starts_with("The name \"abcdefghijklmnopqrst...\" in"),
+            "{long}"
+        );
+        let control = machine_name_refused_text("a\nb", "neptron-7f3a");
+        assert!(control.starts_with("The name \"a?b\" in"), "{control}");
+    }
 
     #[test]
     fn a_list_goes_through_its_text() {

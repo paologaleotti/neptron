@@ -20,10 +20,11 @@ use super::{
 };
 
 use crate::library::{ScanKind, Scanned, changes_text};
-use crate::network::{NETWORK_REFRESH_NS, NetworkInfo};
+use crate::network::{NAME_CHECK_NS, NETWORK_REFRESH_NS, NameInfo, NetworkInfo, NetworkRead};
 use crate::notices::{
     HORIZONTAL_INTERLACED, HORIZONTAL_INTERLACED_TEXT, HORIZONTAL_ON_TURNED_SCREEN_TEXT,
-    VERTICAL_INTERLACED, VERTICAL_INTERLACED_TEXT,
+    MACHINE_NAME_NEW, VERTICAL_INTERLACED, VERTICAL_INTERLACED_TEXT, machine_name_conflict_text,
+    machine_name_new_text, machine_name_refused_text,
 };
 use crate::outbox::Job;
 use crate::pad_notes::{NoteKind, SET_UP_CONTROLLER, silent_text};
@@ -457,25 +458,67 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         let shown = self.ui.tree.screen() == NETWORK_SCREEN;
         let opened = shown && !self.network_shown;
         self.network_shown = shown;
-        if opened || (shown && now_ns >= self.network_next_ns) {
+        // With the panel closed, a slow read still finds a collision of
+        // the name for its notice.
+        let due = if shown {
+            now_ns >= self.network_next_ns
+        } else {
+            now_ns >= self.name_next_ns
+        };
+        if opened || due {
             watch.request();
             self.network_requests += 1;
             self.network_next_ns = now_ns.saturating_add(NETWORK_REFRESH_NS);
+            self.name_next_ns = now_ns.saturating_add(NAME_CHECK_NS);
         }
         let taken = watch.poll();
         // A status taken while the panel was closed is not on the page yet.
         if opened && taken.is_none() && self.snap.settings.is_for(NETWORK_PAGE) {
             self.load_page(NETWORK_PAGE);
         }
-        let Some(info) = taken else {
+        let Some(NetworkRead { info, name }) = taken else {
             return;
         };
         if let NetworkInfo::Unknown { reason } = &info {
             self.log(format!("network: {reason}"));
         }
         self.network_info = Some(info);
+        self.show_name_notices(&name);
+        self.name_info = name;
         if shown {
             self.load_page(NETWORK_PAGE);
+        }
+    }
+
+    /// Shows the notices of the name: the new name of a machine that had
+    /// the old one (once, in the notices file), a custom name that is not
+    /// valid, and a collision (each once in a run).
+    fn show_name_notices(&mut self, name: &NameInfo) {
+        let Some(record) = &name.record else {
+            return;
+        };
+        if record.new_name && self.shown_notices.insert(MACHINE_NAME_NEW) {
+            self.notice(
+                NoticeKind::Info,
+                machine_name_new_text(record.name.as_str()),
+            );
+            self.outbox.send(Job::Notices {
+                text: self.shown_notices.to_text(),
+            });
+        }
+        if let Some(value) = &record.refused
+            && !self.name_notices.refused
+        {
+            self.name_notices.refused = true;
+            let text = machine_name_refused_text(value, record.name.as_str());
+            self.notice(NoticeKind::Warning, text);
+        }
+        if name.conflict && !self.name_notices.conflict {
+            self.name_notices.conflict = true;
+            self.notice(
+                NoticeKind::Warning,
+                machine_name_conflict_text(record.name.as_str()),
+            );
         }
     }
 

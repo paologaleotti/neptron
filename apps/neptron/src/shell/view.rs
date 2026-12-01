@@ -179,7 +179,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             LIBRARY_PAGE => pages::library_page(self.library.scanning(), self.in_game()),
             NETWORK_PAGE => {
                 self.network_builds += 1;
-                pages::network_page(self.network_info.as_ref())
+                pages::network_page(
+                    &self.config,
+                    names,
+                    self.network_info.as_ref(),
+                    &self.name_info,
+                )
             }
             SYSTEM_PAGE => pages::system_page(
                 self.in_game(),

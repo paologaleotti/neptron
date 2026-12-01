@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use neptron::NextRun;
-use neptron::network::{SHARE_OFF_FILE, STATUS_FILE};
-use neptron::pages::{ADDRESS_LABEL, ADDRESS_NOT_KNOWN, NO_ADDRESS};
+use neptron::network::{NAME_CONFLICT_FILE, NAME_FILE, SHARE_OFF_FILE, STATUS_FILE};
+use neptron::pages::{ADDRESS_LABEL, ADDRESS_NOT_KNOWN, NAME_LABEL, NEXT_NAME_LABEL, NO_ADDRESS};
+use neptron_settings::{Level, NETWORK_NAME, Value};
 use neptron_types::Control;
 
 use crate::rig::{Rig, in_child, test_name};
@@ -119,6 +120,7 @@ fn the_panel_shows_the_address_the_names_and_the_share() {
         rows(&mut rig),
         [
             ("Address eth0".to_owned(), some("192.168.0.112")),
+            (NAME_LABEL.to_owned(), some("Automatic")),
             ("Host name".to_owned(), some("neptron")),
             ("Network name".to_owned(), some("neptron.local")),
             ("Share".to_owned(), some("On")),
@@ -190,7 +192,7 @@ fn a_damaged_or_newer_file_says_not_known_and_stops_nothing() {
     write_status(&rig.paths.run, "version = 1\nhost_name = \n");
     on_the_network_panel(&mut rig);
     until_row(&mut rig, ADDRESS_LABEL, ADDRESS_NOT_KNOWN);
-    assert_eq!(rows(&mut rig).len(), 1, "the address row alone");
+    assert_eq!(rows(&mut rig).len(), 2, "the address row and the name row");
 
     write_status(&rig.paths.run, ONE_PORT);
     until_row(&mut rig, "Address eth0", "192.168.0.112");
@@ -221,7 +223,7 @@ fn with_no_file_the_address_is_not_known() {
     let mut rig = Rig::new(&dir.0);
     on_the_network_panel(&mut rig);
     until_row(&mut rig, ADDRESS_LABEL, ADDRESS_NOT_KNOWN);
-    assert_eq!(rows(&mut rig).len(), 1);
+    assert_eq!(rows(&mut rig).len(), 2, "the address row and the name row");
     rig.finish();
 }
 
@@ -285,7 +287,7 @@ fn a_closed_panel_reads_nothing_and_a_new_open_reads_at_once() {
     assert_eq!(
         rig.shell().network_counts(),
         before,
-        "no read and no build while the panel is closed"
+        "no read within the slow period of the name, and no build, while the panel is closed"
     );
     open_network(&mut rig);
     let (requests, _) = rig.shell().network_counts();
@@ -312,4 +314,117 @@ fn with_no_valid_host_name_the_address_and_its_share_path_stay() {
         Some("smb://192.168.0.112/share")
     );
     rig.finish();
+}
+
+/// Writes the name file of the boot.
+fn write_name(run: &Path, text: &str) {
+    std::fs::create_dir_all(run).expect("the run folder");
+    std::fs::write(run.join(NAME_FILE), text).expect("the name file");
+}
+
+const NAME_IN_USE: &str = "version = 1\nname = \"neptron-7f3a\"\nautomatic = \"neptron-7f3a\"\nsource = \"pi-serial\"\nnew_name = false\n";
+
+#[test]
+#[ignore = "tier 2"]
+fn a_pick_of_the_name_row_writes_the_setting_and_shows_the_next_name() {
+    let dir = Fresh::new("pick");
+    let mut rig = Rig::new(&dir.0);
+    write_status(&rig.paths.run, ONE_PORT);
+    write_name(&rig.paths.run, NAME_IN_USE);
+    on_the_network_panel(&mut rig);
+    until_row(&mut rig, "Host name", "neptron");
+    assert_eq!(value(&mut rig, NAME_LABEL).as_deref(), Some("Automatic"));
+    assert_eq!(value(&mut rig, NEXT_NAME_LABEL), None);
+    rig.focus(NAME_LABEL);
+    rig.tap(&[Control::A]);
+    assert_eq!(rig.screen(), "options");
+    rig.focus("Automatic (neptron-7f3a)");
+    rig.focus("neptron-office");
+    rig.tap(&[Control::A]);
+    rig.frames(2);
+    assert_eq!(rig.screen(), "network");
+    assert_eq!(
+        rig.shell().config().get(Level::Global, NETWORK_NAME),
+        Some(&Value::Text("neptron-office".to_owned()))
+    );
+    until_row(&mut rig, NEXT_NAME_LABEL, "neptron-office");
+    assert_eq!(
+        value(&mut rig, NAME_LABEL).as_deref(),
+        Some("neptron-office")
+    );
+    rig.finish();
+    let file = std::fs::read_to_string(rig.paths.config().join("global.toml")).expect("the file");
+    assert!(
+        file.contains("[network]") && file.contains("name = \"neptron-office\""),
+        "{file}"
+    );
+}
+
+#[test]
+#[ignore = "tier 2"]
+fn the_name_notices_show_and_a_collision_shows_with_the_panel_closed() {
+    let dir = Fresh::new("notices");
+    let mut rig = Rig::new(&dir.0);
+    write_status(&rig.paths.run, ONE_PORT);
+    write_name(
+        &rig.paths.run,
+        &format!(
+            "{}refused = \"Living Room\"\n",
+            NAME_IN_USE.replace("new_name = false", "new_name = true")
+        ),
+    );
+    rig.boot(None);
+    rig.frames(2);
+    rig.scanned();
+    let texts = |rig: &mut Rig| -> Vec<String> {
+        rig.shell()
+            .snapshot()
+            .notices
+            .iter()
+            .map(|n| n.text.clone())
+            .collect()
+    };
+    rig.until(FRAMES_MAX, "the name notices", |r| {
+        r.shell().snapshot().notices.len() >= 2
+    });
+    let shown = texts(&mut rig);
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with("This machine has a new name on the network: neptron-7f3a.")),
+        "{shown:?}"
+    );
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with("The name \"Living Room\" in the settings file is not valid")),
+        "{shown:?}"
+    );
+    std::fs::write(
+        rig.paths.run.join(NAME_CONFLICT_FILE),
+        "neptron-7f3a.local.\n",
+    )
+    .expect("the flag");
+    let conflict = "Another machine on the network has the name neptron-7f3a.";
+    // The closed panel reads every 10 s of the clock of the frame loop.
+    rig.until(FRAMES_MAX * 10, "the collision notice", |r| {
+        r.shell()
+            .snapshot()
+            .notices
+            .iter()
+            .any(|n| n.text.starts_with(conflict))
+    });
+    let start = rig.shell().now_ns();
+    rig.until(FRAMES_MAX * 10, "two more slow reads", |r| {
+        r.shell().now_ns() - start >= 2 * neptron::network::NAME_CHECK_NS
+    });
+    let conflicts = texts(&mut rig)
+        .iter()
+        .filter(|t| t.starts_with(conflict))
+        .count();
+    assert_eq!(conflicts, 1, "once in a run");
+    rig.finish();
+    let file = std::fs::read_to_string(rig.paths.state.join("config/notices.toml"))
+        .expect("the notices file");
+    assert!(file.contains("machine_name_new"), "{file}");
 }

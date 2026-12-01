@@ -246,6 +246,14 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// The time of the next read while the Network panel is open, in
     /// nanoseconds of the clock.
     network_next_ns: u64,
+    /// The time of the next read while the Network panel is closed, for
+    /// the collision of the name, in nanoseconds of the clock.
+    name_next_ns: u64,
+    /// The name of the machine as the last read gave it.
+    name_info: crate::network::NameInfo,
+    /// The notices of the name shown in this run: the refused setting and
+    /// the collision show once in each run.
+    name_notices: NameNotices,
     /// True when the Network panel was the screen on show in the last
     /// frame.
     network_shown: bool,
@@ -263,6 +271,15 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// is open.
     sixty_hz_asking: bool,
     outcome: Option<Outcome>,
+}
+
+/// The notices of the name of the machine shown in this run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct NameNotices {
+    /// The notice of a custom name that is not valid.
+    refused: bool,
+    /// The notice of a collision.
+    conflict: bool,
 }
 
 /// Where the format request of this run is.

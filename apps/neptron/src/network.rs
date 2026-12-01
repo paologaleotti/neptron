@@ -1,6 +1,6 @@
 //! The network status of the image for the Network panel: the address
-//! file of the run folder and the switch file of the share, read on a
-//! thread of their own.
+//! file of the run folder, the switch file of the share, and the name of
+//! the machine with its collision flag, read on a thread of their own.
 //!
 //! A lease can come or go at any time after the boot, so the panel reads
 //! the file again while it is open. The frame thread does no file I/O: it
@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
 
-use neptron_platform::{NETWORK_FILE_MAX_BYTES, NetworkStatus, parse_network};
+use neptron_platform::{
+    NETWORK_FILE_MAX_BYTES, NameRecord, NetworkStatus, parse_name_record, parse_network,
+};
 
 /// The address file in the run folder, which the address script of the
 /// image writes.
@@ -21,9 +23,42 @@ pub const STATUS_FILE: &str = "network.toml";
 /// the start of the share script.
 pub const SHARE_OFF_FILE: &str = "network-share-off";
 
+/// The file of the name of the machine in the run folder, which
+/// `neptronctl machine-name` writes at boot.
+pub const NAME_FILE: &str = "name.toml";
+
+/// The flag in the run folder that the mDNS watcher of the image writes
+/// when another machine on the network has the name of this one.
+pub const NAME_CONFLICT_FILE: &str = "name-conflict";
+
 /// The time between two reads while the Network panel is open, in
 /// nanoseconds of the clock of the frame loop.
 pub const NETWORK_REFRESH_NS: u64 = 1_000_000_000;
+
+/// The time between two reads while the Network panel is closed, in
+/// nanoseconds of the clock of the frame loop: a collision of the name
+/// shows as a notice within this time.
+pub const NAME_CHECK_NS: u64 = 10_000_000_000;
+
+/// One read of the thread: the network status and the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkRead {
+    /// The address file and the share switch.
+    pub info: NetworkInfo,
+    /// The name of the machine.
+    pub name: NameInfo,
+}
+
+/// What the boot decided about the name, and whether it collides.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NameInfo {
+    /// The run file of the name. `None` when it is missing or damaged: a
+    /// run on a desktop, or a boot that could not decide; the panel then
+    /// shows no automatic name.
+    pub record: Option<NameRecord>,
+    /// True while the collision flag is there.
+    pub conflict: bool,
+}
 
 /// What the Network panel shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +108,20 @@ pub fn read(run: &Path, state: &Path) -> NetworkInfo {
     }
 }
 
+/// Reads the name file and the collision flag in the run folder `run`. A
+/// missing or damaged name file gives no record: the name is decided at
+/// boot, and the panel works without it.
+pub fn read_name(run: &Path) -> NameInfo {
+    let record = read_bounded(&run.join(NAME_FILE))
+        .ok()
+        .flatten()
+        .and_then(|text| parse_name_record(&text).ok());
+    NameInfo {
+        record,
+        conflict: run.join(NAME_CONFLICT_FILE).exists(),
+    }
+}
+
 /// The text of `path`, or `None` when it is larger than
 /// [`NETWORK_FILE_MAX_BYTES`]: a damaged file must not fill the memory.
 fn read_bounded(path: &Path) -> io::Result<Option<String>> {
@@ -90,7 +139,7 @@ fn read_bounded(path: &Path) -> io::Result<Option<String>> {
 #[derive(Debug)]
 pub struct NetworkWatch {
     requests: Option<SyncSender<()>>,
-    results: Receiver<NetworkInfo>,
+    results: Receiver<NetworkRead>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -126,7 +175,7 @@ impl NetworkWatch {
 
     /// The result of a read that differs from the one before, when one
     /// came. It never waits.
-    pub fn poll(&self) -> Option<NetworkInfo> {
+    pub fn poll(&self) -> Option<NetworkRead> {
         // Empty: no new result. Disconnected: the thread has ended, and the
         // panel keeps what it has.
         self.results.try_recv().ok()
@@ -146,10 +195,13 @@ impl Drop for NetworkWatch {
 
 /// The loop of the thread: one read for each request, and a result only
 /// when it differs from the last one sent.
-fn watch(run: &Path, state: &Path, asked: &Receiver<()>, sender: &SyncSender<NetworkInfo>) {
-    let mut sent: Option<NetworkInfo> = None;
+fn watch(run: &Path, state: &Path, asked: &Receiver<()>, sender: &SyncSender<NetworkRead>) {
+    let mut sent: Option<NetworkRead> = None;
     while asked.recv().is_ok() {
-        let info = read(run, state);
+        let info = NetworkRead {
+            info: read(run, state),
+            name: read_name(run),
+        };
         if sent.as_ref() == Some(&info) {
             continue;
         }
@@ -238,6 +290,10 @@ mod tests {
 
         /// Waits for the next result.
         fn next(&self) -> NetworkInfo {
+            self.next_read().info
+        }
+
+        fn next_read(&self) -> NetworkRead {
             self.results
                 .recv_timeout(RESULT_WAIT_MAX)
                 .expect("a result of the thread")
@@ -307,6 +363,36 @@ mod tests {
         watch.request_queued();
         assert!(matches!(watch.next(), NetworkInfo::Unknown { .. }));
         drop(watch);
+    }
+
+    #[test]
+    fn the_name_file_and_the_collision_flag_are_read() {
+        let f = folders("name", Some(NO_ADDRESS));
+        assert_eq!(read_name(&f.run), NameInfo::default(), "a desktop run");
+        let record = parse_name_record(
+            "version = 1\nname = \"neptron-den\"\nautomatic = \"neptron-7f3a\"\nsource = \"pi-serial\"\n",
+        )
+        .expect("a record");
+        std::fs::write(f.run.join(NAME_FILE), record.to_text()).expect("the name file");
+        std::fs::write(f.run.join(NAME_CONFLICT_FILE), "neptron-den.local.\n").expect("the flag");
+        assert_eq!(
+            read_name(&f.run),
+            NameInfo {
+                record: Some(record),
+                conflict: true
+            }
+        );
+        std::fs::write(f.run.join(NAME_FILE), "version = 9\n").expect("a newer file");
+        assert_eq!(read_name(&f.run).record, None);
+        let watch = NetworkWatch::start(f.run.clone(), f.state.clone()).expect("the thread");
+        watch.request_queued();
+        assert!(watch.next_read().name.conflict);
+        std::fs::remove_file(f.run.join(NAME_CONFLICT_FILE)).expect("the flag goes");
+        watch.request_queued();
+        assert!(
+            !watch.next_read().name.conflict,
+            "a changed name alone is sent"
+        );
     }
 
     #[test]

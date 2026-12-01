@@ -11,7 +11,7 @@ use neptron_settings::{
     DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
     DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
     DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DisplayClass, Entry, INPUT_MENU_HOLD_START_SECONDS,
-    INPUT_PAD_TYPE, Kind, Level, Source, Value,
+    INPUT_PAD_TYPE, Kind, Level, NETWORK_NAME, Source, Value,
 };
 use neptron_types::{ScanlineMode, TvStandard};
 use neptron_ui::Value as UiValue;
@@ -32,7 +32,7 @@ use neptron_video::{
 
 use crate::config::{Config, PicturePair};
 use crate::display::{AUTO, Detected, FLAT};
-use crate::network::NetworkInfo;
+use crate::network::{NameInfo, NetworkInfo};
 use crate::presets::Presets;
 use crate::storage::FormatOffer;
 
@@ -1002,14 +1002,21 @@ pub fn system_page(
     SettingsPage::new(SYSTEM_PAGE, "System", rows)
 }
 
-/// The information rows of the Network panel: one address row for each
-/// port, the host name, the state of the share and, with the share on, its
-/// mDNS name and how to reach it. With no read yet (`None`) or an unknown
-/// status, the address row alone: the host name comes from the same file.
-/// With no valid host name the name rows go, and the share paths use the
-/// first address, or go too when there is none.
-pub fn network_page(info: Option<&NetworkInfo>) -> SettingsPage {
-    let rows = match info {
+/// The rows of the Network panel: one address row for each port, the
+/// `Name` row of the setting with the name of the next start and the
+/// collision warning, the host name, the state of the share and, with the
+/// share on, its mDNS name and how to reach it. With no read yet (`None`)
+/// or an unknown status, the address row and the name rows alone: the
+/// host name comes from the same file. With no valid host name the host
+/// name rows go, and the share paths use the first address, or go too when
+/// there is none.
+pub fn network_page(
+    config: &Config,
+    names: Names<'_>,
+    info: Option<&NetworkInfo>,
+    name: &NameInfo,
+) -> SettingsPage {
+    let mut rows = match info {
         None => vec![text_row(11, ADDRESS_LABEL, ADDRESS_READING)],
         Some(NetworkInfo::Unknown { .. }) => vec![text_row(11, ADDRESS_LABEL, ADDRESS_NOT_KNOWN)],
         Some(NetworkInfo::Known { status, share_on }) => {
@@ -1028,6 +1035,7 @@ pub fn network_page(info: Option<&NetworkInfo>) -> SettingsPage {
             if rows.is_empty() {
                 rows.push(text_row(11, ADDRESS_LABEL, NO_ADDRESS));
             }
+            rows.extend(name_rows(config, names, name));
             // mDNS runs only with the share on: the share script starts
             // `mdnsd` with the SMB server.
             let mdns = status
@@ -1062,7 +1070,65 @@ pub fn network_page(info: Option<&NetworkInfo>) -> SettingsPage {
             rows
         }
     };
+    if !matches!(info, Some(NetworkInfo::Known { .. })) {
+        rows.extend(name_rows(config, names, name));
+    }
     SettingsPage::new(NETWORK_PAGE, "Network", rows)
+}
+
+/// The setting rows of the Network panel.
+pub const NETWORK_KEYS: [&str; 1] = [NETWORK_NAME];
+
+/// The label of the row of the name setting.
+pub const NAME_LABEL: &str = "Name";
+
+/// The label of the row with the name of the next start.
+pub const NEXT_NAME_LABEL: &str = "At next start";
+
+/// The label of the row of the collision warning.
+pub const NAME_WARNING_LABEL: &str = "Warning";
+
+/// The text of the row of the collision warning.
+pub const NAME_CONFLICT_TEXT: &str = "Another machine has this name";
+
+/// The text of the `auto` option in the value column of the name row,
+/// which holds 14 characters: the `Host name` row shows the name.
+pub const AUTOMATIC_SHORT: &str = "Automatic";
+
+/// The label of the `auto` option of the name row: `Automatic` and the
+/// automatic name of the machine, when the boot gave one.
+pub fn automatic_name_label(name: &NameInfo) -> String {
+    match &name.record {
+        Some(record) => format!("Automatic ({})", record.automatic),
+        None => "Automatic".to_owned(),
+    }
+}
+
+/// The `Name` row of the setting, the name that the setting gives at the
+/// next start when it differs from the name in use, and the collision
+/// warning.
+fn name_rows(config: &Config, names: Names<'_>, name: &NameInfo) -> Vec<MenuItem> {
+    let mut rows = Vec::new();
+    if let Some(mut row) = row(config, names, NETWORK_NAME, View::Global) {
+        if let SettingValue::Choice { options, .. } = &mut row.value
+            && let Some(auto) = options.first_mut()
+        {
+            auto.label = automatic_name_label(name);
+            auto.short = Some(AUTOMATIC_SHORT.to_owned());
+        }
+        rows.push(row);
+    }
+    if let Some(record) = &name.record {
+        let setting = neptron_platform::name_setting(Some(config.text(NETWORK_NAME).as_str()));
+        let next = neptron_platform::name_in_use(&setting, &record.automatic);
+        if next != record.name {
+            rows.push(text_row(19, NEXT_NAME_LABEL, next.as_str()));
+        }
+        if name.conflict {
+            rows.push(text_row(20, NAME_WARNING_LABEL, NAME_CONFLICT_TEXT));
+        }
+    }
+    rows
 }
 
 /// The page of the BIOS files, under Settings > System.
@@ -1457,6 +1523,7 @@ fn names_of(key: &str, names: Names<'_>, config: &Config) -> Vec<String> {
         }
         DISPLAY_OUTPUT => options.extend(names.detected.outputs.iter().cloned()),
         AUDIO_OUTPUT => options.extend(names.outputs.iter().map(|o| o.name.clone())),
+        NETWORK_NAME => options.extend(neptron_platform::PICK_LIST.map(str::to_owned)),
         _ => {}
     }
     let current = config.text(key);
@@ -1898,7 +1965,7 @@ mod tests {
     }
 
     #[test]
-    fn the_display_audio_and_input_pages_hold_every_global_setting() {
+    fn the_display_audio_input_and_network_pages_hold_every_global_setting() {
         let config = config();
         let globals: Vec<_> = config
             .schema()
@@ -1911,6 +1978,7 @@ mod tests {
             .iter()
             .chain(&AUDIO_KEYS)
             .chain(&INPUT_KEYS)
+            .chain(&NETWORK_KEYS)
             .copied()
             .collect();
         assert_eq!(shown.len(), globals.len());
@@ -3713,9 +3781,148 @@ mod tests {
         assert_eq!(fit_name("Pads", 3), "...");
     }
 
+    /// The Network page of a run with no name file and the setting at its
+    /// default, without its `Name` row: the information rows alone.
+    fn net(info: Option<&NetworkInfo>) -> SettingsPage {
+        let config = config();
+        let (presets, detected) = (Presets::default(), Detected::default());
+        let mut page = network_page(
+            &config,
+            names_for(&presets, &detected),
+            info,
+            &NameInfo::default(),
+        );
+        page.rows.retain(|r| r.label != NAME_LABEL);
+        page
+    }
+
+    fn record(name: &str, automatic: &str) -> NameInfo {
+        let text = format!(
+            "version = 1\nname = \"{name}\"\nautomatic = \"{automatic}\"\nsource = \"pi-serial\"\n"
+        );
+        NameInfo {
+            record: Some(neptron_platform::parse_name_record(&text).expect("a record")),
+            conflict: false,
+        }
+    }
+
+    /// The Network page of one port with `name` and the global file `text`.
+    fn named_page(name: &NameInfo, text: &str) -> SettingsPage {
+        let dir = std::env::temp_dir().join(format!(
+            "neptron-pages-name-{}-{}",
+            std::process::id(),
+            text.len()
+        ));
+        std::fs::create_dir_all(&dir).expect("the folder");
+        std::fs::write(dir.join("global.toml"), text).expect("the global file");
+        let (config, issues) = Config::load(&Storage::new(&dir), None);
+        // A folder left in the temp folder harms nothing.
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(issues.is_empty(), "{issues:?}");
+        let (presets, detected) = (Presets::default(), Detected::default());
+        network_page(
+            &config,
+            names_for(&presets, &detected),
+            Some(&network(&[("eth0", [192, 168, 0, 112])], true)),
+            name,
+        )
+    }
+
+    #[test]
+    fn the_name_row_offers_automatic_with_the_name_and_the_pick_list() {
+        let page = named_page(&record("neptron-7f3a", "neptron-7f3a"), "");
+        assert_eq!(page.rows[0].label, "Address eth0");
+        let row = &page.rows[1];
+        assert_eq!(row.label, NAME_LABEL);
+        let SettingValue::Choice { index, options } = &row.value else {
+            panic!("{:?}", row.value)
+        };
+        assert_eq!(*index, 0);
+        assert_eq!(options[0].value_text(), AUTOMATIC_SHORT);
+        let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
+        let mut expected = vec!["Automatic (neptron-7f3a)"];
+        expected.extend(neptron_platform::PICK_LIST);
+        assert_eq!(labels, expected);
+        for option in options {
+            assert!(option.value_text().chars().count() <= 14, "{option:?}");
+        }
+        assert!(page.rows.iter().all(|r| r.label != NEXT_NAME_LABEL));
+        assert!(page.rows.iter().all(|r| r.label != NAME_WARNING_LABEL));
+        let none = net(None);
+        assert!(
+            none.rows.iter().all(|r| r.label != NAME_LABEL),
+            "the helper drops it"
+        );
+        let config = config();
+        let (presets, detected) = (Presets::default(), Detected::default());
+        let desktop = network_page(
+            &config,
+            names_for(&presets, &detected),
+            None,
+            &NameInfo::default(),
+        );
+        let SettingValue::Choice { options, .. } = &desktop.rows[1].value else {
+            panic!("{:?}", desktop.rows[1].value)
+        };
+        assert_eq!(options[0].label, "Automatic", "no name file on a desktop");
+    }
+
+    #[test]
+    fn a_picked_name_shows_at_the_next_start_and_a_custom_one_joins_the_list() {
+        let page = named_page(
+            &record("neptron-7f3a", "neptron-7f3a"),
+            "[network]\nname = \"neptron-office\"\n",
+        );
+        let SettingValue::Choice { index, options } = &page.rows[1].value else {
+            panic!("{:?}", page.rows[1].value)
+        };
+        assert_eq!(options[*index].label, "neptron-office");
+        assert_eq!(page.rows[2].label, NEXT_NAME_LABEL);
+        assert_eq!(
+            page.rows[2].value,
+            SettingValue::Text("neptron-office".to_owned())
+        );
+        let custom = named_page(
+            &record("arcade-1", "neptron-7f3a"),
+            "[network]\nname = \"arcade-1\"\n",
+        );
+        let SettingValue::Choice { index, options } = &custom.rows[1].value else {
+            panic!("{:?}", custom.rows[1].value)
+        };
+        assert_eq!(options.len(), 1 + neptron_platform::PICK_LIST.len() + 1);
+        assert_eq!(options[*index].label, "arcade-1");
+        assert!(
+            custom.rows.iter().all(|r| r.label != NEXT_NAME_LABEL),
+            "in use already"
+        );
+        let back = named_page(&record("arcade-1", "neptron-7f3a"), "");
+        assert_eq!(
+            back.rows[2].value,
+            SettingValue::Text("neptron-7f3a".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_collision_gives_the_warning_row() {
+        let mut name = record("neptron-7f3a", "neptron-7f3a");
+        name.conflict = true;
+        let page = named_page(&name, "");
+        let warning = page
+            .rows
+            .iter()
+            .find(|r| r.label == NAME_WARNING_LABEL)
+            .expect("the row");
+        assert_eq!(
+            warning.value,
+            SettingValue::Text(NAME_CONFLICT_TEXT.to_owned())
+        );
+        assert!(NAME_WARNING_LABEL.len() + 1 + NAME_CONFLICT_TEXT.len() <= ROW_MAX_CHARS);
+        assert!(NEXT_NAME_LABEL.len() + 1 + 14 <= ROW_MAX_CHARS);
+    }
+
     #[test]
     fn the_network_rows_of_one_port_with_the_share_on() {
-        let page = network_page(Some(&network(&[("eth0", [192, 168, 0, 112])], true)));
+        let page = net(Some(&network(&[("eth0", [192, 168, 0, 112])], true)));
         assert!(page.is_for(NETWORK_PAGE));
         assert_eq!(
             texts(&page),
@@ -3741,7 +3948,7 @@ mod tests {
             ],
             true,
         );
-        let page = network_page(Some(&info));
+        let page = net(Some(&info));
         let rows = texts(&page);
         assert_eq!(rows[0], ("Address enx001122334455", "10.0.0.5"));
         assert_eq!(rows[1], ("Address eth0", "192.168.0.2"));
@@ -3755,7 +3962,7 @@ mod tests {
 
     #[test]
     fn with_no_address_the_share_uses_the_network_name() {
-        let page = network_page(Some(&network(&[], true)));
+        let page = net(Some(&network(&[], true)));
         let rows = texts(&page);
         assert_eq!(rows[0], (ADDRESS_LABEL, NO_ADDRESS));
         assert!(rows.contains(&("Windows", "\\\\neptron.local\\share")));
@@ -3764,7 +3971,7 @@ mod tests {
 
     #[test]
     fn with_the_share_off_the_panel_does_not_say_how_to_reach_it() {
-        let page = network_page(Some(&network(&[("eth0", [192, 168, 0, 112])], false)));
+        let page = net(Some(&network(&[("eth0", [192, 168, 0, 112])], false)));
         assert_eq!(
             texts(&page),
             [
@@ -3782,18 +3989,15 @@ mod tests {
             reason: "cannot read /run/neptron/network.toml".to_owned(),
         };
         assert_eq!(
-            texts(&network_page(Some(&unknown))),
+            texts(&net(Some(&unknown))),
             [(ADDRESS_LABEL, ADDRESS_NOT_KNOWN)]
         );
-        assert_eq!(
-            texts(&network_page(None)),
-            [(ADDRESS_LABEL, ADDRESS_READING)]
-        );
+        assert_eq!(texts(&net(None)), [(ADDRESS_LABEL, ADDRESS_READING)]);
     }
 
     #[test]
     fn with_no_valid_host_name_the_name_rows_go_and_the_address_stays() {
-        let page = network_page(Some(&named(None, &[("eth0", [192, 168, 0, 112])], true)));
+        let page = net(Some(&named(None, &[("eth0", [192, 168, 0, 112])], true)));
         assert_eq!(
             texts(&page),
             [
@@ -3805,7 +4009,7 @@ mod tests {
                 ("Share password", "neptron"),
             ]
         );
-        let page = network_page(Some(&named(None, &[], true)));
+        let page = net(Some(&named(None, &[], true)));
         assert_eq!(
             texts(&page),
             [
@@ -3820,7 +4024,7 @@ mod tests {
 
     #[test]
     fn a_host_name_with_dots_is_shown_as_it_is() {
-        let page = network_page(Some(&named(Some("neptron.lan"), &[], true)));
+        let page = net(Some(&named(Some("neptron.lan"), &[], true)));
         let rows = texts(&page);
         assert!(rows.contains(&("Host name", "neptron.lan")));
         assert!(rows.contains(&("Network name", "neptron.lan.local")));
