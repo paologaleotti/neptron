@@ -264,6 +264,7 @@ mod tests {
                         unavailable: None,
                         confirm: None,
                         opens_at: None,
+                        help: String::new(),
                     })
                     .collect();
                 let mut settings = SettingsList::new(rng.rect(), rng.u32());

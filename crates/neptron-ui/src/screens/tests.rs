@@ -2753,6 +2753,38 @@ fn the_system_panel_is_the_last_page_of_the_settings_page() {
     );
 }
 
+/// A page whose rows have help shows the help of the focused row under
+/// its rows, whole; a page with no help keeps every line for its rows.
+#[test]
+fn a_page_with_help_shows_the_help_of_the_focused_row() {
+    use super::scenes::{BIOS_FILES_PAGE, bios_rows};
+    let mut run = Run::new();
+    let mut snap = with_system(None);
+    run.step(&snap, &TO_SYSTEM);
+    let help_of = |run: &Run, text: &str| run.labels().iter().any(|l| text.starts_with(*l));
+    assert!(!help_of(&run, "6 versions"), "the System panel has no help");
+    run.step(&snap, &[Accept]);
+    snap.settings = SettingsPage::new(BIOS_FILES_PAGE, "BIOS files", bios_rows());
+    run.step(&snap, &[]);
+    let rows = bios_rows();
+    assert!(help_of(&run, &rows[0].help), "{:?}", run.labels());
+    run.step(&snap, &[Down, Down]);
+    assert_eq!(run.focused(), Some("PlayStation (Europe)"));
+    assert!(help_of(&run, &rows[2].help), "{:?}", run.labels());
+    assert!(!help_of(&run, &rows[0].help));
+    assert!(run.frame.tree.rows().all(|r| !r.clipped));
+    let plain: Vec<_> = rows
+        .into_iter()
+        .map(|mut r| {
+            r.help.clear();
+            r
+        })
+        .collect();
+    snap.settings = SettingsPage::new(BIOS_FILES_PAGE, "BIOS files", plain);
+    run.step(&snap, &[]);
+    assert!(!help_of(&run, "5 versions"));
+}
+
 #[test]
 fn a_confirm_question_opens_with_the_focus_on_cancel_and_sends_nothing() {
     let mut run = Run::new();

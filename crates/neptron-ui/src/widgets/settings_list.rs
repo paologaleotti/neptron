@@ -799,6 +799,7 @@ mod tests {
             unavailable: None,
             confirm: None,
             opens_at: None,
+            help: String::new(),
         }
     }
 

@@ -39,6 +39,11 @@ pub(super) const CONFIRM_ACTION_SCREEN: &str = "confirm-action";
 /// The screen id of the box after the confirm.
 pub(super) const WORKING_SCREEN: &str = "confirm-action/working";
 
+/// The lines of the help box of a page whose rows have a help line.
+const HELP_LINES: u32 = 2;
+/// Space between the box of the rows and the help box, in pixels.
+const HELP_GAP_PX: u32 = 4;
+
 /// The first button of a confirm question. It has the focus when the
 /// question opens, so a blind press of accept sends nothing.
 const CANCEL: usize = 0;
@@ -67,6 +72,12 @@ pub(super) struct Page {
     shape: RowShape,
     list: SettingsList,
     list_box: Rect,
+    /// The area of the page: the box of the rows, and the help box under
+    /// it when the rows have help.
+    area: Rect,
+    /// The help box and the rectangle of its lines, while a row of the
+    /// page has a help line.
+    help: Option<(Rect, Rect)>,
     /// The confirm question of an action row while it shows.
     asking: Option<Asking>,
 }
@@ -90,7 +101,7 @@ impl Page {
         metrics: &Metrics,
         theme: &Theme,
     ) -> Self {
-        let (list_box, list) = chrome::rows_box(area, theme, chrome::box_rows(area, theme));
+        let (list_box, list, _) = layout(area, theme, false);
         let shape = metrics.settings_row;
         Self {
             id,
@@ -100,13 +111,15 @@ impl Page {
                 .with_pickers()
                 .with_shape(shape),
             list_box,
+            area,
+            help: None,
             asking: None,
         }
     }
 
     /// Moves the page into a box at the top of `area` and keeps the cursor.
     pub(super) fn place(&mut self, area: Rect, theme: &Theme) {
-        let (list_box, list) = chrome::rows_box(area, theme, chrome::box_rows(area, theme));
+        let (list_box, list, help) = layout(area, theme, self.help.is_some());
         let cursor = self.list.cursor();
         self.list = SettingsList::new(list, theme.row_height_px())
             .with_pickers()
@@ -115,16 +128,26 @@ impl Page {
         // to the rows it sees, as without a move.
         self.list.select(cursor, usize::MAX);
         self.list_box = list_box;
+        self.area = area;
+        self.help = help;
     }
 
     /// Lays the page out again in a box at the top of `area`, with the
     /// rows of the shape of `metrics`. The cursor and the first visible
     /// row stay.
     pub(super) fn relayout(&mut self, area: Rect, metrics: &Metrics, theme: &Theme) {
-        let (list_box, list) = chrome::rows_box(area, theme, chrome::box_rows(area, theme));
         self.shape = metrics.settings_row;
+        self.area = area;
+        self.lay_out(theme, self.help.is_some());
+    }
+
+    /// Lays the rows out in the area of the page, with the help box under
+    /// them when `helped`. The cursor and the first visible row stay.
+    fn lay_out(&mut self, theme: &Theme, helped: bool) {
+        let (list_box, list, help) = layout(self.area, theme, helped);
         self.list.relayout(list, self.shape);
         self.list_box = list_box;
+        self.help = help;
     }
 
     pub(super) fn id(&self) -> PageId {
@@ -234,6 +257,12 @@ impl Page {
         let rows = self.rows(snap);
         chrome::boxed(frame, theme, self.list_box);
         self.list.draw(frame, theme, rows);
+        if let Some((help_box, help)) = self.help {
+            chrome::boxed(frame, theme, help_box);
+            let text = rows.get(self.list.cursor()).map_or("", |r| r.help.as_str());
+            let help = chrome::padded(help, theme);
+            chrome::paragraph(frame, theme, help, theme.colors.text, text);
+        }
         let Some(asking) = &self.asking else {
             return;
         };
@@ -264,11 +293,16 @@ impl Page {
         chrome::hints(frame, theme, metrics, "Accept: choose", "Back: cancel");
     }
 
-    /// Closes the confirm question when its row is gone, disabled or has no
-    /// question in `snap`, so a row that comes back later does not show an
-    /// old question.
-    pub(super) fn follow(&mut self, snap: &Snapshot) {
+    /// Shows the help box while a row of the page in `snap` has a help
+    /// line. Closes the confirm question when its row is gone, disabled or
+    /// has no question in `snap`, so a row that comes back later does not
+    /// show an old question.
+    pub(super) fn follow(&mut self, snap: &Snapshot, theme: &Theme) {
         let rows = self.rows(snap);
+        let helped = rows.iter().any(|r| !r.help.is_empty());
+        if helped != self.help.is_some() {
+            self.lay_out(theme, helped);
+        }
         if self
             .asking
             .as_ref()
@@ -307,6 +341,25 @@ impl Page {
             DialogEvent::None | DialogEvent::Moved => PageEvent::Stay,
         }
     }
+}
+
+/// The box of the rows at the top of `area`, the rectangle of the rows in
+/// it, and, when `helped`, the help box of [`HELP_LINES`] lines at the
+/// bottom of `area` with the rectangle of its lines.
+fn layout(area: Rect, theme: &Theme, helped: bool) -> (Rect, Rect, Option<(Rect, Rect)>) {
+    if !helped {
+        let (list_box, list) = chrome::rows_box(area, theme, chrome::box_rows(area, theme));
+        return (list_box, list, None);
+    }
+    let (help_box, help) = chrome::rows_box_bottom(area, theme, HELP_LINES);
+    let above = Rect::new(
+        area.x,
+        area.y,
+        area.w,
+        area.h.saturating_sub(help_box.h + HELP_GAP_PX),
+    );
+    let (list_box, list) = chrome::rows_box(above, theme, chrome::box_rows(above, theme));
+    (list_box, list, Some((help_box, help)))
 }
 
 /// The enabled row of `rows` with the action `id` and a confirm question.

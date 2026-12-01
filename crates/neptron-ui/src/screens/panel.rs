@@ -102,7 +102,7 @@ impl PagePanel {
     /// the snapshot has a video status and the block leaves room for the
     /// rows, and removes it otherwise.
     pub(super) fn sync(&mut self, snap: &Snapshot, metrics: &Metrics, theme: &Theme) {
-        self.page.follow(snap);
+        self.page.follow(snap, theme);
         if let Some(key) = self.focus {
             let rows = self.page.rows(snap);
             if !rows.is_empty() {

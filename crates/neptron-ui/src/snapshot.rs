@@ -218,6 +218,10 @@ pub struct MenuItem {
     /// of the page of the row. The Settings page writes at the global level,
     /// and the page of a system below it writes at the system level.
     pub opens_at: Option<Level>,
+    /// The help line of the row, for the help box of the page while the
+    /// cursor is on the row: at most two lines. Empty for no help. A page
+    /// with a row that has help shows the help box under its rows.
+    pub help: String,
 }
 
 /// The question that an action row asks before the UI sends its action: a
@@ -600,7 +604,14 @@ impl MenuItem {
             unavailable: None,
             confirm: None,
             opens_at: None,
+            help: String::new(),
         }
+    }
+
+    /// The same row, with a help line for the help box of its page.
+    pub fn with_help(mut self, help: impl Into<String>) -> Self {
+        self.help = help.into();
+        self
     }
 
     /// The same page row, whose page writes at `level`.

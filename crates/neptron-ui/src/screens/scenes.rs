@@ -451,6 +451,11 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: BOTH,
     },
     SceneDef {
+        name: "screens/bios-files-missing",
+        build: bios_files_missing,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/bios-files-none",
         build: bios_files_none,
         forms: LANDSCAPE,
@@ -1502,18 +1507,30 @@ fn system_format_confirm(frame: &mut UiFrame, theme: &Theme, form: Form) {
 }
 
 /// The rows of the BIOS files page as the app gives them: one row for each
-/// BIOS file of each system, with its state and the file name, the longest
-/// label and the longest value of a region.
+/// BIOS file of each system, with its state, the file name and its help
+/// line, the longest label and the longest value of a region.
 pub(super) fn bios_rows() -> Vec<MenuItem> {
     [
-        ("PlayStation (Japan)", "Found: scph5500.bin"),
-        ("PlayStation (USA)", "Missing: scph5501.bin"),
-        ("PlayStation (Europe)", "Wrong file: scph5502.bin"),
+        (
+            "PlayStation (Japan)",
+            "Found: scph5500.bin",
+            "6 versions of this BIOS work. Games use the file shown.",
+        ),
+        (
+            "PlayStation (USA)",
+            "Missing: scph5501.bin",
+            "4 versions of this BIOS work. Put a good copy in the bios folder.",
+        ),
+        (
+            "PlayStation (Europe)",
+            "Wrong file: scph5502.bin",
+            "5 versions of this BIOS work. The file shown is not a good copy.",
+        ),
     ]
     .into_iter()
     .zip(40..)
-    .map(|((label, text), key)| {
-        MenuItem::new(SettingKey(key), label, SettingValue::Text(text.to_owned()))
+    .map(|((label, text, help), key)| {
+        MenuItem::new(SettingKey(key), label, SettingValue::Text(text.to_owned())).with_help(help)
     })
     .collect()
 }
@@ -1531,6 +1548,17 @@ fn bios_files_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<Men
 /// The BIOS files page: a found, a missing and a wrong file.
 fn bios_files(frame: &mut UiFrame, theme: &Theme, form: Form) {
     bios_files_with(frame, theme, form, bios_rows());
+}
+
+/// The BIOS files page with the cursor on the missing file: the longest
+/// help line.
+fn bios_files_missing(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let mut snap = with_system(None);
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_SYSTEM, frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+    snap.settings = SettingsPage::new(BIOS_FILES_PAGE, "BIOS files", bios_rows());
+    screens.update(&snap, &[UiAction::Down], frame);
 }
 
 /// The BIOS files page when no system needs a BIOS file.
