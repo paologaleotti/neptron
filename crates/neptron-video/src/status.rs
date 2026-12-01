@@ -88,7 +88,7 @@ pub const STATUS_COLUMN_CHARS: usize = 10;
 /// a little off them (60.099 Hz on 60 Hz) is the panel's normal way and
 /// no alert. A larger change, such as a 50 Hz game on a panel with no
 /// 50 Hz mode, makes the game run fast, and the player must know.
-pub const PANEL_SPEED_SILENT_PPM: u32 = neptron_modeline::policy::SPEED_ALERT_MIN_PPM;
+pub const PANEL_SPEED_SILENT_PPM: u32 = 5_000;
 
 /// The start of an alert result. It marks the alert also on a screen or a
 /// skin where its colour is hard to tell apart.
@@ -543,7 +543,11 @@ mod tests {
         p.timing.game_mhz = u32::try_from(shown - bound).unwrap();
         assert_eq!(result(&p, Rung::Panel, &at_60).0, "exact", "at the bound");
         p.timing.game_mhz = u32::try_from(shown - bound - 2).unwrap();
-        assert!(result(&p, Rung::Panel, &at_60).0.starts_with("[!] speed ("));
+        assert!(
+            !result(&p, Rung::Panel, &at_60).1,
+            "the word shows below the alert threshold, with no alert"
+        );
+        assert!(result(&p, Rung::Panel, &at_60).0.starts_with("speed ("));
     }
 
     /// The winner of `source` on a TV of `standard`, with its mode as the
@@ -578,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tv_shows_a_speed_change_only_beyond_the_audio_rate_control() {
+    fn a_tv_shows_a_speed_change_only_beyond_the_alert_threshold() {
         let (p, rung) = tv_winner(&SNES, TvStandard::Ntsc);
         assert_eq!(p.timing.target.kind, RefreshKind::Tv);
         assert_eq!(p.mode.field_rate_mhz(), 60_054);
@@ -622,8 +626,9 @@ mod tests {
     #[test]
     fn the_speed_alert_has_one_threshold_on_every_display_class() {
         use neptron_modeline::policy::SPEED_ALERT_MIN_PPM;
-        assert_eq!(PANEL_SPEED_SILENT_PPM, SPEED_ALERT_MIN_PPM);
+        assert_eq!(SPEED_ALERT_MIN_PPM, 10_000);
         assert_eq!(TV_SPEED_SILENT_PPM, SPEED_ALERT_MIN_PPM);
+        const { assert!(PANEL_SPEED_SILENT_PPM < SPEED_ALERT_MIN_PPM) };
         let (base, rung) = winner();
         let shown = base.mode.field_rate_mhz();
         let bound = shown * u64::from(SPEED_ALERT_MIN_PPM) / 1_000_000;
@@ -647,6 +652,30 @@ mod tests {
                 assert_eq!(text.starts_with("[!] speed ("), alert, "{kind:?}: {text}");
             }
         }
+    }
+
+    /// A PAL PlayStation game on a PAL TV runs 0.64 % fast and is not
+    /// told; a difference above 1 % still shows with the alert.
+    #[test]
+    fn a_tv_tells_no_speed_change_below_one_percent() {
+        let ps1 = SourceGeometry {
+            width: 320,
+            height: 288,
+            refresh_mhz: 49_761,
+            ..SNES
+        };
+        assert_eq!(
+            tv_result(&ps1, TvStandard::Pal),
+            ("exact".to_owned(), false),
+            "49.761 Hz on 50.080 Hz is 6370 ppm"
+        );
+        let slow = SourceGeometry {
+            refresh_mhz: 49_570,
+            ..ps1
+        };
+        let (text, alert) = tv_result(&slow, TvStandard::Pal);
+        assert_eq!(text, "[!] speed (49.570 to 50.080 Hz)", "10184 ppm");
+        assert!(alert);
     }
 
     #[test]

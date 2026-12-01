@@ -27,16 +27,15 @@ use super::{
 
 /// The largest difference between the game's rate and the field rate of a
 /// TV mode that shows no speed alert, in parts per million of the field
-/// rate. It is equal to the bound of the audio rate control
-/// (`neptron_audio::MAX_RATE_DEVIATION_PPM`).
+/// rate: the one alert threshold of every display class, 1 %.
 ///
 /// The game always runs at the field rate, one frame per flip, and the
 /// session always sets the audio run rate to the field rate that the
 /// driver reads back, so the pitch follows the field rate at every
-/// difference. This bound is only the threshold of the alert
-/// ([`Timing::changes_speed`]): the standard fixes the rate, so the
-/// user cannot choose another, and a difference this small is not worth
-/// an alert.
+/// difference, with no repeated or dropped frame. This bound is only the
+/// threshold of the alert ([`Timing::changes_speed`]): the standard fixes
+/// the rate, so the user cannot choose another, and a difference this
+/// small is not worth an alert.
 pub const TV_SPEED_SILENT_PPM: u32 = super::SPEED_ALERT_MIN_PPM;
 
 /// The plan on a TV profile: the modes of the standard's fixed table, no

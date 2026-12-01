@@ -154,7 +154,7 @@ fn every_console_of_the_spec_gets_its_mode_and_its_speed_result() {
             true,
             TV_625_288P,
             7_568,
-            true,
+            false,
         ),
         (
             "PC Engine",
@@ -171,7 +171,7 @@ fn every_console_of_the_spec_gets_its_mode_and_its_speed_result() {
             game(384, 224, 59_637, false),
             TV_525_240P,
             6_944,
-            true,
+            false,
             TV_625_288P,
             -190_835,
             true,
@@ -598,30 +598,30 @@ fn the_ui_sits_at_whole_factors_centred_in_each_mode() {
 }
 
 #[test]
-fn the_speed_bound_is_5000_ppm_of_the_field_rate() {
-    assert_eq!(TV_SPEED_SILENT_PPM, 5_000);
-    // 5000 ppm of 60.054 Hz is 300.27 mHz.
+fn the_speed_bound_is_1_percent_of_the_field_rate() {
+    assert_eq!(TV_SPEED_SILENT_PPM, 10_000);
+    // 10000 ppm of 60.054 Hz is 600.54 mHz.
     let settings = PolicySettings::default();
     let silent = won(
-        &game(256, 224, 60_054 - 300, false),
+        &game(256, 224, 60_054 - 600, false),
         &settings,
         TvStandard::Ntsc,
     );
     assert!(!silent.speed);
     let alert = won(
-        &game(256, 224, 60_054 - 301, false),
+        &game(256, 224, 60_054 - 601, false),
         &settings,
         TvStandard::Ntsc,
     );
     assert!(alert.speed);
     let silent = won(
-        &game(256, 224, 60_054 + 300, false),
+        &game(256, 224, 60_054 + 600, false),
         &settings,
         TvStandard::Ntsc,
     );
     assert!(!silent.speed);
     let alert = won(
-        &game(256, 224, 60_054 + 301, false),
+        &game(256, 224, 60_054 + 601, false),
         &settings,
         TvStandard::Ntsc,
     );

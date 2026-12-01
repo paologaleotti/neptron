@@ -166,7 +166,7 @@ The settings key is `display.refresh_policy`. The values are `exact`, `exact_x2`
 | `Nearest` | no range covers the game rate | the covered rate nearest the game rate (the lower one on a tie) | 1 | changes by the ratio |
 | `Unmatched` | the last resort | whatever rate Switchres reaches | 1 | changes when it differs |
 | `Panel` | a flat panel | the rate of the panel mode | 1, or 2 when the mode is nearer twice the game rate | the core runs one frame per flip (see What can go wrong) |
-| `Tv` | a TV profile | the field rate of the mode of the standard | 1, or 2 when the field rate is nearer twice the game rate | the core runs one frame per flip; the `speed` alert shows only beyond `TV_SPEED_SILENT_PPM` (5000 ppm) |
+| `Tv` | a TV profile | the field rate of the mode of the standard | 1, or 2 when the field rate is nearer twice the game rate | the core runs one frame per flip; the `speed` alert shows only beyond `TV_SPEED_SILENT_PPM` (10000 ppm) |
 
 ### Result words in the Video block
 

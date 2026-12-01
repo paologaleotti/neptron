@@ -334,11 +334,20 @@ fn held_whole(plan: &Plan, considered: &Considered, proposal: &Proposal) -> Opti
 /// One, in thousandths.
 const SCALE_ONE_MILLI: u32 = 1_000;
 
-/// The smallest speed change that sets the alert, in ppm of the shown
-/// rate: 0.5 %, on every display class. It is the bound of the audio rate
-/// control (`neptron_audio::MAX_RATE_DEVIATION_PPM`): below it the change
-/// of pitch and speed cannot be heard or seen in play.
-pub const SPEED_ALERT_MIN_PPM: u32 = 5_000;
+/// The largest speed change that sets no alert and no speed sentence of
+/// the notice, in ppm of the shown rate: 1 %, on every display class
+/// (OP-128, decision 2). A PAL game on a screen with a fixed field rate
+/// runs 0.5 to 0.6 % fast (49.761 Hz in 50.080 Hz or 50.000 Hz): the game
+/// and its sound follow the screen, and the player is not told. The
+/// slow-machine notices of the session have their own bounds and do not
+/// read this one.
+pub const SPEED_ALERT_MIN_PPM: u32 = 10_000;
+
+/// The largest speed change that the picture mode `speed` takes as the
+/// game's own speed, in ppm of the shown rate: 0.5 %, the bound of the
+/// audio rate control (`neptron_audio::MAX_RATE_DEVIATION_PPM`). The mode
+/// promises the speed, so it keeps a bound below the alert threshold.
+pub(crate) const SPEED_HELD_MAX_PPM: u32 = 5_000;
 
 /// The speed of a game at `game_mhz` shown at `shown_mhz` (the field rate
 /// per game frame) changes by more than [`SPEED_ALERT_MIN_PPM`] of the
@@ -425,7 +434,7 @@ fn small_fill(proposal: &Proposal) -> Option<u16> {
 /// Why the winner `considered` is not what the picture mode `style` asks
 /// for, or `None` when it is. Auto and `fit` take every winner. `sharp`
 /// takes every exact rung. `speed` takes a winner that keeps the game's
-/// speed within [`SPEED_ALERT_MIN_PPM`], off a TV; a TV standard fixes the
+/// speed within [`SPEED_HELD_MAX_PPM`], off a TV; a TV standard fixes the
 /// rate. `native` and a multiple take the first rung of their walk, on a
 /// flat panel too. The menus ([`super::offer`]) and the notice
 /// (`style_fallback`) read this one rule.
@@ -442,8 +451,12 @@ pub(crate) fn mode_refusal(
         PictureStyle::Speed if on(RefreshKind::Tv) => Some(DeclineReason::OneRateOnTv),
         PictureStyle::Speed => {
             let timing = considered.outcome.as_ref().ok()?.timing;
-            speed_alert(u64::from(timing.game_mhz), timing.shown_mhz())
-                .then_some(DeclineReason::SpeedNotHeld)
+            speed_beyond(
+                u64::from(timing.game_mhz),
+                timing.shown_mhz(),
+                SPEED_HELD_MAX_PPM,
+            )
+            .then_some(DeclineReason::SpeedNotHeld)
         }
         PictureStyle::Native | PictureStyle::X2 | PictureStyle::X3 | PictureStyle::X4 => {
             if super::walk_ladder(style).first() == Some(&rung) {

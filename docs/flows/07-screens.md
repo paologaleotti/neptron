@@ -317,7 +317,7 @@ The video block shows on the video page of the quick menu, and in the display pa
 | `cropped N lines` | The overscan crop removes N lines in total (2 x the lines per edge) |
 | `small picture N%` | Padding: the game lines fill N percent of the picture lines, rounded |
 | `filtered` | CRT only: the winner is the fitted rung (`Rung::Fitted`). Alert. |
-| `speed (X to Y Hz)` | The shown rate (field rate divided by the repeat) differs from the game rate by `REFRESH_MATCH_MHZ` = 5 mHz or more on a CRT, or by more than 5000 ppm on a flat panel (`PANEL_SPEED_SILENT_PPM`) or a TV (`TV_SPEED_SILENT_PPM`). X is the game rate, Y the shown rate, 3 decimals. Alert. |
+| `speed (X to Y Hz)` | The shown rate (field rate divided by the repeat) differs from the game rate by `REFRESH_MATCH_MHZ` = 5 mHz or more on a CRT, or by more than 5000 ppm on a flat panel (`PANEL_SPEED_SILENT_PPM`) or 10000 ppm on a TV (`TV_SPEED_SILENT_PPM`). X is the game rate, Y the shown rate, 3 decimals. Alert above 10000 ppm (`SPEED_ALERT_MIN_PPM`). |
 | `[!] ` | The start of the result when it is an alert (`filtered` or `speed`). The result is then drawn in the warning colour. |
 
 When the picture of a game is not exact, the app also adds one Warning notice, at the first picture and after a change of the picture mode or the refresh choice: one sentence per reason, or `Picture: <result>.` for a fit or a crop with no reason of its own (`docs/spec/video-policy-cases.md`, section 8.9). It shows when the player opens the quick menu (see Notices).

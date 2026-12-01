@@ -592,11 +592,11 @@ FBNeo reports each board's rate, cut to 0.01 Hz (`BurnSetRefreshRate` in `burn.c
 ### Expected result per display class
 
 - **PC CRT, 15 kHz and 31 kHz:** Switchres solves each rate. The mode matches within `REFRESH_MATCH_MHZ` (5 mHz), with a pixel clock in whole kHz. The game runs at its own speed. No alert.
-- **Flat panel:** the game runs at the panel's flip rate. The status shows the speed beyond `PANEL_SPEED_SILENT_PPM` (5,000 ppm).
+- **Flat panel:** the game runs at the panel's flip rate. The status shows the speed beyond `PANEL_SPEED_SILENT_PPM` (5,000 ppm), and the alert beyond `SPEED_ALERT_MIN_PPM` (10,000 ppm).
 - **A known case where neither choice is close:** Mortal Kombat (54.70 Hz) on a panel with a 720p 60 Hz mode and a 1080p 50 Hz mode (`panel_1080`) takes the 1080p fill at 50 Hz, -8.6 %. The whole multiple at 720p 60 Hz would be +9.7 %. The default does not change: the two are about as far from the board's rate, and the fill is the panel rule R8.
-- **TV (Pi composite):** the game runs one frame per field, at the field rate of the standard. The pitch follows. The status shows the speed beyond `TV_SPEED_SILENT_PPM` (5,000 ppm).
+- **TV (Pi composite):** the game runs one frame per field, at the field rate of the standard. The pitch follows. The status shows the speed and the alert beyond `TV_SPEED_SILENT_PPM` (10,000 ppm, OP-128).
 
-Speed change of the game (field rate divided by the reported rate, less 1). Every case is beyond 5,000 ppm, so every one shows the speed alert:
+Speed change of the game (field rate divided by the reported rate, less 1). Every case but CPS-1, CPS-2 and Toaplan 2 is beyond 10,000 ppm and shows the speed alert; those three are below it on a panel and on NTSC, and show no alert there:
 
 | Board | Panel 60.000 Hz | Panel 59.940 Hz | NTSC 240p, 60.054 Hz | NTSC 480i, 59.940 Hz | PAL 288p, 50.080 Hz |
 | --- | --- | --- | --- | --- | --- |

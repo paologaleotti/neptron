@@ -557,16 +557,20 @@ fn the_mode_rows_grey_speed_on_a_tv_and_sharp_where_only_a_fit_exists() {
 }
 
 /// The speed sentence of the notice follows the one alert threshold
-/// (`SPEED_ALERT_MIN_PPM`, 0.5 % of the shown rate) on a CRT too: the NES
-/// at 59.94 Hz (0.26 %) has none, the WonderSwan at 65 Hz (-13.9 %) has
+/// (`SPEED_ALERT_MIN_PPM`, 1 % of the shown rate) on a CRT too: the NES
+/// at 59.94 Hz (0.26 %) and a PAL PlayStation game at 50.00 Hz (0.48 %)
+/// have none, the WonderSwan at 65 Hz (-13.9 %) has
 /// it, and `sharp` has it where its exact rung is slower than the fit.
 #[test]
 fn the_speed_notice_starts_above_the_alert_threshold() {
     use neptron_modeline::policy::{SPEED_ALERT_MIN_PPM, speed_alert};
-    assert_eq!(SPEED_ALERT_MIN_PPM, 5_000);
+    assert_eq!(SPEED_ALERT_MIN_PPM, 10_000);
     assert!(!speed_alert(60_099, 59_940));
-    assert!(!speed_alert(60_000 - 300, 60_000), "at the threshold");
-    assert!(speed_alert(60_000 - 302, 60_000));
+    assert!(!speed_alert(49_761, 50_080), "0.64 %");
+    assert!(!speed_alert(49_761, 50_000), "0.48 %");
+    assert!(!speed_alert(60_000 - 600, 60_000), "at the threshold");
+    assert!(speed_alert(60_000 - 602, 60_000));
+    assert!(speed_alert(49_570, 50_080), "1.02 %");
     let speed_in = |source: SourceGeometry, style, profile: &str| {
         let display = Display {
             profile: preset(profile),

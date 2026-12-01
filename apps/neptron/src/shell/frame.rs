@@ -717,15 +717,15 @@ mod tests {
         }
     }
 
-    /// A TV shows no `speed` word for a change the audio rate control
-    /// absorbs: the status of the video crate and the audio crate must use
-    /// one bound. The app depends on both, and neither may depend on the
-    /// other.
+    /// A TV shows no `speed` word below the one alert threshold, 1 %,
+    /// which is above the bound of the audio rate control: the session
+    /// sets the audio run rate to the field rate, so the rate control
+    /// corrects only the drift of the clocks, never the difference of the
+    /// rates. The app depends on both crates, and neither may depend on
+    /// the other.
     #[test]
-    fn the_tv_speed_bound_is_the_audio_rate_control_bound() {
-        assert_eq!(
-            neptron_video::TV_SPEED_SILENT_PPM,
-            neptron_audio::MAX_RATE_DEVIATION_PPM
-        );
+    fn the_tv_speed_bound_is_the_alert_threshold() {
+        assert_eq!(neptron_video::TV_SPEED_SILENT_PPM, 10_000);
+        const { assert!(neptron_video::TV_SPEED_SILENT_PPM > neptron_audio::MAX_RATE_DEVIATION_PPM) };
     }
 }

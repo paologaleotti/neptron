@@ -106,8 +106,8 @@ pub enum DeclineReason {
     /// `speed` on a TV: its one field rate leaves no speed to choose.
     OneRateOnTv,
     /// `speed`: the winner still changes the game's speed by more than
-    /// [`super::SPEED_ALERT_MIN_PPM`], so the mode does not give what it
-    /// names.
+    /// 0.5 % of the shown rate, the bound of the audio rate control, so the
+    /// mode does not give what it names.
     SpeedNotHeld,
 }
 

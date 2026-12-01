@@ -349,14 +349,15 @@ pub const PINNED: &[Pinned] = &[
         0,
         false,
     ),
-    // 8 samples right and 3 lines down on a TV, against (500, 500).
+    // 8 samples right and 3 lines down on a TV, against (500, 500). The
+    // Game Boy runs 0.55 % fast, below the alert threshold of 1 %.
     pin(
         "gb-ntsc-right2-down3",
         [0, 0, 0, 0],
         (556, 667),
         (513, 514),
         5458,
-        true,
+        false,
     ),
     pin(
         "snes-generic_15-auto",
@@ -999,19 +1000,21 @@ pub const PINNED: &[Pinned] = &[
         false,
     ),
     // A PAL PlayStation game on a Pi: the 256 lines of PCSX ReARMed at
-    // 49.761 Hz in the 50.08 Hz mode of the composite output. Fault of
-    // OP-128: the game runs 0.64 % fast, with the speed alert.
+    // 49.761 Hz in the 50.08 Hz mode of the composite output. Accepted
+    // (OP-128): a TV has a fixed field rate, so the game runs at the rate
+    // of the screen, 0.64 % fast, and below 1 % the player is not told.
     pin(
         "ps1_320_pal_pi-pal",
         [0, 0, 0, 0],
         (1000, 988),
         (500, 500),
         6410,
-        true,
+        false,
     ),
-    // Fault of OP-128: the PAL RGB preset gives 50.00 Hz to a 49.761 Hz
-    // game, which runs 0.48 % fast, with the speed alert. The shape is the
-    // console's within 0.1 %.
+    // Accepted (OP-128): the PAL RGB preset has a fixed field rate of
+    // 50.00 Hz, so a 49.761 Hz game runs at the rate of the screen, 0.48 %
+    // fast. A CRT shows the two rates in the status, with no alert and no
+    // notice below 1 %. The shape is the console's within 0.1 %.
     pin(
         "ps1_320_pal-preset_pal",
         [0, 0, 0, 0],
@@ -1021,15 +1024,16 @@ pub const PINNED: &[Pinned] = &[
         true,
     ),
     // The 288 lines of Beetle PSX HW, one on each line of the PAL field, at
-    // the width of the console's dot clock. Fault of OP-128: the game runs
-    // 0.64 % fast, with the speed alert.
+    // the width of the console's dot clock. Accepted (OP-128): a TV has a
+    // fixed field rate, so the game runs at the rate of the screen, 0.64 %
+    // fast, and below 1 % the player is not told.
     pin(
         "ps1_320_pal-pal",
         [0, 0, 0, 0],
         (1000, 1000),
         (500, 500),
         6410,
-        true,
+        false,
     ),
     // 288 and 256 lines at 49.761 Hz on a 15 kHz tube that shows the 288
     // lines of the 625-line standard: the 256 lines of PCSX ReARMed leave a
