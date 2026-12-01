@@ -1,0 +1,192 @@
+format 1
+arch aarch64
+core mednafen_psx_hw_libretro.so
+content neptron-bars.exe
+run frames=900 hash_every=30
+system name="Beetle PSX HW" version="0.9.44.1-GLES3 b76bfc5" need_fullpath=true block_extract=false
+extensions exe|cue|toc|ccd|m3u|pbp|chd|bin|img|iso
+log open Warn Host unknown environment call 0x1002d
+log open Warn Host unknown environment call 0x1002e
+log open Warn Host unknown environment call 0x1c
+log open Warn Host unknown environment call 0x2c
+log open Warn Host unknown environment call 0x3b
+log open Warn Host unknown environment call 0x10069
+log open Warn Host unknown environment call 0x8
+option beetle_psx_hw_cpu_freq_scale = "100%" [50%|60%|70%|80%|90%|100%|110%|120%|130%|140%|150%|160%|170%|180%|190%|200%|210%|220%|230%|240%|250%|260%|270%|280%|290%|300%|310%|320%|330%|340%|350%|360%|370%|380%|390%|400%|410%|420%|430%|440%|450%|460%|470%|480%|490%|500%|510%|520%|530%|540%|550%|560%|570%|580%|590%|600%|610%|620%|630%|640%|650%|660%|670%|680%|690%|700%|710%|720%|730%|740%|750%] CPU Frequency Scaling (Overclock)
+option beetle_psx_hw_gpu_overclock = "1x(native)" [1x(native)|2x|4x|8x|16x|32x] GPU Rasterizer Overclock
+option beetle_psx_hw_gte_overclock = "disabled" [disabled|enabled] GTE Overclock
+option beetle_psx_hw_cd_access_method = "sync" [sync|async|precache] CD Access Method
+option beetle_psx_hw_cd_fastload = "2x(native)" [2x(native)|4x|6x|8x|10x|12x|14x] CD Loading Speed
+option beetle_psx_hw_skip_bios = "disabled" [disabled|enabled] Skip BIOS
+option beetle_psx_hw_override_bios = "disabled" [disabled|psxonpsp|ps1_rom|openbios] Override BIOS
+option beetle_psx_hw_region = "auto" [auto|ntsc-j|ntsc-u|pal] System Region
+option beetle_psx_hw_internal_resolution = "1x(native)" [1x(native)|2x|4x|8x|16x] Internal GPU Resolution
+option beetle_psx_hw_renderer = "hardware" [hardware|hardware_gl|software] Renderer
+option beetle_psx_hw_renderer_software_fb = "enabled" [disabled|enabled] Software Framebuffer
+option beetle_psx_hw_gpu_thread = "enabled" [enabled|disabled|1|2|3|4|6|8] GPU Thread
+option beetle_psx_hw_color_format = "24bit" [24bit|30bit_hdr|64bit_scrgb] Color Format
+option beetle_psx_hw_hdr_display_transform = "reinhard" [reinhard|knee_exp|rplain|rext|jodie|devlin|aces|acesfit|aces2|aces2full|hejl|filmicalu|filmiclog|hable|hable2017|lottes|gt|unreal|neutral|agx|drago|expo|tumblin|ward|schlick] Display Transform (Tone Curve)
+option beetle_psx_hw_hdr_peak = "auto" [auto|display|400|600|1000|1500|2000|4000] HDR Display Peak Luminance
+option beetle_psx_hw_hdr_expansion = "disabled" [disabled|inverse|hue] HDR Expansion
+option beetle_psx_hw_hdr_highlight_hue = "disabled" [disabled|enabled] Highlight Hue Preservation
+option beetle_psx_hw_hdr_aces2_surround = "dim" [dark|dim|average] ACES 2.0: Surround
+option beetle_psx_hw_hdr_aces2_gamut = "auto" [auto|rec2020|p3|rec709] ACES 2.0: Limiting Gamut
+option beetle_psx_hw_hdr_agx_look = "default" [default|punchy] AgX: Look
+option beetle_psx_hw_hdr_gt_toe = "0.22" [0.10|0.16|0.22|0.30|0.40] GT: Toe
+option beetle_psx_hw_hdr_gt_linear = "0.40" [0.20|0.30|0.40|0.50|0.70] GT: Linear Length
+option beetle_psx_hw_hdr_filmiclog_contrast = "base" [verylow|low|medium|base|medhigh|high|veryhigh] Filmic: Contrast
+option beetle_psx_hw_hdr_filmiclog_range = "4" [4|6|8|10] Filmic: Highlight Range
+option beetle_psx_hw_hdr_bloom = "disabled" [disabled|subtle|standard|intense] HDR Bloom
+option beetle_psx_hw_hdr_bloom_select = "classic" [classic|knee] HDR Bloom: Selection
+option beetle_psx_hw_hdr_bloom_range = "standard" [standard|wide|widest] HDR Bloom: Range
+option beetle_psx_hw_hdr_bloom_convolution = "disabled" [disabled|enabled] HDR Bloom: Convolution
+option beetle_psx_hw_hdr_halation = "disabled" [disabled|subtle|strong] HDR Halation
+option beetle_psx_hw_hdr_chromatic = "disabled" [disabled|subtle|strong|heavy] HDR Chromatic Aberration
+option beetle_psx_hw_hdr_post_compact = "disabled" [disabled|enabled] HDR Post: Compact Intermediates
+option beetle_psx_hw_src_primaries = "off" [off|auto|smptec|ebu|ntsc1953] Source Colour Primaries
+option beetle_psx_hw_black_setup = "off" [off|lifted|crushed] NTSC Black Setup
+option beetle_psx_hw_phase_error = "0" [0|5|10|25|45] Analog Carrier Phase Error
+option beetle_psx_hw_video_cable = "off" [off|rgb|svideo|composite|rf] Analog Video Cable
+option beetle_psx_hw_hdr_sdr_gamma = "bt1886" [bt1886|gamma22|srgb] Reference Display Gamma
+option beetle_psx_hw_hdr_overbright = "clamped" [clamped|hot] HDR Additive Overbright
+option beetle_psx_hw_hdr_multipass = "disabled" [disabled|enabled] HDR True Multi-Pass Blending
+option beetle_psx_hw_depth = "16bpp(native)" [native|16bpp(native)|32bpp] Internal Color Depth
+option beetle_psx_hw_dither_mode = "1x(native)" [1x(native)|internal resolution|disabled] Dithering Pattern
+option beetle_psx_hw_scaled_uv_offset = "enabled" [disabled|enabled] Texture UV Offset
+option beetle_psx_hw_filter = "nearest" [nearest|SABR|xBR|bilinear|3-point|JINC2] Texture Filtering
+option beetle_psx_hw_pgxp_mode = "disabled" [disabled|memory only|memory + CPU] PGXP Operation Mode
+option beetle_psx_hw_pgxp_2d_tol = "disabled" [disabled|0px|1px|2px|3px|4px|5px|6px|7px|8px] PGXP 2D Geometry Tolerance
+option beetle_psx_hw_pgxp_nclip = "disabled" [disabled|enabled] PGXP Primitive Culling
+option beetle_psx_hw_pgxp_vertex = "disabled" [disabled|enabled] PGXP Vertex Cache
+option beetle_psx_hw_pgxp_texture = "disabled" [disabled|enabled] PGXP Perspective Correct Texturing
+option beetle_psx_hw_display_internal_fps = "disabled" [disabled|enabled] Display Internal FPS
+option beetle_psx_hw_display_osd = "enabled" [disabled|enabled] Display OSD Messages
+option beetle_psx_hw_display_vram = "disabled" [disabled|enabled] Display Full VRAM (Debug)
+option beetle_psx_hw_analog_calibration = "disabled" [disabled|enabled] Analog Self-Calibration
+option beetle_psx_hw_analog_toggle = "disabled" [disabled|enabled|enabled-analog] DualShock Analog Mode Toggle
+option beetle_psx_hw_analog_toggle_combo = "l1+r1+select" [l1+l2+r1+r2+start+select|l1+r1+select|l1+r1+start|l1+r1+l3|l1+r1+r3|l2+r2+select|l2+r2+start|l2+r2+l3|l2+r2+r3|l3+r3] DualShock Analog Mode Combo
+option beetle_psx_hw_analog_toggle_hold = "1" [0|1|2|3|4|5] DualShock Analog Mode Combo Hold Delay
+option beetle_psx_hw_enable_multitap_port1 = "disabled" [disabled|enabled] Multitap on Port 1
+option beetle_psx_hw_enable_multitap_port2 = "disabled" [disabled|enabled] Multitap on Port 2
+option beetle_psx_hw_gun_input_mode = "lightgun" [lightgun|touchscreen] Gun Input Mode
+option beetle_psx_hw_gun_cursor = "cross" [off|cross|dot] Gun Cursor
+option beetle_psx_hw_crosshair_color_p1 = "red" [red|blue|green|orange|yellow|cyan|pink|purple|black|white] Gun Crosshair Color: Port 1
+option beetle_psx_hw_crosshair_color_p2 = "blue" [blue|red|green|orange|yellow|cyan|pink|purple|black|white] Gun Crosshair Color: Port 2
+option beetle_psx_hw_mouse_sensitivity = "100%" [5%|10%|15%|20%|25%|30%|35%|40%|45%|50%|55%|60%|65%|70%|75%|80%|85%|90%|95%|100%|105%|110%|115%|120%|125%|130%|135%|140%|145%|150%|155%|160%|165%|170%|175%|180%|185%|190%|195%|200%] Mouse Sensitivity
+option beetle_psx_hw_negcon_response = "linear" [linear|quadratic|cubic] neGcon Twist Response
+option beetle_psx_hw_negcon_deadzone = "0%" [0%|5%|10%|15%|20%|25%|30%] neGcon Twist Deadzone
+option beetle_psx_hw_use_mednafen_memcard0_method = "libretro" [libretro|mednafen] Memory Card Method
+option beetle_psx_hw_enable_memcard1 = "disabled" [disabled|enabled] Memory Card Slot 2
+option beetle_psx_hw_shared_memory_cards = "disabled" [disabled|enabled] Shared Memory Cards
+option beetle_psx_hw_memcard_left_index = "0" [0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63] Memory Card Slot 1 Index
+option beetle_psx_hw_memcard_right_index = "1" [0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63] Memory Card Slot 2 Index
+option beetle_psx_hw_line_render = "default" [default|aggressive|disabled] Line-to-Quad Hack
+option beetle_psx_hw_widescreen_hack = "disabled" [disabled|enabled] Widescreen Mode Hack
+option beetle_psx_hw_widescreen_hack_aspect_ratio = "16:9" [16:9|16:10|18:9|19:9|20:9|21:9|32:9] Widescreen Mode Hack Aspect Ratio
+option beetle_psx_hw_spu_silent_voice = "enabled" [enabled|disabled] SPU Silent Voice Optimization
+option beetle_psx_hw_compatibility_settings = "enabled" [enabled|disabled] Compatibility Settings
+option beetle_psx_hw_core_timing_fps = "auto_toggle" [auto_toggle|force_progressive|force_interlaced] Core-Reported FPS Timing
+option beetle_psx_hw_deinterlacer = "weave" [weave|bob|bob_offset|fastmad|off] Deinterlace Method
+option beetle_psx_hw_frame_duping = "disabled" [disabled|enabled] Frame Duping
+option beetle_psx_hw_pal_video_timing_override = "disabled" [disabled|enabled] PAL Video Timing Override
+option beetle_psx_hw_aspect_ratio = "corrected" [corrected|uncorrected|4:3|ntsc|16:9] Core Aspect Ratio
+option beetle_psx_hw_crop_overscan = "smart" [disabled|static|smart] Crop Overscan
+option beetle_psx_hw_image_crop = "disabled" [disabled|1px|2px|3px|4px|5px|6px|7px|8px|9px|10px|11px|12px|13px|14px|15px|16px|17px|18px|19px|20px] Additional Cropping
+option beetle_psx_hw_image_offset = "disabled" [-12px|-11px|-10px|-9px|-8px|-7px|-6px|-5px|-4px|-3px|-2px|-1px|disabled|+1px|+2px|+3px|+4px|+5px|+6px|+7px|+8px|+9px|+10px|+11px|+12px] Offset Cropped Image
+option beetle_psx_hw_image_offset_cycles = "0" [-40|-39|-38|-37|-36|-35|-34|-33|-32|-31|-30|-29|-28|-27|-26|-25|-24|-23|-22|-21|-20|-19|-18|-17|-16|-15|-14|-13|-12|-11|-10|-9|-8|-7|-6|-5|-4|-3|-2|-1|0|+1|+2|+3|+4|+5|+6|+7|+8|+9|+10|+11|+12|+13|+14|+15|+16|+17|+18|+19|+20|+21|+22|+23|+24|+25|+26|+27|+28|+29|+30|+31|+32|+33|+34|+35|+36|+37|+38|+39|+40] Horizontal Image Offset (GPU Cycles)
+option beetle_psx_hw_initial_scanline = "0" [0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|32|33|34|35|36|37|38|39|40] Initial Scan Line - NTSC
+option beetle_psx_hw_last_scanline = "239" [210|211|212|213|214|215|216|217|218|219|220|221|222|223|224|225|226|227|228|229|230|231|232|233|234|235|236|237|238|239] Last Scan Line - NTSC
+option beetle_psx_hw_initial_scanline_pal = "0" [0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|32|33|34|35|36|37|38|39|40] Initial Scan Line - PAL
+option beetle_psx_hw_last_scanline_pal = "287" [230|231|232|233|234|235|236|237|238|239|240|241|242|243|244|245|246|247|248|249|250|251|252|253|254|255|256|257|258|259|260|261|262|263|264|265|266|267|268|269|270|271|272|273|274|275|276|277|278|279|280|281|282|283|284|285|286|287] Last Scan Line - PAL
+log load Warn Host unknown environment call 0x17
+log load Info Core Checking if required firmware is present...
+log load Info Core Searching for firmware checksum: 0555C6FAE8906F3F09BAF5988F00E55F88E9F30B
+log load Info Core Firmware is missing: scph5501.bin
+log load Debug Core PC=0x80010000\nSP=0x801fff00\nTextStart=0x80010000\nTextSize=0x00000800
+log load Info Core Controller 1: PlayStation Controller
+log load Info Core Controller 2: PlayStation Controller
+log load Info Core Controller 3: PlayStation Controller
+log load Info Core Controller 4: PlayStation Controller
+log load Info Core Controller 5: PlayStation Controller
+log load Info Core Controller 6: PlayStation Controller
+log load Info Core Controller 7: PlayStation Controller
+log load Info Core Controller 8: PlayStation Controller
+log load Info Host environment call 0x38 refused: the display offers no hardware context
+log load Info Core [rhi_gl_open] requesting hardware render context: OpenGL ES 3.x
+log load Info Host hardware context refused: HwRefusal { context_type: 4, api: OpenGles, major: 3, minor: 0, reason: NotOffered }
+log load Error Core [rhi_gl_open] frontend rejected SET_HW_RENDER for OpenGL ES 3.x
+log load Info Host environment call 0x10024 refused: memory maps are not used
+av base=320x240 max=700x576 aspect_milli=1219 fps_mhz=59940 sample_rate_mhz=44100000
+pixel_format Xrgb8888
+options_after_load count=86
+event 0 message frames=180 No hardware renderers could be opened. Falling back to software renderer.
+event 0 geometry base=320x240 max=700x576 aspect_milli=1219
+log 0 Warn Host unknown environment call 0x1006a
+event 9 geometry base=320x240 max=700x576 aspect_milli=1219
+video 0-8 frame 256x240
+hash 29 640x472 Xrgb8888 b170b58799b79437
+audio 0-29 stereo_frames=22800 nonzero_samples=28542 c9ef2b42fc3939d1
+hash 59 640x472 Xrgb8888 b80ca332b2ff194c
+audio 30-59 stereo_frames=22072 nonzero_samples=44126 d90491dfaf9d55bd
+hash 89 640x472 Xrgb8888 56e6adaec63eda0b
+audio 60-89 stereo_frames=22072 nonzero_samples=44124 19cdc012d1a00a65
+hash 119 640x472 Xrgb8888 73e28de47363e31e
+audio 90-119 stereo_frames=22073 nonzero_samples=44132 3cf5afb882109923
+hash 149 640x472 Xrgb8888 da8055e3e052872a
+audio 120-149 stereo_frames=22072 nonzero_samples=44128 9764f28c72b633b5
+hash 179 640x472 Xrgb8888 0bdc0794953aee9f
+audio 150-179 stereo_frames=22072 nonzero_samples=44108 9931f1c2a7655645
+hash 209 640x472 Xrgb8888 aa095d9cacde7d43
+audio 180-209 stereo_frames=22072 nonzero_samples=44126 2016a05f22dd68a1
+hash 239 640x472 Xrgb8888 e5f3fd6cfe84197d
+audio 210-239 stereo_frames=22072 nonzero_samples=44128 c637600b0d2416d1
+hash 269 640x472 Xrgb8888 83ac5989c11d56a7
+audio 240-269 stereo_frames=22072 nonzero_samples=44130 5bbc7e674a43cb4b
+hash 299 640x472 Xrgb8888 9ab04a1810443018
+audio 270-299 stereo_frames=22072 nonzero_samples=44116 087470f1443e4e69
+hash 329 640x472 Xrgb8888 0f0e9db3b18a0fda
+audio 300-329 stereo_frames=22072 nonzero_samples=44132 6aa04ef62b641d0d
+hash 359 640x472 Xrgb8888 aa7afe216a3d06b1
+audio 330-359 stereo_frames=22072 nonzero_samples=44120 3262d6f21c048671
+hash 389 640x472 Xrgb8888 d8b62a79f1609eb7
+audio 360-389 stereo_frames=22072 nonzero_samples=44120 b5c5b4efe64e2eb5
+hash 419 640x472 Xrgb8888 583adeb2989c6dee
+audio 390-419 stereo_frames=22072 nonzero_samples=44136 8953282c1f117751
+hash 449 640x472 Xrgb8888 2d00c663694105c5
+audio 420-449 stereo_frames=22072 nonzero_samples=44118 b82608cc09dd4b11
+hash 479 640x472 Xrgb8888 37dcdcd60f080dfc
+audio 450-479 stereo_frames=22072 nonzero_samples=44120 1227e0cc38c52bfd
+hash 509 640x472 Xrgb8888 ea5a5f89be132abb
+audio 480-509 stereo_frames=22072 nonzero_samples=44124 251fe0fee45fa375
+hash 539 640x472 Xrgb8888 b71b537e52e80a3f
+audio 510-539 stereo_frames=22073 nonzero_samples=44112 9c0864b22ce7afcd
+hash 569 640x472 Xrgb8888 724218dafc8b3e4b
+audio 540-569 stereo_frames=22072 nonzero_samples=44118 793459ac79c239a5
+hash 599 640x472 Xrgb8888 e4dd906be274112e
+audio 570-599 stereo_frames=22072 nonzero_samples=44046 45d83914d4d1f269
+hash 629 640x472 Xrgb8888 0f8e5fc64ebcc0f7
+audio 600-629 stereo_frames=22072 nonzero_samples=44100 c95bfe0b33455b21
+hash 659 640x472 Xrgb8888 6b1c89601292c0f7
+audio 630-659 stereo_frames=22072 nonzero_samples=44072 9b5141f0dd74c8a1
+hash 689 640x472 Xrgb8888 1534ad03d9df9ea9
+audio 660-689 stereo_frames=22072 nonzero_samples=43866 ed9240ddcedbfb4d
+hash 719 640x472 Xrgb8888 26a1831fece90ed1
+audio 690-719 stereo_frames=22072 nonzero_samples=43824 e5018b25e2ca741d
+hash 749 640x472 Xrgb8888 491c3b19a56d6389
+audio 720-749 stereo_frames=22072 nonzero_samples=43862 d9955a4edcd5637d
+hash 779 640x472 Xrgb8888 7a7fdfd4e4abaf69
+audio 750-779 stereo_frames=22072 nonzero_samples=43880 311c4128a0bd1285
+hash 809 640x472 Xrgb8888 bb39735432b85fcc
+audio 780-809 stereo_frames=22072 nonzero_samples=43790 5801d71db8943cf1
+hash 839 640x472 Xrgb8888 2735d9624165e97e
+audio 810-839 stereo_frames=22072 nonzero_samples=43862 bd577952aa362fa1
+hash 869 640x472 Xrgb8888 0022b4cc15e56897
+audio 840-869 stereo_frames=22072 nonzero_samples=43886 a3c2d68b36230b85
+hash 899 640x472 Xrgb8888 767952b6ee011fff
+audio 870-899 stereo_frames=22072 nonzero_samples=43868 ae0c314be979302d
+video 9-899 frame 640x472
+save_ram size=131072 7ba2c4384a50d859
+save_ram file neptron-bars.srm bytes_equal=true
+save_ram load loaded=131072 file_len=131072 ram_len=131072 read_back_equal=true
+end
+exit 0

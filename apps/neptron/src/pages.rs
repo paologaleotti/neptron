@@ -3877,14 +3877,41 @@ mod tests {
             texts(&bios_page(None)),
             [pair(BIOS_FILES_LABEL, BIOS_READING)]
         );
+        let cartridges = neptron_library::Catalog::from_sources(
+            &[neptron_library::Source {
+                name: "nes",
+                text: "format = 1\nfolder = \"nes\"\naliases = []\nname = \"NES\"\nextensions = [\"nes\"]\n",
+            }],
+            &[neptron_library::Source {
+                name: "c",
+                text: "format = 1\nid = \"c\"\nname = \"C\"\nlibrary = \"c.so\"\nsystems = [\"nes\"]\nlicence = \"MIT\"\n",
+            }],
+        )
+        .unwrap();
         let none = neptron_library::bios::survey(
             std::path::Path::new("/nonexistent"),
-            &neptron_library::Catalog::builtin().unwrap(),
+            &cartridges,
             &std::sync::atomic::AtomicBool::new(false),
         );
         assert_eq!(
             texts(&bios_page(Some(&none))),
             [pair(BIOS_FILES_LABEL, NO_BIOS_NEEDED)]
+        );
+        let builtin = neptron_library::bios::survey(
+            std::path::Path::new("/nonexistent"),
+            &neptron_library::Catalog::builtin().unwrap(),
+            &std::sync::atomic::AtomicBool::new(false),
+        );
+        let rows = texts(&bios_page(Some(&builtin)));
+        assert_eq!(rows.len(), 15, "every PlayStation BIOS version");
+        assert_eq!(
+            rows[0],
+            pair("PlayStation (Japan)", "Missing: scph5500.bin")
+        );
+        assert!(rows.contains(&pair("PlayStation (USA)", "Missing: scph1001.bin")));
+        assert_eq!(
+            rows[14],
+            pair("PlayStation (Europe)", "Missing: scph1002.bin")
         );
         let dir = Dir::new("bios-page");
         dir.put("bios/x/any name.bin", US);

@@ -309,7 +309,7 @@ fn bad_system_ids_are_rejected() {
             "{entries:?}: {err}"
         );
     }
-    for id in [&b""[..], b"psx", b"NES"] {
+    for id in [&b""[..], b"saturn", b"NES"] {
         let err = decode(&with_payload(&systems_payload(&[id]))).expect_err("an unknown id");
         assert!(matches!(err, CacheError::UnknownSystem { .. }), "{err}");
     }
@@ -469,7 +469,7 @@ fn folder_stamps_are_checked() {
     // An empty path makes the folder smaller than any valid folder.
     malformed(folder_payload(&[], "", 1, 1, 0), "folder count");
     for path in [
-        "psx", "nes/", "nes//a", "nes/..", "nes/.", "/nes", "nes/a\0",
+        "saturn", "nes/", "nes//a", "nes/..", "nes/.", "/nes", "nes/a\0",
     ] {
         malformed(folder_payload(&[], path, 1, 1, 0), "folder path");
     }
@@ -590,16 +590,16 @@ fn unknown_system_is_discarded() {
     let dir = TestDir::new("cache-system");
     let path = dir.path().join("library.cache");
     let index = Index::from_systems(vec![SystemGames::new(
-        "psx".into(),
+        "saturn".into(),
         vec![Game::new(
             "Ridge Racer".into(),
-            "psx/Ridge Racer.cue".into(),
+            "saturn/Ridge Racer.cue".into(),
         )],
     )]);
     write(&path, &index).expect("the cache is written");
     assert!(matches!(
         load(&path, &catalog()),
-        CacheLoad::Discarded(CacheError::UnknownSystem { ref system }) if system == "psx"
+        CacheLoad::Discarded(CacheError::UnknownSystem { ref system }) if system == "saturn"
     ));
     assert!(!path.exists());
 }

@@ -1,0 +1,143 @@
+# PCSX ReARMed, the PlayStation core of the Raspberry Pi (OP-118). See
+# data/cores/README.md for the sources and docs/spec/playstation.md for
+# each option: the line of its key in frontend/libretro_core_options.h at
+# the pinned commit, and why NEPTRON sets it.
+format = 1
+id = "pcsx_rearmed"
+name = "PCSX-ReARMed"
+library = "pcsx_rearmed_libretro.so"
+systems = ["psx"]
+licence = "GPL-2.0-or-later"
+machines = ["pi3", "pi4", "pi5"]
+# The DualShock, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1). L2 and R2
+# are buttons on the real pad.
+pad_device = { id = 517, name = "DualShock" }
+stick = true
+
+[options]
+pcsx_rearmed_bios = "auto"
+pcsx_rearmed_cd_turbo = "disabled"
+pcsx_rearmed_display_fps_v2 = "disabled"
+pcsx_rearmed_display_info = "disabled"
+pcsx_rearmed_dithering = "enabled"
+pcsx_rearmed_fractional_framerate = "enabled"
+pcsx_rearmed_frameskip_type = "disabled"
+pcsx_rearmed_memcard1 = "libretro"
+pcsx_rearmed_memcard2 = "none"
+pcsx_rearmed_multitap = "disabled"
+pcsx_rearmed_neon_enhancement_enable = "disabled"
+pcsx_rearmed_neon_interlace_enable_v2 = "disabled"
+pcsx_rearmed_psxclock = "auto"
+pcsx_rearmed_region = "auto"
+pcsx_rearmed_scale_hires = "disabled"
+pcsx_rearmed_screen_centering = "game"
+pcsx_rearmed_show_bios_bootlogo = "enabled_no_pcsx"
+pcsx_rearmed_show_overscan = "auto"
+
+[[option]]
+key = "pcsx_rearmed_dithering"
+class = "shown"
+label = "Dithering"
+help = "The pattern that the console draws to smooth bands of colour."
+apply = "live"
+values = [
+  { value = "enabled", label = "On", help = "As the console." },
+  { value = "disabled", label = "Off", help = "Smooth colours with no pattern." },
+]
+
+[[option]]
+key = "pcsx_rearmed_show_bios_bootlogo"
+class = "shown"
+label = "Console logo at start"
+help = "The PlayStation logo and sound before the game, as on the console."
+apply = "restart"
+values = [
+  { value = "enabled_no_pcsx", label = "On", help = "As the console." },
+  { value = "disabled", label = "Off", help = "The game starts at once." },
+]
+
+[[option]]
+key = "pcsx_rearmed_cd_turbo"
+class = "shown"
+label = "Fast disc loading"
+help = "Read the disc faster than the console. Some games do not work with it."
+apply = "restart"
+values = [
+  { value = "disabled", label = "Off", help = "The speed of the console." },
+  { value = "enabled", label = "On", help = "Shorter loading. A game can stop." },
+]
+
+[[option]]
+key = "pcsx_rearmed_region"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_bios"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_memcard1"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_memcard2"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_psxclock"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_frameskip_type"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_display_fps_v2"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_display_info"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_fractional_framerate"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_scale_hires"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_show_overscan"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_screen_centering"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_neon_interlace_enable_v2"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_neon_enhancement_enable"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "pcsx_rearmed_multitap"
+class = "owned"
+rule = "fixed"

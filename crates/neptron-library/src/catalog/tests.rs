@@ -58,7 +58,10 @@ fn builtin_catalog_has_the_mvp_systems() {
         .iter()
         .map(|s| s.folder.as_str())
         .collect();
-    assert_eq!(folders, ["nes", "snes", "megadrive", "arcade", "neogeo"]);
+    assert_eq!(
+        folders,
+        ["nes", "snes", "megadrive", "arcade", "neogeo", "psx"]
+    );
     assert_eq!(catalog.system_for_folder("genesis"), Some(2));
     assert_eq!(
         catalog.core_for("nes").map(|c| c.id.as_str()),
@@ -109,10 +112,12 @@ fn builtin_arcade_systems_run_fbneo_from_zip_sets() {
 }
 
 #[test]
-fn builtin_systems_accept_zip_but_not_7z() {
+fn builtin_cartridge_systems_accept_zip_and_none_7z() {
     let catalog = Catalog::builtin().expect("the built-in definitions are valid");
     for system in catalog.systems() {
-        assert!(system.accepts_extension("zip"), "{}", system.folder);
+        // A disc image is opened by its path, never from an archive.
+        let zip = !system.has_discs();
+        assert_eq!(system.accepts_extension("zip"), zip, "{}", system.folder);
         assert!(!system.accepts_extension("7z"), "{}", system.folder);
     }
 }
@@ -175,6 +180,7 @@ fn the_systems_that_change_their_width_in_play_name_their_widths() {
     let widths = |id: &str| catalog.system(id).unwrap().widths.clone();
     assert_eq!(widths("snes"), [256, 512]);
     assert_eq!(widths("megadrive"), [320, 256]);
+    assert_eq!(widths("psx"), [320, 256, 640, 512, 368]);
     for fixed in ["nes", "arcade", "neogeo"] {
         assert!(widths(fixed).is_empty(), "{fixed}");
     }
@@ -632,6 +638,14 @@ fn builtin_core_options_are_announced_by_the_cores() {
             "fbneo",
             include_str!("../../../../tests/traces/fbneo.trace"),
         ),
+        (
+            "pcsx_rearmed",
+            include_str!("../../../../tests/traces/pcsx_rearmed.trace"),
+        ),
+        (
+            "beetle_psx_hw",
+            include_str!("../../../../tests/traces/beetle_psx_hw.trace"),
+        ),
     ];
     let catalog = Catalog::builtin().expect("the built-in definitions are valid");
     for core in catalog.cores() {
@@ -674,6 +688,109 @@ fn builtin_core_options_are_announced_by_the_cores() {
             assert!(values.contains(value), "{id}: {key} has no value {value}");
         }
     }
+}
+
+/// PlayStation (`docs/spec/playstation.md`): Beetle PSX HW on the PC and
+/// PCSX ReARMed on every Pi, the three BIOS files by region, the folder
+/// names, the DualShock, the internal resolution of the GL core, and the
+/// shown options of OP-126 and OP-127.
+#[test]
+fn playstation_runs_one_core_on_each_machine() {
+    let catalog = Catalog::builtin().expect("the built-in definitions are valid");
+    for folder in ["psx", "ps1", "playstation", "PSX"] {
+        let i = catalog.system_for_folder(folder).expect(folder);
+        assert_eq!(catalog.systems()[i].folder, "psx", "{folder}");
+    }
+    let psx = catalog.system("psx").expect("psx");
+    assert_eq!(psx.name, "PlayStation");
+    assert_eq!(psx.extensions, ["chd", "cue", "m3u"]);
+    assert_eq!(
+        psx.discs,
+        [DiscFormat::Chd, DiscFormat::Cue, DiscFormat::M3u]
+    );
+    assert!(
+        psx.bios
+            .iter()
+            .all(|b| b.size == 524_288 && b.crc32.len() == 1)
+    );
+    let first = |region: Region| {
+        psx.bios
+            .iter()
+            .find(|b| b.region == Some(region))
+            .map(|b| (b.file.as_str(), b.crc32[0]))
+    };
+    assert_eq!(first(Region::NtscJ), Some(("scph5500.bin", 0xff3e_eb8c)));
+    assert_eq!(first(Region::NtscU), Some(("scph5501.bin", 0x8d8c_b7e4)));
+    assert_eq!(first(Region::Pal), Some(("scph5502.bin", 0xd786_f0b9)));
+    let count = |region: Region| psx.bios.iter().filter(|b| b.region == Some(region)).count();
+    assert_eq!(
+        (
+            count(Region::NtscJ),
+            count(Region::NtscU),
+            count(Region::Pal)
+        ),
+        (6, 4, 5)
+    );
+    let usa_1001 = psx.bios.iter().find(|b| b.file == "scph1001.bin").unwrap();
+    assert_eq!(
+        (usa_1001.region, usa_1001.crc32[0]),
+        (Some(Region::NtscU), 0x3715_7331)
+    );
+    let mut sums: Vec<u32> = psx.bios.iter().map(|b| b.crc32[0]).collect();
+    sums.sort_unstable();
+    sums.dedup();
+    assert_eq!(sums.len(), psx.bios.len(), "one entry for each content");
+    for (machine, core) in [
+        (MachineClass::Pc, "beetle_psx_hw"),
+        (MachineClass::Pi3, "pcsx_rearmed"),
+        (MachineClass::Pi4, "pcsx_rearmed"),
+        (MachineClass::Pi5, "pcsx_rearmed"),
+    ] {
+        let run = catalog.for_machine(machine);
+        let def = run.core_for("psx").expect("a core on every machine");
+        assert_eq!(def.id, core, "{machine:?}");
+        assert_eq!(
+            def.pad_device,
+            Some(PadDevice {
+                id: 517,
+                name: "DualShock".to_owned()
+            })
+        );
+        assert!(def.stick && !def.shoulder_triggers, "{core}");
+        assert_eq!(run.systems().len(), catalog.systems().len());
+        let mut labels: Vec<&str> = def
+            .shown_options("psx")
+            .map(|(_, shown)| shown.label.as_str())
+            .collect();
+        labels.sort_unstable();
+        let mut wanted = vec!["Console logo at start", "Dithering", "Fast disc loading"];
+        if core == "beetle_psx_hw" {
+            wanted.push("Steady 3D");
+            wanted.sort_unstable();
+        }
+        assert_eq!(labels, wanted, "{core}");
+        assert!(def.machine_options.is_empty(), "no frame skip (OP-127)");
+    }
+    let beetle = catalog.for_machine(MachineClass::Pc);
+    let gl = beetle.core_for("psx").unwrap().internal_resolution.clone();
+    let gl = gl.expect("the GL core sets its internal resolution");
+    assert_eq!(gl.option, "beetle_psx_hw_internal_resolution");
+    assert_eq!(gl.native_lines, 240);
+    assert_eq!(gl.values[0], (1, "1x(native)".to_owned()));
+    let pcsx = catalog.for_machine(MachineClass::Pi3);
+    assert_eq!(pcsx.core_for("psx").unwrap().internal_resolution, None);
+    assert!(
+        pcsx.core_for("psx").unwrap().bios_names.is_empty(),
+        "PCSX ReARMed finds its BIOS by content"
+    );
+    assert_eq!(
+        beetle.core_for("psx").unwrap().bios_names,
+        [
+            (Region::NtscJ, "scph5500.bin".to_owned()),
+            (Region::NtscU, "scph5501.bin".to_owned()),
+            (Region::Pal, "scph5502.bin".to_owned()),
+        ]
+    );
 }
 
 #[test]
@@ -758,14 +875,13 @@ fn catalog_of_nes() -> Catalog {
 }
 
 #[test]
-fn the_builtin_systems_have_no_discs_and_no_bios() {
+fn only_the_disc_systems_have_discs_and_bios_files() {
     let catalog = Catalog::builtin().expect("valid");
-    assert!(
-        catalog
-            .systems()
-            .iter()
-            .all(|s| s.discs.is_empty() && s.bios.is_empty())
-    );
+    for system in catalog.systems() {
+        let disc = system.folder == "psx";
+        assert_eq!(system.has_discs(), disc, "{}", system.folder);
+        assert_eq!(!system.bios.is_empty(), disc, "{}", system.folder);
+    }
 }
 
 #[test]
@@ -868,6 +984,11 @@ fn the_picture_options_of_the_cores_of_today_are_owned() {
         ("genesis_plus_gx", "genesis_plus_gx_overscan"),
         ("fbneo", "fbneo-vertical-mode"),
         ("fbneo", "fbneo-force-60hz"),
+        ("pcsx_rearmed", "pcsx_rearmed_show_overscan"),
+        ("pcsx_rearmed", "pcsx_rearmed_neon_enhancement_enable"),
+        ("beetle_psx_hw", "beetle_psx_hw_crop_overscan"),
+        ("beetle_psx_hw", "beetle_psx_hw_widescreen_hack"),
+        ("beetle_psx_hw", "beetle_psx_hw_pal_video_timing_override"),
     ] {
         let def = catalog
             .cores()

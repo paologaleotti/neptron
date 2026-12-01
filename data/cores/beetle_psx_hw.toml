@@ -1,0 +1,255 @@
+# Beetle PSX HW, the PlayStation core of the PC (OP-118), with its GLES 3
+# renderer. See data/cores/README.md for the sources and
+# docs/spec/playstation.md for each option: the line of its key in
+# libretro_core_options.h at the pinned commit, and why NEPTRON sets it.
+format = 1
+id = "beetle_psx_hw"
+name = "Beetle PSX HW"
+library = "mednafen_psx_hw_libretro.so"
+systems = ["psx"]
+licence = "GPL-2.0-or-later"
+machines = ["pc"]
+# The DualShock, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1). L2 and R2
+# are buttons on the real pad.
+pad_device = { id = 517, name = "DualShock" }
+stick = true
+
+# The core opens one BIOS name for each region of the disc (libretro.c,
+# firmware_is_present) and uses the file of that name whatever its
+# content, with a warning in its log. NEPTRON puts the BIOS that OP-119
+# picks under each name.
+[bios_names]
+ntsc-j = "scph5500.bin"
+ntsc-u = "scph5501.bin"
+pal = "scph5502.bin"
+
+# 240 native lines; NEPTRON sets the scale by docs/spec/hw-render.md,
+# section 4.
+[internal_resolution]
+option = "beetle_psx_hw_internal_resolution"
+native_lines = 240
+values = { 1 = "1x(native)", 2 = "2x", 4 = "4x", 8 = "8x", 16 = "16x" }
+
+[options]
+beetle_psx_hw_analog_toggle = "enabled"
+beetle_psx_hw_aspect_ratio = "corrected"
+beetle_psx_hw_cd_fastload = "2x(native)"
+beetle_psx_hw_color_format = "24bit"
+beetle_psx_hw_core_timing_fps = "auto_toggle"
+beetle_psx_hw_cpu_freq_scale = "100%"
+beetle_psx_hw_crop_overscan = "static"
+beetle_psx_hw_deinterlacer = "weave"
+beetle_psx_hw_depth = "16bpp(native)"
+beetle_psx_hw_display_internal_fps = "disabled"
+beetle_psx_hw_display_vram = "disabled"
+beetle_psx_hw_dither_mode = "1x(native)"
+beetle_psx_hw_enable_memcard1 = "disabled"
+beetle_psx_hw_enable_multitap_port1 = "disabled"
+beetle_psx_hw_enable_multitap_port2 = "disabled"
+beetle_psx_hw_filter = "nearest"
+beetle_psx_hw_gpu_overclock = "1x(native)"
+beetle_psx_hw_gte_overclock = "disabled"
+beetle_psx_hw_image_crop = "disabled"
+beetle_psx_hw_image_offset = "disabled"
+beetle_psx_hw_initial_scanline = "0"
+beetle_psx_hw_initial_scanline_pal = "0"
+beetle_psx_hw_last_scanline = "239"
+beetle_psx_hw_last_scanline_pal = "287"
+beetle_psx_hw_override_bios = "disabled"
+beetle_psx_hw_pal_video_timing_override = "disabled"
+beetle_psx_hw_pgxp_mode = "disabled"
+beetle_psx_hw_region = "auto"
+beetle_psx_hw_renderer = "hardware_gl"
+beetle_psx_hw_shared_memory_cards = "disabled"
+beetle_psx_hw_skip_bios = "disabled"
+beetle_psx_hw_use_mednafen_memcard0_method = "libretro"
+beetle_psx_hw_widescreen_hack = "disabled"
+
+[[option]]
+key = "beetle_psx_hw_dither_mode"
+class = "shown"
+label = "Dithering"
+help = "The pattern that the console draws to smooth bands of colour."
+apply = "live"
+values = [
+  { value = "1x(native)", label = "On", help = "As the console." },
+  { value = "disabled", label = "Off", help = "Smooth colours with no pattern." },
+]
+
+[[option]]
+key = "beetle_psx_hw_skip_bios"
+class = "shown"
+label = "Console logo at start"
+help = "The PlayStation logo and sound before the game, as on the console."
+apply = "restart"
+values = [
+  { value = "disabled", label = "On", help = "As the console." },
+  { value = "enabled", label = "Off", help = "The game starts at once." },
+]
+
+[[option]]
+key = "beetle_psx_hw_cd_fastload"
+class = "shown"
+label = "Fast disc loading"
+help = "Read the disc faster than the console. Some games do not work with it."
+apply = "restart"
+values = [
+  { value = "2x(native)", label = "Off", help = "The speed of the console." },
+  { value = "4x", label = "On", help = "Twice the speed. A game can stop." },
+]
+
+[[option]]
+key = "beetle_psx_hw_pgxp_mode"
+class = "shown"
+label = "Steady 3D"
+help = "Draws 3D shapes with no wobble. The console does not do it."
+apply = "restart"
+values = [
+  { value = "disabled", label = "Off", help = "As the console." },
+  { value = "memory only", label = "On", help = "3D shapes hold still." },
+]
+
+[[option]]
+key = "beetle_psx_hw_renderer"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_region"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_override_bios"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_cpu_freq_scale"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_gpu_overclock"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_gte_overclock"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_filter"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_depth"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_color_format"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_widescreen_hack"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_aspect_ratio"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_crop_overscan"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_image_crop"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_image_offset"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_initial_scanline"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_last_scanline"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_initial_scanline_pal"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_last_scanline_pal"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_core_timing_fps"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_deinterlacer"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_pal_video_timing_override"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_display_internal_fps"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_display_vram"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_use_mednafen_memcard0_method"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_enable_memcard1"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_shared_memory_cards"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_enable_multitap_port1"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_enable_multitap_port2"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "beetle_psx_hw_analog_toggle"
+class = "owned"
+rule = "fixed"

@@ -20,6 +20,7 @@ mod host;
 mod licences;
 #[cfg(test)]
 mod network_share;
+mod psx_exe;
 mod qemu;
 #[cfg(test)]
 mod rpi;

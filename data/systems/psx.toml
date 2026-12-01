@@ -1,0 +1,107 @@
+# Sony PlayStation. See data/systems/README.md for the sources and
+# docs/spec/playstation.md for the cores, the BIOS files and the picture.
+format = 1
+folder = "psx"
+aliases = ["ps1", "playstation"]
+name = "PlayStation"
+extensions = ["chd", "cue", "m3u"]
+discs = ["chd", "cue", "m3u"]
+# The widths of the frames in play, with the same lines: the five dot
+# clocks of the GPU on one line timing.
+widths = [320, 256, 640, 512, 368]
+
+# Every PlayStation console BIOS of 512 KiB in dat/System.dat of
+# libretro/libretro-database, commit ede7f0e392cc58af98e9755363bafa3e0bc6bc01,
+# one entry for each content, by region (the region code of the model:
+# SCPH-x000 Japan, x001 USA, x002 Europe). In each region the first found
+# entry is the one a game gets (docs/spec/playstation.md, section 2).
+
+[[bios]]
+file = "scph5500.bin"
+region = "ntsc-j"
+size = 524288
+crc32 = ["ff3eeb8c"]
+
+[[bios]]
+file = "scph100.bin"
+region = "ntsc-j"
+size = 524288
+crc32 = ["f2af798b"]
+
+[[bios]]
+file = "scph5000.bin"
+region = "ntsc-j"
+size = 524288
+crc32 = ["8c93a399"]
+
+[[bios]]
+file = "scph3500.bin"
+region = "ntsc-j"
+size = 524288
+crc32 = ["bc190209"]
+
+[[bios]]
+file = "scph3000.bin"
+region = "ntsc-j"
+size = 524288
+crc32 = ["3539def6"]
+
+[[bios]]
+file = "scph1000.bin"
+region = "ntsc-j"
+size = 524288
+crc32 = ["3b601fc8"]
+
+[[bios]]
+file = "scph5501.bin"
+region = "ntsc-u"
+size = 524288
+crc32 = ["8d8cb7e4"]
+
+[[bios]]
+file = "scph7001.bin"
+region = "ntsc-u"
+size = 524288
+crc32 = ["502224b6"]
+
+[[bios]]
+file = "scph101.bin"
+region = "ntsc-u"
+size = 524288
+crc32 = ["171bdcec"]
+
+[[bios]]
+file = "scph1001.bin"
+region = "ntsc-u"
+size = 524288
+crc32 = ["37157331"]
+
+[[bios]]
+file = "scph5502.bin"
+region = "pal"
+size = 524288
+crc32 = ["d786f0b9"]
+
+[[bios]]
+file = "scph7002.bin"
+region = "pal"
+size = 524288
+crc32 = ["318178bf"]
+
+[[bios]]
+file = "scph102A.bin"
+region = "pal"
+size = 524288
+crc32 = ["0bad7ea9"]
+
+[[bios]]
+file = "scph102B.bin"
+region = "pal"
+size = 524288
+crc32 = ["76b880e5"]
+
+[[bios]]
+file = "scph1002.bin"
+region = "pal"
+size = 524288
+crc32 = ["9bb87c4b"]

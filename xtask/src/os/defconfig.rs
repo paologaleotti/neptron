@@ -865,11 +865,13 @@ mod tests {
 
     /// The cores that have a file in `data/cores`, by the id of the file
     /// and the core name of its library.
-    const CORES_WITH_DATA: [(&str, &str); 4] = [
+    const CORES_WITH_DATA: [(&str, &str); 6] = [
         ("fceumm", "fceumm"),
         ("snes9x", "snes9x"),
         ("genesis_plus_gx", "genesis_plus_gx"),
         ("fbneo", "fbneo"),
+        ("pcsx_rearmed", "pcsx_rearmed"),
+        ("beetle_psx_hw", "mednafen_psx_hw"),
     ];
 
     #[test]

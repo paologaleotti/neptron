@@ -46,7 +46,7 @@ fn layout_fixture() -> TestDir {
         "megadrive/Sonic.md",
         "genesis/Sonic.md",
         "genesis/Streets of Rage.gen",
-        "psx/game.bin",
+        "saturn/game.bin",
         "notes.txt",
         ".Trashes/x.nes",
     ] {
@@ -87,7 +87,7 @@ fn layout_fixture_gives_the_expected_index() {
     );
 
     let report = &outcome.report;
-    assert_eq!(report.unknown_folders, ["psx", "snes9x-empty"]);
+    assert_eq!(report.unknown_folders, ["saturn", "snes9x-empty"]);
     assert_eq!(report.more_unknown_folders, 0);
     // readme.txt, noextension, notes.txt in the root.
     assert_eq!(report.ignored_files, 3);
@@ -219,7 +219,8 @@ fn ensure_system_folders_makes_only_missing_folders() {
             roms.join("snes"),
             roms.join("megadrive"),
             roms.join("arcade"),
-            roms.join("neogeo")
+            roms.join("neogeo"),
+            roms.join("psx")
         ]
     );
     assert_eq!(fs::read(&rom).expect("read the ROM"), b"ROM");

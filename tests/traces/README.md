@@ -1,6 +1,6 @@
 # Core traces
 
-Each `.trace` file is the golden trace of one case of the tier T4 check, `cargo xtask core-trace`. A case is one core, one ROM from `tests/roms` (a 240p Test Suite build or a free arcade set), and one input script. The case table is `CASES` in `xtask/src/os/trace.rs`. The program that prints the trace is `crates/neptron-libretro/examples/core_trace.rs`.
+Each `.trace` file is the golden trace of one case of the tier T4 check, `cargo xtask core-trace`. A case is one core, one ROM from `tests/roms` (a 240p Test Suite build or a free arcade set) or a test program that `xtask` writes, and one input script. The case table is `CASES` in `xtask/src/os/trace.rs`. The program that prints the trace is `crates/neptron-libretro/examples/core_trace.rs`.
 
 A trace is a golden (run rule 11). `cargo xtask core-trace --bless` writes new traces. Read every changed line before you commit them, and look at the frames with `--dump`.
 
@@ -15,10 +15,23 @@ A trace is a golden (run rule 11). `cargo xtask core-trace --bless` writes new t
 | `genesis_plus_gx` | Genesis Plus GX | `megadrive/240pSuite-1.32.bin` | the plain file |
 | `genesis_plus_gx-zip` | Genesis Plus GX | `megadrive/240pSuite-1.32.bin` | a zip file |
 | `fbneo` | FinalBurn Neo | `arcade/robby.zip` | the set, a zip file that the core opens |
+| `pcsx_rearmed` | PCSX ReARMed | `psx/neptron-bars.exe` | the PS-EXE that `xtask/src/os/psx_exe.rs` writes |
+| `beetle_psx_hw` | Beetle PSX HW | `psx/neptron-bars.exe` | the same program |
 
 Each case runs 900 frames. The input script on port 0 leaves the start screen, goes through the menus to the audio sync test, and starts it. The frames from about 450 on show the test: a dot that falls, and a beep when it lands. A zip case runs the same script as its plain case. The check makes sure that its frame, audio, video, event and save RAM lines are equal to those of the plain case.
 
 The `fbneo` case runs a free arcade set (`tests/roms/README.md`). Its script puts a coin in at frame 300 (Select) and presses Start at frame 360; the coin gives the only sound of the run. An arcade set is already a zip, so the case has no zip twin. FinalBurn Neo declares its options in `retro_load_game`, so its `option` lines follow the `load` logs; the DIP switches of the set are options too (`fbneo-dipswitch-robby-...`).
+
+## The PlayStation cases
+
+No disc image with a clear free licence is known that the check can fetch, and a BIOS file is never used. So `xtask` writes a PS-EXE (`xtask/src/os/psx_exe.rs`): it sets a 320x240 NTSC display, draws four colour bars with the fill command of the GPU, and loops. A test pins the SHA-256 of its bytes, so a change of the program goes with new traces. The cases press no button.
+
+With no BIOS file each core uses its own fall-back:
+
+- PCSX ReARMed runs the program with its HLE BIOS. The trace shows one frame of 320x240 with the four bars, then duplicates.
+- Beetle PSX HW loads its OpenBIOS image. It starts a PS-EXE by a patch at an address of the Sony BIOS (`LoadEXE` in `libretro.c`), which OpenBIOS does not run, so the program never starts: the trace shows the boot animation of OpenBIOS (a turning cube, 640x472, interlaced at 59.940 Hz). The trace still covers the start of the core, its options, the AV info, its software renderer and the save RAM. The trace host offers no GL context, so the core logs that the GLES 3 context was refused and falls back to software.
+
+The traces run the defaults of each core, not the values of `data/cores`; the data test checks that every key and value of the core files is in the `option` lines. The product never starts a PlayStation game with no BIOS (OP-119). Two runs gave the same traces.
 
 ## The SNES and Mega Drive ROMs
 
@@ -78,6 +91,9 @@ The host logs the number of each call that it does not serve. These are the numb
 | `0x10051` | `GET_TARGET_SAMPLE_RATE` |
 
 ## Findings for later work
+
+- Beetle PSX HW at the pinned commit declares `msaa`, `super_sampling`, `adaptive_smoothing`, `mdec_yuv` and the texture dump and replacement options only in a build with Vulkan; the GLES 3 build of the images has none of them.
+- PCSX ReARMed reports 60.000 Hz with its default `pcsx_rearmed_fractional_framerate = auto` for this program; the core file sets `enabled` for the true rate.
 
 - Genesis Plus GX reports 256x192 at load and sends 4 frames at 256x192. At frame 4 it calls `SET_GEOMETRY` with 320x224. The first mode of a Mega Drive game must not come from the AV info of the load alone.
 - Genesis Plus GX calls `SET_SERIALIZATION_QUIRKS` in `retro_init`, which the host does not serve. At the pinned commit it sets `PLATFORM_DEPENDENT` only: a state cannot be loaded on another architecture. When save states come, the host must serve this call and honour each quirk: `MUST_INITIALIZE` (`retro_serialize_size`, `retro_serialize` and `retro_unserialize` fail until the core has run for a time), `CORE_VARIABLE_SIZE` (the state size can change during a session: ask for it before each save), and `PLATFORM_DEPENDENT` (keep the architecture with the state).

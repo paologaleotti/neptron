@@ -147,8 +147,8 @@ Beetle PSX HW (keys without the prefix):
 | `renderer` | 310 | `hardware_gl` | The GL renderer, section 1 |
 | `region`, `override_bios` | 276, 260 | `auto`, `disabled` | The disc tells; the BIOS of NEPTRON |
 | `cpu_freq_scale`, `gpu_overclock`, `gte_overclock` | 95, 178, 196 | `100%`, `1x(native)`, `disabled` | No overclock (OP-127 point 3) |
-| `filter`, `msaa`, `super_sampling`, `adaptive_smoothing`, `mdec_yuv`, `depth`, `color_format` | 842, 922, 908, 894, 939, 794, 364 | `nearest`, `1x`, `disabled`, `disabled`, `disabled`, `16bpp(native)`, `24bit` | No enhancement (OP-127 point 3) |
-| `widescreen_hack`, `replace_textures`, `track_textures`, `dump_textures` | 1715, 998, 953, 968 | `disabled` | No enhancement, no file writes |
+| `filter`, `depth`, `color_format` | 842, 794, 364 | `nearest`, `16bpp(native)`, `24bit` | No enhancement (OP-127 point 3) |
+| `widescreen_hack` | 1715 | `disabled` | No enhancement (OP-127 point 3) |
 | `aspect_ratio` | 1936 | `corrected` | The 4:3 of the console |
 | `crop_overscan` | 1952 | `static` | Section 5 |
 | `image_crop`, `image_offset` | 1967, 2000 | `disabled` | No crop |
@@ -162,7 +162,7 @@ Beetle PSX HW (keys without the prefix):
 | `enable_multitap_port1`, `enable_multitap_port2` | 1318, 1332 | `disabled` | Two pads (OP-127 point 6) |
 | `analog_toggle` | 1263 | `enabled` | The DualShock starts in digital mode and its mode changes as on the real pad (OP-125 point 2) |
 
-`internal_resolution` (line 292) is the key of the `[internal_resolution]` table: native 240 lines, `1x(native)`, `2x`, `4x`, `8x`, `16x`.
+`internal_resolution` (line 292) is the key of the `[internal_resolution]` table: native 240 lines, `1x(native)`, `2x`, `4x`, `8x`, `16x`. `msaa`, `super_sampling`, `adaptive_smoothing`, `mdec_yuv`, `track_textures`, `dump_textures` and `replace_textures` (lines 892 to 996) are declared only in a build with `HAVE_VULKAN`; this build does not declare them, so NEPTRON sets none of them (the trace has no such key).
 
 ### 4.3 Defaults that the player does not see
 
@@ -190,6 +190,8 @@ Every other key keeps the core's default. The ones that matter: `pcsx_rearmed_dr
 `cargo xtask core-trace` runs each core with a test program and records its trace (`tests/traces/README.md`). No disc image with a clear free licence is known that the check can fetch. So the test program is a PS-EXE that `xtask` writes itself: a few MIPS instructions that set a 320x240 NTSC display and draw four colour bars with the GPU fill command, then loop. It is NEPTRON code under the NEPTRON licence, and no binary is in the repository.
 
 With no BIOS in the test environment a real game cannot start: NEPTRON's BIOS check stops it before the core opens (OP-119). The trace does not go through that check: it calls the core directly, and the core runs the program with its own fall-back (the HLE BIOS of PCSX ReARMed, the OpenBIOS of Beetle). So the trace covers the core start, the option handshake, the AV info, the picture of the GPU and the save RAM. It does not cover the disc path or a real BIOS. The product rule does not change.
+
+As run: PCSX ReARMed shows the four bars at 320x240. Beetle PSX HW starts a PS-EXE through a patch of the Sony BIOS, which its OpenBIOS image does not run, so its trace shows the boot animation of OpenBIOS at 640x472 and not the bars. Two runs gave the same traces (`tests/traces/README.md`).
 
 ## 9. Open points of this task
 

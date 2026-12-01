@@ -72,9 +72,12 @@ const MD_PRESSES: &[&str] = &[
 /// attract mode, so the trace holds game frames and their audio too.
 const ARCADE_PRESSES: &[&str] = &["300:select:6", "360:start:6"];
 
+/// The PlayStation cores get no input: the test program only draws.
+const PSX_PRESSES: &[&str] = &[];
+
 /// Every case. A zip case runs the same script as the plain case of its
 /// core, so its frames and audio must be the same.
-pub const CASES: [Case; 7] = [
+pub const CASES: [Case; 9] = [
     Case {
         name: "fceumm",
         library: "fceumm_libretro.so",
@@ -133,7 +136,32 @@ pub const CASES: [Case; 7] = [
         zip: false,
         presses: ARCADE_PRESSES,
     },
+    // The PlayStation program is written by `xtask` (`psx_exe`), so it is
+    // in no checksum list. With no BIOS file each core runs it with its
+    // own fall-back BIOS.
+    Case {
+        name: "pcsx_rearmed",
+        library: "pcsx_rearmed_libretro.so",
+        rom: super::psx_exe::PATH,
+        extensions: "exe",
+        zip: false,
+        presses: PSX_PRESSES,
+    },
+    Case {
+        name: "beetle_psx_hw",
+        library: "mednafen_psx_hw_libretro.so",
+        rom: super::psx_exe::PATH,
+        extensions: "exe",
+        zip: false,
+        presses: PSX_PRESSES,
+    },
 ];
+
+/// The content of a case that `xtask` writes itself, not a file of
+/// `tests/roms` or the cache.
+pub fn generated_content(rom: &str) -> Option<Vec<u8>> {
+    (rom == super::psx_exe::PATH).then(super::psx_exe::program)
+}
 
 impl Case {
     /// The plain case of a zip case.
@@ -547,6 +575,10 @@ mod tests {
                 "{}",
                 case.name
             );
+            if generated_content(case.rom).is_some() {
+                // A test program, not a game format of the system.
+                continue;
+            }
             let system = case.rom.split('/').next().unwrap();
             let text =
                 std::fs::read_to_string(repo_dir().join(format!("data/systems/{system}.toml")))
@@ -684,7 +716,7 @@ mod tests {
         let dir = repo_dir().join("tests/roms");
         let sums = parse_sums(&std::fs::read_to_string(dir.join("SHA256SUMS")).unwrap()).unwrap();
         assert_eq!(sums.len(), 4);
-        for case in CASES {
+        for case in CASES.iter().filter(|c| generated_content(c.rom).is_none()) {
             assert!(sums.iter().any(|(_, p)| p == case.rom), "{}", case.rom);
         }
         for (hash, path) in sums {

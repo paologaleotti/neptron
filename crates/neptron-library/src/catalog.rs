@@ -295,6 +295,10 @@ const BUILTIN_SYSTEMS: &[Source<'static>] = &[
         name: "neogeo",
         text: include_str!("../../../data/systems/neogeo.toml"),
     },
+    Source {
+        name: "psx",
+        text: include_str!("../../../data/systems/psx.toml"),
+    },
 ];
 
 const BUILTIN_CORES: &[Source<'static>] = &[
@@ -313,6 +317,14 @@ const BUILTIN_CORES: &[Source<'static>] = &[
     Source {
         name: "fbneo",
         text: include_str!("../../../data/cores/fbneo.toml"),
+    },
+    Source {
+        name: "pcsx_rearmed",
+        text: include_str!("../../../data/cores/pcsx_rearmed.toml"),
+    },
+    Source {
+        name: "beetle_psx_hw",
+        text: include_str!("../../../data/cores/beetle_psx_hw.toml"),
     },
 ];
 

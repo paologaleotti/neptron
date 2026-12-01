@@ -239,6 +239,11 @@ fn stage_content(
     let mut cases = Vec::new();
     let mut skipped = Vec::new();
     for case in CASES {
+        if let Some(bytes) = trace::generated_content(case.rom) {
+            write_bytes(&share.join("roms").join(case.rom), &bytes)?;
+            cases.push(case);
+            continue;
+        }
         let Some((expected, _)) = sums.iter().find(|(_, p)| p == case.rom) else {
             skipped.push(Skipped::new(
                 case.name,
@@ -518,7 +523,20 @@ mod tests {
         let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
         assert_eq!(
             names,
-            ["fceumm", "fceumm-zip", "snes9x", "snes9x-zip", "fbneo"]
+            [
+                "fceumm",
+                "fceumm-zip",
+                "snes9x",
+                "snes9x-zip",
+                "fbneo",
+                "pcsx_rearmed",
+                "beetle_psx_hw"
+            ]
+        );
+        assert_eq!(
+            std::fs::read(share.join("roms/psx/neptron-bars.exe")).unwrap(),
+            crate::os::psx_exe::program(),
+            "the program that xtask writes needs no file and no checksum"
         );
         let names: Vec<&str> = skipped.iter().map(|s| s.case).collect();
         assert_eq!(names, ["genesis_plus_gx", "genesis_plus_gx-zip"]);
@@ -547,7 +565,7 @@ mod tests {
 
         std::fs::remove_dir_all(&rom_cache).unwrap();
         let (cases, skipped) = stage_content(&roms, &rom_cache, &share).unwrap();
-        assert_eq!(cases.len(), 2);
+        assert_eq!(cases.len(), 4);
         assert_eq!(skipped.len(), 5);
         assert!(skipped.iter().all(|s| s.missing));
         assert_eq!(skip_failures(&skipped, cases.len(), false), 5);
