@@ -19,6 +19,7 @@ One TOML file per libretro core. `neptron-library` embeds these files at build t
 | `stick` | boolean, optional, default `false` | The pad of the consoles of the core has an analog stick. With `false`, the left stick of each player also moves the D-pad in a game, as it moves the menus. |
 | `shoulder_triggers` | boolean, optional, default `false` | The pad of the consoles of the core has analog triggers: a pad with no L2 and no R2 presses them at full travel with L and R. |
 | `machine` | table of tables, optional | Defaults for one machine class (ADR 0025): `[machine.pc]`, `[machine.pi3]`, `[machine.pi4]` or `[machine.pi5]`, each a table of strings as `options`. On its machine a value wins over `options`. It cannot name an owned key. |
+| `machines` | list of strings, optional | The machine classes where the core runs: `pc`, `pi3`, `pi4`, `pi5`, each once. With no key the core runs on every class. A system has at most one core on each class and a core on at least one. The app keeps the cores of the class of the run (`Catalog::for_machine`); a system with no core on that class is hidden there (OP-118). |
 | `option` | list of tables, optional | The class of an option that NEPTRON owns or that the player sees (`docs/spec/core-options.md`, section 4). `key`; `class`, `owned` or `shown`. An owned entry has `rule = "fixed"` and its value in `options`. A shown entry has `label` (at most 21 characters), `help` (at most 88), `apply` (`live` or `restart`), optional `systems` (systems of the core whose pages show it; none: every system), and `values`, a list of `{ value, label, help }` with two values or more, each label at most 14 characters and each help at most 88. Its default in `options` is one of its values. A key of `options` with no entry is a default that the player does not see. Every key and value must be one that the trace of the core announces. |
 
 The format is append-only. A new key gets a default, or a new `format` value.
@@ -31,7 +32,7 @@ option = "core_internal_resolution"
 native_lines = 240
 values = { 1 = "1x", 2 = "2x", 4 = "4x" }
 ```
- A key is never renamed or removed. The parser rejects an unknown key. Each system has exactly one core.
+ A key is never renamed or removed. The parser rejects an unknown key. Each system has exactly one core on each machine class where it shows.
 
 ## Default options
 

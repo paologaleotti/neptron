@@ -21,6 +21,7 @@ mod discs;
 mod end_to_end;
 mod faults;
 mod generic_pads;
+mod machines;
 mod named_crt;
 mod network;
 mod output;

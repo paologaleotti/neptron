@@ -354,11 +354,120 @@ fn every_system_needs_exactly_one_core() {
     .unwrap_err();
     assert_eq!(
         err,
-        CatalogError::CoreCount {
+        CatalogError::MachineCoreCount {
             system: "nes".into(),
+            machine: "pc",
             cores: 2
         }
     );
+}
+
+/// A core for the PC and another for the Pis, as PlayStation has.
+fn split_cores(pc: &str, pi: &str) -> [String; 2] {
+    let other = CORE_NES
+        .replace("id = \"nescore\"", "id = \"nespi\"")
+        .replace("nescore_libretro.so", "nespi_libretro.so");
+    [
+        format!("{CORE_NES}machines = {pc}\n"),
+        format!("{other}machines = {pi}\n"),
+    ]
+}
+
+#[test]
+fn a_system_has_one_core_on_each_machine_class() {
+    let [pc, pi] = split_cores("[\"pc\"]", "[\"pi5\", \"pi3\", \"pi4\"]");
+    let c = catalog(
+        &ok_systems(),
+        &[
+            src("nescore", &pc),
+            src("nespi", &pi),
+            src("mdcore", CORE_MD),
+        ],
+    )
+    .expect("one core on each class");
+    assert_eq!(c.cores()[0].machines, [MachineClass::Pc]);
+    assert_eq!(
+        c.cores()[1].machines,
+        [MachineClass::Pi3, MachineClass::Pi4, MachineClass::Pi5],
+        "the order of the classes"
+    );
+    assert_eq!(
+        c.cores()[2].machines,
+        MACHINE_CLASSES,
+        "no key: every class"
+    );
+    for (machine, core) in [
+        (MachineClass::Pc, "nescore"),
+        (MachineClass::Pi3, "nespi"),
+        (MachineClass::Pi4, "nespi"),
+        (MachineClass::Pi5, "nespi"),
+    ] {
+        let m = c.for_machine(machine);
+        assert_eq!(m.core_for("nes").map(|c| c.id.as_str()), Some(core));
+        assert_eq!(
+            m.core_for("megadrive").map(|c| c.id.as_str()),
+            Some("mdcore")
+        );
+        assert_eq!(m.cores().len(), 2, "{machine:?}");
+        assert_eq!(m.systems(), c.systems());
+    }
+
+    let [pc, pi] = split_cores("[\"pc\", \"pi4\"]", "[\"pi4\"]");
+    let err = catalog(
+        &ok_systems(),
+        &[
+            src("nescore", &pc),
+            src("nespi", &pi),
+            src("mdcore", CORE_MD),
+        ],
+    )
+    .unwrap_err();
+    assert_eq!(
+        err,
+        CatalogError::MachineCoreCount {
+            system: "nes".into(),
+            machine: "pi4",
+            cores: 2
+        }
+    );
+}
+
+/// A system with no core on a machine class is left out of the catalog of
+/// that class, so it is hidden there; the other systems keep their order.
+#[test]
+fn a_system_with_no_core_on_the_machine_is_left_out() {
+    let pi_only = format!("{CORE_NES}machines = [\"pi3\"]\n");
+    let c = catalog(
+        &ok_systems(),
+        &[src("nescore", &pi_only), src("mdcore", CORE_MD)],
+    )
+    .unwrap();
+    let pc = c.for_machine(MachineClass::Pc);
+    let folders: Vec<&str> = pc.systems().iter().map(|s| s.folder.as_str()).collect();
+    assert_eq!(folders, ["megadrive"]);
+    assert_eq!(pc.system_for_folder("nes"), None);
+    assert_eq!(pc.core_for("nes"), None);
+    let pi3 = c.for_machine(MachineClass::Pi3);
+    assert_eq!(pi3.systems(), c.systems());
+}
+
+#[test]
+fn the_machine_list_of_a_core_is_checked() {
+    for (list, what) in [
+        ("[]", "machines"),
+        ("[\"pc\", \"pc\"]", "listed twice"),
+        ("[\"pi2\"]", "machine class"),
+        ("[\"PC\"]", "machine class"),
+    ] {
+        let core = format!("{CORE_NES}machines = {list}\n");
+        let err = catalog(
+            &ok_systems(),
+            &[src("nescore", &core), src("mdcore", CORE_MD)],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains(what), "{list}: {err}");
+    }
 }
 
 #[test]

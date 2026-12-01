@@ -91,6 +91,10 @@ pub struct CoreDef {
     /// The owned and shown options (`[[option]]`), in file order. A key of
     /// [`CoreDef::options`] with no entry is a default of the file.
     pub option_specs: Vec<OptionSpec>,
+    /// The machine classes where the core runs, in the order of
+    /// [`MACHINE_CLASSES`]. Every class when the file has no `machines`
+    /// key.
+    pub machines: Vec<MachineClass>,
 }
 
 /// The analog pad of a core: a device that the core announces in
@@ -133,8 +137,9 @@ pub const NATIVE_LINES_MAX: u16 = 1_024;
 
 /// The checked set of system and core definitions.
 ///
-/// Every folder name and alias is unique with no regard to ASCII case, and
-/// every system has exactly one core.
+/// Every folder name and alias is unique with no regard to ASCII case.
+/// Every system has at most one core on each machine class and a core on
+/// at least one; [`Catalog::for_machine`] keeps exactly one for each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Catalog {
     systems: Vec<SystemDef>,
@@ -236,6 +241,18 @@ pub enum CatalogError {
         /// The number of cores that name the system.
         cores: usize,
     },
+    /// A system has more than one core on one machine class.
+    #[error(
+        "the system `{system}` has {cores} cores on the machine class `{machine}`, expected at most 1"
+    )]
+    MachineCoreCount {
+        /// The system id.
+        system: String,
+        /// The name of the machine class.
+        machine: &'static str,
+        /// The number of cores that name the system on that class.
+        cores: usize,
+    },
 }
 
 /// The BIOS sets of each core, by core id. The scan hides them, so a BIOS
@@ -316,6 +333,26 @@ impl Catalog {
         check_folders(&systems)?;
         check_cores(&systems, &cores)?;
         Ok(Self { systems, cores })
+    }
+
+    /// The catalog of one machine class: the cores that run on it, and
+    /// the systems that have one of them, in catalog order. Each system
+    /// then has exactly one core. A system with no core on the machine is
+    /// left out, so no folder of it holds games there.
+    pub fn for_machine(&self, machine: MachineClass) -> Self {
+        let cores: Vec<CoreDef> = self
+            .cores
+            .iter()
+            .filter(|c| c.machines.contains(&machine))
+            .cloned()
+            .collect();
+        let systems = self
+            .systems
+            .iter()
+            .filter(|s| cores.iter().any(|c| c.systems.contains(&s.folder)))
+            .cloned()
+            .collect();
+        Self { systems, cores }
     }
 
     /// Every system, in catalog order.
@@ -440,6 +477,8 @@ struct CoreFile {
     machine: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     option: Vec<OptionFile>,
+    #[serde(default)]
+    machines: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -648,6 +687,7 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         .transpose()?;
     let option_specs = parse_specs(source, file.option, &file.options, &file.systems)?;
     let machine_options = parse_machines(source, file.machine, &option_specs)?;
+    let machines = parse_machine_list(source, file.machines)?;
     Ok(CoreDef {
         id: file.id,
         name: file.name,
@@ -661,7 +701,33 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         shoulder_triggers: file.shoulder_triggers,
         machine_options,
         option_specs,
+        machines,
     })
+}
+
+/// The `machines` key: absent for every class, else a list of one to four
+/// class names, each once, kept in the order of [`MACHINE_CLASSES`].
+fn parse_machine_list(
+    source: &Source<'_>,
+    names: Option<Vec<String>>,
+) -> Result<Vec<MachineClass>, CatalogError> {
+    let Some(names) = names else {
+        return Ok(MACHINE_CLASSES.to_vec());
+    };
+    if names.is_empty() {
+        return Err(empty(source, "machines"));
+    }
+    let mut classes = Vec::with_capacity(names.len());
+    for name in &names {
+        let class = MachineClass::from_name(name)
+            .ok_or_else(|| bad_name(source, name, "machine class (pc, pi3, pi4 or pi5)"))?;
+        if classes.contains(&class) {
+            return Err(bad_name(source, name, "machine class (listed twice)"));
+        }
+        classes.push(class);
+    }
+    classes.sort();
+    Ok(classes)
 }
 
 fn parse_pad_device(source: &Source<'_>, table: PadDeviceFile) -> Result<PadDevice, CatalogError> {
@@ -858,11 +924,24 @@ fn check_cores(systems: &[SystemDef], cores: &[CoreDef]) -> Result<(), CatalogEr
             .iter()
             .filter(|c| c.systems.contains(&system.folder))
             .count();
-        if count != 1 {
+        if count == 0 {
             return Err(CatalogError::CoreCount {
                 system: system.folder.clone(),
-                cores: count,
+                cores: 0,
             });
+        }
+        for machine in MACHINE_CLASSES {
+            let count = cores
+                .iter()
+                .filter(|c| c.systems.contains(&system.folder) && c.machines.contains(&machine))
+                .count();
+            if count > 1 {
+                return Err(CatalogError::MachineCoreCount {
+                    system: system.folder.clone(),
+                    machine: machine.name(),
+                    cores: count,
+                });
+            }
         }
     }
     Ok(())

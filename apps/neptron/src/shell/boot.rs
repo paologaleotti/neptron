@@ -101,10 +101,18 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         // that can fail for a reason other than the display, so a start
         // that fails later still counts as a boot.
         let presets = load_presets(&paths.monitors(), &mut found);
+        let machine = runtime
+            .machine
+            .unwrap_or_else(|| crate::machine::detect(&paths.sysfs));
+        runtime.machine = Some(machine);
+        // A system has one core on each machine class; the catalog of the
+        // run keeps the core of this machine, and drops a system that has
+        // none here.
         let catalog = match runtime.catalog.take() {
             Some(catalog) => catalog,
             None => Catalog::builtin()?,
-        };
+        }
+        .for_machine(machine);
         let game = next.as_ref().and_then(|n| n.game.clone());
         let storage = Storage::new(paths.config());
         let mut game_log = Vec::new();
@@ -140,10 +148,6 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         let (mut config, issues) = Config::load(&storage, context);
         found.warn_all(issues);
         found.warn_all(config.load_systems(&storage, &crate::core_pages::settable_ids(&catalog)));
-        let machine = runtime
-            .machine
-            .unwrap_or_else(|| crate::machine::detect(&paths.sysfs));
-        runtime.machine = Some(machine);
         let (shown_notices, issue) = ShownNotices::load(&paths.notices());
         found.warn_all(issue);
         let (pad_notes, pad_notes_issue) = PadNotes::load(&paths.pad_notes());
