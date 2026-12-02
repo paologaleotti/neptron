@@ -124,7 +124,7 @@ At the end of a run, every open wait and queued command gets `unavailable` "the 
 
 ### `neptronctl` client
 
-`neptronctl` sends one request and prints the `data` of the reply as one JSON line. It waits `DEFAULT_TIMEOUT_MS` = 10 000 ms for a reply, or `--timeout-ms`. A `wait` waits `DEFAULT_WAIT_MS` = 10 000 ms, or `--within-ms`, plus `WAIT_MARGIN_MS` = 5 000 ms for the server's answer. Exit codes: 0 success, 1 server error, 2 usage, 3 cannot connect, 4 no reply or bad reply, 5 local file, 6 self-test cannot start, 7 self-test check failed.
+`neptronctl` sends one request and prints the `data` of the reply as one JSON line. It waits `DEFAULT_TIMEOUT_MS` = 10 000 ms for a reply, or `--timeout-ms`. A `wait` waits `DEFAULT_WAIT_MS` = 10 000 ms, or `--within-ms`, plus `WAIT_MARGIN_MS` = 5 000 ms for the server's answer. A `wait` holds across a relaunch: the run of the frontend is a new process after `session_launch` or a quit to the list, so the socket is missing for a moment. Within its time, the `wait` connects again every `RETRY_PAUSE_MS` = 100 ms while the socket is missing or refuses, and asks again when the run closes the connection or answers `unavailable`. `session launch` followed by `wait state running` is the ready condition of a game start. Every other command connects once and exits 3 when no socket answers. Exit codes: 0 success, 1 server error, 2 usage, 3 cannot connect, 4 no reply or bad reply, 5 local file, 6 self-test cannot start, 7 self-test check failed.
 
 ### `neptronctl selftest video`
 

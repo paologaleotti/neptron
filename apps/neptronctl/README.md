@@ -48,6 +48,7 @@ neptronctl [--socket PATH] [--timeout-ms N] COMMAND
 
 - The socket is `--socket`, else `$NEPTRON_CONTROL_SOCKET`, else `/run/neptron/control.sock`.
 - The client waits 10 s for a reply, or `--timeout-ms` (above 0). A `wait` waits 10 s for its condition, or `--within-ms`, and the client then waits 5 s more for the server's `timeout` answer.
+- A `wait` holds across a relaunch of the frontend. A relaunch (into a game, back to the game list) ends the process of the run, and its socket goes away until the next run binds it after its boot. Within its time (10 s, or `--within-ms`), a `wait` connects again every 100 ms (`RETRY_PAUSE_MS`) while the socket is missing or refuses the connection, and asks again when the run closes the connection or answers `unavailable` (the run has ended, or it is busy). Each new request asks only for the time that is left. When the time ends, the client exits with the last error: 3 (`connect`) when no run came. So `session launch`, then `wait state running`, is the ready condition of a game start. Every other command connects once.
 - Names (stage, control, state, level) are the wire names: `ui`, `left_x`, `quick_menu`, `global`.
 - `screenshot` writes the PNG to `FILE` and prints `{"stage","width","height","path","bytes"}`.
 - `input script` reads a JSON array of events, each `{"frame","port","control","value"}`.

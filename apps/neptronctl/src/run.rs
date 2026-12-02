@@ -11,6 +11,7 @@ use neptron_ipc::{
 };
 use serde_json::{Value, json};
 
+use crate::across;
 use crate::args::{self, Action, Invocation, USAGE};
 use crate::selftest::{self, SelftestError};
 
@@ -111,12 +112,16 @@ fn run(args: &[String], socket_env: Option<OsString>, out: &mut dyn Write) -> Re
         }),
     };
     let socket = socket_path(invocation.socket.clone(), socket_env);
-    let mut client = Client::connect(&socket).map_err(client_failure)?;
-    let timeout = Duration::from_millis(u64::from(timeout_ms(&invocation, &command)));
-    client
-        .set_timeout(Some(timeout))
-        .map_err(|e| Failure::new(exit::TRANSPORT, "transport", e.to_string()))?;
-    let reply = client.call(command).map_err(client_failure)?;
+    let reply = match command {
+        Command::Wait(args) => across::wait_across_runs(
+            &args,
+            &across::ProcessClock::new(),
+            &mut std::thread::sleep,
+            &mut |args| call_once(&socket, &invocation, Command::Wait(args)),
+        ),
+        command => call_once(&socket, &invocation, command),
+    }
+    .map_err(client_failure)?;
     match (&invocation.action, reply) {
         (Action::Screenshot { out: path, .. }, Reply::Screenshot(shot)) => {
             std::fs::write(path, &shot.png).map_err(|e| {
@@ -137,6 +142,18 @@ fn run(args: &[String], socket_env: Option<OsString>, out: &mut dyn Write) -> Re
         }
         (_, reply) => print(out, &reply_data(&reply)?.to_string()),
     }
+}
+
+/// Connects to `socket`, sends `command` and reads its reply.
+fn call_once(
+    socket: &Path,
+    invocation: &Invocation,
+    command: Command,
+) -> Result<Reply, ClientError> {
+    let mut client = Client::connect(socket)?;
+    let timeout = Duration::from_millis(u64::from(timeout_ms(invocation, &command)));
+    client.set_timeout(Some(timeout)).map_err(ClientError::Io)?;
+    client.call(command)
 }
 
 /// The socket path: the command line, else the environment, else the

@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+mod across;
 mod args;
 mod machine_name;
 mod run;

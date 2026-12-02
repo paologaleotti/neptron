@@ -10,8 +10,9 @@ use std::thread;
 use std::time::Duration;
 
 use neptron_ipc::{
-    CanvasSize, ClockStepArgs, ControlListener, ErrorBody, FrameReached, Handler, InputScriptArgs,
-    Screenshot, ScreenshotArgs, ScriptQueued, Stats, UiTree, serve_stream,
+    CanvasSize, ClockStepArgs, ControlListener, ErrorBody, ErrorCode, FrameReached, Handler,
+    InputScriptArgs, Screenshot, ScreenshotArgs, ScriptQueued, Stats, UiTree, WaitArgs,
+    serve_stream,
 };
 use serde_json::Value;
 
@@ -297,6 +298,80 @@ fn a_connection_closed_before_the_reply_exits_with_four() {
     server.join().unwrap();
     assert_eq!(out.status.code(), Some(4));
     assert_eq!(json(&out.stderr)["error"]["code"], "transport");
+}
+
+/// A run of the frontend that ends: it answers a wait with `unavailable`,
+/// as a run does at a relaunch.
+struct Ending;
+
+impl Handler for Ending {
+    fn server_name(&self) -> &str {
+        "ending run"
+    }
+
+    fn wait(&mut self, _args: WaitArgs) -> Result<FrameReached, ErrorBody> {
+        Err(ErrorBody::new(ErrorCode::Unavailable, "the run has ended"))
+    }
+}
+
+/// The next run of the frontend: its wait holds at once.
+struct NextRun;
+
+impl Handler for NextRun {
+    fn server_name(&self) -> &str {
+        "next run"
+    }
+
+    fn wait(&mut self, _args: WaitArgs) -> Result<FrameReached, ErrorBody> {
+        Ok(FrameReached { frame: 3 })
+    }
+}
+
+/// Binds `socket`, serves one connection with `handler`, and removes the
+/// socket file, as a run of the frontend does when it ends.
+fn serve_one_run(socket: &std::path::Path, handler: &mut dyn Handler) {
+    let listener = ControlListener::bind(socket).unwrap();
+    let stream = listener.accept().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    serve_stream(&stream, handler).unwrap();
+}
+
+#[test]
+fn a_wait_holds_across_a_relaunch_of_the_frontend() {
+    let dir = TempDir::new();
+    let socket = dir.path("c.sock");
+    // The client starts before any run binds the socket, as right after a
+    // relaunch, and then meets the end of one run and the next run.
+    let client = Process::new(env!("CARGO_BIN_EXE_neptronctl"))
+        .env("NEPTRON_CONTROL_SOCKET", &socket)
+        .args(["wait", "frame", "3", "--within-ms", "20000"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let runs = thread::spawn(move || {
+        serve_one_run(&socket, &mut Ending);
+        serve_one_run(&socket, &mut NextRun);
+    });
+    let out = client.wait_with_output().unwrap();
+    // A client that gives up leaves the runs waiting for a connection, so
+    // the check of its output comes before the join.
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(json(&out.stdout)["frame"], 3);
+    runs.join().unwrap();
+}
+
+#[test]
+fn a_wait_with_no_frontend_exits_with_three_after_its_time() {
+    let dir = TempDir::new();
+    let out = neptronctl(
+        &dir.path("c.sock"),
+        &["wait", "frame", "1", "--within-ms", "300"],
+    );
+    assert_eq!(out.status.code(), Some(3));
+    assert_eq!(json(&out.stderr)["error"]["code"], "connect");
 }
 
 #[test]
