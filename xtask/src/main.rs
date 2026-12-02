@@ -97,11 +97,12 @@ commands:
                        vkms writeback picture with its golden image and
                        record the boot time (tier T3)
   os share-check [--arch x86_64] [--timeout SECS] [--images DIR]
-                 [--case rewrite|offer|retype|reused|address]...
+                 [--case rewrite|offer|retype|reused|address|saves]...
                        boot copies of the PC image: the share partition of
                        a fresh, a rewritten and a reused stick and a format
-                       request; and, with a network card, the address file
-                       of a lease and of a late port (tier T3)
+                       request; with a network card, the address file of a
+                       lease and of a late port; and the move of the saves
+                       to the share and a game save there (tier T3)
   os push --host H [--arch x86_64|rpi-arm64] [--output NAME]
           [--user U] [--port P] [--data] [--no-restart]
                        build the frontend, the launcher and neptronctl in the
