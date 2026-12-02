@@ -1482,6 +1482,28 @@ mod tests {
             matches!(cut, Err(CaptureError::Damaged { got_bytes: 11, .. })),
             "{cut:?}"
         );
+        // In a CI run the audio underrun line of a resumed frontend came in
+        // parts at the starts of picture lines. A part with a space makes a
+        // foreign line, and its picture line is lost. A part of base64
+        // letters only reads as picture text. The CRC refuses both.
+        for spliced in [
+            [
+                "ALSA lib pcm.c:8787:(snd_pcm_recover) UDYKMSAx",
+                "CjI1NQr/AAA=",
+            ],
+            ["UDYKMSAx", "underrunoccurredCjI1NQr/AAA="],
+        ] {
+            let out = parse_output(&strings(&[
+                "NEPTRON-CAPTURE-BEGIN 1 1",
+                spliced[0],
+                spliced[1],
+                PICTURE_END,
+            ]));
+            assert!(
+                matches!(out, Err(CaptureError::Damaged { .. })),
+                "{spliced:?}: {out:?}"
+            );
+        }
     }
 
     #[test]

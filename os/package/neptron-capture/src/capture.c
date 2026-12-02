@@ -19,8 +19,9 @@
 // description, so the same master), and routes the writeback connector to
 // the CRTC. It changes no mode and no plane: the picture is the one that the
 // frontend put on the screen. When it has the picture, it routes the
-// writeback connector off again and lets both processes go on (SIGCONT), on
-// a failure too, so a run can take more pictures.
+// writeback connector off again, prints the picture, and then lets both
+// processes go on (SIGCONT), on a failure too, so a run can take more
+// pictures.
 //
 // With --screen it first waits for the first frame of the frontend, then for
 // the screen. A first boot shows the confirm prompt of the guard before the
@@ -34,9 +35,11 @@
 //   <base64 of the PPM file, 76 characters a line>
 //   NEPTRON-CAPTURE-END <BYTES> <CRC32>
 // BYTES is the size of the PPM file and CRC32 its CRC-32 (IEEE 802.3) in
-// 8 hex digits. The picture shares the serial console with the kernel log:
-// the tool turns the console log level down to 1 while it prints, and the
-// reader skips a foreign line and still proves the content with the CRC.
+// 8 hex digits. The picture shares the serial console with the kernel log
+// and with the output of the frontend and the launcher: the tool turns the
+// console log level down to 1 and keeps both processes stopped while it
+// prints, and the reader skips a foreign line and still proves the content
+// with the CRC.
 // The exit code is 0 when the picture was printed, else 1.
 
 #define _GNU_SOURCE
@@ -518,13 +521,17 @@ static int capture(int fd)
 		}
 	}
 	detach_writeback(fd, wb_conn);
-	resume();
+	// The frontend and the launcher write to the same console. They stay
+	// stopped until the end marker is out, so no line of theirs can cut a
+	// picture line. A frontend that goes on reports an audio underrun
+	// first, and that line once cut three picture lines.
 	fflush(stdout);
 	set_console_level(QUIET_CONSOLE_LEVEL, old_level, sizeof(old_level));
 	printf("\nNEPTRON-CAPTURE-BEGIN %u %u\n", w, h);
 	print_base64(ppm, size);
 	printf("NEPTRON-CAPTURE-END %zu %08" PRIx32 "\n", size, crc32_ieee(ppm, size));
 	fflush(stdout);
+	resume();
 	if (old_level[0])
 		set_console_level(old_level, NULL, 0);
 	free(ppm);
