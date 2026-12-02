@@ -1383,8 +1383,8 @@ Results recorded: none.
   - Record: for each cut, the files inside and on the share after the next start.
 - [ ] `needs-hardware` **A power cut during a save of the game.** PC with a USB stick and Pi 3 with its SD card, a game that saves often (a NES or SNES RPG).
   - Do: save in the game, and cut the power within 1 s of the flush (open the quick menu, which flushes); start again. Do it ten times.
-  - Expect: the game starts with the save of before the cut or the newest; never no save and never a damaged save. `fsck.exfat` at the boot may log a repair.
-  - Record: for each cut, which save loaded, and the lines `neptron-storage` and `saves:` of the next boot.
+  - Expect: the game starts with the save of before the cut or the newest; never no save and never a damaged save. After a cut inside the write, the notice "The last save was not written whole. The save from before is used." shows, and the suspect file is on the share as `<name>.srm.kept-<n>`. `fsck.exfat` at the boot may log a repair.
+  - Record: for each cut, which save loaded, whether the notice showed, the kept files, and the lines `neptron-storage` and `saves:` of the next boot.
 - [ ] `needs-hardware` **A stick that ignores the cache flush.** A cheap USB stick on the PC.
   - Do: as above, twenty cuts.
   - Expect: as above. A readable save with other bytes (the case of section 5.1 of the spec) is a fault of the stick: write it down.

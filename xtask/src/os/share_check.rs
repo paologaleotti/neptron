@@ -55,7 +55,13 @@
 //!    file, lets it write its save RAM, and stops the launcher, so the
 //!    game quits and writes its save.
 //! 3. `saves-kept`: after the reboot the save of the game is on the share
-//!    partition, with its last good copy on the state partition.
+//!    partition, with its last good copy on the state partition. The guest
+//!    then leaves the state of a write that a power cut stopped: a set
+//!    write-intent note and other bytes in the share file.
+//! 4. `saves-restored`: the frontend runs the game again. It starts with
+//!    the last good copy, keeps the suspect share file beside it, writes
+//!    the save whole and clears the note. A real power cut is a hardware
+//!    check.
 //!
 //! Each boot checks `/run/neptron/storage.toml`, `/proc/mounts` and the
 //! lines of the storage script in `/var/log/messages`.
@@ -187,7 +193,12 @@ impl Case {
             Self::Retype => &[Step::RetypeOffered, Step::Retyped, Step::RetypeAgain],
             Self::Reused => &[Step::Fresh, Step::Again],
             Self::Address => &[Step::Address],
-            Self::Saves => &[Step::SavesSeed, Step::SavesMoved, Step::SavesKept],
+            Self::Saves => &[
+                Step::SavesSeed,
+                Step::SavesMoved,
+                Step::SavesKept,
+                Step::SavesRestored,
+            ],
         }
     }
 
@@ -245,8 +256,11 @@ pub enum Step {
     SavesSeed,
     /// The frontend moves the saves; a game writes its save.
     SavesMoved,
-    /// After the reboot, the save of the game is on the share.
+    /// After the reboot, the save of the game is on the share; the guest
+    /// leaves a cut write.
     SavesKept,
+    /// The game restores the last good copy of the cut write.
+    SavesRestored,
 }
 
 impl Step {
@@ -267,6 +281,7 @@ impl Step {
             Self::SavesSeed => "saves-seed",
             Self::SavesMoved => "saves-moved",
             Self::SavesKept => "saves-kept",
+            Self::SavesRestored => "saves-restored",
         }
     }
 
@@ -278,7 +293,7 @@ impl Step {
     /// True when the boot runs the launcher and the frontend, with the
     /// guest script beside them.
     pub fn beside_launcher(self) -> bool {
-        self == Self::SavesMoved
+        matches!(self, Self::SavesMoved | Self::SavesRestored)
     }
 }
 
@@ -364,6 +379,9 @@ pub fn guest_script(step: Step, nonce: &str) -> String {
             s.push_str(&SAVES_MOVED.replace("\"ROM\"", &format!("\"{SAVES_ROM}\"")))
         }
         Step::SavesKept => s.push_str(SAVES_KEPT),
+        Step::SavesRestored => {
+            s.push_str(&SAVES_RESTORED.replace("\"ROM\"", &format!("\"{SAVES_ROM}\"")));
+        }
     }
     s.push_str("grep neptron-storage /var/log/messages\necho \"share-check: STEP PASS\"\nexit 0\n");
     s.replace("STEP", step.name())
@@ -755,6 +773,34 @@ const SAVES_KEPT: &str = r#"[ "$(od -An -tx1 -N2 /share/saves/nes/saves-check.sr
 cmp -s /share/saves/nes/saves-check.srm /state/last-good/nes/saves-check.srm || fail "the last good copy is not the save of the share"
 [ ! -e /state/last-good/nes/saves-check.srm.write ] || fail "the write record stays"
 [ "$(cat /share/saves/nes/Old.srm)" = 'old save' ] || fail "the moved save is not there after the reboot"
+# The state of a write that a power cut stopped: the note set (magic,
+# version 1, a CRC-32 and a length that match nothing) and other bytes in
+# the share file.
+printf 'NEPWRITE\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000' > /state/last-good/nes/saves-check.srm.write &&
+	printf 'cut' > /share/saves/nes/saves-check.srm &&
+	sync || fail "the cut write cannot be left"
+"#;
+/// The frontend boot after a cut write: the game restores the last good
+/// copy, keeps the suspect file, writes the save whole and clears the note.
+const SAVES_RESTORED: &str = r#"await() {
+	n=0
+	until eval "$1"; do
+		n=$((n + 1))
+		[ "$n" -le "$2" ] || return 1
+		sleep 1
+	done
+}
+await 'pid=$(pidof neptron)' 120 || fail "the frontend did not start"
+printf 'version = 1\n\n[game]\nsystem = "nes"\npath = "ROM"\n' > /run/neptron/next.toml || fail "the relaunch file cannot be written"
+kill -TERM "$(pidof neptron-launch)" || fail "the launcher cannot be stopped"
+await 'pid=$(pidof neptron) && grep -q fceumm "/proc/$pid/maps"' 120 || fail "the game did not start"
+sleep 10
+kill -TERM "$(pidof neptron-launch)" || fail "the launcher cannot be stopped in the game"
+await '[ ! -e /state/last-good/nes/saves-check.srm.write ]' 60 || fail "the note did not clear"
+[ "$(cat /share/saves/nes/saves-check.srm.kept-1)" = cut ] || fail "the suspect share file is not kept beside"
+cmp -s /share/saves/nes/saves-check.srm /state/last-good/nes/saves-check.srm || fail "the restored save is not on the share"
+[ "$(od -An -tx1 -N2 /share/saves/nes/saves-check.srm | tr -d ' ')" = 5aa5 ] || fail "the restored save has other bytes"
+sync
 "#;
 /// The check of a boot that made partition 4: the table was read back
 /// from the device.
@@ -884,7 +930,12 @@ mod tests {
     fn the_saves_case_moves_the_saves_and_keeps_the_save_of_a_game() {
         assert_eq!(
             Case::Saves.steps(),
-            [Step::SavesSeed, Step::SavesMoved, Step::SavesKept]
+            [
+                Step::SavesSeed,
+                Step::SavesMoved,
+                Step::SavesKept,
+                Step::SavesRestored
+            ]
         );
         assert!(Step::SavesMoved.beside_launcher());
         assert!(!Step::SavesSeed.beside_launcher() && !Step::SavesKept.beside_launcher());
@@ -915,6 +966,16 @@ mod tests {
         assert!(kept.contains(
             "cmp -s /share/saves/nes/saves-check.srm /state/last-good/nes/saves-check.srm"
         ));
+        assert!(kept.contains("printf 'NEPWRITE\\001"), "{kept}");
+        assert!(Step::SavesRestored.beside_launcher());
+        let restored = guest_script(Step::SavesRestored, "n0nce");
+        for part in [
+            "path = \"nes/saves-check.nes\"",
+            "[ ! -e /state/last-good/nes/saves-check.srm.write ]",
+            "saves-check.srm.kept-1)\" = cut ]",
+        ] {
+            assert!(restored.contains(part), "{part}: {restored}");
+        }
     }
 
     #[test]
