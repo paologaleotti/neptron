@@ -30,7 +30,7 @@ A new push to a pull request cancels the older run of that pull request. Runs of
 
 | Job | Runner | What it runs |
 | --- | --- | --- |
-| `lint (T0)` | `ubuntu-24.04` | `cargo xtask verify --tier 0`: fmt, the dependency rules, the `unsafe` allow-list, `cargo deny`, clippy with warnings denied |
+| `lint (T0)` | `ubuntu-24.04` | `cargo xtask verify --tier 0`: fmt, the dependency rules, the `unsafe` allow-list, `cargo deny`, clippy with warnings denied, and on Linux `guest-targets`: a `cargo check` of every target of each package and hardware feature set that only the image checks build (`neptron-kms` with `kms`, `neptron-gfx` with `gles`, `neptronctl` with `kms`, `neptron` with `kms` and with `kms,control`), with warnings denied. An error in a guest example then shows in minutes, not after the image build |
 | `test-linux (T0 to T2)` | `ubuntu-24.04` | `cargo xtask verify --tier 2` |
 | `test-macos (T0 to T2)` | `macos-15` (Apple Silicon) | `cargo xtask verify --tier 2`, in the nightly run and in a manual run only |
 | `images / plan` | `ubuntu-24.04` | Reads `.github/image-targets.json` and the path filter, and gives the matrix |
@@ -79,14 +79,14 @@ From the runs of 2026-11-13 and 2026-11-14 (among them manual runs 43622509874 a
 
 | Job | Cold | Warm |
 | --- | --- | --- |
-| `lint` | 33 to 46 s | 31 s (`verify --tier 0`: 13 s) |
+| `lint` | 33 to 46 s | 31 s (`verify --tier 0`: 13 s). Measured before the `guest-targets` step; its time is not measured yet |
 | `test-linux` | 1 min 54 s to 3 min 45 s (`verify --tier 2`: 98 s) | 1 min 43 s (`verify --tier 2`: 80 s) |
 | `test-macos` | 2 min 49 s to 5 min 33 s (`verify --tier 2`: 145 s) | 2 min 21 s (`verify --tier 2`: 109 s) |
 | `image x86_64`, build step | more than 320 min (the step limit; it stopped in the kernel build), 4 h 26 min, 3 h 45 min | 208 to 219 s |
 | `image aarch64`, build step | 40 min, 57 min, 63 min | 208 to 209 s |
 | `image rpi-arm64`, build step | 83 min and 90 min | 135 s |
 | `image x86_64`, whole job | about 4 h | 20 min 23 s: base download 4 min 48 s, unpacking 4 min 54 s, build 3 min 28 s, both boot checks 1 min 26 s, `app-check` 41 s, `kms-check`, `gles-compare`, `selftest-check` and `core-trace` together 65 s, `share-check` 55 s, the uploads |
-| `image aarch64`, whole job | 1 h 10 min to 1 h 16 min | 19 min 43 s: base download 4 min 57 s, unpacking 1 min 23 s, build 3 min 29 s, boot check 73 s, `app-check` 43 s, `gles-compare` under TCG 6 min 38 s |
+| `image aarch64`, whole job | 1 h 10 min to 1 h 16 min | 19 min 43 s: base download 4 min 57 s, unpacking 1 min 23 s, build 3 min 29 s, boot check 73 s, `app-check` 43 s, `gles-compare` under TCG 6 min 38 s. On 2026-12-02 `gles-compare` alone needed about 1434 s of guest time (see "Tier 3 results"), so this whole-job time no longer holds |
 | `image rpi-arm64`, whole job | 1 h 28 min and 1 h 38 min, with the uploads of the image, its sources and the base | 7 min 24 s: base download 2 min 10 s, unpacking 1 min 30 s, build 2 min 15 s, the layout check, the uploads |
 
 With warm caches every check that does not build an image stays under the 5-minute target; a cold `test-macos` can take up to 5 min 33 s. A pull request restores only the caches of `main` and of its own ref. The Cargo caches are small: 53 MB for `lint`, 118 MB for `test-linux`, 115 MB for `test-macos`.
@@ -107,7 +107,7 @@ An upload of the base runs at about 160 MB/s. The Pi image artifact is 49 MB (th
 
 ## Tier 3 results
 
-From pull request run 43624818679 of 2026-11-14 (commit b36f2b7), warm on both QEMU targets.
+From pull request run 43624818679 of 2026-11-14 (commit b36f2b7), warm on both QEMU targets. The `gles-compare` time on aarch64 and the `core-trace` cases changed after it; the notes under the table give the current values.
 
 | Check | x86\_64 (KVM) | aarch64 (TCG on the arm runner) |
 | --- | --- | --- |
@@ -118,6 +118,10 @@ From pull request run 43624818679 of 2026-11-14 (commit b36f2b7), warm on both Q
 | `os selftest-check` | PASS, 2 profiles, 0 failures, 29 s | Not in CI |
 | `core-trace --allow-missing-roms` | PASS: 6 cases, 2 ran (NES), 4 skipped (no SNES and Mega Drive ROMs, OP-053), 0 failures, 7 s | Not in CI |
 | `os share-check` | PASS: 12 of 12 boots (cases `rewrite`, `offer`, `retype`, and a second `rewrite` on a reused disk), 55 s | Not in CI |
+
+`gles-compare` on aarch64 now has more cases: the core context of each GL type (`core.rs`) and the flicker filter. Run 46856544734 of 2026-12-02 reached the old deadline of 1200 s with every case equal so far. Its per-case times give about 1434 s of guest time: boot 16 s, the core context 557 s, the scenes 358 s, the window path 381 s, the rest at most 122 s. The deadline is now 1800 s (`GLES_COMPARE_DEADLINE_SECS` in `xtask/src/os.rs`). Each result line of the check ends with the time of the reference, of the GLES draw and of the comparison, so the log of a run shows where the time goes.
+
+`core-trace` runs only the cases whose core is in the image of the target, as its defconfig and core packages give them. The PC image has Beetle PSX HW and not PCSX ReARMed, so on x86\_64 the `pcsx_rearmed` case is reported as not in the image and does not fail the run.
 
 ## Caches
 
