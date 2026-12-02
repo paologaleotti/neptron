@@ -349,6 +349,7 @@ dependencies = [
 name = "neptron"
 version = "0.1.0"
 dependencies = [
+ "neptron",
  "neptron-audio",
  "neptron-backend",
  "neptron-input",

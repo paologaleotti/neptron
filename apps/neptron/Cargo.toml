@@ -47,6 +47,10 @@ toml = { workspace = true, features = ["display"] }
 neptron-window = { path = "../../crates/neptron-window", optional = true }
 
 [dev-dependencies]
+# The tests build the library with the control feature, so the commands
+# of a development build (screenshots among them) have tests. A cargo
+# build of the binary alone does not turn it on.
+neptron = { path = ".", features = ["control"] }
 # The tier 2 runs: the built test core through the real host.
 neptron-testcore = { path = "../../crates/neptron-testcore" }
 # The fake display, fake audio, scripted input and simulated clock.
