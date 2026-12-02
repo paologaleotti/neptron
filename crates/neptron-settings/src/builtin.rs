@@ -207,6 +207,11 @@ pub const NETWORK_NAME: &str = "network.name";
 /// The longest value of [`NETWORK_NAME`], in bytes: a DNS label.
 pub const NETWORK_NAME_MAX_LEN: usize = 63;
 
+/// The key of "Resume on start" (`docs/spec/save-states.md`, OP-131): on, "Quit game" keeps
+/// a save state of the moment, and the next start of the game continues from it. A game and
+/// a system can set it; there is no global value, as the owner decided.
+pub const GAME_RESUME_ON_START: &str = "game.resume_on_start";
+
 /// The choices of [`INPUT_PAD_TYPE`], in menu order.
 pub const PAD_TYPES: &[&str] = &["analog", "digital"];
 
@@ -228,7 +233,7 @@ pub const PICTURE_KEYS: [&str; 3] = [DISPLAY_PICTURE_H, DISPLAY_PICTURE_V, DISPL
 /// The most steps of a picture key at one level, either way.
 pub const PICTURE_STEPS_MAX: i64 = 20;
 
-static BUILTIN: [Entry; 24] = [
+static BUILTIN: [Entry; 25] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Output",
@@ -514,6 +519,18 @@ static BUILTIN: [Entry; 24] = [
         applies_to: AppliesTo::Every,
         expert: false,
     },
+    // The owner asked for it for each system and each game. The quit and the start read it,
+    // so a change is live: the next quit follows it.
+    Entry {
+        key: GAME_RESUME_ON_START,
+        label: "Resume on start",
+        kind: Kind::Bool { default: false },
+        levels: Levels::new(true, true, false),
+        live: true,
+        safety: Safety::None,
+        applies_to: AppliesTo::Every,
+        expert: false,
+    },
 ];
 
 /// A picture position key: a whole number of steps at every level, applied at once, by
@@ -619,6 +636,16 @@ mod tests {
         assert_eq!(default(DISPLAY_PICTURE_H), "0");
         assert_eq!(default(DISPLAY_PICTURE_V), "0");
         assert_eq!(default(DISPLAY_PICTURE_WIDTH), "0");
+        assert_eq!(default(GAME_RESUME_ON_START), "false");
+    }
+
+    #[test]
+    fn resume_on_start_is_for_games_and_systems_only() {
+        let schema = Schema::builtin();
+        let entry = schema.get(GAME_RESUME_ON_START).unwrap();
+        assert_eq!(entry.levels, Levels::new(true, true, false));
+        assert_eq!(entry.safety, Safety::None);
+        assert!(entry.live && !entry.expert);
     }
 
     #[test]

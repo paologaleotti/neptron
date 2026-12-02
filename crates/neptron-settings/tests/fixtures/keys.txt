@@ -28,3 +28,4 @@ display.picture_v game,system,global int
 display.picture_width game,system,global int
 input.pad_type game,system choice analog|digital
 network.name global text
+game.resume_on_start game,system bool
