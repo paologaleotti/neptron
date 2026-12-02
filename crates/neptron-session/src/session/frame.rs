@@ -184,7 +184,13 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             }
         }
         let mut dark = false;
+        let hide = self.after_load.take_hide_picture();
+        if hide {
+            counters.after_load_hidden_pictures += 1;
+        }
         match (out.video, self.hw.as_mut()) {
+            // The first frame after a load: the screen keeps its picture.
+            (Video::Frame(_), _) if hide => {}
             (Video::Frame(frame), _) => self.picture.store(&frame),
             (Video::Hardware { width, height }, Some(hw)) => {
                 self.picture.store_gpu(width, height);
@@ -201,7 +207,21 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                 dark = hw.is_some();
             }
         }
-        if let Some(audio) = self.audio.as_mut().filter(|_| feed_audio) {
+        if self.after_load.shapes_sound() {
+            counters.after_load_shaped_frames += 1;
+            // Every sample goes to the pipeline, shaped, so its rate
+            // control sees the same queue as with no rule.
+            match self.audio.as_mut().filter(|_| feed_audio) {
+                Some(audio) => self
+                    .after_load
+                    .shape(out.audio, &mut self.after_load_buffer, |s| {
+                        audio.push_samples(s);
+                    }),
+                None => self
+                    .after_load
+                    .shape(out.audio, &mut self.after_load_buffer, |_| {}),
+            }
+        } else if let Some(audio) = self.audio.as_mut().filter(|_| feed_audio) {
             audio.push_samples(out.audio);
         }
         let (width, height) = self

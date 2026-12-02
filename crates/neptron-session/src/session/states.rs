@@ -563,6 +563,10 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         } else {
             None
         };
+        if loaded {
+            self.after_load
+                .start(u64::from(self.timing.sample_rate_mhz));
+        }
         let Some(live) = self.states.as_mut() else {
             return;
         };
@@ -592,6 +596,10 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             self.with_core_context(|host| host.load_state(&mut undo)),
             Some(Ok(()))
         );
+        if loaded {
+            self.after_load
+                .start(u64::from(self.timing.sample_rate_mhz));
+        }
         let Some(live) = self.states.as_mut() else {
             return;
         };

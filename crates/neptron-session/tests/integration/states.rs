@@ -162,11 +162,33 @@ fn a_save_and_a_load_give_the_same_frames_again() {
                 }
             );
             assert!(rig.session.states().unwrap().undo);
+            let shown = last_hash(&rig);
+            let before = *rig.session.counters();
             rig.session.resume();
             let again = hashes(&mut rig, 60);
+            // The start rule: the first frame after the load is not shown,
+            // the screen keeps its picture; the next frames are the frames
+            // after the save.
             assert_eq!(
-                first, again,
+                again[0], shown,
+                "the first picture after a load is not shown"
+            );
+            assert_ne!(again[0], first[0]);
+            assert_eq!(
+                first[1..],
+                again[1..],
                 "the frames after the load are the frames after the save"
+            );
+            let after = rig.session.counters();
+            assert_eq!(
+                after.after_load_hidden_pictures - before.after_load_hidden_pictures,
+                1
+            );
+            // 6 silent frames, then 960 stereo frames of ramp at 48 kHz:
+            // 2 frames of 800.
+            assert_eq!(
+                after.after_load_shaped_frames - before.after_load_shaped_frames,
+                u64::from(neptron_session::AFTER_LOAD_SILENT_FRAMES) + 2
             );
             assert!(rig.audio.written_frames() > 0, "the sound goes on");
         }
@@ -204,9 +226,11 @@ fn undo_load_goes_back_to_the_moment_before_the_load() {
             assert!(!rig.session.states().unwrap().undo);
             assert_eq!(rig.session.undo_load(), Err(StateRequestError::NoUndo));
             rig.session.resume();
-            rig.run(1);
+            rig.run(2);
             let frame = rig.session.last_frame().expect("frame");
-            assert_eq!(frame_hash(&frame), expected(&frame, before, 0));
+            assert_eq!(frame_hash(&frame), expected(&frame, before + 1, 0));
+            // The load and the undo came before any frame: one hidden picture.
+            assert_eq!(rig.session.counters().after_load_hidden_pictures, 1);
         }
     );
 }
@@ -523,13 +547,16 @@ fn second_half_of_the_resume_test() {
     let quit_frame = (0..100_000)
         .find(|&n| expected(&frame, n, 0) == after_quit)
         .expect("the frame of the quit");
-    let first = hashes(&mut rig, 1)[0];
+    let settle = last_hash(&rig);
+    let first = hashes(&mut rig, 2);
     let frame = rig.session.last_frame().expect("frame");
+    assert_eq!(first[0], settle, "the settle picture stays one frame more");
     assert_eq!(
-        first,
-        expected(&frame, quit_frame + 1, 0),
+        first[1],
+        expected(&frame, quit_frame + 2, 0),
         "the game goes on from the quit"
     );
+    assert_eq!(rig.session.counters().after_load_hidden_pictures, 1);
     // Slot 2 of the first process loads here too: a load after a restart.
     rig.open_menu();
     wait_slots(&mut rig, |s| matches!(s[1], SlotView::Used { .. }));
@@ -685,6 +712,8 @@ fn a_random_sequence_of_states_follows_the_model() {
                 model.slots = [None; 4];
                 for (i, step) in sequence.iter().enumerate() {
                     let trace = format!("seed {seed}, step {i}, steps {:?}", &sequence[..=i]);
+                    let hidden = rig.session.counters().after_load_hidden_pictures;
+                    let mut loaded = false;
                     match *step {
                         Step::Frames(n) => {
                             rig.session.resume();
@@ -716,6 +745,7 @@ fn a_random_sequence_of_states_follows_the_model() {
                                     );
                                     model.undo = Some(model.moment(&rig));
                                     model.set(&rig, saved);
+                                    loaded = true;
                                 }
                                 None => assert_eq!(
                                     event,
@@ -738,6 +768,7 @@ fn a_random_sequence_of_states_follows_the_model() {
                                     "{trace}: {event:?}"
                                 );
                                 model.set(&rig, before);
+                                loaded = true;
                             }
                             None => assert_eq!(
                                 rig.session.undo_load(),
@@ -757,20 +788,66 @@ fn a_random_sequence_of_states_follows_the_model() {
                         model.undo.is_some(),
                         "{trace}"
                     );
-                    if matches!(step, Step::Load(_) | Step::Undo) {
+                    if loaded {
                         let moment = model.moment(&rig);
+                        let shown = last_hash(&rig);
                         rig.session.resume();
+                        rig.run(1);
+                        assert_eq!(
+                            rig.session.counters().after_load_hidden_pictures,
+                            hidden + 1,
+                            "{trace}"
+                        );
+                        assert_eq!(
+                            last_hash(&rig),
+                            shown,
+                            "{trace}: the first picture is shown"
+                        );
                         rig.run(1);
                         let frame = rig.session.last_frame().expect("frame");
                         assert_eq!(
                             frame_hash(&frame),
-                            expected(&frame, moment, 0),
-                            "{trace}: the next frame is not frame {moment}"
+                            expected(&frame, moment + 1, 0),
+                            "{trace}: the next frame is not frame {}",
+                            moment + 1
                         );
                         rig.open_menu();
                     }
                 }
             }
+        }
+    );
+}
+
+/// A load in the silent time of an earlier load starts the rule again:
+/// one more hidden picture, and 6 silent frames from the second load.
+#[test]
+fn a_load_during_the_silent_time_starts_the_rule_again() {
+    with_script!(
+        "a_load_during_the_silent_time_starts_the_rule_again",
+        SCRIPT,
+        |dir| {
+            let mut rig = Rig::launch(dir, setup(false));
+            rig.open_menu();
+            rig.session.save_state(1).expect("save");
+            assert!(matches!(wait_event(&mut rig), StateEvent::Saved { .. }));
+            rig.session.load_state(1).expect("load");
+            assert!(matches!(wait_event(&mut rig), StateEvent::Loaded { .. }));
+            rig.session.resume();
+            rig.run(3);
+            rig.open_menu();
+            let held = rig.session.counters().after_load_shaped_frames;
+            rig.session.load_state(1).expect("load");
+            assert!(matches!(wait_event(&mut rig), StateEvent::Loaded { .. }));
+            rig.session.resume();
+            rig.run(20);
+            let c = rig.session.counters();
+            assert_eq!(c.after_load_hidden_pictures, 2);
+            assert_eq!(
+                c.after_load_shaped_frames - held,
+                u64::from(neptron_session::AFTER_LOAD_SILENT_FRAMES) + 2,
+                "the second load starts the silent time again"
+            );
         }
     );
 }

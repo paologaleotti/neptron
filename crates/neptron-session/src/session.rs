@@ -155,6 +155,10 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     states: Option<crate::states::LiveStates>,
     /// What "Resume on start" did at the launch.
     resume: Option<crate::states::ResumeOutcome>,
+    /// The start rule after a load.
+    after_load: crate::after_load::AfterLoad,
+    /// The samples that the start rule shapes, made at launch.
+    after_load_buffer: Vec<i16>,
     counters: Counters,
 }
 

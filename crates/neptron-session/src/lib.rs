@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod after_load;
 mod config;
 mod error;
 mod pacing;
@@ -23,6 +24,7 @@ mod speed;
 mod start;
 pub mod states;
 
+pub use after_load::{AFTER_LOAD_CHUNK_SAMPLES, AFTER_LOAD_RAMP_NS, AFTER_LOAD_SILENT_FRAMES};
 pub use config::{
     Devices, GameLaunch, PadSetup, RunRateSource, SessionOptions, StateSetup, VideoSetup,
 };

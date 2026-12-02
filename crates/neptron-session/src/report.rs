@@ -114,6 +114,10 @@ pub struct Counters {
     pub frame_faults: u64,
     /// Frames with no new picture (`Video::Duplicate` or `Video::Missing`).
     pub repeated_pictures: u64,
+    /// First frames after a load whose picture was not shown.
+    pub after_load_hidden_pictures: u64,
+    /// Core frames after a load whose sound was silent or ramped.
+    pub after_load_shaped_frames: u64,
     /// Audio frames, events and log records that the host dropped.
     pub host_drops: u64,
     /// Log records of the core and the host. The app reads the records of
