@@ -65,6 +65,11 @@
 //!
 //! Each boot checks `/run/neptron/storage.toml`, `/proc/mounts` and the
 //! lines of the storage script in `/var/log/messages`.
+//!
+//! The two boots with the frontend write the relaunch file only after the
+//! boot run serves its control socket. The run takes the file at its start,
+//! so an earlier file goes to the run that the launcher stop ends. A failed
+//! boot prints the end of the log of the launcher and the frontend.
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -376,10 +381,12 @@ pub fn guest_script(step: Step, nonce: &str) -> String {
             s.push_str(SAVES_SEED);
         }
         Step::SavesMoved => {
-            s.push_str(&SAVES_MOVED.replace("\"ROM\"", &format!("\"{SAVES_ROM}\"")))
+            s.push_str(SERVES);
+            s.push_str(&SAVES_MOVED.replace("\"ROM\"", &format!("\"{SAVES_ROM}\"")));
         }
         Step::SavesKept => s.push_str(SAVES_KEPT),
         Step::SavesRestored => {
+            s.push_str(SERVES);
             s.push_str(&SAVES_RESTORED.replace("\"ROM\"", &format!("\"{SAVES_ROM}\"")));
         }
     }
@@ -591,6 +598,9 @@ const PRELUDE: &str = r#"fail() {
 	echo "share-check: FAIL STEP: $1"
 	echo "share-check: /run/neptron/storage.toml:"; sed 's/^/share-check:   /' /run/neptron/storage.toml
 	echo "share-check: storage lines in /var/log/messages:"; grep neptron-storage /var/log/messages
+	if [ -f /state/log/neptron/current ]; then
+		echo "share-check: the log of the launcher and the frontend:"; tail -n 60 /state/log/neptron/current | sed 's/^/share-check:   /'
+	fi
 	exit 1
 }
 # A line of the storage script that starts with $1.
@@ -780,6 +790,11 @@ printf 'NEPWRITE\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000
 	printf 'cut' > /share/saves/nes/saves-check.srm &&
 	sync || fail "the cut write cannot be left"
 "#;
+/// Waits until the boot run of the frontend serves its control socket. The
+/// run takes the relaunch file at its start, before it binds the socket, so
+/// a relaunch file written after this wait is for the next run. `neptronctl
+/// wait` connects again within its time while no socket is there.
+const SERVES: &str = "neptronctl wait frame 1 --within-ms 120000 > /dev/null || fail \"the frontend does not serve its control socket\"\n";
 /// The frontend boot after a cut write: the game restores the last good
 /// copy, keeps the suspect file, writes the save whole and clears the note.
 const SAVES_RESTORED: &str = r#"await() {
@@ -790,7 +805,6 @@ const SAVES_RESTORED: &str = r#"await() {
 		sleep 1
 	done
 }
-await 'pid=$(pidof neptron)' 120 || fail "the frontend did not start"
 printf 'version = 1\n\n[game]\nsystem = "nes"\npath = "ROM"\n' > /run/neptron/next.toml || fail "the relaunch file cannot be written"
 kill -TERM "$(pidof neptron-launch)" || fail "the launcher cannot be stopped"
 await 'pid=$(pidof neptron) && grep -q fceumm "/proc/$pid/maps"' 120 || fail "the game did not start"
@@ -975,6 +989,20 @@ mod tests {
             "saves-check.srm.kept-1)\" = cut ]",
         ] {
             assert!(restored.contains(part), "{part}: {restored}");
+        }
+    }
+
+    #[test]
+    fn a_relaunch_file_is_written_only_after_the_boot_run_serves_its_socket() {
+        // The boot run takes the relaunch file at its start and then binds
+        // its control socket. A file written before that start is taken by
+        // the run that the launcher stop ends, and the next run boots to the
+        // game list.
+        for step in [Step::SavesMoved, Step::SavesRestored] {
+            let s = guest_script(step, "n0nce");
+            let ready = s.find(SERVES).expect("the script waits for the socket");
+            let relaunch = s.find("> /run/neptron/next.toml").expect("a relaunch file");
+            assert!(ready < relaunch, "{}: {s}", step.name());
         }
     }
 
