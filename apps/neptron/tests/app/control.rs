@@ -426,3 +426,38 @@ fn a_game_of_a_gl_core_gives_its_output() {
         rig.finish();
     });
 }
+
+/// A screenshot of the output that no present serves ends with `timeout`
+/// after `SHOT_FRAMES_MAX` frames: every present fails on the display,
+/// so no read comes. The run goes on in simulated time, with no sleep.
+#[test]
+fn an_output_shot_that_no_present_serves_times_out() {
+    let (mut rig, _) = socket_rig("shot-timeout");
+    rig.scanned();
+    let first = rig.display.next_present_index();
+    // The client thread connects after an unknown number of frames, so
+    // every present of the test fails, far beyond the shots.
+    let frames = 50_000;
+    for index in first..first + frames {
+        rig.display.fault_flip(
+            index,
+            neptron_testkit::FlipFault::PresentFails {
+                reason: "no present reaches the display".to_owned(),
+            },
+        );
+    }
+    let shots = take_shots(&mut rig);
+    let Err(ClientError::Server(error)) = shots.output else {
+        panic!("no output picture: {:?}", shots.output.is_ok());
+    };
+    assert_eq!(error.code, ErrorCode::Timeout, "{error:?}");
+    assert_eq!(
+        error.message,
+        format!(
+            "no frame reached the display in {} frames",
+            neptron::control::SHOT_FRAMES_MAX
+        )
+    );
+    assert!(matches!(shots.ui, Ok(Reply::Screenshot(_))));
+    rig.finish();
+}
