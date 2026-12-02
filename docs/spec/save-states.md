@@ -121,7 +121,7 @@ A state that fails a check is kept on the disk as it is. The session never write
 
 ### 6.1 The state worker
 
-The session owns one thread, `save-states`, from launch to exit, for a game whose core can make states and whose content has a save name. It owns no lock. Two bounded channels, one in each direction, each with room for 2 messages:
+The session owns one thread, `save-states`, from launch to exit, for a game whose core can make states and whose content has a save name. It owns no lock. Two bounded channels, one in each direction, each with room for 3 messages: one save, one read and one list can be in flight.
 
 - To the worker: `Save { slot, state, picture, header fields }`, `Read { slot, buffer }`, `List`.
 - From the worker: `Saved { slot, buffer, result }`, `Read { slot, buffer, result }`, `Listed { slots }`.
@@ -133,7 +133,7 @@ The frame thread sends with `try_send` and reads with `try_recv`; it never waits
 The save is an event of the paused quick menu.
 
 1. On the frame thread, in the core context of a GL core (`CoreRender::begin` and `end`, as `retro_run`): `retro_serialize_size`, then `retro_serialize` into the state buffer. The buffer is made at launch with room for the size at launch. A larger size later grows it once, at this event.
-2. On the frame thread: the picture, scaled from the last picture into a buffer of 64 by 48 pixels made at launch. For a GL core, the picture is read back from the image of the core (`read_picture`).
+2. On the frame thread: the picture, scaled from the last picture into a buffer of 64 by 48 pixels made at launch, and a copy of it with the header of the job. For a GL core, the picture is read back from the image of the core (`read_picture`).
 3. The buffer moves to the worker (no copy). The slot shows "Saving...".
 4. The worker writes it (section 4) and gives the buffer back with the result. The frame thread takes it at the next frame.
 
