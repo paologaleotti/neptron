@@ -1236,3 +1236,13 @@ owns = ["os", "crates/neptron-settings", "apps/neptron", "crates/neptron-ui", "d
 needs = []
 gate = "T2; share-check; a check with two guests"
 status = "merged"
+
+[[task]]
+id = "T111"
+wave = 17
+release = "later"
+name = "Play a real game disc from a standard CD drive, as on the console (PlayStation, Saturn, Mega CD, PC Engine CD): research first (which pinned cores read a physical disc through the libretro file interface, the licence of the drive code of RetroArch, play direct or copy once and then play, what a PC drive cannot read: GD-ROM, and the subchannel data of some PAL games), then the drive behind the file interface of the core host, the drive and SCSI generic drivers in every image, and the product logic (the disc in the menu, eject, games with more than one disc, saves tied to the identity of the disc); QEMU with an emulated drive is the gate, a real drive is a bench matter"
+owns = ["crates/neptron-libretro", "crates/neptron-session", "crates/neptron-library", "apps/neptron", "os", "data/cores", "docs/spec"]
+needs = ["S10"]
+gate = "T2; core-trace; a QEMU check with an emulated drive"
+status = "pending"
