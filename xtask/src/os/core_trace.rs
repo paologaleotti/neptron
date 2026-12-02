@@ -150,7 +150,7 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
         failures += usize::from(!check_case(case, &output, &work, &traces, args.bless)?);
     }
     for case in cases.iter().filter(|c| !c.zip) {
-        failures += usize::from(!check_states(case, &output));
+        failures += usize::from(!check_states(case, &output, &work)?);
     }
     eprintln!(
         "xtask: core-trace on {}: {} cases, {} ran, {} skipped, {} failures{}",
@@ -166,7 +166,7 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
 
 /// Checks the save state round trip of `case` and prints its numbers. The
 /// comparison is exact: a core whose frames after a load differ fails.
-fn check_states(case: &Case, output: &Output) -> bool {
+fn check_states(case: &Case, output: &Output, work: &Path) -> Result<bool, OsError> {
     let lines = |suffix: &str| {
         output
             .traces
@@ -174,21 +174,33 @@ fn check_states(case: &Case, output: &Output) -> bool {
             .cloned()
             .unwrap_or_default()
     };
+    for suffix in [trace::STATE_SAVE_SUFFIX, trace::STATE_FRESH_SUFFIX] {
+        super::write_file(
+            &work
+                .join("actual")
+                .join(format!("{}{suffix}.trace", case.name)),
+            &trace::trace_text(&lines(suffix)),
+        )?;
+    }
     let check = trace::state_check(
         &lines(trace::STATE_SAVE_SUFFIX),
         &lines(trace::STATE_FRESH_SUFFIX),
     );
     let size = |v: Option<u64>| v.map_or_else(|| "?".to_owned(), |n| n.to_string());
     eprintln!(
-        "xtask: state {}: size={} deflate={} frames={} again_differ={} (first {:?}) fresh_differ={} (first {:?}) fresh_retries={}",
+        "xtask: state {}: size={} deflate={} frames={} again_differ={} (first {:?}, picture {}, sound {}) fresh_differ={} (first {:?}, picture {}, sound {}) fresh_retries={}",
         case.name,
         size(check.size),
         size(check.deflate),
         check.frames,
         check.again_differ,
         check.again_first,
+        check.again_split.0,
+        check.again_split.1,
         check.fresh_differ,
         check.fresh_first,
+        check.fresh_split.0,
+        check.fresh_split.1,
         check.fresh_retries
     );
     for error in &check.errors {
@@ -200,7 +212,7 @@ fn check_states(case: &Case, output: &Output) -> bool {
             case.name
         );
     }
-    check.exact()
+    Ok(check.exact())
 }
 
 /// The directory under the machine cache that holds the test ROMs that the

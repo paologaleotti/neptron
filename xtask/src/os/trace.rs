@@ -293,6 +293,11 @@ pub struct StateCheck {
     /// and the first of them.
     pub fresh_differ: usize,
     pub fresh_first: Option<u32>,
+    /// Of the frames that differ after the load in the same process, and
+    /// after the load of a fresh core: those whose picture differs, and
+    /// those whose sound differs.
+    pub again_split: (usize, usize),
+    pub fresh_split: (usize, usize),
     /// Frames the fresh core ran before it took the state.
     pub fresh_retries: usize,
     /// The error lines and missing runs.
@@ -350,16 +355,22 @@ pub fn state_check(save: &[String], fresh: &[String]) -> StateCheck {
     let differ = |other: &BTreeMap<u32, String>| {
         let mut count = 0;
         let mut at = None;
+        let (mut picture, mut sound) = (0, 0);
         for (frame, hashes) in &first {
-            if other.get(frame) != Some(hashes) {
+            let theirs = other.get(frame);
+            if theirs != Some(hashes) {
                 count += 1;
                 at.get_or_insert(*frame);
+                let (p, s) = hashes.split_once(' ').unwrap_or((hashes, ""));
+                let (q, t) = theirs.and_then(|h| h.split_once(' ')).unwrap_or(("", ""));
+                picture += usize::from(p != q);
+                sound += usize::from(s != t);
             }
         }
-        (count, at)
+        (count, at, (picture, sound))
     };
-    (check.again_differ, check.again_first) = differ(&runs(save, "again"));
-    (check.fresh_differ, check.fresh_first) = differ(&runs(fresh, "fresh"));
+    (check.again_differ, check.again_first, check.again_split) = differ(&runs(save, "again"));
+    (check.fresh_differ, check.fresh_first, check.fresh_split) = differ(&runs(fresh, "fresh"));
     check
 }
 
@@ -956,6 +967,7 @@ mod tests {
         let check = state_check(&save, &bad);
         assert!(!check.exact());
         assert_eq!((check.fresh_differ, check.fresh_first), (1, Some(451)));
+        assert_eq!(check.fresh_split, (0, 1), "the sound of frame 451 differs");
         let cut = lines(&[
             "state_load_retry 0 the core refused the state",
             "fresh 450 aa bb",
