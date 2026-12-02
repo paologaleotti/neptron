@@ -5,10 +5,13 @@
 
 use neptron_backend::{
     AudioSink, Clock, ContextRequest, CoreRenderError, Display, DisplayError, GlApi, GlVersion,
-    InputSource,
+    InputSource, ReadError,
 };
 use neptron_safety::ValidatedMode;
-use neptron_types::{Control, FlipEvent, FrameOrigin, GpuCaps, InputEvent, Modeline, Scene};
+use neptron_types::{
+    Control, Filter, FlipEvent, FrameOrigin, GpuCaps, InputEvent, Modeline, Rect, Rotation,
+    Scanlines, Scene, VerticalBlend,
+};
 
 const CAPS: GpuCaps = GpuCaps {
     pclock_min_hz: 25_000_000,
@@ -37,6 +40,52 @@ impl Display for Unset {
     }
     fn blank(&mut self) -> Result<(), DisplayError> {
         Ok(())
+    }
+}
+
+/// A display that queues every flip and counts them.
+struct Counting {
+    presents: u32,
+}
+
+impl Display for Counting {
+    fn caps(&self) -> &GpuCaps {
+        &CAPS
+    }
+    fn set_mode(&mut self, mode: &ValidatedMode) -> Result<Modeline, DisplayError> {
+        Ok(*mode.mode())
+    }
+    fn present(&mut self, _scene: &Scene) -> Result<(), DisplayError> {
+        self.presents += 1;
+        Ok(())
+    }
+    fn wait_flip(&mut self) -> Result<FlipEvent, DisplayError> {
+        Err(DisplayError::NoMode)
+    }
+    fn blank(&mut self) -> Result<(), DisplayError> {
+        Ok(())
+    }
+}
+
+fn empty_scene() -> Scene<'static> {
+    let none = Rect {
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+    };
+    Scene {
+        game: None,
+        crop: none,
+        dest: none,
+        rotation: Rotation::R0,
+        filter: Filter::Nearest,
+        scanlines: Scanlines::NONE,
+        vertical_blend: VerticalBlend::None,
+        ui: None,
+        ui_dest: none,
+        ui_rotation: Rotation::R0,
+        ui_filter: Filter::Nearest,
     }
 }
 
@@ -105,6 +154,27 @@ fn traits_work_as_trait_objects() {
 
     let clock: Box<dyn Clock> = Box::new(Fixed(16_683_333));
     assert_eq!(clock.now_ns(), 16_683_333);
+}
+
+/// The default `present_read` presents and reads nothing; an error of the
+/// present is the outer error.
+#[test]
+fn the_default_present_read_presents_and_reads_nothing() {
+    let mut counting = Counting { presents: 0 };
+    let display: &mut dyn Display = &mut counting;
+    assert_eq!(
+        display.present_read(&empty_scene()),
+        Ok(Err(ReadError::Unsupported))
+    );
+    assert_eq!(counting.presents, 1);
+    assert_eq!(
+        Unset.present_read(&empty_scene()),
+        Err(DisplayError::NoMode)
+    );
+    let failed = ReadError::Failed {
+        reason: "glReadPixels: GL_OUT_OF_MEMORY".to_owned(),
+    };
+    assert!(failed.to_string().contains("GL_OUT_OF_MEMORY"));
 }
 
 #[test]

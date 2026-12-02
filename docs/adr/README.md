@@ -41,3 +41,4 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0023](0023-vertical-blend-in-scene.md) | The scene carries the vertical blend of the game picture | accepted | T102 |
 | [0024](0024-trigger-axes-and-pad-device.md) | Trigger axes on the RetroPad, and the controller device of a port | accepted | S03 |
 | [0025](0025-core-option-classes-and-user-values.md) | Core option classes, user values at the game and system levels, and the version 2 option API | accepted | S05 |
+| [0026](0026-display-reads-its-output-picture.md) | A display can read the picture it presents | accepted | T115 |

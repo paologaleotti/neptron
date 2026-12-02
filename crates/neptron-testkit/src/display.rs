@@ -13,7 +13,9 @@ pub use timing::Jitter;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use neptron_backend::{Clock, ContextOffer, CoreRender, Display, DisplayError};
+use neptron_backend::{
+    Clock, ContextOffer, CoreRender, Display, DisplayError, OutputPicture, ReadError,
+};
 use neptron_safety::ValidatedMode;
 use neptron_types::{FlipEvent, GamePicture, GpuCaps, Modeline, Scene, TvStandard};
 
@@ -85,6 +87,10 @@ pub const DEFAULT_FLIP_TIMEOUT_NS: u64 = 100_000_000;
 ///   call.
 /// - A scene that the reference renderer refuses returns
 ///   [`DisplayError::SceneRefused`].
+/// - `present_read` presents as `present` does and reads the frame of
+///   that present with the reference renderer, as
+///   [`FakeDisplay::capture`] keeps it. With [`Render::Off`] it reads
+///   nothing and returns [`ReadError::Unsupported`].
 /// - `caps` returns the capabilities given to the constructor.
 /// - With [`DisplayOptions::core_offer`], `core_render` hosts the context
 ///   of a GL core on the reference core GL of this crate, and `present`
@@ -406,6 +412,19 @@ impl Display for FakeDisplay {
             flip_error: None,
         });
         present
+    }
+
+    fn present_read(
+        &mut self,
+        scene: &Scene<'_>,
+    ) -> Result<Result<OutputPicture, ReadError>, DisplayError> {
+        let index = self.next_present_index();
+        self.capture(index);
+        self.present(scene)?;
+        let image = self.lock().screen.take_captured(index);
+        Ok(image
+            .map(|i| xrgb_picture(&i))
+            .ok_or(ReadError::Unsupported))
     }
 
     fn wait_flip(&mut self) -> Result<FlipEvent, DisplayError> {
@@ -771,6 +790,19 @@ fn grid_error(e: GridError, rate_mhz: u64) -> DisplayError {
         ),
     };
     device("set_mode", reason)
+}
+
+/// The pixels of `image` as a display reads them: XRGB8888, little-endian.
+fn xrgb_picture(image: &RgbImage) -> OutputPicture {
+    let mut pixels = Vec::with_capacity(image.bytes().len() / 3 * 4);
+    for rgb in image.bytes().chunks_exact(3) {
+        pixels.extend_from_slice(&[rgb[2], rgb[1], rgb[0], 0xFF]);
+    }
+    OutputPicture {
+        width: image.width(),
+        height: image.height(),
+        pixels,
+    }
 }
 
 #[cfg(test)]

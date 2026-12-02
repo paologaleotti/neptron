@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use neptron_backend::{Clock, Display, DisplayError};
+use neptron_backend::{Clock, Display, DisplayError, ReadError};
 use neptron_gfx::{OutputBuffer, ReferenceRenderer};
 use neptron_safety::ValidatedMode;
 use neptron_testkit::preset::{CAPS_LOW_CLOCK, MODE_240P, MODE_288P, MODE_480I, validated_mode};
@@ -730,6 +730,45 @@ fn present_renders_the_scene_with_the_reference_renderer() {
     let summary = display.frames()[0].scene;
     assert_eq!(summary.game, Some((4, 2, PixelFormat::Xrgb8888)));
     assert_eq!(summary.ui, None);
+}
+
+/// `present_read` queues the flip and reads the frame of that present, in
+/// both render modes that keep pixels; with rendering off it reads
+/// nothing, and a refused scene is the outer error.
+#[test]
+fn present_read_reads_the_frame_it_presents() {
+    for render in [Render::Pixels, Render::Scene, Render::Off] {
+        let clock = SimClock::new();
+        let options = DisplayOptions {
+            render,
+            ..DisplayOptions::default()
+        };
+        let mut display = FakeDisplay::with_options(clock, CAPS_LOW_CLOCK, options);
+        display.set_mode(&mode(MODE_240P)).unwrap();
+        let data = bytes(&PIXELS);
+        let read = display.present_read(&scene(&data)).unwrap();
+        assert_eq!(display.frames().len(), 1, "one present");
+        display.wait_flip().unwrap();
+        if render == Render::Off {
+            assert_eq!(read, Err(ReadError::Unsupported));
+            continue;
+        }
+        let picture = read.unwrap();
+        assert_eq!((picture.width, picture.height), (320, 240));
+        let shown = display.screen().unwrap();
+        let xrgb: Vec<u8> = shown
+            .bytes()
+            .chunks_exact(3)
+            .flat_map(|p| [p[2], p[1], p[0], 0xFF])
+            .collect();
+        assert_eq!(picture.pixels, xrgb, "{render:?}");
+        assert_eq!(&picture.pixels[..4], &[0, 0, 0xFF, 0xFF], "red, top left");
+        let short = vec![0_u8; 8];
+        assert!(matches!(
+            display.present_read(&scene(&short)),
+            Err(DisplayError::SceneRefused { .. })
+        ));
+    }
 }
 
 #[test]

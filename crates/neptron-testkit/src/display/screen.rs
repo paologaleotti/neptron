@@ -122,6 +122,11 @@ impl Screen {
         self.captures.get(&index).cloned()
     }
 
+    pub(crate) fn take_captured(&mut self, index: u64) -> Option<RgbImage> {
+        self.capture_requests.remove(&index);
+        self.captures.remove(&index)
+    }
+
     /// Renders a kept scene into a new buffer of the mode size.
     fn render_owned(&mut self, which: Which) -> Option<RgbImage> {
         let owned = match which {

@@ -98,6 +98,27 @@ pub trait Display {
     /// fails. On an error the output keeps its state.
     fn blank(&mut self) -> Result<(), DisplayError>;
 
+    /// Queues one flip that shows `scene`, as [`Display::present`] does,
+    /// and reads the picture of that flip: what the renderer composed for
+    /// the mode on the wire, the game with its filter and the UI over it,
+    /// at `hactive` by `vactive` pixels.
+    ///
+    /// The outer result is the result of the present, with its errors and
+    /// its rules. The inner result is the read: a failed read never stops
+    /// the flip, and a display that cannot read its picture returns
+    /// [`ReadError::Unsupported`]. The read stalls the GPU and allocates
+    /// the picture, so it runs only on a request, never in a steady frame.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Display::present`]. Nothing is read after one.
+    fn present_read(
+        &mut self,
+        scene: &Scene,
+    ) -> Result<Result<OutputPicture, ReadError>, DisplayError> {
+        self.present(scene).map(|()| Err(ReadError::Unsupported))
+    }
+
     /// The host of a GL context for a core that draws with the GPU, or
     /// `None` for a display that cannot host one. A
     /// [`GamePicture::Gpu`](neptron_types::GamePicture::Gpu) picture in a
@@ -106,6 +127,34 @@ pub trait Display {
     fn core_render(&mut self) -> Option<&mut dyn CoreRender> {
         None
     }
+}
+
+/// A picture that [`Display::present_read`] read: XRGB8888 pixels as DRM
+/// defines them (one little-endian `u32` each, `0xXXRRGGBB`), rows from the
+/// top, `width * 4` bytes a row with no padding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputPicture {
+    /// Width, in pixels: `hactive` of the mode on the wire.
+    pub width: u32,
+    /// Height, in lines: `vactive` of the mode on the wire.
+    pub height: u32,
+    /// The pixels, `width * height * 4` bytes.
+    pub pixels: Vec<u8>,
+}
+
+/// Why [`Display::present_read`] has no picture. The flip is queued in
+/// both cases.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReadError {
+    /// This display cannot read the picture it shows.
+    #[error("this display cannot read the picture it shows")]
+    Unsupported,
+    /// The read failed.
+    #[error("the read of the picture failed: {reason}")]
+    Failed {
+        /// What the renderer or the device reported.
+        reason: String,
+    },
 }
 
 /// An error of a [`Display`] backend.
