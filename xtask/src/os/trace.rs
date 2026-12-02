@@ -293,8 +293,9 @@ pub struct Declared {
     pub picture_frames: u32,
     /// Core frames after a load until the sound is exact.
     pub sound_frames: u32,
-    /// The sample count of the frames can shift after a load.
-    pub sample_count_shift: bool,
+    /// The sound from `sound_frames` on is a fixed stream of its own
+    /// (`sound = "phase"`), not the sound of the reference.
+    pub sound_phase: bool,
 }
 
 /// One frame of a run: picture hash, sound hash, stereo frames, peak.
@@ -358,6 +359,54 @@ fn stream(lines: &[String], what: &str) -> Vec<String> {
         .collect()
 }
 
+fn stream_frames(lines: &[String], what: &str) -> Option<u64> {
+    let key = format!("{what}_stream_frames ");
+    lines
+        .iter()
+        .find_map(|l| l.strip_prefix(&key)?.parse().ok())
+}
+
+/// The sound stream of a `phase` core after a load: the same-process
+/// stream and the fresh stream are equal block for block, and the
+/// summary keeps them with their difference from the reference, so the
+/// stored file holds them exactly.
+fn phase_check(save: &[String], fresh: &[String], check: &mut StateCheck) {
+    let first = stream(save, "first");
+    let again = stream(save, "again");
+    let fresh_blocks = stream(fresh, "fresh");
+    if again.is_empty() || again != fresh_blocks {
+        check
+            .faults
+            .push("the sound stream of the fresh run differs from the same-process run".to_owned());
+    }
+    let (reference, after) = (stream_frames(save, "first"), stream_frames(save, "again"));
+    if stream_frames(fresh, "fresh") != after {
+        check
+            .faults
+            .push("the stereo frames of the fresh stream differ".to_owned());
+    }
+    let differ = (0..first.len().max(again.len()))
+        .filter(|&i| first.get(i) != again.get(i))
+        .count();
+    if differ == 0 && reference == after {
+        check
+            .faults
+            .push("the sound after a load equals the reference: it is exact, not phase".to_owned());
+    }
+    let show = |n: Option<u64>| n.map_or_else(|| "?".to_owned(), |n| n.to_string());
+    check.summary.push(format!(
+        "phase blocks={} differ_from_reference={differ} reference_frames={} after_frames={}",
+        again.len(),
+        show(reference),
+        show(after)
+    ));
+    for (i, chunk) in again.chunks(8).enumerate() {
+        check
+            .summary
+            .push(format!("phase stream {} {}", i * 8, chunk.join(" ")));
+    }
+}
+
 /// Checks the `first`, `again` and `fresh` lines of the save run and the
 /// fresh run of one core against `declared`, exactly.
 pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> StateCheck {
@@ -388,12 +437,17 @@ pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> Sta
     let picture_from = STATE_AT + declared.picture_frames;
     let sound_from = STATE_AT + declared.sound_frames;
     check.summary.push(format!(
-        "declared picture_frames={} sound_frames={} sample_count_shift={}",
-        declared.picture_frames, declared.sound_frames, declared.sample_count_shift
+        "declared picture_frames={} sound_frames={} sound={}",
+        declared.picture_frames,
+        declared.sound_frames,
+        if declared.sound_phase {
+            "phase"
+        } else {
+            "exact"
+        }
     ));
     let mut picture_last_needed = declared.picture_frames == 0;
     let mut sound_last_needed = declared.sound_frames == 0;
-    let first_stream = stream(save, "first");
     for (lines, what) in [(save, "again"), (fresh, "fresh")] {
         let after = run_frames(lines, what);
         let mut pictures = Vec::new();
@@ -418,25 +472,10 @@ pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> Sta
                     sounds.push(format!("{frame}:peak={peak}"));
                     sound_last_needed |= *frame + 1 == sound_from;
                 }
-            } else if sound_differs && !declared.sample_count_shift {
+            } else if sound_differs && !declared.sound_phase {
                 check
                     .faults
                     .push(format!("{what}: the sound of frame {frame} differs"));
-            }
-        }
-        if declared.sample_count_shift {
-            let theirs = stream(lines, what);
-            let common = first_stream.len().min(theirs.len());
-            if common == 0 {
-                check
-                    .faults
-                    .push(format!("{what}: no whole block of the sound stream"));
-            }
-            if let Some(i) = (0..common).find(|&i| first_stream[i] != theirs[i]) {
-                check.faults.push(format!(
-                    "{what}: block {i} of the sound stream from frame {sound_from} differs ({} blocks)",
-                    common
-                ));
             }
         }
         check.summary.push(
@@ -449,6 +488,9 @@ pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> Sta
                 .trim_end()
                 .to_owned(),
         );
+    }
+    if declared.sound_phase {
+        phase_check(save, fresh, &mut check);
     }
     if !picture_last_needed {
         check.faults.push(format!(
@@ -1069,7 +1111,7 @@ mod tests {
         assert_eq!(
             check.summary,
             [
-                "declared picture_frames=0 sound_frames=0 sample_count_shift=false",
+                "declared picture_frames=0 sound_frames=0 sound=exact",
                 "again picture",
                 "again sound",
                 "fresh picture",
@@ -1108,37 +1150,66 @@ mod tests {
         assert!(wide.faults[0].contains("wider"), "{wide:?}");
     }
 
+    fn swap(lines: &[String], from: &str, to: &str) -> Vec<String> {
+        lines.iter().map(|l| l.replace(from, to)).collect()
+    }
+
     #[test]
-    fn a_count_shift_compares_the_sound_as_one_stream() {
+    fn a_phase_core_keeps_its_own_stream_in_both_runs() {
         let mut save = run("first", &[("a", 0), ("b", 0), ("c", 0)]);
         save.extend(run("again", &[("x", 9), ("q", 0), ("r", 0)]));
         save.extend(owned(&[
             "first_stream 0 s0",
             "first_stream 1 s1",
+            "first_stream_frames 2100",
             "again_stream 0 s0",
-            "again_stream 1 s1",
+            "again_stream 1 t1",
+            "again_stream_frames 2101",
         ]));
         let save = with_exit(save, &[]);
         let mut fresh = run("fresh", &[("x", 9), ("q", 0), ("r", 0)]);
-        fresh.extend(owned(&["fresh_stream 0 s0"]));
+        fresh.extend(owned(&[
+            "fresh_stream 0 s0",
+            "fresh_stream 1 t1",
+            "fresh_stream_frames 2101",
+        ]));
         let fresh = with_exit(fresh, &[]);
         let declared = Declared {
             sound_frames: 1,
-            sample_count_shift: true,
+            sound_phase: true,
             ..Declared::default()
         };
-        assert!(state_check(&save, &fresh, declared).exact());
-        let mut bad = fresh.clone();
-        bad.insert(0, "fresh_stream 0 zz".to_owned());
-        bad.retain(|l| l != "fresh_stream 0 s0");
-        assert!(!state_check(&save, &bad, declared).exact());
-        let no_shift = Declared {
-            sample_count_shift: false,
+        let check = state_check(&save, &fresh, declared);
+        assert!(check.exact(), "{check:?}");
+        let line = "phase blocks=2 differ_from_reference=1 reference_frames=2100 after_frames=2101";
+        assert!(check.summary.contains(&line.to_owned()), "{check:?}");
+        assert!(check.summary.contains(&"phase stream 0 s0 t1".to_owned()));
+        let other = swap(&fresh, "fresh_stream 1 t1", "fresh_stream 1 u1");
+        assert!(
+            !state_check(&save, &other, declared).exact(),
+            "the fresh stream differs"
+        );
+        let exact_save = swap(
+            &swap(&save, "again_stream 1 t1", "again_stream 1 s1"),
+            "again_stream_frames 2101",
+            "again_stream_frames 2100",
+        );
+        let exact_fresh = swap(
+            &swap(&fresh, "fresh_stream 1 t1", "fresh_stream 1 s1"),
+            "fresh_stream_frames 2101",
+            "fresh_stream_frames 2100",
+        );
+        assert!(
+            !state_check(&exact_save, &exact_fresh, declared).exact(),
+            "a phase core equal to the reference is exact"
+        );
+        let exact = Declared {
+            sound_phase: false,
             ..declared
         };
         assert!(
-            !state_check(&save, &fresh, no_shift).exact(),
-            "per frame, the shift shows"
+            !state_check(&save, &fresh, exact).exact(),
+            "per frame, the phase shows"
         );
     }
 

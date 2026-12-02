@@ -111,10 +111,22 @@ pub struct CoreDef {
 pub struct StatesAfterLoad {
     /// Core frames after a load until the picture is exact.
     pub picture_frames: u32,
-    /// Core frames after a load until the sound is exact.
+    /// Core frames after a load until the sound is exact, or, for a
+    /// [`AfterLoadSound::Phase`] core, until its own stream starts.
     pub sound_frames: u32,
-    /// The sample count of the frames can shift after a load.
-    pub sample_count_shift: bool,
+    /// What the sound is from `sound_frames` on.
+    pub sound: AfterLoadSound,
+}
+
+/// The sound of a core after a load, from its settle frame on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AfterLoadSound {
+    /// The sound of the reference, sample for sample.
+    #[default]
+    Exact,
+    /// A fixed stream of its own: the same sound at another phase of the
+    /// synthesis (Genesis Plus GX).
+    Phase,
 }
 
 /// The largest frame count of a `states_after_load` table: one second.
@@ -528,7 +540,7 @@ struct StatesAfterLoadFile {
     #[serde(default)]
     sound_frames: u32,
     #[serde(default)]
-    sample_count_shift: bool,
+    sound: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -758,10 +770,21 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
                     ));
                 }
             }
+            let sound = match t.sound.as_deref() {
+                None | Some("exact") => AfterLoadSound::Exact,
+                Some("phase") => AfterLoadSound::Phase,
+                Some(other) => {
+                    return Err(bad_name(
+                        source,
+                        other,
+                        "states_after_load.sound (exact or phase)",
+                    ));
+                }
+            };
             StatesAfterLoad {
                 picture_frames: t.picture_frames,
                 sound_frames: t.sound_frames,
-                sample_count_shift: t.sample_count_shift,
+                sound,
             }
         }
     };

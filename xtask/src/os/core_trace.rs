@@ -184,7 +184,7 @@ fn declared(case: &Case) -> trace::Declared {
         .map_or_else(trace::Declared::default, |d| trace::Declared {
             picture_frames: d.picture_frames,
             sound_frames: d.sound_frames,
-            sample_count_shift: d.sample_count_shift,
+            sound_phase: d.sound == neptron_library::AfterLoadSound::Phase,
         })
 }
 

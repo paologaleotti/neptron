@@ -20,9 +20,9 @@ rule = "fixed"
 # What a state does after a load, as core-trace measures it
 # (docs/spec/save-states.md, section 11).
 # A load resets the sound chips and clears the blip buffers and the low-pass
-# history (core/state.c:63-66, core/system.c:344-352): a decaying step for 6
-# frames, and the 735/736 sample count of the frames can shift.
+# history (core/state.c:63-66, core/system.c:165-176, 344-352): a decaying
+# step for 6 frames, then the same sound at another phase of the synthesis.
 [states_after_load]
 picture_frames = 0
 sound_frames = 6
-sample_count_shift = true
+sound = "phase"

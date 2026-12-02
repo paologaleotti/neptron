@@ -18,8 +18,8 @@ mod test_dir;
 mod worker;
 
 pub use catalog::{
-    Apply, Catalog, CatalogError, CoreDef, DEFINITION_FORMAT, INTERNAL_SCALE_MAX, IgnoreReason,
-    IgnoredValue, InternalResolution, MACHINE_CLASSES, MachineClass, MachineTables,
+    AfterLoadSound, Apply, Catalog, CatalogError, CoreDef, DEFINITION_FORMAT, INTERNAL_SCALE_MAX,
+    IgnoreReason, IgnoredValue, InternalResolution, MACHINE_CLASSES, MachineClass, MachineTables,
     NATIVE_LINES_MAX, OPTION_HELP_MAX_CHARS, OPTION_LABEL_MAX_CHARS, OptionClass, OptionSpec,
     PAD_NAME_MAX_CHARS, PadDevice, ResolvedOptions, STATES_AFTER_LOAD_FRAMES_MAX, ShownOption,
     ShownValue, Source, StatesAfterLoad, SystemDef, UserLevel, UserValues, VALUE_LABEL_MAX_CHARS,

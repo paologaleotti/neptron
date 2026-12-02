@@ -1063,7 +1063,7 @@ fn the_shipped_cores_declare_what_their_states_do_after_a_load() {
         StatesAfterLoad {
             picture_frames: 0,
             sound_frames: 6,
-            sample_count_shift: true
+            sound: AfterLoadSound::Phase
         }
     );
     for id in ["fbneo", "beetle_psx_hw"] {
@@ -1072,7 +1072,7 @@ fn the_shipped_cores_declare_what_their_states_do_after_a_load() {
             StatesAfterLoad {
                 picture_frames: 1,
                 sound_frames: 0,
-                sample_count_shift: false
+                sound: AfterLoadSound::Exact
             },
             "{id}"
         );
@@ -1092,12 +1092,19 @@ fn a_states_after_load_table_is_checked() {
         StatesAfterLoad {
             picture_frames: 0,
             sound_frames: 2,
-            sample_count_shift: false
+            sound: AfterLoadSound::Exact
         }
     );
     assert!(parse(&with("picture_frames = 61")).is_err());
     assert!(parse(&with("sound_frames = 61")).is_err());
     assert!(parse(&with("frames = 1")).is_err(), "an unknown key");
+    assert!(parse(&with("sound = \"shift\"")).is_err());
+    assert_eq!(
+        parse(&with("sound = \"phase\"")).unwrap().cores()[1]
+            .states_after_load
+            .sound,
+        AfterLoadSound::Phase
+    );
     assert_eq!(
         parse(core.text).unwrap().cores()[1].states_after_load,
         StatesAfterLoad::default()

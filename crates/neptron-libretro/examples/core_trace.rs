@@ -657,6 +657,7 @@ struct SoundStream {
     hash: Fnv,
     in_block: usize,
     blocks: Vec<u64>,
+    frames: usize,
 }
 
 impl SoundStream {
@@ -665,6 +666,7 @@ impl SoundStream {
             self.hash.bytes(&pair[0].to_le_bytes());
             self.hash.bytes(&pair[1].to_le_bytes());
             self.in_block += 1;
+            self.frames += 1;
             if self.in_block == STREAM_BLOCK_FRAMES {
                 self.blocks.push(std::mem::take(&mut self.hash).0);
                 self.in_block = 0;
@@ -699,6 +701,7 @@ fn hash_frames(
     for (i, block) in stream.blocks.iter().enumerate() {
         out.line(&format!("{what}_stream {i} {block:016x}"));
     }
+    out.line(&format!("{what}_stream_frames {}", stream.frames));
     true
 }
 

@@ -31,4 +31,3 @@ rule = "fixed"
 [states_after_load]
 picture_frames = 1
 sound_frames = 0
-sample_count_shift = false
