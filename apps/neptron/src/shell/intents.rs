@@ -823,6 +823,7 @@ mod tests {
                 ..SaveStats::default()
             },
             counters: Counters::default(),
+            resume: None,
         }
     }
 

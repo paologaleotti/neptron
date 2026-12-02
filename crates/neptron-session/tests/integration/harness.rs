@@ -14,7 +14,7 @@ use neptron_audio::Resampling;
 use neptron_backend::{AudioSink, Clock, InputSource};
 use neptron_session::{
     Devices, GameLaunch, InternalScale, LaunchError, Machine, PadSetup, RunRateSource, Session,
-    SessionOptions, VideoSetup,
+    SessionOptions, StateSetup, VideoSetup,
 };
 use neptron_testcore::{
     PixelFormat as CoreFormat, SCALE_OPTION, SCRIPT_ENV, Size, expected_hash, hash,
@@ -239,7 +239,13 @@ pub struct Setup {
     /// The offer that the app kept from an earlier probe; `None` asks the
     /// display.
     pub core_offer: Option<neptron_backend::ContextOffer>,
+    /// The save states of the game: its identity and "Resume on start".
+    /// `None` gives it no states.
+    pub states: Option<(String, bool)>,
 }
+
+/// The time of every state save in the tests: 2027-01-15 08:00 UTC.
+pub const STATE_TIME_S: u64 = 1_800_000_000;
 
 /// The internal resolution option of the GL test core, with every scale it
 /// offers.
@@ -298,6 +304,7 @@ impl Default for Setup {
             core_begin_losses: Vec::new(),
             core_begin_faults: Vec::new(),
             core_offer: None,
+            states: None,
         }
     }
 }
@@ -342,6 +349,7 @@ pub fn launch_on<S: AudioSink>(
         save_name: setup.save_name.as_deref(),
         core_saves_in_game_folder: setup.core_saves_in_game_folder,
         pad: setup.pad,
+        states: None,
     };
     let sink = audio(&clock, &display);
     let video = VideoSetup {
@@ -431,6 +439,11 @@ impl Rig {
             save_name: setup.save_name.as_deref(),
             core_saves_in_game_folder: setup.core_saves_in_game_folder,
             pad: setup.pad,
+            states: setup.states.as_ref().map(|(game, resume)| StateSetup {
+                game,
+                resume: *resume,
+                now_s: || STATE_TIME_S,
+            }),
         };
         let video = VideoSetup {
             display: display.clone(),

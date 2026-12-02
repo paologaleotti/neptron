@@ -189,8 +189,9 @@ A state of most cores holds the save RAM of the game (FCEUmm, Snes9x, FinalBurn 
 
 1. The session flushes the save RAM as it is now to the save RAM writer, when it changed. With no free buffer, the load waits for the next frame and tries again (the menu shows "Loading...").
 2. It asks the writer for a backup: the writer, after the writes before it in its queue, copies the save file to `<save>.bak` (`back_up_save_file`). The newer save is then the backup copy.
+3. When the save RAM is still the one that the last load of the session left, it is no newer save: the backup of that load stays, and step 2 does not run. So two loads in a row keep the save of the game from before the first one.
 
-The writer runs its jobs in order, so the backup holds the save as it was just before the load. At the first load of a session in a game with save RAM, the app shows the notice "Loading a state can replace in-game saves. The save from before is kept as a backup." once (default: once per game session, section 14). A game with no save RAM gets no backup and no notice. The backup of the resume load at start is made the same way.
+The writer runs its jobs in order, so the backup holds the save as it was just before the load. At the first load from the quick menu in a session of a game with save RAM, the app shows the notice "Loading a state can replace in-game saves. The save from before is kept as a backup." once (default: once per game session, section 14). A game with no save RAM gets no backup and no notice. The backup of the resume load at start is made the same way, with no notice: the player chose "Resume on start".
 
 ## 9. The texts
 
@@ -201,7 +202,7 @@ The rows, after "Picture position" and the Disc row, before "Settings":
 | Row | Kind | Disabled reason (at most 24 characters) |
 | --- | --- | --- |
 | Save state | page | "Not for this game": the core makes no state (`retro_serialize_size` is 0), or it has the quirk `SINGLE_SESSION` or `INCOMPLETE`, or the content has no save name. "Disc tray is open": a disc change waits for its frames (`DISC_TRAY_OPEN_FRAMES`). |
-| Load state | page | The two reasons above, and "No states yet" when no slot holds a file. |
+| Load state | page | "Not for this game", and "No states yet" when no slot holds a file. A load while the tray is open ends the change of disc with the disc of the state. |
 | Undo load | action | Shown only while an undo state is held. |
 | Resume on start | toggle, game level | none. Help: "Quit game keeps your place. The next start continues from there." |
 

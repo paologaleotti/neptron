@@ -23,8 +23,12 @@ mod speed;
 mod start;
 pub mod states;
 
-pub use config::{Devices, GameLaunch, PadSetup, RunRateSource, SessionOptions, VideoSetup};
+pub use config::{
+    Devices, GameLaunch, PadSetup, RunRateSource, SessionOptions, StateSetup, VideoSetup,
+};
 pub use error::{LaunchError, SessionError};
+/// The error of a state call of the core host.
+pub use neptron_libretro::StateError;
 /// The options of the core and the log of its last call, for the Game
 /// options page and the launch lines of the app, which reaches the host
 /// only through the session.
@@ -58,3 +62,7 @@ pub use speed::{
     SPEED_MIN_FRAMES, SPEED_RECENT_FRAMES, SPEED_SLOW_MARGIN_PERMILLE, SPEED_WINDOW_FRAMES,
 };
 pub use start::{START_ERRORS_MAX, START_WINDOW_NS, StartFacts, end_reason};
+pub use states::{
+    LoadFault, ResumeOutcome, SlotView, StateBusy, StateEvent, StateRequestError, StateSlots,
+    StatesOff,
+};

@@ -150,4 +150,7 @@ pub struct ExitReport {
     pub save_stats: SaveStats,
     /// The counters of the session.
     pub counters: Counters,
+    /// The write of the resume state at the end, when "Resume on start"
+    /// asked for it: `Err` with the reason when it failed.
+    pub resume: Option<Result<(), String>>,
 }

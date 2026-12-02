@@ -16,9 +16,12 @@ use neptron_libretro::{Backup, SaveFileError, SaveRamError, back_up_save_file, w
 pub const SAVE_RAM_FLUSH_INTERVAL_NS: u64 = 30_000_000_000;
 
 /// The buffers that travel between the frame thread and the writer: one
-/// in the writer, one for the next copy. Both channels hold this many, so
-/// neither side ever finds a channel full.
+/// in the writer, one for the next copy. Both channels hold this many and
+/// one backup job, so neither side ever finds a channel full.
 const BUFFERS: usize = 2;
+/// The backup jobs that can wait in the channels: one, since the frame
+/// thread sends the next one only after the writer answered.
+const BACKUPS: usize = 1;
 
 /// What a flush did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +61,8 @@ pub struct SaveStats {
     pub no_save_ram: u64,
     /// Flushes that found both buffers with the writer.
     pub busy: u64,
+    /// Backups made before a save state loaded.
+    pub backups: u64,
     /// Failed copies or writes.
     pub failures: u64,
     /// The last failure, if any.
@@ -91,7 +96,7 @@ pub enum SaveError {
 #[derive(Debug)]
 pub(crate) struct SaveRamWriter {
     path: PathBuf,
-    jobs: Option<SyncSender<Vec<u8>>>,
+    jobs: Option<SyncSender<Job>>,
     done: Receiver<Done>,
     worker: Option<JoinHandle<()>>,
     /// Buffers back from the writer, ready for the next copy.
@@ -104,12 +109,35 @@ pub(crate) struct SaveRamWriter {
     stats: SaveStats,
     /// The result of the last write the writer sent back.
     last_write_ok: Option<bool>,
+    /// A backup job is with the writer.
+    backup_in_flight: bool,
+}
+
+/// What the writer does.
+#[derive(Debug)]
+enum Job {
+    /// Write the save file.
+    Write(Vec<u8>),
+    /// Copy the save file to its backup, after the writes before it.
+    Backup,
 }
 
 #[derive(Debug)]
 struct Done {
-    buffer: Vec<u8>,
+    /// The buffer of a write; `None` for a backup.
+    buffer: Option<Vec<u8>>,
     result: Result<(), SaveFileError>,
+}
+
+/// What [`SaveRamWriter::back_up`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BackupRequest {
+    /// The backup job is queued after the writes before it.
+    Queued,
+    /// A backup job is with the writer already; ask again later.
+    Busy,
+    /// The writer has stopped.
+    Stopped,
 }
 
 impl SaveRamWriter {
@@ -126,8 +154,8 @@ impl SaveRamWriter {
     ///
     /// The error of [`thread::Builder::spawn`].
     pub(crate) fn start(path: PathBuf, loaded: &[u8], ram_bytes: usize) -> std::io::Result<Self> {
-        let (jobs, job_queue) = mpsc::sync_channel::<Vec<u8>>(BUFFERS);
-        let (done_tx, done) = mpsc::sync_channel::<Done>(BUFFERS);
+        let (jobs, job_queue) = mpsc::sync_channel::<Job>(BUFFERS + BACKUPS);
+        let (done_tx, done) = mpsc::sync_channel::<Done>(BUFFERS + BACKUPS);
         let file = path.clone();
         let worker = thread::Builder::new()
             .name("save-ram".to_owned())
@@ -151,7 +179,37 @@ impl SaveRamWriter {
             },
             tail,
             last_write_ok: None,
+            backup_in_flight: false,
         })
+    }
+
+    /// Asks the writer to copy the save file to its `.bak`, after the
+    /// writes it has: the save as the file holds it then is the backup.
+    /// Never blocks.
+    pub(crate) fn back_up(&mut self) -> BackupRequest {
+        self.collect();
+        if self.backup_in_flight {
+            return BackupRequest::Busy;
+        }
+        let Some(jobs) = &self.jobs else {
+            return BackupRequest::Stopped;
+        };
+        match jobs.try_send(Job::Backup) {
+            Ok(()) => {
+                self.backup_in_flight = true;
+                BackupRequest::Queued
+            }
+            // The channel has room for every buffer and one backup.
+            Err(TrySendError::Full(_)) => BackupRequest::Busy,
+            Err(TrySendError::Disconnected(_)) => BackupRequest::Stopped,
+        }
+    }
+
+    /// True when no write and no backup is with the writer.
+    #[cfg(test)]
+    pub(crate) fn idle(&mut self) -> bool {
+        self.collect();
+        !self.backup_in_flight && self.spare.len() == BUFFERS
     }
 
     /// Copies the save RAM with `copy` and sends it to the writer when it
@@ -180,7 +238,7 @@ impl SaveRamWriter {
         // A write in flight can still fail and clear `last`, so the
         // comparison below waits for every result first.
         self.collect();
-        while self.spare.len() < BUFFERS && self.wait_for_done() {}
+        while (self.spare.len() < BUFFERS || self.backup_in_flight) && self.wait_for_done() {}
         let flush = match self.spare.pop() {
             Some(buffer) => self.copy_and_send(buffer, copy),
             None => Flush::Busy,
@@ -250,19 +308,25 @@ impl SaveRamWriter {
         };
         self.last.clear();
         self.last.extend_from_slice(&buffer);
-        match jobs.try_send(buffer) {
+        match jobs.try_send(Job::Write(buffer)) {
             Ok(()) => {
                 self.stats.sent += 1;
                 Flush::Sent
             }
-            // The channel holds every buffer, so it is never full. A
-            // disconnected channel means the writer stopped.
-            Err(TrySendError::Full(buffer) | TrySendError::Disconnected(buffer)) => {
+            // The channel holds every buffer and one backup, so it is never
+            // full. A disconnected channel means the writer stopped.
+            Err(
+                TrySendError::Full(Job::Write(buffer))
+                | TrySendError::Disconnected(Job::Write(buffer)),
+            ) => {
                 self.spare.push(buffer);
                 self.last.clear();
                 self.fail(SaveError::WriterStopped {
                     path: self.path.clone(),
                 });
+                Flush::Busy
+            }
+            Err(TrySendError::Full(Job::Backup) | TrySendError::Disconnected(Job::Backup)) => {
                 Flush::Busy
             }
         }
@@ -291,6 +355,14 @@ impl SaveRamWriter {
     }
 
     fn take(&mut self, done: Done) {
+        let Some(buffer) = done.buffer else {
+            self.backup_in_flight = false;
+            match done.result {
+                Ok(()) => self.stats.backups += 1,
+                Err(error) => self.fail(error.into()),
+            }
+            return;
+        };
         self.last_write_ok = Some(done.result.is_ok());
         match done.result {
             Ok(()) => self.stats.written += 1,
@@ -301,7 +373,7 @@ impl SaveRamWriter {
                 self.fail(error.into());
             }
         }
-        self.spare.push(done.buffer);
+        self.spare.push(buffer);
     }
 
     fn fail(&mut self, error: SaveError) {
@@ -323,19 +395,32 @@ impl Drop for SaveRamWriter {
 /// save as it was when the game started. Every later write of the session
 /// leaves the `.bak`, so a bad save that the game writes in play never
 /// reaches it. When the copy fails, nothing is written, and the next write
-/// tries the copy again.
-fn write_loop(path: &std::path::Path, jobs: &Receiver<Vec<u8>>, done: &SyncSender<Done>) {
+/// tries the copy again. A backup job copies the file again: before a
+/// save state loads, the save of that moment becomes the backup.
+fn write_loop(path: &std::path::Path, jobs: &Receiver<Job>, done: &SyncSender<Done>) {
     let mut backed_up = false;
-    for buffer in jobs {
-        let result = if backed_up {
-            write_save_file(path, &buffer, Backup::Keep)
-        } else {
-            back_up_save_file(path).and_then(|()| {
-                backed_up = true;
-                write_save_file(path, &buffer, Backup::Keep)
-            })
+    for job in jobs {
+        let done_job = match job {
+            Job::Backup => Done {
+                buffer: None,
+                result: back_up_save_file(path).inspect(|()| backed_up = true),
+            },
+            Job::Write(buffer) => {
+                let result = if backed_up {
+                    write_save_file(path, &buffer, Backup::Keep)
+                } else {
+                    back_up_save_file(path).and_then(|()| {
+                        backed_up = true;
+                        write_save_file(path, &buffer, Backup::Keep)
+                    })
+                };
+                Done {
+                    buffer: Some(buffer),
+                    result,
+                }
+            }
         };
-        if done.send(Done { buffer, result }).is_err() {
+        if done.send(done_job).is_err() {
             return;
         }
     }
@@ -515,5 +600,27 @@ mod tests {
             writer.stats().last_error,
             Some(SaveError::Copy(SaveRamError::NoGame))
         ));
+    }
+
+    /// A backup job copies the file as the writes before it left it: the
+    /// newest save becomes the backup, and the next writes leave it.
+    #[test]
+    fn a_backup_job_keeps_the_newest_save() {
+        let dir = temp_dir("backup-job");
+        let path = dir.join("game.srm");
+        std::fs::write(&path, [1, 1]).unwrap();
+        let mut writer = SaveRamWriter::start(path.clone(), &[1, 1], 2).unwrap();
+        assert_eq!(writer.flush(ram(&[2, 2])), Flush::Sent);
+        assert_eq!(writer.back_up(), BackupRequest::Queued);
+        assert_eq!(writer.back_up(), BackupRequest::Busy);
+        while !writer.idle() {
+            assert!(writer.wait_for_done());
+        }
+        assert_eq!(read(&dir.join("game.srm.bak")), Some(vec![2, 2]));
+        assert_eq!(writer.finish(ram(&[3, 3])), Flush::Written);
+        assert_eq!(read(&path), Some(vec![3, 3]));
+        assert_eq!(read(&dir.join("game.srm.bak")), Some(vec![2, 2]));
+        assert_eq!(writer.stats().backups, 1);
+        assert_eq!(writer.back_up(), BackupRequest::Stopped);
     }
 }

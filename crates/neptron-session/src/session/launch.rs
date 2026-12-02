@@ -195,6 +195,8 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             picture_hidden: false,
             disc_close_frames: 0,
             disc_issues,
+            states: None,
+            resume: None,
             counters: Counters {
                 refused_options: refused_options as u64,
                 ..Counters::default()
@@ -227,6 +229,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                 .map_err(LaunchError::Writer)?;
             session.writer = Some(writer);
         }
+        session.start_states(game);
         session.cycle_start_ns = session.clock.now_ns();
         session.next_flush_ns = session
             .clock

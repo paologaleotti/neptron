@@ -6,6 +6,7 @@ pub use disc::DISC_TRAY_OPEN_FRAMES;
 mod frame;
 mod hw;
 mod launch;
+mod states;
 
 use neptron_audio::{AudioPipeline, AudioStats, FlipRateMeter, Resampling};
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
@@ -150,6 +151,10 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     /// What went wrong with the discs of the game: an added disc that the
     /// core refused, a tray that would not close. The app logs them.
     disc_issues: Vec<String>,
+    /// The save states of the game; `None` when it has none.
+    states: Option<crate::states::LiveStates>,
+    /// What "Resume on start" did at the launch.
+    resume: Option<crate::states::ResumeOutcome>,
     counters: Counters,
 }
 
@@ -217,11 +222,13 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
     /// Ends the session: the last save RAM flush, then the writer thread
     /// stops and joins. Dropping the session unloads the core.
     pub fn quit(mut self) -> ExitReport {
+        let resume = self.write_resume();
         let (save, save_stats) = self.finish_writer();
         ExitReport {
             save,
             save_stats,
             counters: self.counters,
+            resume,
         }
     }
 

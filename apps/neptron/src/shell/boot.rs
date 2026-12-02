@@ -775,6 +775,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         save_name: system.has_discs().then_some(files.stem.as_str()),
         core_saves_in_game_folder: system.has_discs(),
         pad: pad_setup(core, config.analog_pad()),
+        states: None,
     };
     let policy = config.policy().map_err(|e| (e.to_string(), Vec::new()))?;
     let scanlines = config

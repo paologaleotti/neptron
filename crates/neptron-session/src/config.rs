@@ -69,6 +69,23 @@ pub struct GameLaunch<'a> {
     /// The pad of the game: the device of its ports and the left stick
     /// as the D-pad.
     pub pad: PadSetup,
+    /// The save states of the game (`docs/spec/save-states.md`). `None`
+    /// gives the game no states.
+    pub states: Option<StateSetup<'a>>,
+}
+
+/// What the save states of a game need from the app.
+#[derive(Debug, Clone, Copy)]
+pub struct StateSetup<'a> {
+    /// The game identity of the state files: the system folder, `/`, and
+    /// the game key of the settings file.
+    pub game: &'a str,
+    /// "Resume on start" is on: the launch loads `resume.state` after the
+    /// settle frames.
+    pub resume: bool,
+    /// The time now in Unix seconds, or 0 when the clock of the machine is
+    /// not known. The state worker calls it at each write.
+    pub now_s: fn() -> u64,
 }
 
 /// The pad of a game (ADR 0024), from the core data and the setting

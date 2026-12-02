@@ -327,6 +327,21 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         result
     }
 
+    /// Runs `call` on the host inside the core context, as
+    /// [`Session::in_core_context`] does, and gives its result. `None` when
+    /// the context could not begin and the call did not run.
+    pub(super) fn with_core_context<R>(&mut self, call: impl FnOnce(&mut Host) -> R) -> Option<R> {
+        let Some(hw) = self.hw.as_mut() else {
+            return Some(call(&mut self.host));
+        };
+        if !begin(&mut self.engine, hw) {
+            return None;
+        }
+        let result = call(&mut self.host);
+        end(&mut self.engine, hw, &mut self.counters);
+        Some(result)
+    }
+
     /// Makes the core context current for the core frame. False when the
     /// core must not run.
     pub(super) fn begin_core_frame(&mut self) -> bool {
