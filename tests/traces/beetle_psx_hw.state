@@ -1,0 +1,5 @@
+declared picture_frames=1 sound_frames=0 sample_count_shift=false
+again picture 450
+again sound
+fresh picture 450
+fresh sound

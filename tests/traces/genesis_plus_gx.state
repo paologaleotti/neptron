@@ -1,0 +1,5 @@
+declared picture_frames=0 sound_frames=6 sample_count_shift=true
+again picture
+again sound 450:peak=770 451:peak=185 452:peak=44 453:peak=10 454:peak=2 455:peak=1
+fresh picture
+fresh sound 450:peak=770 451:peak=185 452:peak=44 453:peak=10 454:peak=2 455:peak=1
