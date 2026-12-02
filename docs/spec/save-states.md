@@ -174,10 +174,10 @@ For a game with a disc control interface, a state holds the index of the disc in
 
 The owner decided one rule for every load, the same for every core (2026-12-02). A load from a slot, "Undo load" and the resume state at launch all follow it. A load in the time of the rule starts the rule again.
 
-- **Picture.** The first frame that the core gives after a load is not shown: the screen keeps what it shows for that frame. At "Resume on start" the last settle picture stays one frame more. A repeated frame with no earlier picture shows nothing new either.
+- **Picture.** The first frame that the core gives after a load is never presented. The session runs it at the load itself, in the core context, with no present for it: a load comes from the quick menu, whose opaque canvas the app draws over every present, or from the launch, before the first picture. The next frame of the loop presents the second frame of the core. A software core keeps its last picture in memory. A GL core draws into the image of the display, so until its next frame the session presents no game picture under the menu; the opaque menu covers it, so the screen does not change. This holds at "Resume on start" and for a repeated frame with no earlier picture.
 - **Sound.** The samples of the core are silent for `AFTER_LOAD_SILENT_FRAMES` (6) core frames after the load. Then a linear ramp takes them to full level over `AFTER_LOAD_RAMP_NS` (20 ms) of core samples: the gain of stereo frame `i` of the ramp is `i * 32768 / n` in Q15, with `n` the stereo frames of the ramp at the core's sample rate. About 0.12 s in total.
 - The session decides and applies the rule to the samples of the core before they enter the audio pipeline, in a buffer made at launch. The pipeline gets the same number of samples as with no rule, so its rate control sees no underrun. No allocation and no lock.
-- A GL core draws its frame into the image of the display, which the session cannot keep. For a GL core the picture rule needs a copy of that image and is not built yet; the sound rule holds.
+- The first frame is the first silent frame of the sound rule; the pipeline does not run at that time (the menu, or the launch).
 
 ## 7. The bad file cases
 
@@ -298,14 +298,16 @@ Measured with `core-trace` on aarch64 (state at frame 450):
 
 ### 11.2 The declaration of each core
 
-A core file of `data/cores` declares what its states do after a load, in the table `states_after_load`: `picture_frames` (core frames after a load until the picture is exact), `sound_frames` (the same for the sound) and `sample_count_shift` (the sample count of the frames can shift after a load). A file with no table declares an exact core (0, 0, no shift). The values come from the measures of section 11.1, never wider:
+A core file of `data/cores` declares what its states do after a load, in the table `states_after_load`: `picture_frames` (core frames after a load until the picture is exact), `sound_frames` (the same for the sound), and `sound` (`exact`, the default, or `phase`). With `phase`, the sound from frame `sound_frames` on is not the sound of the reference but a fixed stream of its own. A file with no table declares an exact core (0, 0, `exact`). The values come from the measures of section 11.1, never wider:
 
-| Core | `picture_frames` | `sound_frames` | `sample_count_shift` |
+| Core | `picture_frames` | `sound_frames` | `sound` |
 |---|---|---|---|
-| FCEUmm, Snes9x, PCSX ReARMed | 0 | 0 | no |
-| Genesis Plus GX | 0 | 6 | yes |
-| FinalBurn Neo | 1 | 0 | no |
-| Beetle PSX HW | 1 | 0 | no |
+| FCEUmm, Snes9x, PCSX ReARMed | 0 | 0 | exact |
+| Genesis Plus GX | 0 | 6 | phase |
+| FinalBurn Neo | 1 | 0 | exact |
+| Beetle PSX HW | 1 | 0 | exact |
+
+Genesis Plus GX is `phase`: its load clears the blip buffers and the low-pass history (`core/system.c:165-176`), so the sound synthesis starts at another phase. The same sound then comes with other sample values and with one stereo frame more over 174 frames (128,055 against 128,054); in the window of `core-trace` the 5 blocks of its one sound (frames 513 to 519, peaks 4186 and 2722 against 4192 and 2705) differ from the reference. The stream after a load is the same in the same process and in a fresh core, block for block, and the same from run to run.
 
 The rule of section 6.7 covers each declaration: the first frame is not shown, and the sound is silent for 6 frames.
 
@@ -327,7 +329,8 @@ The host answers:
 2. Process 2 opens the core again with the same content, gives it the state of process 1 before the first frame, runs from `A` to `B` with the input of those frames, and prints the hashes (`fresh`).
 3. `xtask` reads the declaration of the core (section 11.2) and checks both runs against it, exactly:
    - The picture hash of every frame from `A + picture_frames` on equals the first run.
-   - The sound: with no count shift, the sound hash of every frame from `A + sound_frames` on equals the first run. With a count shift, the program also hashes the samples from frame `A + sound_frames` to the end as one stream, in blocks of 1024 stereo frames, and the blocks that both runs have whole must be equal; the frame boundaries then neither hide nor make a difference.
+   - The sound of an `exact` core: the sound hash of every frame from `A + sound_frames` on equals the first run.
+   - The sound of a `phase` core: the program hashes the samples from frame `A + sound_frames` to the end as one stream, in blocks of 1024 stereo frames. The stream of the same-process run and the stream of the fresh run are equal to the stream that `tests/traces/<case>.state` stores, block for block. The file also stores the blocks that differ from the reference and the stereo frames of both streams. A `phase` core whose stream equals the reference fails: it is `exact`.
    - A core that does better than its declaration fails too: with `picture_frames` above 0, frame `A + picture_frames - 1` differs in at least one run, and the same for the sound.
    - The frames that differ before the settle point, with the sound peak of each, go to `tests/traces/<case>.state`, which the run compares as a trace; `--bless` writes it. A core update that changes them fails.
 4. It prints the size of the state, raw and compressed.
