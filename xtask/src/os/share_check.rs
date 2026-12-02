@@ -44,6 +44,19 @@
 //!    its DHCP client, and the file holds the address again. The share
 //!    must hold no `neptron-ip.txt`.
 //!
+//! `saves`, the saves on the share (`docs/spec/saves-on-share.md`):
+//!
+//! 1. `saves-seed`: the first boot makes the share. The guest leaves saves
+//!    in the internal folder as an older version did, a save of the same
+//!    name on the share, and a NES game whose cartridge has a battery.
+//! 2. `saves-moved`: the frontend runs. Its start moves the internal saves
+//!    to the share, and keeps the internal file of the clash beside the
+//!    share file. The guest then starts the game through the relaunch
+//!    file, lets it write its save RAM, and stops the launcher, so the
+//!    game quits and writes its save.
+//! 3. `saves-kept`: after the reboot the save of the game is on the share
+//!    partition, with its last good copy on the state partition.
+//!
 //! Each boot checks `/run/neptron/storage.toml`, `/proc/mounts` and the
 //! lines of the storage script in `/var/log/messages`.
 
@@ -108,7 +121,7 @@ impl ShareCheckArgs {
                         .find(|c| c.name() == value)
                         .ok_or_else(|| {
                             OsError::Usage(format!(
-                                "unknown case {value:?}; the cases are rewrite, offer, retype, reused and address"
+                                "unknown case {value:?}; the cases are rewrite, offer, retype, reused, address and saves"
                             ))
                         })?;
                     out.cases.push(case);
@@ -139,15 +152,18 @@ pub enum Case {
     /// The run file of the addresses with a network card, and a port that
     /// comes late.
     Address,
+    /// The saves move to the share, and a game writes its save there.
+    Saves,
 }
 
 /// Every case, in the order of a full run.
-pub const CASES: [Case; 5] = [
+pub const CASES: [Case; 6] = [
     Case::Rewrite,
     Case::Offer,
     Case::Retype,
     Case::Reused,
     Case::Address,
+    Case::Saves,
 ];
 
 impl Case {
@@ -159,6 +175,7 @@ impl Case {
             Self::Retype => "retype",
             Self::Reused => "reused",
             Self::Address => "address",
+            Self::Saves => "saves",
         }
     }
 
@@ -170,6 +187,7 @@ impl Case {
             Self::Retype => &[Step::RetypeOffered, Step::Retyped, Step::RetypeAgain],
             Self::Reused => &[Step::Fresh, Step::Again],
             Self::Address => &[Step::Address],
+            Self::Saves => &[Step::SavesSeed, Step::SavesMoved, Step::SavesKept],
         }
     }
 
@@ -178,7 +196,7 @@ impl Case {
     /// number, which places it in a file system at another start.
     pub fn stale_ext(self) -> Option<(u64, u16)> {
         match self {
-            Self::Rewrite | Self::Retype | Self::Address => None,
+            Self::Rewrite | Self::Retype | Self::Address | Self::Saves => None,
             Self::Offer => Some((STALE_EXT_BYTE, 3)),
             Self::Reused => Some((STALE_EXT_BYTE, 7)),
         }
@@ -191,7 +209,7 @@ impl Case {
             Self::Rewrite => None,
             Self::Offer => Some(0x07),
             Self::Retype => Some(0x83),
-            Self::Reused | Self::Address => None,
+            Self::Reused | Self::Address | Self::Saves => None,
         }
     }
 }
@@ -222,6 +240,13 @@ pub enum Step {
     /// A boot with a network card: the address files, a removed port and a
     /// port that comes back.
     Address,
+    /// The first boot of `saves`: the share, the internal saves of an
+    /// older version, and a game with a battery.
+    SavesSeed,
+    /// The frontend moves the saves; a game writes its save.
+    SavesMoved,
+    /// After the reboot, the save of the game is on the share.
+    SavesKept,
 }
 
 impl Step {
@@ -239,12 +264,21 @@ impl Step {
             Self::Retyped => "retyped",
             Self::RetypeAgain => "retype-again",
             Self::Address => "address",
+            Self::SavesSeed => "saves-seed",
+            Self::SavesMoved => "saves-moved",
+            Self::SavesKept => "saves-kept",
         }
     }
 
     /// True when `/share` must be partition 4 after the boot.
     fn mounts(self) -> bool {
         !matches!(self, Self::Offered | Self::RetypeOffered)
+    }
+
+    /// True when the boot runs the launcher and the frontend, with the
+    /// guest script beside them.
+    pub fn beside_launcher(self) -> bool {
+        self == Self::SavesMoved
     }
 }
 
@@ -322,6 +356,14 @@ pub fn guest_script(step: Step, nonce: &str) -> String {
             s.push_str(&read_back);
         }
         Step::Address => s.push_str(ADDRESS),
+        Step::SavesSeed => {
+            s.push_str(&nes_battery_rom_script(SAVES_ROM));
+            s.push_str(SAVES_SEED);
+        }
+        Step::SavesMoved => {
+            s.push_str(&SAVES_MOVED.replace("\"ROM\"", &format!("\"{SAVES_ROM}\"")))
+        }
+        Step::SavesKept => s.push_str(SAVES_KEPT),
     }
     s.push_str("grep neptron-storage /var/log/messages\necho \"share-check: STEP PASS\"\nexit 0\n");
     s.replace("STEP", step.name())
@@ -495,7 +537,7 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
                 disk: Some(disk.clone()),
                 ssh_port: None,
                 nic: step == Step::Address,
-                beside_launcher: false,
+                beside_launcher: step.beside_launcher(),
                 job: Job::Script(script),
             };
             let mut console = Vec::new();
@@ -623,6 +665,97 @@ await 10.0.2.15 || { report; fail "the port that came back has no address in the
 [ ! -e /share/neptron-ip.txt ] || fail "/share/neptron-ip.txt is there; nothing writes the address to the share"
 report
 "#;
+/// The NES game of the `saves` case, below `/share/roms`.
+const SAVES_ROM: &str = "nes/saves-check.nes";
+/// The guest lines that write a NES game of mapper 0 whose cartridge has a
+/// battery: 16 KiB of program and 8 KiB of characters. The program writes
+/// 0x5A and 0xA5 to the first two bytes of the battery RAM at 0x6000, and
+/// then loops. FCEUmm gives such a cartridge 8 KiB of save RAM
+/// (`src/boards/datalatch.c`, `NROM_Init`).
+fn nes_battery_rom_script(rom: &str) -> String {
+    let octal = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|b| format!("\\{b:03o}"))
+            .collect::<String>()
+    };
+    // iNES: one 16 KiB program bank, one 8 KiB character bank, flags 6 bit
+    // 1 (battery), mapper 0.
+    let header = [
+        b'N', b'E', b'S', 0x1a, 1, 1, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    // At 0xC000: SEI; CLD; LDA #$5A; STA $6000; LDA #$A5; STA $6001;
+    // JMP $C00C (itself).
+    let program = [
+        0x78, 0xd8, 0xa9, 0x5a, 0x8d, 0x00, 0x60, 0xa9, 0xa5, 0x8d, 0x01, 0x60, 0x4c, 0x0c, 0xc0,
+    ];
+    // NMI, reset and IRQ at 0xFFFA: the loop, the start, the loop.
+    let vectors = [0x0c, 0xc0, 0x00, 0xc0, 0x0c, 0xc0];
+    let path = format!("/share/roms/{rom}");
+    format!(
+        "mkdir -p \"$(dirname {path})\" || fail \"the ROM folder cannot be made\"\n\
+         dd if=/dev/zero of={path} bs=24592 count=1 2>/dev/null || fail \"{path} cannot be made\"\n\
+         printf '{h}' | dd of={path} bs=1 seek=0 conv=notrunc 2>/dev/null &&\n\
+         \tprintf '{p}' | dd of={path} bs=1 seek=16 conv=notrunc 2>/dev/null &&\n\
+         \tprintf '{v}' | dd of={path} bs=1 seek={vector_at} conv=notrunc 2>/dev/null || fail \"{path} cannot be written\"\n",
+        h = octal(&header),
+        p = octal(&program),
+        v = octal(&vectors),
+        vector_at = 16 + 0x3ffa,
+    )
+}
+/// The first boot of `saves`: the saves of an older version in the
+/// internal folder, a save state, a clash with a share file, and the
+/// game.
+const SAVES_SEED: &str = r#"mkdir -p /state/saves/nes/Old.states /share/saves/nes || fail "the save folders cannot be made"
+printf 'old save' > /state/saves/nes/Old.srm &&
+	printf 'old backup' > /state/saves/nes/Old.srm.bak &&
+	printf 'old state' > /state/saves/nes/Old.states/slot-01.state &&
+	printf 'inside' > /state/saves/nes/Clash.srm &&
+	printf 'share' > /share/saves/nes/clash.srm &&
+	sync || fail "the saves of the older version cannot be written"
+"#;
+/// The frontend boot of `saves`: the move at its start, then a game that
+/// writes its save RAM and quits when the launcher stops.
+const SAVES_MOVED: &str = r#"# Waits at most $2 s for the shell test $1.
+await() {
+	n=0
+	until eval "$1"; do
+		n=$((n + 1))
+		[ "$n" -le "$2" ] || return 1
+		sleep 1
+	done
+}
+saves_report() {
+	find /share/saves /state/saves /state/last-good -type f 2>/dev/null | sed 's/^/share-check: file /'
+}
+await '[ -f /share/saves/nes/Old.srm ] && [ ! -e /state/saves/nes/Old.srm ]' 120 || { saves_report; fail "the frontend did not move the internal saves"; }
+[ "$(cat /share/saves/nes/Old.srm)" = 'old save' ] || fail "the moved save has other bytes"
+[ "$(cat /share/saves/nes/Old.srm.bak)" = 'old backup' ] || fail "the backup did not move"
+[ "$(cat /share/saves/nes/Old.states/slot-01.state)" = 'old state' ] || fail "the state did not move"
+[ "$(cat /state/last-good/nes/Old.srm)" = 'old save' ] || fail "the last good copy of the moved save is missing"
+[ "$(cat /share/saves/nes/clash.srm)" = 'share' ] || fail "the share file of the clash changed"
+[ "$(cat /share/saves/nes/Clash.srm.kept-1)" = 'inside' ] || { saves_report; fail "the internal file of the clash is not kept beside"; }
+[ -z "$(find /state/saves -type f)" ] || { saves_report; fail "files stay in the internal folder"; }
+printf 'version = 1\n\n[game]\nsystem = "nes"\npath = "ROM"\n' > /run/neptron/next.toml || fail "the relaunch file cannot be written"
+kill -TERM "$(pidof neptron-launch)" || fail "the launcher cannot be stopped"
+await 'pid=$(pidof neptron) && grep -q fceumm "/proc/$pid/maps"' 120 || fail "the game did not start"
+# The program writes its save RAM in its first frames.
+sleep 10
+kill -TERM "$(pidof neptron-launch)" || fail "the launcher cannot be stopped in the game"
+await '[ -f /share/saves/nes/saves-check.srm ]' 60 || { saves_report; fail "the game wrote no save on the share"; }
+[ "$(od -An -tx1 -N2 /share/saves/nes/saves-check.srm | tr -d ' ')" = 5aa5 ] || fail "the save of the game has other bytes"
+[ ! -e /state/saves/nes/saves-check.srm ] || fail "the save of the game is in the internal folder"
+sync
+saves_report
+"#;
+/// The boot after the reboot: the save of the game is on the share
+/// partition, and its last good copy on the state partition.
+const SAVES_KEPT: &str = r#"[ "$(od -An -tx1 -N2 /share/saves/nes/saves-check.srm | tr -d ' ')" = 5aa5 ] || fail "the save of the game is not on the share after the reboot"
+cmp -s /share/saves/nes/saves-check.srm /state/last-good/nes/saves-check.srm || fail "the last good copy is not the save of the share"
+[ ! -e /state/last-good/nes/saves-check.srm.write ] || fail "the write record stays"
+[ "$(cat /share/saves/nes/Old.srm)" = 'old save' ] || fail "the moved save is not there after the reboot"
+"#;
 /// The check of a boot that made partition 4: the table was read back
 /// from the device.
 const FLUSHED: &str = "logged 'blockdev --flushbufs exit 0: the table is read back after a flush of the cache' || fail \"the table was not read back after a flush of the cache\"\n";
@@ -745,6 +878,43 @@ mod tests {
             }
             assert!(!s.contains(MOUNTED), "{s}");
         }
+    }
+
+    #[test]
+    fn the_saves_case_moves_the_saves_and_keeps_the_save_of_a_game() {
+        assert_eq!(
+            Case::Saves.steps(),
+            [Step::SavesSeed, Step::SavesMoved, Step::SavesKept]
+        );
+        assert!(Step::SavesMoved.beside_launcher());
+        assert!(!Step::SavesSeed.beside_launcher() && !Step::SavesKept.beside_launcher());
+        let seed = guest_script(Step::SavesSeed, "n0nce");
+        for part in [
+            MOUNTED,
+            "dd if=/dev/zero of=/share/roms/nes/saves-check.nes bs=24592 count=1",
+            "printf '\\116\\105\\123\\032\\001\\001\\002\\000",
+            "seek=16 conv=notrunc",
+            "seek=16394 conv=notrunc",
+            "printf 'old save' > /state/saves/nes/Old.srm",
+            "printf 'share' > /share/saves/nes/clash.srm",
+        ] {
+            assert!(seed.contains(part), "{part}: {seed}");
+        }
+        let moved = guest_script(Step::SavesMoved, "n0nce");
+        for part in [
+            "[ ! -e /state/saves/nes/Old.srm ]",
+            "/share/saves/nes/Clash.srm.kept-1",
+            "path = \"nes/saves-check.nes\"",
+            "kill -TERM \"$(pidof neptron-launch)\"",
+            "grep -q fceumm",
+            "= 5aa5 ]",
+        ] {
+            assert!(moved.contains(part), "{part}: {moved}");
+        }
+        let kept = guest_script(Step::SavesKept, "n0nce");
+        assert!(kept.contains(
+            "cmp -s /share/saves/nes/saves-check.srm /state/last-good/nes/saves-check.srm"
+        ));
     }
 
     #[test]
