@@ -1,6 +1,6 @@
-//! Reads Buildroot defconfig files, so that tests can check the aarch64
-//! QEMU test image and the x86-64 PC image against each other and against
-//! the pinned hashes.
+//! Reads Buildroot defconfig files: `core-trace` reads the core packages
+//! of an image, and tests check the aarch64 QEMU test image and the x86-64
+//! PC image against each other and against the pinned hashes.
 
 use std::collections::BTreeMap;
 

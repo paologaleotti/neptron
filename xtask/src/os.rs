@@ -12,10 +12,10 @@ mod boot_check;
 mod build;
 mod core_trace;
 mod cross;
-#[cfg(test)]
 mod defconfig;
 mod guest;
 mod host;
+mod image_cores;
 #[cfg(test)]
 mod licences;
 #[cfg(test)]

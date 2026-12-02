@@ -5,6 +5,7 @@
 //! QEMU guest, and compares each trace with the committed one in
 //! `tests/traces`. `--bless` writes the traces of this run instead.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Duration;
@@ -12,7 +13,7 @@ use std::time::Duration;
 use super::host::{Cache, MachineLock};
 use super::qemu::{Job, QemuArgs};
 use super::trace::{self, CASES, Case, Output};
-use super::{Arch, OsError, build, cross};
+use super::{Arch, OsError, build, cross, image_cores};
 use crate::repo::Repo;
 use crate::sha256;
 
@@ -105,7 +106,22 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
 
     let roms = repo.root.join("tests").join("roms");
     let rom_cache = rom_cache_dir(&cache, std::env::var_os(ROM_CACHE_ENV).as_deref());
-    let (cases, skipped) = stage_content(&roms, &rom_cache, &share)?;
+    // A case of a core that the image does not hold does not run. A core
+    // that the image holds and that does not load still fails its case.
+    let libraries = image_cores::read(&repo.root, args.arch)?;
+    let absent: Vec<&Case> = CASES
+        .iter()
+        .filter(|c| !libraries.contains(c.library))
+        .collect();
+    for case in &absent {
+        eprintln!(
+            "xtask: NOT IN THE IMAGE {}: {} has no core package in {}",
+            case.name,
+            case.library,
+            args.arch.defconfig()
+        );
+    }
+    let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &libraries)?;
     for skip in &skipped {
         eprintln!("xtask: SKIPPED {}: {}", skip.case, skip.reason);
     }
@@ -157,9 +173,10 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
         failures += usize::from(!check_states(case, &output, &work, &traces, args.bless)?);
     }
     eprintln!(
-        "xtask: core-trace on {}: {} cases, {} ran, {} skipped, {} failures{}",
+        "xtask: core-trace on {}: {} cases, {} not in the image, {} ran, {} skipped, {} failures{}",
         args.arch.name(),
         CASES.len(),
+        absent.len(),
         cases.len(),
         skipped.len(),
         failures,
@@ -319,12 +336,13 @@ fn find_rom(case: &Case, roms: &Path, rom_cache: &Path) -> Option<PathBuf> {
 }
 
 /// Copies each ROM whose checksum matches into the shared directory, and
-/// writes the zip file of each zip case. Returns the cases to run and the
-/// skipped ones.
+/// writes the zip file of each zip case. Only the cases whose core is in
+/// `libraries` count. Returns the cases to run and the skipped ones.
 fn stage_content(
     roms: &Path,
     rom_cache: &Path,
     share: &Path,
+    libraries: &BTreeSet<String>,
 ) -> Result<(Vec<Case>, Vec<Skipped>), OsError> {
     let sums_path = roms.join("SHA256SUMS");
     let sums = std::fs::read_to_string(&sums_path)
@@ -338,7 +356,7 @@ fn stage_content(
         })?;
     let mut cases = Vec::new();
     let mut skipped = Vec::new();
-    for case in CASES {
+    for case in CASES.into_iter().filter(|c| libraries.contains(c.library)) {
         if let Some(bytes) = trace::generated_content(case.rom) {
             write_bytes(&share.join("roms").join(case.rom), &bytes)?;
             cases.push(case);
@@ -619,7 +637,7 @@ mod tests {
             sha256::hex(set)
         );
         write_bytes(&roms.join("SHA256SUMS"), sums.as_bytes()).unwrap();
-        let (cases, skipped) = stage_content(&roms, &rom_cache, &share).unwrap();
+        let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &every_core()).unwrap();
         let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
         assert_eq!(
             names,
@@ -664,7 +682,7 @@ mod tests {
         assert_eq!(zip, trace::stored_zip("240pee.nes", nes).unwrap());
 
         std::fs::remove_dir_all(&rom_cache).unwrap();
-        let (cases, skipped) = stage_content(&roms, &rom_cache, &share).unwrap();
+        let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &every_core()).unwrap();
         assert_eq!(cases.len(), 4);
         assert_eq!(skipped.len(), 5);
         assert!(skipped.iter().all(|s| s.missing));
@@ -678,6 +696,38 @@ mod tests {
         );
         std::fs::remove_dir_all(&roms).unwrap();
         std::fs::remove_dir_all(&share).unwrap();
+    }
+
+    fn every_core() -> BTreeSet<String> {
+        CASES.iter().map(|c| c.library.to_owned()).collect()
+    }
+
+    #[test]
+    fn only_the_cases_of_the_cores_of_the_image_run() {
+        let roms = temp_dir("image-roms");
+        let rom_cache = temp_dir("image-rom-cache");
+        let share = temp_dir("image-share");
+        write_bytes(&roms.join("SHA256SUMS"), b"").unwrap();
+        let pc = image_cores::read(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join(".."),
+            Arch::X86_64,
+        )
+        .unwrap();
+        let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &pc).unwrap();
+        let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
+        assert_eq!(names, ["beetle_psx_hw"], "pcsx_rearmed is not on the PC");
+        assert!(
+            skipped.iter().all(|s| s.case != "pcsx_rearmed"),
+            "a core that is not in the image is no skipped case"
+        );
+        let fceumm: BTreeSet<String> = ["fceumm_libretro.so".to_owned()].into();
+        let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &fceumm).unwrap();
+        assert!(cases.is_empty());
+        let names: Vec<&str> = skipped.iter().map(|s| s.case).collect();
+        assert_eq!(names, ["fceumm", "fceumm-zip"]);
+        for dir in [roms, rom_cache, share] {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]
@@ -698,7 +748,7 @@ mod tests {
         assert!(roms.join("nes/240pee.nes").is_file());
         let share = temp_dir("repo-share");
         let no_cache = temp_dir("no-cache");
-        let (cases, _) = stage_content(&roms, &no_cache, &share).unwrap();
+        let (cases, _) = stage_content(&roms, &no_cache, &share, &every_core()).unwrap();
         let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
         assert!(
             names.contains(&"fceumm") && names.contains(&"fceumm-zip"),
