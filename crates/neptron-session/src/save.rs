@@ -158,7 +158,10 @@ pub(crate) enum BackupRequest {
 impl SaveRamWriter {
     /// Starts the writer for `target`. `loaded` is the save file as it was
     /// loaded (empty when there was none), and `ram_bytes` the size of the
-    /// core's save RAM, so that no copy allocates.
+    /// core's save RAM, so that no copy allocates. With `rewrite` the first
+    /// flush writes the save RAM even when it did not change: the launch
+    /// restored the last good copy (`docs/spec/saves-on-share.md`,
+    /// section 5).
     ///
     /// The host loads only the first `ram_bytes` of a longer file. The rest
     /// is user data the core does not see, so every write appends it after
@@ -172,6 +175,7 @@ impl SaveRamWriter {
         target: SaveTarget<F>,
         loaded: &[u8],
         ram_bytes: usize,
+        rewrite: bool,
     ) -> std::io::Result<Self> {
         let (jobs, job_queue) = mpsc::sync_channel::<Job>(BUFFERS + BACKUPS);
         let (done_tx, done) = mpsc::sync_channel::<Done>(BUFFERS + BACKUPS);
@@ -182,7 +186,11 @@ impl SaveRamWriter {
         let tail = loaded.get(ram_bytes..).unwrap_or_default().to_vec();
         let file_bytes = ram_bytes + tail.len();
         let mut last = Vec::with_capacity(file_bytes);
-        last.extend_from_slice(loaded);
+        // A restored save is not on the share yet: with no last copy the
+        // first flush writes it, also when the save RAM did not change.
+        if !rewrite {
+            last.extend_from_slice(loaded);
+        }
         Ok(Self {
             path,
             jobs: Some(jobs),
@@ -476,7 +484,12 @@ mod tests {
             internal: path,
             last_good,
         };
-        SaveRamWriter::start(SaveTarget::new(DiskFs, paths, loaded), loaded, ram_bytes)
+        SaveRamWriter::start(
+            SaveTarget::new(DiskFs, paths, loaded),
+            loaded,
+            ram_bytes,
+            false,
+        )
     }
 
     fn ram(bytes: &[u8]) -> impl FnOnce(&mut Vec<u8>) -> Result<usize, SaveRamError> + '_ {

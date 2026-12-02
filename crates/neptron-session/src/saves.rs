@@ -15,11 +15,13 @@ mod prepare;
 mod probe;
 mod record;
 
-pub use choice::{Action, Choice, FileFact, Load, Place, SaveFacts, TempFact, choose, place};
+pub use choice::{Choice, FileFact, Load, Place, SaveFacts, choose, place};
 pub use fs::{DiskFs, EntryKind, SaveFs};
 pub use guarded::{SavePaths, SaveTarget, TargetError, WriteNote};
 pub use kept::{KEPT_COPIES_MAX, kept_name};
-pub use moving::{MAX_MOVE_FILE_BYTES, MoveReport, SaveFolders, move_file, move_saves};
+pub use moving::{
+    MAX_MOVE_FILE_BYTES, MoveReport, Moved, SaveFolders, move_file, move_saves, proven_unchanged,
+};
 pub use prepare::{PrepareError, Prepared, SaveRoots, game_place, prepare, states_of};
 pub use probe::{PROBE_BYTES, PROBE_FILE, ProbeError, ShareMount, probe, share_works};
 pub use record::{RECORD_BYTES, RECORD_MAGIC, RECORD_VERSION, WriteRecord};
@@ -28,7 +30,7 @@ pub use record::{RECORD_BYTES, RECORD_MAGIC, RECORD_VERSION, WriteRecord};
 pub const SAVE_RAM_SUFFIX: &str = ".srm";
 /// The name ending of the states folder of a game.
 pub const STATES_SUFFIX: &str = ".states";
-/// The name ending of the write record beside a last good copy.
+/// The name ending of the write-intent note beside a last good copy.
 pub const LAST_GOOD_RECORD_SUFFIX: &str = ".write";
-/// The longest write record that the launch reads, in bytes.
+/// The longest write-intent note that the launch reads, in bytes.
 pub const RECORD_MAX_BYTES: usize = 4096;

@@ -16,6 +16,11 @@ pub const MOVED_NOTICE: &str = "Saves moved to the share.";
 /// The notice while saves are kept in the internal folder (OP-132).
 pub const INSIDE_NOTICE: &str = "Saves are kept inside the machine until the share works.";
 
+/// The notice of a game that restored the last good copy of its save
+/// (the owner, 2026-12-02).
+pub const RESTORED_NOTICE: &str =
+    "The last save was not written whole. The save from before is used.";
+
 /// What the start found and did.
 #[derive(Debug, Default)]
 pub struct SavesAtStart {
@@ -101,6 +106,13 @@ fn move_log(report: &MoveReport) -> Vec<String> {
             "saves: {} kept as {}: the share has a file of that name",
             from.display(),
             to.display()
+        ));
+    }
+    for (share, kept) in &report.replaced {
+        log.push(format!(
+            "saves: a newer save from inside takes the place of {}, which NEPTRON last wrote; it is kept as {}",
+            share.display(),
+            kept.display()
         ));
     }
     for (path, why) in &report.stayed {

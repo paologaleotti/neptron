@@ -5,8 +5,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::choice::{Action, Choice, FileFact, Load, Place, SaveFacts, TempFact, choose, place};
-use super::fs::{EntryKind, SaveFs, parent_of, with_suffix};
+use super::choice::{Choice, FileFact, Load, Place, SaveFacts, choose, place};
+use super::fs::{EntryKind, SaveFs, with_suffix};
 use super::guarded::SavePaths;
 use super::kept::{keep_copy, set_aside};
 use super::record::WriteRecord;
@@ -86,15 +86,17 @@ pub fn prepare(
     let share_path = roots.share.join(rel);
     let temp_path = with_suffix(&share_path, ".tmp");
     let last_good_path = roots.last_good.join(rel);
+    let note_path = with_suffix(&last_good_path, LAST_GOOD_RECORD_SUFFIX);
     let internal = fs.read(&internal_path, MAX_BYTES);
     let share = fs.read(&share_path, MAX_BYTES);
     let temp = fs.read(&temp_path, MAX_BYTES).ok().flatten();
     let last_good = fs.read(&last_good_path, MAX_BYTES).ok().flatten();
-    let record = fs
-        .read(
-            &with_suffix(&last_good_path, LAST_GOOD_RECORD_SUFFIX),
-            RECORD_MAX_BYTES,
-        )
+    // A note is written whole (temp file and rename on a journal), so any
+    // file there is a set note; one that does not read or decode is set
+    // too, and matches no temp file.
+    let note = fs.read(&note_path, RECORD_MAX_BYTES);
+    let note_set = !matches!(note, Ok(None));
+    let record = note
         .ok()
         .flatten()
         .and_then(|bytes| WriteRecord::decode(&bytes));
@@ -104,19 +106,14 @@ pub fn prepare(
         internal: fact(&internal),
         internal_states: states_inside(fs, &roots.internal.join(states_of(rel))),
         share: fact(&share),
-        temp: match (&temp, record) {
-            (None, _) => TempFact::Missing,
-            (Some(t), Some(r)) if r.matches(t) => TempFact::MatchesRecord,
-            (Some(_), _) => TempFact::Other,
-        },
+        note: note_set,
+        temp_whole: matches!((&temp, record), (Some(t), Some(r)) if r.matches(t)),
         last_good: last_good.is_some(),
-        share_equals_last_good: share_bytes.is_some() && share_bytes == last_good,
     };
     let mut choice = choose(&facts);
     let loaded = match choice.load {
         Load::Internal => internal.ok().flatten().unwrap_or_default(),
         Load::Share => share_bytes.clone().unwrap_or_default(),
-        Load::Temp => temp.clone().unwrap_or_default(),
         Load::LastGood => last_good.clone().unwrap_or_default(),
         Load::Nothing => Vec::new(),
         Load::Fail => {
@@ -130,48 +127,57 @@ pub fn prepare(
     };
     let mut notes = Vec::new();
     let mut share_holds = share_bytes.unwrap_or_default();
-    if let Some(action) = choice.action {
-        let done = match action {
-            Action::RenameTempIn => fs
-                .rename(&temp_path, &share_path)
-                .and_then(|()| fs.sync_folder(parent_of(&share_path)))
-                .map(|()| {
-                    share_holds.clone_from(&loaded);
-                    format!("the whole last write {} is renamed in", temp_path.display())
-                }),
-            Action::KeepTemp => keep_copy(
-                fs,
-                &share_path,
-                temp.as_deref().unwrap_or_default(),
-                MAX_BYTES,
-            )
-            .map(|kept| format!("the last write is kept as {}", kept.display())),
-            Action::KeepLastGood => keep_copy(
-                fs,
-                &share_path,
-                last_good.as_deref().unwrap_or_default(),
-                MAX_BYTES,
-            )
-            .map(|kept| format!("the last good copy is kept as {}", kept.display())),
-            Action::SetShareAside => set_aside(fs, &share_path).map(|aside| {
+    let failed = |what: &str, e: io::Error, notes: &mut Vec<String>| {
+        notes.push(format!(
+            "{what} failed on {}: {e}; the saves of this game stay inside",
+            share_path.display()
+        ));
+    };
+    let mut inside = false;
+    if choice.set_share_aside {
+        match set_aside(fs, &share_path) {
+            Ok(aside) => {
                 share_holds.clear();
-                format!(
-                    "{} does not read; it is kept as {}, and the last good copy loads",
+                notes.push(format!(
+                    "{} is suspect (the last write did not end, or it does not read); it is kept as {}",
                     share_path.display(),
                     aside.display()
-                )
-            }),
-        };
-        match done {
-            Ok(note) => notes.push(note),
-            Err(e) => {
-                notes.push(format!(
-                    "{action:?} failed on {}: {e}; the saves of this game stay inside",
-                    share_path.display()
                 ));
-                choice.place = Place::Inside;
+            }
+            Err(e) => {
+                failed("keeping the suspect save", e, &mut notes);
+                inside = true;
             }
         }
+    }
+    if choice.keep_temp && !inside {
+        let bytes = temp.as_deref().unwrap_or_default();
+        match keep_copy(fs, &share_path, bytes, MAX_BYTES) {
+            Ok(kept) => notes.push(format!(
+                "the whole last write is kept as {}",
+                kept.display()
+            )),
+            Err(e) => {
+                failed("keeping the last write", e, &mut notes);
+                inside = true;
+            }
+        }
+    }
+    if choice.keep_last_good {
+        let bytes = last_good.as_deref().unwrap_or_default();
+        match keep_copy(fs, &share_path, bytes, MAX_BYTES) {
+            Ok(kept) => notes.push(format!(
+                "the save is gone from the share; its last good copy is kept as {}",
+                kept.display()
+            )),
+            Err(e) => {
+                failed("keeping the last good copy", e, &mut notes);
+                inside = true;
+            }
+        }
+    }
+    if inside {
+        choice.place = Place::Inside;
     }
     Ok(Prepared {
         choice,
@@ -237,21 +243,33 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_temp_file_is_renamed_in_at_launch() {
+    fn a_set_note_keeps_the_suspect_files_beside_at_launch() {
         let fs = disk();
+        fs.add_file("/share/saves/nes/Z.srm", b"suspect");
         fs.add_file("/share/saves/nes/Z.srm.tmp", b"new");
+        fs.add_file("/state/last-good/nes/Z.srm", b"good");
         fs.add_file(
             "/state/last-good/nes/Z.srm.write",
             &WriteRecord::of(b"new").encode(),
         );
         let prepared = prepare(&fs, &roots(), Path::new("Z.srm")).unwrap();
-        assert_eq!(prepared.loaded, b"new");
-        assert_eq!(prepared.share_holds, b"new");
+        assert_eq!(prepared.loaded, b"good");
+        assert!(prepared.choice.restores());
+        assert_eq!(prepared.choice.place, Place::Share);
+        assert!(prepared.share_holds.is_empty());
+        assert_eq!(fs.file("/share/saves/nes/Z.srm"), None);
         assert_eq!(
-            fs.file("/share/saves/nes/Z.srm").as_deref(),
+            fs.file("/share/saves/nes/Z.srm.kept-1").as_deref(),
+            Some(&b"suspect"[..])
+        );
+        assert_eq!(
+            fs.file("/share/saves/nes/Z.srm.kept-2").as_deref(),
             Some(&b"new"[..])
         );
-        assert_eq!(fs.file("/share/saves/nes/Z.srm.tmp"), None);
+        assert!(
+            fs.file("/state/last-good/nes/Z.srm.write").is_some(),
+            "the note clears only after a whole write"
+        );
     }
 
     #[test]

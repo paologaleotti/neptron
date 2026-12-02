@@ -3,9 +3,10 @@
 //! out the choice.
 
 /// Where the saves of a game go in this session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Place {
     /// The share folder.
+    #[default]
     Share,
     /// The internal folder.
     Inside,
@@ -23,17 +24,6 @@ pub enum FileFact {
     Unreadable,
 }
 
-/// The temp file of the share save as a read found it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TempFact {
-    /// No temp file, or one that does not read.
-    Missing,
-    /// It holds the bytes of the write record: a whole write.
-    MatchesRecord,
-    /// It holds other bytes: a cut write.
-    Other,
-}
-
 /// The facts of one game's save RAM at launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SaveFacts {
@@ -45,54 +35,55 @@ pub struct SaveFacts {
     pub internal_states: bool,
     /// The share save file.
     pub share: FileFact,
-    /// Its temp file.
-    pub temp: TempFact,
+    /// The write-intent note is set: the last write to the share did not
+    /// end.
+    pub note: bool,
+    /// The temp file of the share file holds the bytes of the note: a
+    /// whole write.
+    pub temp_whole: bool,
     /// The last good copy reads.
     pub last_good: bool,
-    /// The share file equals the last good copy.
-    pub share_equals_last_good: bool,
 }
 
 /// The file that the launch loads into the save RAM.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Load {
     /// The internal file.
     Internal,
     /// The share file.
     Share,
-    /// The temp file of the share file.
-    Temp,
-    /// The last good copy.
+    /// The last good copy: a restore, with its notice.
     LastGood,
     /// No file: the game starts with no save.
+    #[default]
     Nothing,
     /// The launch fails: a save that does not read and no copy of it.
     Fail,
 }
 
-/// What the launch does on the share before the game starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
-    /// Rename the whole temp file over the share file.
-    RenameTempIn,
-    /// Keep the temp file beside the share file under a kept name.
-    KeepTemp,
-    /// Put the last good copy on the share under a kept name.
-    KeepLastGood,
-    /// Rename the share file that does not read to a kept name. When the
-    /// rename fails, the place is [`Place::Inside`].
-    SetShareAside,
-}
-
 /// The choice of the launch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Choice {
     /// The place of the session.
     pub place: Place,
     /// The file to load.
     pub load: Load,
-    /// What to do first, on the share.
-    pub action: Option<Action>,
+    /// Rename the share file to a kept name: it is suspect. When the
+    /// rename fails, the place is [`Place::Inside`].
+    pub set_share_aside: bool,
+    /// Copy the whole temp file to a kept name.
+    pub keep_temp: bool,
+    /// Put the last good copy on the share under a kept name.
+    pub keep_last_good: bool,
+}
+
+impl Choice {
+    /// True when the launch restores the last good copy: the app gives
+    /// the notice, and the first flush writes it even when the save RAM
+    /// did not change.
+    pub fn restores(&self) -> bool {
+        self.load == Load::LastGood
+    }
 }
 
 /// The place of a game's saves: inside when the share does not work, or
@@ -105,49 +96,57 @@ pub fn place(share_works: bool, internal: FileFact, internal_states: bool) -> Pl
     }
 }
 
-/// The launch rule.
+/// The launch rule (`docs/spec/saves-on-share.md`, section 5).
 pub fn choose(facts: &SaveFacts) -> Choice {
     let place = place(facts.share_works, facts.internal, facts.internal_states);
     if place == Place::Inside {
         return Choice {
             place,
             load: inside_load(facts),
-            action: None,
+            ..Choice::default()
         };
     }
-    let (load, action) = match (facts.share, facts.temp) {
-        (FileFact::Reads, TempFact::MatchesRecord)
-            if facts.share_equals_last_good || !facts.last_good =>
-        {
-            (Load::Temp, Some(Action::RenameTempIn))
-        }
-        (FileFact::Reads, TempFact::MatchesRecord) => (Load::Share, Some(Action::KeepTemp)),
-        (FileFact::Reads, _) => (Load::Share, None),
-        (FileFact::Missing, TempFact::MatchesRecord) => (Load::Temp, Some(Action::RenameTempIn)),
-        (FileFact::Missing, _) if facts.last_good => (Load::Nothing, Some(Action::KeepLastGood)),
-        (FileFact::Missing, _) => (Load::Nothing, None),
-        (FileFact::Unreadable, _) if facts.last_good => {
-            (Load::LastGood, Some(Action::SetShareAside))
-        }
-        (FileFact::Unreadable, _) => (Load::Fail, None),
+    let restore = if facts.last_good {
+        Load::LastGood
+    } else {
+        Load::Nothing
     };
-    Choice {
+    let mut choice = Choice {
         place,
-        load,
-        action,
+        ..Choice::default()
+    };
+    match facts.share {
+        FileFact::Unreadable if !facts.last_good => choice.load = Load::Fail,
+        FileFact::Unreadable => {
+            choice.load = Load::LastGood;
+            choice.set_share_aside = true;
+            choice.keep_temp = facts.note && facts.temp_whole;
+        }
+        share if facts.note => {
+            choice.load = restore;
+            choice.set_share_aside = share == FileFact::Reads;
+            choice.keep_temp = facts.temp_whole;
+        }
+        FileFact::Reads => choice.load = Load::Share,
+        FileFact::Missing => {
+            choice.load = Load::Nothing;
+            choice.keep_last_good = facts.last_good;
+        }
     }
+    choice
 }
 
-/// Inside, the first file that reads: the internal file, the share file,
-/// a whole temp file, the last good copy. An internal file that does not
-/// read fails the launch: it is the newest save, and nothing older takes
-/// its place.
+/// Inside: the internal file; with the note set, the last good copy; the
+/// share file when it reads; the last good copy. An internal file that
+/// does not read fails the launch: it is the newest save, and nothing
+/// older takes its place.
 fn inside_load(facts: &SaveFacts) -> Load {
     match facts.internal {
         FileFact::Reads => Load::Internal,
         FileFact::Unreadable => Load::Fail,
+        FileFact::Missing if facts.note && facts.last_good => Load::LastGood,
+        FileFact::Missing if facts.note => Load::Nothing,
         FileFact::Missing if facts.share == FileFact::Reads => Load::Share,
-        FileFact::Missing if facts.temp == TempFact::MatchesRecord => Load::Temp,
         FileFact::Missing if facts.last_good => Load::LastGood,
         FileFact::Missing => Load::Nothing,
     }
@@ -163,120 +162,104 @@ mod tests {
             internal: FileFact::Missing,
             internal_states: false,
             share: FileFact::Reads,
-            temp: TempFact::Missing,
+            note: false,
+            temp_whole: false,
             last_good: true,
-            share_equals_last_good: true,
         }
     }
 
-    fn choice(place: Place, load: Load, action: Option<Action>) -> Choice {
-        Choice {
-            place,
-            load,
-            action,
-        }
+    fn load(facts: SaveFacts) -> Load {
+        choose(&facts).load
     }
 
     #[test]
-    fn a_share_copy_that_reads_wins() {
-        assert_eq!(choose(&on_share()), choice(Place::Share, Load::Share, None));
-        let changed = SaveFacts {
-            share_equals_last_good: false,
+    fn a_set_note_restores_the_last_good_copy() {
+        let cut = SaveFacts {
+            note: true,
             ..on_share()
         };
-        assert_eq!(choose(&changed), choice(Place::Share, Load::Share, None));
+        let choice = choose(&cut);
+        assert_eq!(choice.load, Load::LastGood);
+        assert!(choice.restores() && choice.set_share_aside && !choice.keep_temp);
+        let whole_temp = SaveFacts {
+            temp_whole: true,
+            ..cut
+        };
+        assert!(choose(&whole_temp).keep_temp);
+        let renamed_away = SaveFacts {
+            share: FileFact::Missing,
+            ..whole_temp
+        };
+        let choice = choose(&renamed_away);
+        assert_eq!(choice.load, Load::LastGood);
+        assert!(!choice.set_share_aside && choice.keep_temp && !choice.keep_last_good);
+        let first_write_cut = SaveFacts {
+            last_good: false,
+            ..cut
+        };
+        let choice = choose(&first_write_cut);
+        assert_eq!(choice.load, Load::Nothing);
+        assert!(choice.set_share_aside, "the suspect file is kept beside");
+    }
+
+    #[test]
+    fn a_clear_note_uses_the_share_file() {
+        assert_eq!(
+            choose(&on_share()),
+            Choice {
+                place: Place::Share,
+                load: Load::Share,
+                ..Choice::default()
+            }
+        );
         let first = SaveFacts {
             last_good: false,
-            share_equals_last_good: false,
             ..on_share()
         };
-        assert_eq!(choose(&first), choice(Place::Share, Load::Share, None));
+        assert_eq!(load(first), Load::Share);
+        let cut_temp = SaveFacts {
+            temp_whole: true,
+            ..on_share()
+        };
+        assert!(
+            !choose(&cut_temp).keep_temp,
+            "with no note no temp file is a save"
+        );
     }
 
     #[test]
-    fn a_whole_temp_file_of_the_last_write_is_renamed_in() {
-        let before_rename = SaveFacts {
-            temp: TempFact::MatchesRecord,
-            ..on_share()
-        };
-        let renamed_in = choice(Place::Share, Load::Temp, Some(Action::RenameTempIn));
-        assert_eq!(choose(&before_rename), renamed_in);
-        let inside_rename = SaveFacts {
+    fn a_removed_share_file_starts_with_no_save() {
+        let removed = SaveFacts {
             share: FileFact::Missing,
-            temp: TempFact::MatchesRecord,
             ..on_share()
         };
-        assert_eq!(choose(&inside_rename), renamed_in);
-        let first_write = SaveFacts {
-            temp: TempFact::MatchesRecord,
+        let choice = choose(&removed);
+        assert_eq!(choice.load, Load::Nothing);
+        assert!(choice.keep_last_good && !choice.restores());
+        let nothing = SaveFacts {
             last_good: false,
-            share_equals_last_good: false,
-            ..on_share()
+            ..removed
         };
-        assert_eq!(choose(&first_write), renamed_in);
+        assert_eq!(choose(&nothing), Choice::default());
     }
 
     #[test]
-    fn a_cut_temp_file_is_never_read() {
-        let cut = SaveFacts {
-            temp: TempFact::Other,
-            ..on_share()
-        };
-        assert_eq!(choose(&cut), choice(Place::Share, Load::Share, None));
-        let cut_and_missing = SaveFacts {
-            share: FileFact::Missing,
-            temp: TempFact::Other,
-            last_good: false,
-            ..on_share()
-        };
-        assert_eq!(
-            choose(&cut_and_missing),
-            choice(Place::Share, Load::Nothing, None)
-        );
-    }
-
-    #[test]
-    fn a_temp_file_after_a_change_from_a_computer_is_kept() {
-        let changed = SaveFacts {
-            temp: TempFact::MatchesRecord,
-            share_equals_last_good: false,
-            ..on_share()
-        };
-        assert_eq!(
-            choose(&changed),
-            choice(Place::Share, Load::Share, Some(Action::KeepTemp))
-        );
-    }
-
-    #[test]
-    fn a_missing_share_copy_keeps_the_last_good_copy() {
-        let gone = SaveFacts {
-            share: FileFact::Missing,
-            share_equals_last_good: false,
-            ..on_share()
-        };
-        assert_eq!(
-            choose(&gone),
-            choice(Place::Share, Load::Nothing, Some(Action::KeepLastGood))
-        );
-    }
-
-    #[test]
-    fn a_share_copy_that_does_not_read_loads_the_last_good_copy() {
-        let damaged = SaveFacts {
-            share: FileFact::Unreadable,
-            share_equals_last_good: false,
-            ..on_share()
-        };
-        assert_eq!(
-            choose(&damaged),
-            choice(Place::Share, Load::LastGood, Some(Action::SetShareAside))
-        );
-        let no_copy = SaveFacts {
-            last_good: false,
-            ..damaged
-        };
-        assert_eq!(choose(&no_copy), choice(Place::Share, Load::Fail, None));
+    fn a_share_file_that_does_not_read_restores_the_last_good_copy() {
+        for note in [false, true] {
+            let damaged = SaveFacts {
+                share: FileFact::Unreadable,
+                note,
+                ..on_share()
+            };
+            let choice = choose(&damaged);
+            assert_eq!(choice.load, Load::LastGood);
+            assert!(choice.set_share_aside && choice.restores());
+            let no_copy = SaveFacts {
+                last_good: false,
+                ..damaged
+            };
+            assert_eq!(load(no_copy), Load::Fail);
+        }
     }
 
     #[test]
@@ -285,42 +268,51 @@ mod tests {
             share_works: false,
             ..on_share()
         };
-        assert_eq!(choose(&off), choice(Place::Inside, Load::Share, None));
-        let with_internal = SaveFacts {
-            internal: FileFact::Reads,
-            ..off
-        };
+        assert_eq!(choose(&off).place, Place::Inside);
+        assert_eq!(load(off), Load::Share);
         assert_eq!(
-            choose(&with_internal),
-            choice(Place::Inside, Load::Internal, None)
+            load(SaveFacts {
+                internal: FileFact::Reads,
+                ..off
+            }),
+            Load::Internal
         );
-        let not_mounted = SaveFacts {
-            share: FileFact::Missing,
-            ..off
-        };
         assert_eq!(
-            choose(&not_mounted),
-            choice(Place::Inside, Load::LastGood, None)
+            load(SaveFacts {
+                share: FileFact::Missing,
+                ..off
+            }),
+            Load::LastGood,
+            "a share that did not mount"
         );
-        let whole_temp = SaveFacts {
-            share: FileFact::Unreadable,
-            temp: TempFact::MatchesRecord,
-            ..off
-        };
-        assert_eq!(choose(&whole_temp), choice(Place::Inside, Load::Temp, None));
-        let nothing = SaveFacts {
-            share: FileFact::Missing,
-            last_good: false,
-            ..off
-        };
-        assert_eq!(choose(&nothing), choice(Place::Inside, Load::Nothing, None));
-        let bad_internal = SaveFacts {
-            internal: FileFact::Unreadable,
-            ..off
-        };
+        assert_eq!(load(SaveFacts { note: true, ..off }), Load::LastGood);
         assert_eq!(
-            choose(&bad_internal),
-            choice(Place::Inside, Load::Fail, None)
+            load(SaveFacts {
+                note: true,
+                last_good: false,
+                ..off
+            }),
+            Load::Nothing
+        );
+        assert_eq!(
+            load(SaveFacts {
+                share: FileFact::Missing,
+                last_good: false,
+                ..off
+            }),
+            Load::Nothing
+        );
+        assert_eq!(
+            load(SaveFacts {
+                internal: FileFact::Unreadable,
+                ..off
+            }),
+            Load::Fail
+        );
+        let inside = choose(&SaveFacts { note: true, ..off });
+        assert!(
+            !inside.set_share_aside && !inside.keep_temp,
+            "nothing changes on the share"
         );
     }
 
@@ -330,15 +322,13 @@ mod tests {
             internal: FileFact::Reads,
             ..on_share()
         };
-        assert_eq!(
-            choose(&internal),
-            choice(Place::Inside, Load::Internal, None)
-        );
+        assert_eq!(choose(&internal).place, Place::Inside);
+        assert_eq!(load(internal), Load::Internal);
         let states = SaveFacts {
             internal_states: true,
             ..on_share()
         };
-        assert_eq!(choose(&states), choice(Place::Inside, Load::Share, None));
+        assert_eq!(choose(&states).place, Place::Inside);
         assert_eq!(place(true, FileFact::Missing, false), Place::Share);
     }
 }

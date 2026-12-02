@@ -338,6 +338,8 @@ struct GameStage<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     low_space_said: bool,
     /// The notice of saves kept inside was given in this game.
     saves_inside_said: bool,
+    /// The notice of a restored save was given in this game.
+    restored_said: bool,
 }
 
 /// When the picture notice of a game shows.

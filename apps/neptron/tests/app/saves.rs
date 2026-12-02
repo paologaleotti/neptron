@@ -5,6 +5,7 @@
 
 use neptron::NextRun;
 use neptron::relaunch::GameRef;
+use neptron_session::saves::WriteRecord;
 use neptron_ui::snapshot::NoticeKind;
 
 use crate::rig::{Rig, in_children, test_name};
@@ -242,5 +243,57 @@ fn saves_stay_inside_with_a_notice_when_the_share_is_read_only() {
             assert_eq!(kept[..2], [7, 0]);
             assert_eq!(save(&rig, "Test Game"), None, "nothing on the share");
         }
+    });
+}
+
+/// The last write to the share did not end (the write-intent note is
+/// set): the game starts with the last good copy, with the notice, the
+/// suspect share file is kept beside it, and the note clears after the
+/// restored save is written whole (`docs/spec/saves-on-share.md`,
+/// section 5).
+#[test]
+#[ignore = "tier 2"]
+fn a_cut_save_restores_the_last_good_copy_with_a_notice() {
+    let name = test_name(
+        module_path!(),
+        "a_cut_save_restores_the_last_good_copy_with_a_notice",
+    );
+    in_children(&name, 1, |dir, _| {
+        let mut rig = Rig::new(dir);
+        let share = rig.paths.saves("nes");
+        let last_good = rig.paths.last_good().join("nes");
+        std::fs::create_dir_all(&share).expect("the share folder");
+        std::fs::create_dir_all(&last_good).expect("the last good folder");
+        std::fs::write(share.join("Test Game.srm"), [1_u8; 64]).expect("the cut save");
+        std::fs::write(last_good.join("Test Game.srm"), [9_u8; 64]).expect("the copy");
+        std::fs::write(
+            last_good.join("Test Game.srm.write"),
+            WriteRecord::of(&[3_u8; 64]).encode(),
+        )
+        .expect("the note");
+        rig.boot(Some(NextRun {
+            pads: Vec::new(),
+            game: Some(GameRef {
+                system: "nes".to_owned(),
+                path: "nes/Test Game.nes".to_owned(),
+            }),
+            notice: None,
+        }));
+        assert!(rig.shell().in_game());
+        rig.scanned();
+        let shown = notices(&mut rig);
+        let text = "The last save was not written whole. The save from before is used.";
+        assert!(
+            shown.contains(&(NoticeKind::Warning, text.to_owned())),
+            "{shown:?}"
+        );
+        rig.frames(400);
+        rig.finish();
+        assert_eq!(save(&rig, "Test Game").expect("the save")[..2], [7, 9]);
+        assert_eq!(
+            std::fs::read(share.join("Test Game.srm.kept-1")).expect("kept"),
+            [1; 64]
+        );
+        assert!(!last_good.join("Test Game.srm.write").exists());
     });
 }

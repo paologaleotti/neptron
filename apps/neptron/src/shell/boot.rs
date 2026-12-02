@@ -857,6 +857,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         resume_told: false,
         low_space_said: false,
         saves_inside_said: false,
+        restored_said: false,
     })
 }
 

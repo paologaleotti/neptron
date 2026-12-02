@@ -79,9 +79,23 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.follow_states();
     }
 
-    /// Each game frame: the notice when the share failed during play and
-    /// the save RAM went to the internal folder, once in a game.
+    /// Each game frame: the notice of a restored save once, and the
+    /// notice when the share failed during play and the save RAM went to
+    /// the internal folder, once in a game.
     pub(super) fn poll_saves(&mut self) {
+        let Stage::Game(game) = &mut self.stage else {
+            return;
+        };
+        if !game.restored_said {
+            game.restored_said = true;
+            if game.session.save_restored() {
+                self.log("saves: the last good copy of the save loads".to_owned());
+                self.notice(
+                    neptron_ui::snapshot::NoticeKind::Warning,
+                    crate::share_saves::RESTORED_NOTICE.to_owned(),
+                );
+            }
+        }
         let Stage::Game(game) = &mut self.stage else {
             return;
         };

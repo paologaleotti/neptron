@@ -41,6 +41,13 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         &self.save_notes
     }
 
+    /// True when the launch restored the last good copy of the save: the
+    /// last write to the share did not end, or the share file does not
+    /// read. The app gives its notice.
+    pub fn save_restored(&self) -> bool {
+        self.save_restored
+    }
+
     /// Counts a core frame with the tray open for a change, and closes the
     /// tray after the last one. A tray that does not close is noted once.
     pub(super) fn tick_disc_tray(&mut self) {

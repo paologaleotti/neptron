@@ -33,6 +33,8 @@ struct SaveFile {
     ram_bytes: usize,
     /// The place of the session.
     place: Place,
+    /// The launch restored the last good copy.
+    restored: bool,
 }
 
 impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
@@ -137,6 +139,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             .as_ref()
             .map_or(save_root, |save| place_root(game, save.place))
             .to_owned();
+        let save_restored = save.as_ref().is_some_and(|save| save.restored);
 
         let mut engine = VideoEngine::new(display, video.monitor, video.policy);
         engine.set_scanlines(video.scanlines);
@@ -211,6 +214,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             disc_issues,
             save_root,
             save_notes,
+            save_restored,
             states: None,
             resume: None,
             after_load: crate::after_load::AfterLoad::default(),
@@ -245,7 +249,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         session.audio = Some(pipeline);
         if let Some(save) = save {
             let target = SaveTarget::new(DiskFs, save.paths, &save.share_holds);
-            let writer = SaveRamWriter::start(target, &save.loaded, save.ram_bytes)
+            let writer = SaveRamWriter::start(target, &save.loaded, save.ram_bytes, save.restored)
                 .map_err(LaunchError::Writer)?;
             session.writer = Some(writer);
         }
@@ -317,6 +321,7 @@ fn load_save_file(
         share_holds: prepared.share_holds,
         ram_bytes,
         place: prepared.choice.place,
+        restored: prepared.choice.restores(),
     }))
 }
 

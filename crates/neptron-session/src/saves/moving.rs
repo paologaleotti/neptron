@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use super::fs::{EntryKind, SaveFs, parent_of, remove_if_there, with_suffix, write_atomic};
 use super::kept::{KeptSlot, kept_slot, write_no_replace};
-use super::{LAST_GOOD_RECORD_SUFFIX, SAVE_RAM_SUFFIX, STATES_SUFFIX};
+use super::record::WriteRecord;
+use super::{LAST_GOOD_RECORD_SUFFIX, RECORD_MAX_BYTES, SAVE_RAM_SUFFIX, STATES_SUFFIX};
 
 /// The largest file that the move copies, in bytes. A save state is at
 /// most about 65 MiB; a larger file (a hard disk diff of an arcade core)
@@ -27,6 +28,15 @@ pub struct SaveFolders<'a> {
     pub last_good: &'a Path,
 }
 
+/// Where one file went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// The file on the share that holds it now.
+    pub dest: PathBuf,
+    /// The kept copy of the share file that it took the place of.
+    pub share_kept: Option<PathBuf>,
+}
+
 /// What a move did.
 #[derive(Debug, Default)]
 pub struct MoveReport {
@@ -35,6 +45,9 @@ pub struct MoveReport {
     /// Files that went to a kept name beside a share file of the same
     /// name, as (internal file, kept copy).
     pub kept: Vec<(PathBuf, PathBuf)>,
+    /// Share files that a newer internal save took the place of, because
+    /// they were proven unchanged, as (share file, its kept copy).
+    pub replaced: Vec<(PathBuf, PathBuf)>,
     /// Files that stayed inside, and why. Temp files are not listed.
     pub stayed: Vec<(PathBuf, String)>,
     /// The move stopped early: the share is full or read-only. The files
@@ -75,7 +88,9 @@ pub fn move_saves(fs: &impl SaveFs, folders: SaveFolders<'_>) -> MoveReport {
 ///
 /// 1. Make the folders of the share path.
 /// 2. Choose the destination: the share path when it is missing; done
-///    when it holds the same bytes; else the first kept name that holds
+///    when it holds the same bytes; for a save RAM file over a share file
+///    proven unchanged ([`proven_unchanged`]), the share path, after a
+///    kept copy of the share file; else the first kept name that holds
 ///    the same bytes or is free.
 /// 3. Copy to `<destination>.tmp`, sync, rename with no replace, sync the
 ///    folder.
@@ -84,24 +99,38 @@ pub fn move_saves(fs: &impl SaveFs, folders: SaveFolders<'_>) -> MoveReport {
 /// 6. For a save RAM file at its own name: the last good copy follows it.
 /// 7. Remove the internal file and sync its folder.
 ///
-/// Returns the destination.
-///
 /// # Errors
 ///
 /// The first step that fails. The internal file is still there.
-pub fn move_file(fs: &impl SaveFs, folders: SaveFolders<'_>, rel: &Path) -> io::Result<PathBuf> {
+pub fn move_file(fs: &impl SaveFs, folders: SaveFolders<'_>, rel: &Path) -> io::Result<Moved> {
     let from = folders.internal.join(rel);
     let to = folders.share.join(rel);
     let bytes = fs
         .read(&from, MAX_MOVE_FILE_BYTES)?
         .ok_or(io::ErrorKind::NotFound)?;
     make_folders(fs, folders.share, parent_of_rel(rel))?;
+    let mut share_kept = None;
     let dest = match fs.kind(&to)? {
         None => {
             write_no_replace(fs, &to, &bytes)?;
             to.clone()
         }
         Some(_) if same_bytes(fs, &to, &bytes) => to.clone(),
+        Some(_) if is_save_ram(rel) && proven_unchanged(fs, folders.last_good, rel, &to) => {
+            let old = fs
+                .read(&to, MAX_MOVE_FILE_BYTES)?
+                .ok_or(io::ErrorKind::NotFound)?;
+            let kept = match kept_slot(fs, &to, &old, MAX_MOVE_FILE_BYTES)? {
+                KeptSlot::Done(name) => name,
+                KeptSlot::Free(name) => {
+                    write_no_replace(fs, &name, &old)?;
+                    name
+                }
+            };
+            write_atomic(fs, &to, &bytes)?;
+            share_kept = Some(kept);
+            to.clone()
+        }
         Some(_) => match kept_slot(fs, &to, &bytes, MAX_MOVE_FILE_BYTES)? {
             KeptSlot::Done(name) => name,
             KeptSlot::Free(name) => {
@@ -123,7 +152,36 @@ pub fn move_file(fs: &impl SaveFs, folders: SaveFolders<'_>, rel: &Path) -> io::
     }
     fs.remove(&from)?;
     fs.sync_folder(parent_of(&from))?;
-    Ok(dest)
+    Ok(Moved { dest, share_kept })
+}
+
+/// True when the share file `to` is the file that NEPTRON last wrote
+/// there, proven by its content: it equals the last good copy, which
+/// holds the bytes of the last share write that ended clean; or the
+/// write-intent note is set and `to` has its length and CRC-32, the whole
+/// write of the note. No note and no copy, or other bytes, prove nothing.
+pub fn proven_unchanged(fs: &impl SaveFs, last_good: &Path, rel: &Path, to: &Path) -> bool {
+    let Ok(Some(share)) = fs.read(to, MAX_MOVE_FILE_BYTES) else {
+        return false;
+    };
+    let copy = last_good.join(rel);
+    if fs
+        .read(&copy, MAX_MOVE_FILE_BYTES)
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some(&share[..])
+    {
+        return true;
+    }
+    fs.read(
+        &with_suffix(&copy, LAST_GOOD_RECORD_SUFFIX),
+        RECORD_MAX_BYTES,
+    )
+    .ok()
+    .flatten()
+    .and_then(|note| WriteRecord::decode(&note))
+    .is_some_and(|record| record.matches(&share))
 }
 
 /// True for a save RAM file: a `.srm` name that is not in a states
@@ -194,9 +252,12 @@ fn walk(fs: &impl SaveFs, folders: SaveFolders<'_>, rel: &Path, report: &mut Mov
             EntryKind::File => {
                 let from = folders.internal.join(&rel);
                 match move_file(fs, folders, &rel) {
-                    Ok(dest) => {
+                    Ok(Moved { dest, share_kept }) => {
                         if dest != folders.share.join(&rel) {
                             report.kept.push((from.clone(), dest.clone()));
+                        }
+                        if let Some(kept) = share_kept {
+                            report.replaced.push((dest.clone(), kept));
                         }
                         report.moved.push(dest);
                     }
@@ -474,5 +535,115 @@ mod tests {
             Some(&b"new"[..])
         );
         assert_eq!(fs.file("/state/last-good/nes/A.srm.write"), None);
+    }
+
+    /// The share as the last clean write left it (the last good copy
+    /// holds its bytes), and a newer save inside from a time the share
+    /// did not work.
+    fn kept_inside_disk() -> FakeFs {
+        let fs = FakeFs::with_folders(&["/state/saves/nes", "/share/saves/nes"]);
+        fs.add_file("/share/saves/nes/Zelda.srm", b"clean write");
+        fs.add_file("/state/last-good/nes/Zelda.srm", b"clean write");
+        fs.add_file("/state/saves/nes/Zelda.srm", b"newer inside");
+        fs
+    }
+
+    #[test]
+    fn a_newer_internal_save_wins_over_a_proven_share_file() {
+        let fs = kept_inside_disk();
+        let report = move_saves(&fs, folders());
+        assert_eq!(
+            report.replaced,
+            [(
+                PathBuf::from("/share/saves/nes/Zelda.srm"),
+                PathBuf::from("/share/saves/nes/Zelda.srm.kept-1")
+            )]
+        );
+        assert_eq!(
+            fs.file("/share/saves/nes/Zelda.srm").as_deref(),
+            Some(&b"newer inside"[..])
+        );
+        assert_eq!(
+            fs.file("/share/saves/nes/Zelda.srm.kept-1").as_deref(),
+            Some(&b"clean write"[..])
+        );
+        assert_eq!(
+            fs.file("/state/last-good/nes/Zelda.srm").as_deref(),
+            Some(&b"newer inside"[..])
+        );
+        assert_eq!(fs.file("/state/saves/nes/Zelda.srm"), None);
+        // Proven by the note too: the whole write that the share lost.
+        let by_note = kept_inside_disk();
+        by_note.add_file("/share/saves/nes/Zelda.srm", b"whole write");
+        by_note.add_file(
+            "/state/last-good/nes/Zelda.srm.write",
+            &WriteRecord::of(b"whole write").encode(),
+        );
+        move_saves(&by_note, folders());
+        assert_eq!(
+            by_note.file("/share/saves/nes/Zelda.srm").as_deref(),
+            Some(&b"newer inside"[..])
+        );
+        assert_eq!(by_note.file("/state/last-good/nes/Zelda.srm.write"), None);
+        // Every stop of this move, then a run again.
+        let whole = kept_inside_disk();
+        move_saves(&whole, folders());
+        let changes = whole.disk().changes;
+        for stop in 0..changes {
+            let fs = kept_inside_disk();
+            fs.disk().stop_at = Some(stop);
+            move_saves(&fs, folders());
+            fs.disk().stop_at = None;
+            assert!(!move_saves(&fs, folders()).saves_inside(), "stop {stop}");
+            assert_eq!(
+                fs.file("/share/saves/nes/Zelda.srm").as_deref(),
+                Some(&b"newer inside"[..]),
+                "stop {stop}"
+            );
+            assert_eq!(
+                fs.file("/share/saves/nes/Zelda.srm.kept-1").as_deref(),
+                Some(&b"clean write"[..]),
+                "stop {stop}: {:?}",
+                fs.files()
+            );
+        }
+    }
+
+    #[test]
+    fn a_changed_share_file_stays_and_the_internal_save_is_kept_beside() {
+        let fs = kept_inside_disk();
+        fs.add_file("/share/saves/nes/Zelda.srm", b"copied from a computer");
+        let report = move_saves(&fs, folders());
+        assert!(report.replaced.is_empty());
+        assert_eq!(
+            fs.file("/share/saves/nes/Zelda.srm").as_deref(),
+            Some(&b"copied from a computer"[..])
+        );
+        assert_eq!(
+            fs.file("/share/saves/nes/Zelda.srm.kept-1").as_deref(),
+            Some(&b"newer inside"[..])
+        );
+        assert_eq!(
+            fs.file("/state/last-good/nes/Zelda.srm").as_deref(),
+            Some(&b"clean write"[..])
+        );
+    }
+
+    #[test]
+    fn a_share_file_with_no_record_stays() {
+        let fs = kept_inside_disk();
+        fs.disk()
+            .files
+            .remove(Path::new("/state/last-good/nes/Zelda.srm"));
+        let report = move_saves(&fs, folders());
+        assert!(report.replaced.is_empty());
+        assert_eq!(
+            fs.file("/share/saves/nes/Zelda.srm").as_deref(),
+            Some(&b"clean write"[..])
+        );
+        assert_eq!(
+            fs.file("/share/saves/nes/Zelda.srm.kept-1").as_deref(),
+            Some(&b"newer inside"[..])
+        );
     }
 }

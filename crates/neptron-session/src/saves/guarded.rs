@@ -150,9 +150,9 @@ impl<F: SaveFs> SaveTarget<F> {
         }
         let record = with_suffix(&self.paths.last_good, LAST_GOOD_RECORD_SUFFIX);
         let record_bytes = WriteRecord::of(bytes).encode();
-        if let Err(e) = self.write_guard(&record, &record_bytes) {
-            note.guard_issue = Some(e.to_string());
-        }
+        // With no note a cut write could not be seen at the next launch,
+        // so a note that cannot be written stops the write on the share.
+        self.write_guard(&record, &record_bytes)?;
         self.write_with_backup(share, bytes)?;
         self.known.clear();
         self.known.extend_from_slice(bytes);
@@ -230,20 +230,30 @@ fn error(path: &Path, step: &'static str) -> impl FnOnce(io::Error) -> TargetErr
 
 #[cfg(test)]
 mod tests {
-    use super::super::choice::{FileFact, Load, SaveFacts, TempFact, choose};
     use super::super::fake::FakeFs;
+    use super::super::moving::{SaveFolders, move_saves};
+    use super::super::prepare::{SaveRoots, prepare};
     use super::*;
 
     const SHARE: &str = "/share/saves/nes/Zelda.srm";
     const INSIDE: &str = "/state/saves/nes/Zelda.srm";
     const LAST_GOOD: &str = "/state/last-good/nes/Zelda.srm";
-    const RECORD: &str = "/state/last-good/nes/Zelda.srm.write";
+    const NOTE: &str = "/state/last-good/nes/Zelda.srm.write";
 
     fn paths() -> SavePaths {
         SavePaths {
             share: Some(PathBuf::from(SHARE)),
             internal: PathBuf::from(INSIDE),
             last_good: PathBuf::from(LAST_GOOD),
+        }
+    }
+
+    fn roots() -> SaveRoots<'static> {
+        SaveRoots {
+            share: Path::new("/share/saves/nes"),
+            internal: Path::new("/state/saves/nes"),
+            last_good: Path::new("/state/last-good/nes"),
+            share_works: true,
         }
     }
 
@@ -254,43 +264,12 @@ mod tests {
         fs
     }
 
-    /// The launch rule on the disk as it is: what the next start loads.
-    fn next_load(fs: &FakeFs) -> Option<Vec<u8>> {
-        let read = |p: &str| fs.read(Path::new(p), MAX_BYTES);
-        let fact = |r: &io::Result<Option<Vec<u8>>>| match r {
-            Ok(Some(_)) => FileFact::Reads,
-            Ok(None) => FileFact::Missing,
-            Err(_) => FileFact::Unreadable,
-        };
-        let share = read(SHARE);
-        let inside = read(INSIDE);
-        let temp = read("/share/saves/nes/Zelda.srm.tmp").ok().flatten();
-        let last_good = read(LAST_GOOD).ok().flatten();
-        let record = read(RECORD)
-            .ok()
-            .flatten()
-            .and_then(|b| WriteRecord::decode(&b));
-        let temp_fact = match (&temp, record) {
-            (None, _) => TempFact::Missing,
-            (Some(t), Some(r)) if r.matches(t) => TempFact::MatchesRecord,
-            (Some(_), _) => TempFact::Other,
-        };
-        let facts = SaveFacts {
-            share_works: true,
-            internal: fact(&inside),
-            internal_states: false,
-            share: fact(&share),
-            temp: temp_fact,
-            last_good: last_good.is_some(),
-            share_equals_last_good: share.as_ref().ok().cloned().flatten() == last_good,
-        };
-        match choose(&facts).load {
-            Load::Internal => inside.ok().flatten(),
-            Load::Share => share.ok().flatten(),
-            Load::Temp => temp,
-            Load::LastGood => last_good,
-            Load::Nothing | Load::Fail => None,
-        }
+    /// What the next launch loads, by the launch rule on the disk as it
+    /// is; the launch also does its work on the share.
+    fn next_load(fs: &FakeFs) -> Vec<u8> {
+        prepare(fs, &roots(), Path::new("Zelda.srm"))
+            .unwrap()
+            .loaded
     }
 
     #[test]
@@ -305,7 +284,7 @@ mod tests {
             fs.file("/share/saves/nes/Zelda.srm.bak").as_deref(),
             Some(&b"old"[..])
         );
-        assert_eq!(fs.file(RECORD), None);
+        assert_eq!(fs.file(NOTE), None);
         target.write(b"newer").unwrap();
         assert_eq!(fs.file(LAST_GOOD).as_deref(), Some(&b"newer"[..]));
         assert_eq!(
@@ -316,42 +295,71 @@ mod tests {
         assert_eq!(fs.file(INSIDE), None);
     }
 
+    /// A stop at each change of the write order (the note, the `.bak`, the
+    /// share write and its sync, the last good copy, the clear): the next
+    /// launch loads a whole save, the last good copy with the note set and
+    /// the share file with it clear, and keeps every newer file. Then the
+    /// game writes again, and the note clears only after that whole write.
     #[test]
-    fn a_share_write_stopped_at_every_step_loses_nothing() {
+    fn every_stop_of_the_write_order_loads_a_whole_save_and_runs_again() {
         let whole = disk();
         SaveTarget::new(whole.clone(), paths(), b"old")
             .write(b"new")
             .unwrap();
         let changes = whole.disk().changes;
+        assert!(changes >= 10, "{changes}");
         for stop in 0..changes {
             let fs = disk();
             fs.disk().stop_at = Some(stop);
             let mut target = SaveTarget::new(fs.clone(), paths(), b"old");
-            // A stop on the share sends the write inside, where the stop
-            // holds too: the process is gone.
+            // The stop holds inside too: the process is gone.
             let _ = target.write(b"new");
             fs.disk().stop_at = None;
-            let loaded = next_load(&fs);
+            let note_set = fs.file(NOTE).is_some();
+            let last_good = fs.file(LAST_GOOD).unwrap();
+            let new_on_share = fs.files().iter().any(|(p, b)| {
+                p.starts_with("/share") && b == b"new" && !p.ends_with("Zelda.srm.tmp")
+            });
+            let temp_new = fs.file("/share/saves/nes/Zelda.srm.tmp").as_deref() == Some(b"new");
+            let prepared = prepare(&fs, &roots(), Path::new("Zelda.srm")).unwrap();
+            if note_set {
+                assert!(prepared.choice.restores(), "stop {stop}");
+                assert_eq!(prepared.loaded, last_good, "stop {stop}");
+            } else {
+                assert_eq!(prepared.loaded, fs.file(SHARE).unwrap(), "stop {stop}");
+            }
             assert!(
-                loaded.as_deref() == Some(&b"new"[..]) || loaded.as_deref() == Some(&b"old"[..]),
-                "stop {stop}: {loaded:?} {:?}",
-                fs.files()
+                prepared.loaded == b"old" || prepared.loaded == b"new",
+                "stop {stop}: {:?}",
+                prepared.loaded
             );
+            if new_on_share || temp_new {
+                assert!(
+                    fs.files()
+                        .iter()
+                        .any(|(p, b)| p.starts_with("/share") && b == b"new"),
+                    "stop {stop}: the newest write is kept: {:?}",
+                    fs.files()
+                );
+            }
+            let restored = prepared.loaded.clone();
+            let mut again = SaveTarget::new(fs.clone(), prepared.paths, &prepared.share_holds);
+            again.write(&restored).unwrap();
+            assert_eq!(fs.file(NOTE), None, "stop {stop}");
+            assert_eq!(fs.file(SHARE), Some(restored.clone()), "stop {stop}");
+            assert_eq!(fs.file(LAST_GOOD), Some(restored), "stop {stop}");
         }
-        // The states that a power cut leaves inside the rename of exFAT.
-        let missing = disk();
-        missing.add_file(RECORD, &WriteRecord::of(b"new").encode());
-        missing.add_file("/share/saves/nes/Zelda.srm.tmp", b"new");
-        missing.disk().files.remove(Path::new(SHARE));
-        assert_eq!(next_load(&missing).as_deref(), Some(&b"new"[..]));
-        let before_rename = disk();
-        before_rename.add_file(RECORD, &WriteRecord::of(b"new").encode());
-        before_rename.add_file("/share/saves/nes/Zelda.srm.tmp", b"new");
-        assert_eq!(next_load(&before_rename).as_deref(), Some(&b"new"[..]));
-        let cut = disk();
-        cut.add_file(RECORD, &WriteRecord::of(b"new").encode());
-        cut.add_file("/share/saves/nes/Zelda.srm.tmp", b"ne");
-        assert_eq!(next_load(&cut).as_deref(), Some(&b"old"[..]));
+    }
+
+    #[test]
+    fn a_note_that_cannot_be_written_keeps_the_share_as_it_is() {
+        let fs = disk();
+        fs.disk().read_only = Some(PathBuf::from("/state/last-good"));
+        let mut target = SaveTarget::new(fs.clone(), paths(), b"old");
+        let note = target.write(b"new").unwrap();
+        assert!(note.went_inside.is_some(), "{note:?}");
+        assert_eq!(fs.file(SHARE).as_deref(), Some(&b"old"[..]));
+        assert_eq!(fs.file(INSIDE).as_deref(), Some(&b"new"[..]));
     }
 
     #[test]
@@ -370,7 +378,39 @@ mod tests {
         assert_eq!(note, WriteNote::default(), "the session stays inside");
         assert_eq!(fs.file(INSIDE).as_deref(), Some(&b"three"[..]));
         assert_eq!(fs.file(SHARE).as_deref(), Some(&b"one"[..]));
-        assert_eq!(next_load(&fs).as_deref(), Some(&b"three"[..]));
+        assert_eq!(next_load(&fs), b"three");
+    }
+
+    /// The note is written, then the share fails before its write: the
+    /// write goes inside with the note set. The next start proves the
+    /// share file unchanged (it equals the last good copy), so the newer
+    /// internal save takes its place, and the launch loads it.
+    #[test]
+    fn the_share_lost_between_the_note_and_the_write_keeps_the_newest_save() {
+        let fs = disk();
+        let mut target = SaveTarget::new(fs.clone(), paths(), b"old");
+        target.write(b"one").unwrap();
+        fs.disk().read_only = Some(PathBuf::from("/share"));
+        assert!(target.write(b"two").unwrap().went_inside.is_some());
+        assert!(fs.file(NOTE).is_some(), "the note stays set");
+        fs.disk().read_only = None;
+        let report = move_saves(
+            &fs,
+            SaveFolders {
+                internal: Path::new("/state/saves"),
+                share: Path::new("/share/saves"),
+                last_good: Path::new("/state/last-good"),
+            },
+        );
+        assert!(!report.saves_inside(), "{report:?}");
+        assert_eq!(fs.file(SHARE).as_deref(), Some(&b"two"[..]));
+        assert_eq!(
+            fs.file("/share/saves/nes/Zelda.srm.kept-1").as_deref(),
+            Some(&b"one"[..])
+        );
+        assert_eq!(fs.file(NOTE), None);
+        assert_eq!(fs.file(LAST_GOOD).as_deref(), Some(&b"two"[..]));
+        assert_eq!(next_load(&fs), b"two");
     }
 
     #[test]
@@ -387,7 +427,7 @@ mod tests {
         assert_eq!(fs.file(INSIDE).as_deref(), Some(&b"a longer save"[..]));
         assert_eq!(fs.file(SHARE).as_deref(), Some(&b"old"[..]));
         assert_eq!(fs.file(LAST_GOOD).as_deref(), Some(&b"old"[..]));
-        assert_eq!(next_load(&fs).as_deref(), Some(&b"a longer save"[..]));
+        assert_eq!(next_load(&fs), b"a longer save");
     }
 
     #[test]
@@ -423,6 +463,7 @@ mod tests {
             Some(&b"inside"[..])
         );
         assert_eq!(fs.file(SHARE).as_deref(), Some(&b"old"[..]));
+        assert_eq!(fs.file(NOTE), None, "no note inside");
     }
 
     #[test]

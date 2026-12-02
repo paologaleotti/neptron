@@ -140,6 +140,7 @@ fn the_last_good_copy_loads_after_a_damaged_share_copy() {
             std::fs::create_dir_all(share.join("game.srm")).unwrap();
             std::fs::write(share.join("game.srm/inside"), [0]).unwrap();
             let mut rig = Rig::launch(dir, quiet());
+            assert!(rig.session.save_restored());
             assert!(
                 rig.session
                     .save_notes()

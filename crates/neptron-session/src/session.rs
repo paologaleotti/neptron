@@ -156,6 +156,8 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     save_root: std::path::PathBuf,
     /// What the launch did with the save files on the share, for the log.
     save_notes: Vec<String>,
+    /// The launch restored the last good copy of the save.
+    save_restored: bool,
     /// The save states of the game; `None` when it has none.
     states: Option<crate::states::LiveStates>,
     /// What "Resume on start" did at the launch.
