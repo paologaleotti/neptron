@@ -564,8 +564,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             None
         };
         if loaded {
-            self.after_load
-                .start(u64::from(self.timing.sample_rate_mhz));
+            self.start_after_load();
         }
         let Some(live) = self.states.as_mut() else {
             return;
@@ -597,8 +596,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             Some(Ok(()))
         );
         if loaded {
-            self.after_load
-                .start(u64::from(self.timing.sample_rate_mhz));
+            self.start_after_load();
         }
         let Some(live) = self.states.as_mut() else {
             return;
@@ -616,6 +614,25 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                 fault: LoadFault::Refused,
             }
         });
+    }
+
+    /// The start rule after a load (`docs/spec/save-states.md`, section
+    /// 6.7): the first frame of the core after the load runs now, at the
+    /// load, and is never presented. A load comes from the quick menu,
+    /// whose opaque canvas covers the picture, or from the launch, before
+    /// the first picture; so the screen keeps what it shows, also for a GL
+    /// core, whose frame goes into the image of the display. Its sound is
+    /// the first silent frame of the rule, and the pipeline does not run
+    /// in that time.
+    fn start_after_load(&mut self) {
+        self.after_load
+            .start(u64::from(self.timing.sample_rate_mhz));
+        // A failure of the core shows again at the next frame of the
+        // loop, which calls the core again and reports it.
+        if self.run_core(false).is_ok() {
+            self.counters.core_frames += 1;
+        }
+        self.hidden_in_image = self.hw.is_some();
     }
 
     /// Puts the disc of a state in the drive when another one is there:

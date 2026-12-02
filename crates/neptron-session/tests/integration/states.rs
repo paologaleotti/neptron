@@ -164,31 +164,33 @@ fn a_save_and_a_load_give_the_same_frames_again() {
             assert!(rig.session.states().unwrap().undo);
             let shown = last_hash(&rig);
             let before = *rig.session.counters();
-            rig.session.resume();
-            let again = hashes(&mut rig, 60);
-            // The start rule: the first frame after the load is not shown,
-            // the screen keeps its picture; the next frames are the frames
-            // after the save.
             assert_eq!(
-                again[0], shown,
-                "the first picture after a load is not shown"
+                before.after_load_hidden_pictures, 1,
+                "the hidden frame ran at the load"
             );
-            assert_ne!(again[0], first[0]);
+            rig.session.resume();
+            let again = hashes(&mut rig, 59);
+            // The start rule: the first frame after the load ran at the
+            // load and is never shown; the screen kept the picture from
+            // before. The next frames are the frames after the save.
+            assert_ne!(shown, first[0]);
             assert_eq!(
                 first[1..],
-                again[1..],
+                again[..],
                 "the frames after the load are the frames after the save"
             );
             let after = rig.session.counters();
+            assert_eq!(after.after_load_hidden_pictures, 1);
             assert_eq!(
                 after.after_load_hidden_pictures - before.after_load_hidden_pictures,
-                1
+                0,
+                "the hidden frame ran at the load"
             );
-            // 6 silent frames, then 960 stereo frames of ramp at 48 kHz:
-            // 2 frames of 800.
+            // 6 silent frames, the first at the load, then 960 stereo
+            // frames of ramp at 48 kHz: 2 frames of 800.
             assert_eq!(
                 after.after_load_shaped_frames - before.after_load_shaped_frames,
-                u64::from(neptron_session::AFTER_LOAD_SILENT_FRAMES) + 2
+                u64::from(neptron_session::AFTER_LOAD_SILENT_FRAMES) - 1 + 2
             );
             assert!(rig.audio.written_frames() > 0, "the sound goes on");
         }
@@ -226,11 +228,11 @@ fn undo_load_goes_back_to_the_moment_before_the_load() {
             assert!(!rig.session.states().unwrap().undo);
             assert_eq!(rig.session.undo_load(), Err(StateRequestError::NoUndo));
             rig.session.resume();
-            rig.run(2);
+            rig.run(1);
             let frame = rig.session.last_frame().expect("frame");
+            // The undo ran frame `before` at the undo, not shown.
             assert_eq!(frame_hash(&frame), expected(&frame, before + 1, 0));
-            // The load and the undo came before any frame: one hidden picture.
-            assert_eq!(rig.session.counters().after_load_hidden_pictures, 1);
+            assert_eq!(rig.session.counters().after_load_hidden_pictures, 2);
         }
     );
 }
@@ -548,11 +550,16 @@ fn second_half_of_the_resume_test() {
         .find(|&n| expected(&frame, n, 0) == after_quit)
         .expect("the frame of the quit");
     let settle = last_hash(&rig);
-    let first = hashes(&mut rig, 2);
     let frame = rig.session.last_frame().expect("frame");
-    assert_eq!(first[0], settle, "the settle picture stays one frame more");
+    assert_ne!(
+        settle,
+        expected(&frame, quit_frame + 1, 0),
+        "the first frame after the resume is not shown"
+    );
+    let first = hashes(&mut rig, 1);
+    let frame = rig.session.last_frame().expect("frame");
     assert_eq!(
-        first[1],
+        first[0],
         expected(&frame, quit_frame + 2, 0),
         "the game goes on from the quit"
     );
@@ -733,6 +740,7 @@ fn a_random_sequence_of_states_follows_the_model() {
                             model.slots[usize::from(slot - 1)] = Some(moment);
                         }
                         Step::Load(slot) => {
+                            let before = model.moment(&rig);
                             rig.session
                                 .load_state(slot)
                                 .unwrap_or_else(|e| panic!("{trace}: {e}"));
@@ -743,8 +751,10 @@ fn a_random_sequence_of_states_follows_the_model() {
                                         matches!(event, StateEvent::Loaded { .. }),
                                         "{trace}: {event:?}"
                                     );
-                                    model.undo = Some(model.moment(&rig));
-                                    model.set(&rig, saved);
+                                    model.undo = Some(before);
+                                    // The first frame after the load ran
+                                    // at the load, not shown.
+                                    model.set(&rig, saved + 1);
                                     loaded = true;
                                 }
                                 None => assert_eq!(
@@ -767,7 +777,7 @@ fn a_random_sequence_of_states_follows_the_model() {
                                     matches!(event, StateEvent::Loaded { slot: None, .. }),
                                     "{trace}: {event:?}"
                                 );
-                                model.set(&rig, before);
+                                model.set(&rig, before + 1);
                                 loaded = true;
                             }
                             None => assert_eq!(
@@ -789,27 +799,19 @@ fn a_random_sequence_of_states_follows_the_model() {
                         "{trace}"
                     );
                     if loaded {
-                        let moment = model.moment(&rig);
-                        let shown = last_hash(&rig);
-                        rig.session.resume();
-                        rig.run(1);
                         assert_eq!(
                             rig.session.counters().after_load_hidden_pictures,
                             hidden + 1,
                             "{trace}"
                         );
-                        assert_eq!(
-                            last_hash(&rig),
-                            shown,
-                            "{trace}: the first picture is shown"
-                        );
+                        let moment = model.moment(&rig);
+                        rig.session.resume();
                         rig.run(1);
                         let frame = rig.session.last_frame().expect("frame");
                         assert_eq!(
                             frame_hash(&frame),
-                            expected(&frame, moment + 1, 0),
-                            "{trace}: the next frame is not frame {}",
-                            moment + 1
+                            expected(&frame, moment, 0),
+                            "{trace}: the next frame is not frame {moment}"
                         );
                         rig.open_menu();
                     }
@@ -848,6 +850,74 @@ fn a_load_during_the_silent_time_starts_the_rule_again() {
                 u64::from(neptron_session::AFTER_LOAD_SILENT_FRAMES) + 2,
                 "the second load starts the silent time again"
             );
+        }
+    );
+}
+
+/// A GLES 2 test core that makes states.
+const GL_STATES_SCRIPT: &str =
+    "neptron-testcore 9\nstates\nhw_render gles2 2 0\ngeometry 320 240 0\n";
+
+/// The start rule on a GL core: the first frame after the load runs in
+/// the core context at the load, and no present shows the image while it
+/// holds that frame (the app draws the opaque quick menu over those
+/// presents). The next frame of the loop is the first that shows the
+/// game.
+#[test]
+fn on_a_gl_core_the_first_frame_after_a_load_is_never_presented() {
+    with_script!(
+        "on_a_gl_core_the_first_frame_after_a_load_is_never_presented",
+        GL_STATES_SCRIPT,
+        |dir| {
+            let setup = Setup {
+                display: neptron_testkit::DisplayOptions {
+                    core_offer: Some(neptron_backend::ContextOffer {
+                        gles: Some(neptron_backend::GlVersion::new(3, 2)),
+                        gl_core: None,
+                        gl_compatibility: None,
+                    }),
+                    ..neptron_testkit::DisplayOptions::default()
+                },
+                ..setup(false)
+            };
+            let mut rig = Rig::launch(dir, setup);
+            assert!(rig.session.hw_request().is_some(), "a GL core");
+            rig.run(5);
+            rig.open_menu();
+            rig.session.save_state(1).expect("save");
+            assert!(matches!(wait_event(&mut rig), StateEvent::Saved { .. }));
+            let calls_before = rig.display.core_calls().len();
+            let presents_before = rig.display.frames().len();
+            rig.session.load_state(1).expect("load");
+            assert!(matches!(wait_event(&mut rig), StateEvent::Loaded { .. }));
+            let calls = rig.display.core_calls();
+            let begins = calls[calls_before..]
+                .iter()
+                .filter(|r| matches!(r.call, neptron_testkit::CoreCall::Begin(Ok(()))))
+                .count();
+            // The undo state, the load, and the hidden frame each ran in
+            // the context.
+            assert!(begins >= 3, "{:?}", &calls[calls_before..]);
+            assert_eq!(rig.session.counters().after_load_hidden_pictures, 1);
+            // The frame that took the load presented after it, and so does
+            // each paused frame after it.
+            rig.run(2);
+            let frames = rig.display.frames();
+            assert!(frames.len() > presents_before);
+            assert!(
+                frames[frames.len() - 3..]
+                    .iter()
+                    .all(|f| f.scene.game.is_none()),
+                "no present shows the image while it holds the hidden frame"
+            );
+            rig.session.resume();
+            rig.run(1);
+            let last = rig.display.frames().last().cloned().expect("a frame");
+            assert!(
+                last.scene.game.is_some(),
+                "the next frame of the core shows"
+            );
+            assert!(!rig.session.ended());
         }
     );
 }

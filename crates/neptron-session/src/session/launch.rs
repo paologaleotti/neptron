@@ -199,6 +199,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             resume: None,
             after_load: crate::after_load::AfterLoad::default(),
             after_load_buffer: vec![0; crate::after_load::AFTER_LOAD_CHUNK_SAMPLES],
+            hidden_in_image: false,
             counters: Counters {
                 refused_options: refused_options as u64,
                 ..Counters::default()

@@ -159,6 +159,10 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     after_load: crate::after_load::AfterLoad,
     /// The samples that the start rule shapes, made at launch.
     after_load_buffer: Vec<i16>,
+    /// The image of a GL core holds the first frame after a load, which
+    /// is never presented: frames show no game picture until the core
+    /// runs its next frame.
+    hidden_in_image: bool,
     counters: Counters,
 }
 
