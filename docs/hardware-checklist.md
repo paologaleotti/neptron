@@ -1366,3 +1366,40 @@ Results recorded: none.
   - Do: as on the PC, with `--arch rpi-arm64` for the push.
   - Expect: as on the PC. The read of `glReadPixels` on `vc4` can be slower than on the PC, but one shot makes one frame late at most.
   - Record: each picture with its photo, the `late_frames` count before and after, and the time of one shot.
+
+## Saves on the share (C19)
+
+`docs/spec/saves-on-share.md`, OP-132. The tests stop the move and the write at every step on a disk in memory, and `cargo xtask os share-check --case saves` moves saves and writes a game save in QEMU. A real stick, a real power cut and a computer that changes a file need the machines.
+
+Results recorded: none.
+
+- [ ] `needs-hardware` **The first start with the new version moves the saves.** PC i3-6100T and Raspberry Pi 3, each with saves and states of an older version on the state partition.
+  - Do: write the new image over the old one with the share kept (or update in place), start, and read the notice; open the share from a computer.
+  - Expect: "Saves moved to the share." once; `saves/<system>` on the share holds every `.srm`, `.srm.bak` and `.states` folder; each game starts with its save and its states; a second start shows no notice.
+  - Record: the number of files, the time of the start with the move, and any file that stayed (the log lines `saves:`).
+- [ ] `needs-hardware` **A power cut during the move.** PC with a USB stick, saves of several games inside.
+  - Do: cut the power about 1 s after the frontend starts its first start with the new version; start again. Do it five times, at other moments.
+  - Expect: every save is on the share or still inside after each cut, and the next start finishes the move; no save is lost and no file has other bytes.
+  - Record: for each cut, the files inside and on the share after the next start.
+- [ ] `needs-hardware` **A power cut during a save of the game.** PC with a USB stick and Pi 3 with its SD card, a game that saves often (a NES or SNES RPG).
+  - Do: save in the game, and cut the power within 1 s of the flush (open the quick menu, which flushes); start again. Do it ten times.
+  - Expect: the game starts with the save of before the cut or the newest; never no save and never a damaged save. `fsck.exfat` at the boot may log a repair.
+  - Record: for each cut, which save loaded, and the lines `neptron-storage` and `saves:` of the next boot.
+- [ ] `needs-hardware` **A stick that ignores the cache flush.** A cheap USB stick on the PC.
+  - Do: as above, twenty cuts.
+  - Expect: as above. A readable save with other bytes (the case of section 5.1 of the spec) is a fault of the stick: write it down.
+  - Record: the stick, and each cut whose save had other bytes.
+- [ ] `needs-hardware` **A full share.** PC, a share filled to a few kilobytes with a large file.
+  - Do: play a game that saves; then remove the large file over the network and start again.
+  - Expect: the game goes on; "Saves are kept inside the machine until the share works." shows once in the game; the save is inside; the next start with room moves it, with a kept copy beside an older share file of the same name.
+  - Record: the notices and the files after each start.
+- [ ] `needs-hardware` **A share that the kernel makes read-only during play.** Not possible to cause on purpose on a healthy stick; record it when it happens.
+  - Expect: the notice in the game; the save inside; the next start with the share repaired on a computer moves it.
+- [ ] `needs-hardware` **A save changed from a computer during play.** PC on the network, a game with a save.
+  - Do: play; copy another save over the game's `.srm` from a computer; play on until the game saves; quit.
+  - Expect: the game's save is the `.srm`; the copied file is `<name>.srm.kept-1`. Copy a save while the game does not save, then quit and start again: the copied save loads.
+  - Record: the files after each step.
+- [ ] `needs-hardware` **A save of RetroArch dropped in.** Any machine, a save of RetroArch for one game of each system that section 10 of the spec marks "yes".
+  - Do: copy it to `saves/<system>/<name>.srm` on the share (for a disc game, the name that NEPTRON shows), start the game.
+  - Expect: the game finds its save.
+  - Record: each system and core, and the result.

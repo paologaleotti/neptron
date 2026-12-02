@@ -44,7 +44,7 @@ NEPTRON decides at each start of the frontend, before the game list or the game,
 2. `/share/saves` is a folder, or NEPTRON makes it. A link is not followed.
 3. The write probe, in `/share/saves`: remove `.neptron-probe` when it is there; make it with `create_new`; write 64 bytes; `fsync` it; read it back and compare; remove it; `fsync` the folder. Any error, or other bytes, fails the probe. A full share fails at the write. A share that the kernel made read-only after an error (`errors=remount-ro`, section 9) fails at the create.
 
-The mount flags alone do not decide: a share that mounted read-write can be full, or the kernel can make it read-only later. The probe writes one small file per start; a dot name is skipped by the library scan and by a Finder copy view.
+The mount flags alone do not decide: a share that mounted read-write can be full, or the kernel can make it read-only later. The probe writes one small file per start and removes it; the library scan skips a dot name.
 
 During play, a failed write to the share is the share that fails (section 7).
 
@@ -232,20 +232,22 @@ Pure code is tested on a fake file system (`saves::fake`, test only) that can st
 | Item | Test | Where |
 | --- | --- | --- |
 | The move stopped at every step and run again | `the_move_stopped_at_every_step_and_run_again_loses_nothing` | `neptron-session`, `src/saves/moving.rs` |
-| A name clash | `a_name_clash_keeps_both_files`, `a_case_clash_is_a_name_clash`, `a_kept_name_never_replaces_a_file` | `src/saves/moving.rs` |
+| A name clash | `a_name_clash_keeps_both_files`, `a_case_clash_is_a_name_clash`; `a_kept_name_never_replaces_a_file`, `a_rename_with_no_replace_never_takes_a_place` | `src/saves/moving.rs`; `src/saves/kept.rs` |
 | The move on a full share | `a_full_share_stops_the_move_and_keeps_the_rest_inside` | `src/saves/moving.rs` |
 | The move on a read-only share | `a_read_only_share_moves_nothing` | `src/saves/moving.rs` |
 | What stays | `temp_files_stay_inside`, `a_refused_name_stays_inside`, `the_states_folders_move_with_the_saves` | `src/saves/moving.rs` |
 | The probe | `the_probe_passes_on_a_share_that_works`, `the_probe_fails_on_a_read_only_share`, `the_probe_fails_on_a_full_share`, `a_ram_share_or_a_read_only_mount_does_not_work` | `src/saves/probe.rs` |
 | The launch rule | `a_share_copy_that_reads_wins`, `a_whole_temp_file_of_the_last_write_is_renamed_in`, `a_cut_temp_file_is_never_read`, `a_temp_file_after_a_change_from_a_computer_is_kept`, `a_missing_share_copy_keeps_the_last_good_copy`, `a_share_copy_that_does_not_read_loads_the_last_good_copy`, `a_share_that_does_not_work_reads_the_internal_copy_first`, `a_game_with_an_internal_file_stays_inside` | `src/saves/choice.rs` |
+| The launch on the disk | `a_whole_temp_file_is_renamed_in_at_launch`, `a_damaged_share_file_is_set_aside_and_the_last_good_copy_loads`, `a_failed_action_keeps_the_game_inside`, `a_save_that_does_not_read_and_has_no_copy_stops_the_launch`, `the_place_follows_the_internal_files_of_the_game` | `src/saves/prepare.rs` |
 | The write stopped at every step | `a_share_write_stopped_at_every_step_loses_nothing` | `src/saves/guarded.rs` |
 | The share lost during play, a full share | `the_share_lost_during_play_moves_the_writes_inside`, `a_full_share_during_play_moves_the_writes_inside` | `src/saves/guarded.rs` |
-| A change from a computer | `a_save_changed_from_a_computer_during_play_is_kept_beside` | `src/saves/guarded.rs` |
+| A change from a computer | `a_save_changed_from_a_computer_during_play_is_kept_beside`, `a_session_inside_from_the_start_never_writes_the_share` | `src/saves/guarded.rs` |
+| The write record | `a_record_round_trips_and_matches_only_its_bytes` | `src/saves/record.rs` |
 | The last good copy | `the_last_good_copy_follows_each_share_write`, and on a real disk `the_last_good_copy_loads_after_a_damaged_share_copy` | `src/saves/guarded.rs`, `tests/integration/saves.rs` |
 | The session on a real disk | `saves_go_to_the_share_folder`, `a_share_that_does_not_work_keeps_the_saves_inside`, `the_share_lost_during_play_keeps_the_game_running` | `tests/integration/saves.rs` |
-| States at the new place | The tests of `tests/integration/states.rs`, the model-based test included, run with the share folder as the place; `states_are_written_to_the_share_folder` | `tests/integration/states.rs` |
-| The notices in the app | `saves_move_to_the_share_with_one_notice`, `saves_stay_inside_with_a_notice_when_the_share_is_read_only` | `apps/neptron/tests/app/saves.rs` |
-| In the guest | `cargo xtask os share-check --case saves`: boot 1 moves saves that the image state holds into the share; boot 2 runs a game session that writes save RAM; boot 3 finds it on the share partition after the reboot. | `xtask/src/os/share_check.rs` |
+| States at the new place | Every test of `tests/integration/states.rs`, the model-based test included, runs with the share folder as the place (the harness puts the share folder at `<dir>/saves`); `states_go_to_the_internal_folder_when_the_share_does_not_work` | `tests/integration/states.rs` |
+| The notices in the app | `saves_move_to_the_share_with_one_notice`, `saves_stay_inside_with_a_notice_when_the_share_is_read_only`; `the_saves_move_once_with_one_notice`, `a_share_that_does_not_work_keeps_the_saves_inside_with_one_notice` | `apps/neptron/tests/app/saves.rs`; `apps/neptron/src/share_saves.rs` |
+| In the guest | `cargo xtask os share-check --case saves`: boot 1 leaves saves of an older version in the internal folder, a clash, and a NES game with a battery; boot 2 runs the frontend, whose start moves the saves, and a game session that writes its save RAM; boot 3 finds the save on the share partition after the reboot. Test of the scripts: `the_saves_case_moves_the_saves_and_keeps_the_save_of_a_game`. | `xtask/src/os/share_check.rs` |
 | Hardware | A real stick and a real power cut | `docs/hardware-checklist.md`, "Saves on the share (C19)" |
 
 ## 13. Defaults
