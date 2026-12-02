@@ -24,6 +24,7 @@ mod options;
 mod output;
 mod pad;
 mod save;
+mod serial;
 mod state;
 mod video;
 mod zip;
@@ -31,7 +32,7 @@ mod zip;
 pub use content::{ContentRequest, MAX_CONTENT_BYTES};
 pub use controller::{ControllerType, MAX_CONTROLLER_PORTS, MAX_CONTROLLER_TYPES};
 pub use descriptor::{InputDescriptor, MAX_INPUT_DESCRIPTORS};
-pub use error::{DiscError, LoadError, OpenError, RunError};
+pub use error::{DiscError, LoadError, OpenError, RunError, StateError};
 pub use ffi::MAX_CORE_STRING_BYTES;
 pub use geometry::{
     AvInfo, GameGeometry, GeometryError, MAX_ASPECT_MILLI, MAX_DIMENSION_PX, MAX_FPS_MHZ,
@@ -50,6 +51,7 @@ pub use save::{
     Backup, MAX_SAVE_RAM_BYTES, SaveFileError, SaveRamError, SaveRamLoad, back_up_save_file,
     read_save_file, save_file_path, save_folder, write_save_file,
 };
+pub use serial::{MAX_CORE_STATE_BYTES, SerializationQuirks};
 pub use state::{EVENT_CAPACITY, MAX_CONTENT_OVERRIDES, MAX_LOGGED_COMMANDS, MESSAGE_MAX_BYTES};
 pub use video::MAX_PITCH_BYTES;
 pub use zip::{

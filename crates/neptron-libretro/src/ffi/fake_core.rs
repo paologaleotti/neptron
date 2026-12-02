@@ -45,6 +45,10 @@ struct Script {
     extensions: &'static CStr,
     load_result: bool,
     memory_size: usize,
+    /// What `retro_serialize_size` gives.
+    state_size: usize,
+    /// What `retro_serialize` and `retro_unserialize` return.
+    state_result: bool,
     av: retro_system_av_info,
     on_set_environment: Option<Hook>,
     on_init: Option<Hook>,
@@ -60,6 +64,9 @@ pub(crate) struct Seen {
     pub game_was_null: bool,
     pub path: Option<String>,
     pub data: Option<Vec<u8>>,
+    /// The length of each buffer that `retro_unserialize` got, and its
+    /// first bytes.
+    pub unserialized: Vec<(usize, Vec<u8>)>,
 }
 
 struct Fake {
@@ -83,6 +90,8 @@ static FAKE: Mutex<Fake> = Mutex::new(Fake {
         extensions: c"NES|fds",
         load_result: true,
         memory_size: SRAM_LEN,
+        state_size: 0,
+        state_result: true,
         av: retro_system_av_info {
             geometry: retro_game_geometry {
                 base_width: 256,
@@ -107,6 +116,7 @@ static FAKE: Mutex<Fake> = Mutex::new(Fake {
         game_was_null: false,
         path: None,
         data: None,
+        unserialized: Vec::new(),
     },
 });
 
@@ -272,6 +282,44 @@ extern "C" fn get_memory_size(id: c_uint) -> usize {
     }
 }
 
+extern "C" fn serialize_size() -> usize {
+    record("serialize_size");
+    fake().script.state_size
+}
+
+/// Writes the save RAM, then 0xA5 to the end.
+unsafe extern "C" fn serialize(data: *mut c_void, len: usize) -> bool {
+    record(&format!("serialize {len}"));
+    let ok = fake().script.state_result;
+    if ok && !data.is_null() {
+        let ram = sram();
+        // SAFETY: the host passes a writable buffer of `len` bytes.
+        let out = unsafe { std::slice::from_raw_parts_mut(data.cast::<u8>(), len) };
+        for (i, byte) in out.iter_mut().enumerate() {
+            *byte = ram.get(i).copied().unwrap_or(0xA5);
+        }
+    }
+    ok
+}
+
+/// Puts the first bytes of the state into the save RAM.
+unsafe extern "C" fn unserialize(data: *const c_void, len: usize) -> bool {
+    record(&format!("unserialize {len}"));
+    // SAFETY: the host passes a readable buffer of `len` bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) };
+    fake()
+        .seen
+        .unserialized
+        .push((len, bytes.iter().take(16).copied().collect()));
+    if !fake().script.state_result {
+        return false;
+    }
+    for (cell, byte) in SRAM.iter().zip(bytes) {
+        cell.store(*byte, Ordering::Relaxed);
+    }
+    true
+}
+
 fn sram() -> Vec<u8> {
     SRAM.iter().map(|b| b.load(Ordering::Relaxed)).collect()
 }
@@ -296,6 +344,9 @@ fn entry_points() -> EntryPoints {
         unload_game,
         get_memory_data,
         get_memory_size,
+        serialize_size,
+        serialize,
+        unserialize,
     }
 }
 
@@ -1561,4 +1612,117 @@ fn a_hardware_frame_marker_is_rejected() {
         host.run_frame().unwrap().video,
         Video::Rejected(FrameFault::HardwareFrame)
     );
+}
+
+#[test]
+fn a_core_with_no_states_says_so() {
+    let mut host = loaded();
+    let mut out = Vec::new();
+    assert_eq!(host.state_size(), Err(crate::StateError::NoStates));
+    assert_eq!(host.save_state(&mut out), Err(crate::StateError::NoStates));
+    assert_eq!(host.load_state(&mut out), Err(crate::StateError::NoStates));
+    assert!(!seen().calls.iter().any(|c| c.starts_with("serialize ")));
+}
+
+#[test]
+fn states_need_a_game() {
+    script(|s| s.state_size = 32);
+    let mut host = open().unwrap();
+    assert_eq!(host.state_size(), Err(crate::StateError::NoGame));
+}
+
+#[test]
+fn a_state_goes_round_through_the_core() {
+    script(|s| s.state_size = 32);
+    let mut host = loaded();
+    host.load_save_ram(&[1, 2, 3, 4, 5, 6, 7, 8]).unwrap();
+    let mut state = Vec::with_capacity(32);
+    let before = state.as_ptr();
+    assert_eq!(host.save_state(&mut state), Ok(32));
+    assert_eq!(state.as_ptr(), before, "a buffer with room does not grow");
+    assert_eq!(&state[..9], &[1, 2, 3, 4, 5, 6, 7, 8, 0xA5]);
+    host.load_save_ram(&[0; 8]).unwrap();
+    host.load_state(&mut state).unwrap();
+    let mut ram = Vec::new();
+    host.copy_save_ram(&mut ram).unwrap();
+    assert_eq!(ram, [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(seen().unserialized[0].0, 32);
+}
+
+/// A short state reaches the core padded to the size it reports, and the
+/// caller gets its own length back. A long one goes as it is.
+#[test]
+fn a_short_state_is_padded_and_a_long_one_is_not_cut() {
+    script(|s| s.state_size = 32);
+    let mut host = loaded();
+    let mut short = vec![9; 10];
+    host.load_state(&mut short).unwrap();
+    assert_eq!(short, [9; 10]);
+    let mut long = vec![7; 40];
+    host.load_state(&mut long).unwrap();
+    let got = seen().unserialized;
+    assert_eq!(got[0].0, 32);
+    assert_eq!(&got[0].1[..12], &[9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 0, 0]);
+    assert_eq!(got[1].0, 40);
+}
+
+#[test]
+fn a_refused_state_is_an_error() {
+    script(|s| {
+        s.state_size = 16;
+        s.state_result = false;
+    });
+    let mut host = loaded();
+    let mut state = vec![1; 16];
+    assert_eq!(host.load_state(&mut state), Err(crate::StateError::Refused));
+    assert_eq!(host.save_state(&mut state), Err(crate::StateError::Refused));
+    assert!(state.is_empty());
+}
+
+#[test]
+fn a_huge_state_size_is_refused_before_any_buffer() {
+    script(|s| s.state_size = crate::MAX_CORE_STATE_BYTES + 1);
+    let mut host = loaded();
+    let mut out = Vec::new();
+    assert!(matches!(
+        host.save_state(&mut out),
+        Err(crate::StateError::TooLarge { .. })
+    ));
+    assert_eq!(out.capacity(), 0);
+}
+
+#[test]
+fn the_host_answers_the_state_calls() {
+    script(|s| {
+        s.on_init = Some(|cb| {
+            let mut quirks = u64::from(
+                RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE
+                    | RETRO_SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE
+                    | RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT,
+            );
+            assert!(cb.env(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &raw mut quirks));
+            assert_eq!(
+                quirks,
+                u64::from(
+                    RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE
+                        | RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT
+                ),
+                "the host takes no front variable size"
+            );
+            assert!(!cb.env(
+                RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS,
+                std::ptr::null_mut::<u64>()
+            ));
+            let mut context: retro_savestate_context = RETRO_SAVESTATE_CONTEXT_UNKNOWN;
+            assert!(cb.env(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &raw mut context));
+            assert_eq!(context, RETRO_SAVESTATE_CONTEXT_NORMAL);
+            assert!(cb.env(
+                RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT,
+                std::ptr::null_mut::<c_void>()
+            ));
+        });
+    });
+    let host = open().unwrap();
+    let quirks = host.serialization_quirks();
+    assert!(quirks.platform_bound() && quirks.variable_size() && !quirks.unusable());
 }

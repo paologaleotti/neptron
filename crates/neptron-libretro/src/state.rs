@@ -107,6 +107,8 @@ pub(crate) struct State {
     game_info_ext: *const retro_game_info_ext,
     /// The disc control interface of the core, if it gave one.
     disc: Option<DiscCallbacks>,
+    /// The answer to the last `SET_SERIALIZATION_QUIRKS`.
+    quirks: crate::SerializationQuirks,
 }
 
 impl State {
@@ -139,6 +141,7 @@ impl State {
             overrides: Vec::new(),
             game_info_ext: std::ptr::null(),
             disc: None,
+            quirks: crate::SerializationQuirks(0),
         }
     }
 
@@ -534,6 +537,16 @@ impl State {
 
     pub(crate) fn save_dir(&self) -> &CStr {
         &self.save_dir
+    }
+
+    /// Keeps the quirks of the core and returns the answer of the host.
+    pub(crate) fn set_serialization_quirks(&mut self, core: u64) -> u64 {
+        self.quirks = crate::SerializationQuirks::answer(core);
+        self.quirks.0
+    }
+
+    pub(crate) fn serialization_quirks(&self) -> crate::SerializationQuirks {
+        self.quirks
     }
 
     pub(crate) fn set_support_no_game(&mut self, supported: bool) {

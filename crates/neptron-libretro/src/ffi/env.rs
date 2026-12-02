@@ -293,6 +293,23 @@ pub(super) unsafe fn dispatch(state: &mut State, cmd: u32, data: *mut c_void) ->
             raw.map(|raw| state.set_disc(DiscCallbacks::extended(&raw)))
                 .is_some()
         }
+        RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS => {
+            // SAFETY: SET_SERIALIZATION_QUIRKS takes a `uint64_t *`, read and
+            // written back with the answer.
+            let Some(core) = (unsafe { read::<u64>(data) }) else {
+                return false;
+            };
+            let answer = state.set_serialization_quirks(core);
+            // SAFETY: as above.
+            unsafe { write::<u64>(data, answer) }
+        }
+        RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT => {
+            // A core may pass null to ask whether the call exists.
+            // SAFETY: GET_SAVESTATE_CONTEXT takes a
+            // `enum retro_savestate_context *`.
+            data.is_null()
+                || unsafe { write::<retro_savestate_context>(data, RETRO_SAVESTATE_CONTEXT_NORMAL) }
+        }
         RETRO_ENVIRONMENT_SET_MEMORY_MAPS => state.refuse(cmd, "memory maps are not used"),
         RETRO_ENVIRONMENT_SET_HW_RENDER => {
             // SAFETY: SET_HW_RENDER takes a `struct retro_hw_render_callback *`,

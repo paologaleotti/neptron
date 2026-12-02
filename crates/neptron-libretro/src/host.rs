@@ -12,7 +12,7 @@ use neptron_types::{PixelFormat, Rotation};
 use crate::content::{ContentRequest, ContentRules, LoadedContent, c_path};
 use crate::controller::ControllerType;
 use crate::descriptor::InputDescriptor;
-use crate::error::{LoadError, OpenError, RunError};
+use crate::error::{LoadError, OpenError, RunError, StateError};
 use crate::ffi::{self, Core, CoreSystemInfo, OpenFailure, Poisoned};
 use crate::geometry::AvInfo;
 use crate::hw::HwRefusal;
@@ -21,6 +21,7 @@ use crate::options::{CoreOption, OptionError};
 use crate::output::FrameOutput;
 use crate::pad::{InputError, MAX_PORTS, Pad};
 use crate::save::{SaveRamError, SaveRamLoad};
+use crate::serial::{MAX_CORE_STATE_BYTES, SerializationQuirks};
 use crate::state::State;
 
 mod disc;
@@ -483,6 +484,94 @@ impl Host {
         }
         self.call(|core| core.write_save_ram(bytes))
             .map_err(|Poisoned| SaveRamError::HostPoisoned)?
+    }
+
+    /// The flags of the last `SET_SERIALIZATION_QUIRKS` of the core, as
+    /// the host answered them. All clear when the core sent none.
+    pub fn serialization_quirks(&self) -> SerializationQuirks {
+        self.state()
+            .map_or_else(SerializationQuirks::default, State::serialization_quirks)
+    }
+
+    /// The size of a state of the core now (`retro_serialize_size`).
+    ///
+    /// # Errors
+    ///
+    /// [`StateError::NoStates`] for 0, [`StateError::TooLarge`] above
+    /// [`MAX_CORE_STATE_BYTES`], [`StateError::NoGame`] before a load.
+    pub fn state_size(&mut self) -> Result<usize, StateError> {
+        if !self.game_loaded {
+            return Err(StateError::NoGame);
+        }
+        self.begin_call();
+        let size = self
+            .call(Core::serialize_size)
+            .map_err(|Poisoned| StateError::HostPoisoned)?;
+        match size {
+            0 => Err(StateError::NoStates),
+            size if size > MAX_CORE_STATE_BYTES => Err(StateError::TooLarge {
+                size,
+                limit: MAX_CORE_STATE_BYTES,
+            }),
+            size => Ok(size),
+        }
+    }
+
+    /// Makes a state of the core into `out` and returns its length: the
+    /// size of [`Host::state_size`] at this call. `out` grows only when it
+    /// has less room; a buffer made with that room does not allocate. A
+    /// GL core needs its context current, as for `run_frame`.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Host::state_size`], [`StateError::OutOfMemory`],
+    /// and [`StateError::Refused`] when `retro_serialize` returns false;
+    /// `out` is then empty.
+    pub fn save_state(&mut self, out: &mut Vec<u8>) -> Result<usize, StateError> {
+        let size = self.state_size()?;
+        out.clear();
+        out.try_reserve_exact(size)
+            .map_err(|_| StateError::OutOfMemory { bytes: size })?;
+        out.resize(size, 0);
+        let made = self
+            .call(|core| core.serialize(out))
+            .map_err(|Poisoned| StateError::HostPoisoned)?;
+        if !made {
+            out.clear();
+            return Err(StateError::Refused);
+        }
+        Ok(size)
+    }
+
+    /// Gives the core the state in `state` (`retro_unserialize`). A state
+    /// shorter than [`Host::state_size`] goes to the core padded with
+    /// zeros to that size, since a core may read that many bytes whatever
+    /// the length (PCSX ReARMed does); `state` has its length again after
+    /// the call. A longer state goes as it is: the core decides. A GL core
+    /// needs its context current.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Host::state_size`], [`StateError::OutOfMemory`] for
+    /// the padding, and [`StateError::Refused`] when the core refuses the
+    /// state. A core that refuses a state may have changed its own state
+    /// already; the caller gives it a good state again.
+    pub fn load_state(&mut self, state: &mut Vec<u8>) -> Result<(), StateError> {
+        let size = self.state_size()?;
+        let len = state.len();
+        if len < size {
+            state
+                .try_reserve_exact(size - len)
+                .map_err(|_| StateError::OutOfMemory { bytes: size })?;
+            state.resize(size, 0);
+        }
+        let taken = self.call(|core| core.unserialize(state));
+        state.truncate(len);
+        match taken {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(StateError::Refused),
+            Err(Poisoned) => Err(StateError::HostPoisoned),
+        }
     }
 
     /// The log records of the last call into the core.

@@ -150,6 +150,38 @@ pub enum RunError {
     HostPoisoned,
 }
 
+/// Why a save state call failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum StateError {
+    /// No game is loaded.
+    #[error("no game is loaded")]
+    NoGame,
+    /// The core makes no state: `retro_serialize_size` gives 0.
+    #[error("the core makes no state")]
+    NoStates,
+    /// The core reports a state larger than
+    /// [`MAX_CORE_STATE_BYTES`](crate::MAX_CORE_STATE_BYTES).
+    #[error("the core reports a state of {size} bytes, more than the limit of {limit} bytes")]
+    TooLarge {
+        /// The size the core reports.
+        size: usize,
+        /// The limit.
+        limit: usize,
+    },
+    /// The buffer could not be allocated.
+    #[error("cannot allocate {bytes} bytes for a state")]
+    OutOfMemory {
+        /// The bytes asked for.
+        bytes: usize,
+    },
+    /// `retro_serialize` or `retro_unserialize` returned false.
+    #[error("the core refused the state")]
+    Refused,
+    /// The callback state did not come back from a call into the core.
+    #[error("the host state was lost in a call into the core")]
+    HostPoisoned,
+}
+
 /// Why a disc control call failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DiscError {

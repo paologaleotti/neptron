@@ -362,6 +362,9 @@ pub(crate) struct Core {
     unload_game: RetroUnloadGameFn,
     get_memory_data: RetroGetMemoryDataFn,
     get_memory_size: RetroGetMemorySizeFn,
+    serialize_size: RetroSerializeSizeFn,
+    serialize: RetroSerializeFn,
+    unserialize: RetroUnserializeFn,
 }
 
 /// The entry points of a core, for a core that is not a library (the fake
@@ -386,6 +389,9 @@ pub(crate) struct EntryPoints {
     pub unload_game: RetroUnloadGameFn,
     pub get_memory_data: RetroGetMemoryDataFn,
     pub get_memory_size: RetroGetMemorySizeFn,
+    pub serialize_size: RetroSerializeSizeFn,
+    pub serialize: RetroSerializeFn,
+    pub unserialize: RetroUnserializeFn,
 }
 
 impl Core {
@@ -431,6 +437,9 @@ impl Core {
             unload_game: entry!("retro_unload_game"),
             get_memory_data: entry!("retro_get_memory_data"),
             get_memory_size: entry!("retro_get_memory_size"),
+            serialize_size: entry!("retro_serialize_size"),
+            serialize: entry!("retro_serialize"),
+            unserialize: entry!("retro_unserialize"),
         };
         Ok(Self::with_entry_points(Some(library), points))
     }
@@ -458,6 +467,9 @@ impl Core {
             unload_game: p.unload_game,
             get_memory_data: p.get_memory_data,
             get_memory_size: p.get_memory_size,
+            serialize_size: p.serialize_size,
+            serialize: p.serialize,
+            unserialize: p.unserialize,
         }
     }
 
@@ -606,6 +618,30 @@ impl Core {
         // core runs during the copy, so the bytes do not change.
         out.extend_from_slice(unsafe { std::slice::from_raw_parts(data, size) });
         Ok(size)
+    }
+
+    /// `retro_serialize_size`.
+    pub(crate) fn serialize_size(&self) -> usize {
+        // SAFETY: an entry point of the core, with no arguments; the host
+        // calls it only with a game loaded.
+        unsafe { (self.serialize_size)() }
+    }
+
+    /// `retro_serialize` into `out`, all of it.
+    pub(crate) fn serialize(&self, out: &mut [u8]) -> bool {
+        // SAFETY: an entry point of the core; `out` is a writable buffer of
+        // `out.len()` bytes for the length of the call, and no other
+        // reference to it exists during the call.
+        unsafe { (self.serialize)(out.as_mut_ptr().cast(), out.len()) }
+    }
+
+    /// `retro_unserialize` with `state`, all of it.
+    pub(crate) fn unserialize(&self, state: &[u8]) -> bool {
+        // SAFETY: an entry point of the core; `state` is a readable buffer
+        // of `state.len()` bytes for the length of the call. The host gives
+        // at least `retro_serialize_size` bytes (see `Host::load_state`),
+        // since a core may read that many whatever the length.
+        unsafe { (self.unserialize)(state.as_ptr().cast(), state.len()) }
     }
 
     /// Copies `bytes` into the save RAM: the smaller of the two lengths.
