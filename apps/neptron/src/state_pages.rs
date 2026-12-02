@@ -1,0 +1,504 @@
+//! The rows, the pages and the texts of the save states
+//! (`docs/spec/save-states.md`, section 9): the rows of the quick menu,
+//! the slot lists of "Save state" and "Load state", the dates, and the
+//! notices of the state events. Pure: the shell reads the session and
+//! calls these.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use neptron_session::states::{STATE_SLOTS, StateFault, StateFile, StatePicture};
+use neptron_session::{
+    LoadFault, ResumeOutcome, SlotView, StateBusy, StateEvent, StateSlots, StatesOff,
+};
+use neptron_settings::GAME_RESUME_ON_START;
+use neptron_ui::snapshot::{
+    ActionId, MenuItem, NoticeKind, PageId, RowPicture, SettingKey, SettingValue, SettingsPage,
+};
+
+use crate::config::Config;
+use crate::pages::{ACTION_KEY_BASE, Names};
+
+/// The page of the slots to save into.
+pub const SAVE_STATE_PAGE: PageId = PageId(0x0204);
+/// The page of the slots to load from.
+pub const LOAD_STATE_PAGE: PageId = PageId(0x0205);
+/// The label of the quick menu row that opens [`SAVE_STATE_PAGE`], and its
+/// title.
+pub const SAVE_STATE_LABEL: &str = "Save state";
+/// The label of the quick menu row that opens [`LOAD_STATE_PAGE`], and its
+/// title.
+pub const LOAD_STATE_LABEL: &str = "Load state";
+/// The label of the row that gives back the moment before the last load.
+pub const UNDO_LOAD_LABEL: &str = "Undo load";
+/// The action of the Undo load row.
+pub const UNDO_LOAD: ActionId = ActionId(0x0420);
+
+/// Why both state rows are disabled: the core makes no state.
+pub const NOT_FOR_THIS_GAME: &str = "Not for this game";
+/// Why the Save state row is disabled while a disc change waits.
+pub const TRAY_OPEN: &str = "Disc tray is open";
+/// Why the Load state row is disabled with no state in any slot.
+pub const NO_STATES_YET: &str = "No states yet";
+/// The text of an empty slot.
+pub const EMPTY: &str = "Empty";
+/// The text of a slot whose file is damaged.
+pub const DAMAGED: &str = "Damaged";
+/// The text of a slot of another version.
+pub const OTHER_VERSION: &str = "Another version";
+/// The text of a slot of another game.
+pub const OTHER_GAME: &str = "Another game";
+/// The text of a slot whose file cannot be read.
+pub const UNREADABLE: &str = "Cannot be read";
+/// The text of a slot in a write.
+pub const SAVING: &str = "Saving...";
+/// The text of a slot in a read or a load.
+pub const LOADING: &str = "Loading...";
+
+/// The help of the Save state row.
+pub const SAVE_STATE_HELP: &str = "Keep this moment of the game in a slot.";
+/// The help of the Load state row.
+pub const LOAD_STATE_HELP: &str = "Go back to a moment kept in a slot.";
+/// The help of the Undo load row.
+pub const UNDO_LOAD_HELP: &str = "Go back to the moment before the last load.";
+/// The help of the Resume on start row.
+pub const RESUME_HELP: &str = "Quit game keeps your place. The next start continues from there.";
+
+/// The notice of the first load of a session in a game with save RAM
+/// (OP-131, point 6).
+pub const SAVE_RAM_NOTICE: &str =
+    "Loading a state can replace in-game saves. The save from before is kept as a backup.";
+/// The notice of a state of another version (OP-131, point 7).
+pub const OTHER_VERSION_NOTICE: &str = "This state is from another version and cannot load.";
+/// The notice of a damaged state.
+pub const DAMAGED_NOTICE: &str = "This state is damaged and cannot load.";
+/// The notice of a state of another game.
+pub const OTHER_GAME_NOTICE: &str = "This state is from another game and cannot load.";
+/// The notice of a state the core refused.
+pub const REFUSED_NOTICE: &str = "This state cannot load. The game goes on from where it was.";
+/// The notice of a save onto a full disk.
+pub const FULL_NOTICE: &str = "The state was not saved. The disk is full.";
+/// The notice of a start that could not continue from the resume state.
+pub const RESUME_FAILED_NOTICE: &str =
+    "The game could not continue from where you left it. It starts from its beginning.";
+
+/// The time at or after which the clock of the machine is known, in Unix
+/// seconds: 2026-01-01 00:00 UTC. A Raspberry Pi with no network starts in
+/// 1970, so a state saved then shows its place in the order.
+pub const CLOCK_KNOWN_AFTER_S: u64 = 1_767_225_600;
+
+/// Below this free space after a save, the app says that space is low, in
+/// bytes.
+pub const LOW_SPACE_NOTICE_BYTES: u64 = neptron_session::states::LOW_SPACE_BYTES;
+
+/// The first action of a slot row of the Save state page; slot `n` has
+/// `SAVE_ACTION_FIRST + n`.
+const SAVE_ACTION_FIRST: u32 = 0x0400;
+/// The first action of a slot row of the Load state page.
+const LOAD_ACTION_FIRST: u32 = 0x0410;
+/// The first key of the slot rows.
+const SLOT_KEY_FIRST: u32 = ACTION_KEY_BASE + 0x0300;
+/// The row numbers of the quick menu rows.
+const SAVE_ROW: u32 = 40;
+const LOAD_ROW: u32 = 41;
+const UNDO_ROW: u32 = 42;
+
+/// What a state action of the UI asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateAction {
+    /// Save into a slot, from 1.
+    Save(u8),
+    /// Load a slot, from 1.
+    Load(u8),
+    /// Give back the moment before the last load.
+    Undo,
+}
+
+/// The state action of `id`, if it is one.
+pub fn state_action(id: ActionId) -> Option<StateAction> {
+    if id == UNDO_LOAD {
+        return Some(StateAction::Undo);
+    }
+    let slot = |first: u32| {
+        id.0.checked_sub(first)
+            .filter(|n| (1..=u32::from(STATE_SLOTS)).contains(n))
+            .and_then(|n| u8::try_from(n).ok())
+    };
+    slot(SAVE_ACTION_FIRST)
+        .map(StateAction::Save)
+        .or_else(|| slot(LOAD_ACTION_FIRST).map(StateAction::Load))
+}
+
+/// The time now in Unix seconds, or 0 when the clock is not known.
+pub fn now_s() -> u64 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    if now >= CLOCK_KNOWN_AFTER_S { now } else { 0 }
+}
+
+/// The rows of the quick menu: Save state, Load state, Undo load while a
+/// load can be undone, and Resume on start at the game level. `states` is
+/// `None` for a game with no states.
+pub fn quick_rows(
+    config: &Config,
+    names: Names<'_>,
+    states: Option<&StateSlots>,
+    off: Option<StatesOff>,
+) -> Vec<MenuItem> {
+    let page = |n: u32, label: &str, page: PageId, help: &str| {
+        MenuItem::new(
+            SettingKey(ACTION_KEY_BASE + n),
+            label,
+            SettingValue::Page(page),
+        )
+        .with_help(help)
+    };
+    let mut save = page(SAVE_ROW, SAVE_STATE_LABEL, SAVE_STATE_PAGE, SAVE_STATE_HELP);
+    let mut load = page(LOAD_ROW, LOAD_STATE_LABEL, LOAD_STATE_PAGE, LOAD_STATE_HELP);
+    match off {
+        Some(StatesOff::NotForThisGame) => {
+            save = save.unavailable(NOT_FOR_THIS_GAME);
+            load = load.unavailable(NOT_FOR_THIS_GAME);
+        }
+        Some(StatesOff::TrayOpen) => save = save.unavailable(TRAY_OPEN),
+        None => {}
+    }
+    let listed = states.is_some_and(|s| s.slots.len() == usize::from(STATE_SLOTS));
+    let none_used =
+        states.is_some_and(|s| !s.slots.iter().any(|v| matches!(v, SlotView::Used { .. })));
+    if off != Some(StatesOff::NotForThisGame) && listed && none_used {
+        load = load.unavailable(NO_STATES_YET);
+    }
+    let mut rows = vec![save, load];
+    if states.is_some_and(|s| s.undo) {
+        rows.push(
+            MenuItem::new(
+                SettingKey(ACTION_KEY_BASE + UNDO_ROW),
+                UNDO_LOAD_LABEL,
+                SettingValue::Action(UNDO_LOAD),
+            )
+            .with_help(UNDO_LOAD_HELP),
+        );
+    }
+    rows.extend(
+        crate::pages::game_row(config, names, GAME_RESUME_ON_START)
+            .map(|r| r.with_help(RESUME_HELP)),
+    );
+    rows
+}
+
+/// The slot list of the Save state page (`save`) or of the Load state
+/// page. With no states or before the first list, the page has no rows.
+pub fn slot_page(save: bool, states: Option<&StateSlots>) -> SettingsPage {
+    let (page, label) = if save {
+        (SAVE_STATE_PAGE, SAVE_STATE_LABEL)
+    } else {
+        (LOAD_STATE_PAGE, LOAD_STATE_LABEL)
+    };
+    let rows = states.map_or_else(Vec::new, |states| {
+        (1..=STATE_SLOTS)
+            .zip(&states.slots)
+            .map(|(slot, view)| slot_row(save, slot, view, states.busy))
+            .collect()
+    });
+    SettingsPage::new(page, label, rows)
+}
+
+/// One slot row.
+fn slot_row(save: bool, slot: u8, view: &SlotView, busy: Option<StateBusy>) -> MenuItem {
+    let first = if save {
+        SAVE_ACTION_FIRST
+    } else {
+        LOAD_ACTION_FIRST
+    };
+    let row = MenuItem::new(
+        SettingKey(SLOT_KEY_FIRST + u32::from(slot)),
+        format!("Slot {slot}"),
+        SettingValue::Action(ActionId(first + u32::from(slot))),
+    );
+    let file = StateFile::Slot(slot);
+    match busy {
+        Some(StateBusy::Saving(f)) if f == file => {
+            return row.with_picture(RowPicture::none()).unavailable(SAVING);
+        }
+        Some(StateBusy::Loading(f)) if f == file => {
+            return row.with_picture(RowPicture::none()).unavailable(LOADING);
+        }
+        _ => {}
+    }
+    match view {
+        SlotView::Used {
+            saved_at_s,
+            rank,
+            picture,
+        } => {
+            let picture = picture.as_ref().map_or_else(RowPicture::none, row_picture);
+            let note = if *saved_at_s >= CLOCK_KNOWN_AFTER_S {
+                date_short(*saved_at_s)
+            } else {
+                rank_text(*rank)
+            };
+            let when = if *saved_at_s >= CLOCK_KNOWN_AFTER_S {
+                format!("Saved on {}.", date_long(*saved_at_s))
+            } else if *rank == 1 {
+                "The newest state.".to_owned()
+            } else {
+                format!("The {} newest state.", ordinal(*rank))
+            };
+            let row = row.with_note(note).with_picture(picture);
+            if save {
+                row.with_help(format!("{when} A save here replaces it."))
+                    .with_confirm(
+                        "Replace this state?",
+                        format!("The state in slot {slot} goes, and this moment takes its place."),
+                        SAVING,
+                    )
+            } else {
+                row.with_help(when)
+            }
+        }
+        other => {
+            let (text, help) = match other {
+                SlotView::Bad(StateFault::Damaged(_)) => {
+                    (DAMAGED, "The file of this state is damaged. It is kept.")
+                }
+                SlotView::Bad(StateFault::OtherVersion) => (
+                    OTHER_VERSION,
+                    "This state is from another version. It is kept.",
+                ),
+                SlotView::Bad(StateFault::OtherGame) => {
+                    (OTHER_GAME, "This state is from another game. It is kept.")
+                }
+                SlotView::Unreadable => (UNREADABLE, "The file of this state cannot be read."),
+                _ => (EMPTY, "No state in this slot."),
+            };
+            let row = row.with_picture(RowPicture::none()).with_help(help);
+            if !save {
+                return row.unavailable(text);
+            }
+            // A save onto a kept bad file replaces it: ask first.
+            let row = row.with_note(text);
+            if text == EMPTY {
+                row
+            } else {
+                row.with_confirm(
+                    "Replace this state?",
+                    format!("The file in slot {slot} goes, and this moment takes its place."),
+                    SAVING,
+                )
+            }
+        }
+    }
+}
+
+/// The picture of a state as a row picture: RGB565 to XRGB8888.
+fn row_picture(picture: &StatePicture) -> RowPicture {
+    let pixels = picture
+        .pixels
+        .iter()
+        .map(|&p| {
+            let r = u32::from(p >> 11) * 255 / 31;
+            let g = u32::from((p >> 5) & 0x3F) * 255 / 63;
+            let b = u32::from(p & 0x1F) * 255 / 31;
+            (r << 16) | (g << 8) | b
+        })
+        .collect();
+    RowPicture::new(u32::from(picture.width), u32::from(picture.height), pixels)
+        .unwrap_or_else(RowPicture::none)
+}
+
+/// "Newest", "2nd newest", ... for a state saved with no known clock.
+fn rank_text(rank: u8) -> String {
+    if rank == 1 {
+        "Newest".to_owned()
+    } else {
+        format!("{} newest", ordinal(rank))
+    }
+}
+
+fn ordinal(n: u8) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// The date and time of `s` Unix seconds, UTC: (year, month 1 to 12, day,
+/// hour, minute).
+fn civil(s: u64) -> (u64, usize, u64, u64, u64) {
+    let days = s / 86_400;
+    let rest = s % 86_400;
+    // The days-to-civil rule of Howard Hinnant, for days since 1970-01-01.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    let month = usize::try_from(month).unwrap_or(1);
+    (year, month, day, rest / 3_600, rest % 3_600 / 60)
+}
+
+/// `02 Dec 14:30`.
+pub fn date_short(s: u64) -> String {
+    let (_, month, day, hour, minute) = civil(s);
+    let name = MONTHS.get(month - 1).copied().unwrap_or("?");
+    format!("{day:02} {name} {hour:02}:{minute:02}")
+}
+
+/// `2 Dec 2026 at 14:30`.
+pub fn date_long(s: u64) -> String {
+    let (year, month, day, hour, minute) = civil(s);
+    let name = MONTHS.get(month - 1).copied().unwrap_or("?");
+    format!("{day} {name} {year} at {hour:02}:{minute:02}")
+}
+
+/// The notice of a state event, if it has one. A good save has none: its
+/// row shows it, unless the space is now low (`low_space_said` says
+/// whether this session said it already).
+pub fn event_notice(event: &StateEvent, low_space_said: bool) -> Option<(NoticeKind, String)> {
+    match event {
+        StateEvent::Saved {
+            free_bytes: Some(free),
+            ..
+        } if *free < LOW_SPACE_NOTICE_BYTES && !low_space_said => Some((
+            NoticeKind::Warning,
+            format!("Space for saves is low: {} MB free.", free / (1024 * 1024)),
+        )),
+        StateEvent::Saved { .. } => None,
+        StateEvent::SaveFailed { full: true, .. } => {
+            Some((NoticeKind::Error, FULL_NOTICE.to_owned()))
+        }
+        StateEvent::SaveFailed { reason, .. } => Some((
+            NoticeKind::Error,
+            format!("The state was not saved: {reason}."),
+        )),
+        StateEvent::Loaded {
+            first_with_save_ram: true,
+            ..
+        } => Some((NoticeKind::Info, SAVE_RAM_NOTICE.to_owned())),
+        StateEvent::Loaded { .. } => None,
+        StateEvent::LoadFailed { fault, .. } => Some((NoticeKind::Warning, load_notice(fault))),
+    }
+}
+
+/// The text of a load that failed.
+pub fn load_notice(fault: &LoadFault) -> String {
+    match fault {
+        LoadFault::File(StateFault::OtherVersion) => OTHER_VERSION_NOTICE.to_owned(),
+        LoadFault::File(StateFault::OtherGame) => OTHER_GAME_NOTICE.to_owned(),
+        LoadFault::File(StateFault::Damaged(_)) | LoadFault::Missing => DAMAGED_NOTICE.to_owned(),
+        LoadFault::Refused | LoadFault::NoUndo => REFUSED_NOTICE.to_owned(),
+        LoadFault::Io(reason) => format!("This state cannot be read: {reason}."),
+    }
+}
+
+/// The notice of the resume at launch, if it has one.
+pub fn resume_notice(outcome: &ResumeOutcome) -> Option<String> {
+    matches!(outcome, ResumeOutcome::Failed(_)).then(|| RESUME_FAILED_NOTICE.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_are_utc_and_short() {
+        assert_eq!(date_short(1_800_000_000), "15 Jan 08:00");
+        assert_eq!(date_long(1_800_000_000), "15 Jan 2027 at 08:00");
+        assert_eq!(date_short(1_796_221_800), "02 Dec 14:30");
+        assert_eq!(date_long(951_782_400), "29 Feb 2000 at 00:00");
+        assert_eq!(date_long(CLOCK_KNOWN_AFTER_S), "1 Jan 2026 at 00:00");
+    }
+
+    #[test]
+    fn ranks_and_ordinals() {
+        assert_eq!(rank_text(1), "Newest");
+        assert_eq!(rank_text(2), "2nd newest");
+        assert_eq!(rank_text(3), "3rd newest");
+        assert_eq!(rank_text(10), "10th newest");
+        assert_eq!(ordinal(11), "11th");
+        assert_eq!(ordinal(21), "21st");
+    }
+
+    #[test]
+    fn every_reason_fits_its_column() {
+        for text in [
+            NOT_FOR_THIS_GAME,
+            TRAY_OPEN,
+            NO_STATES_YET,
+            EMPTY,
+            DAMAGED,
+            OTHER_VERSION,
+            OTHER_GAME,
+            UNREADABLE,
+            SAVING,
+            LOADING,
+            "10th newest",
+            "02 Dec 14:30",
+        ] {
+            assert!(text.len() <= 24, "{text}");
+        }
+    }
+
+    #[test]
+    fn actions_name_their_slot() {
+        assert_eq!(state_action(ActionId(0x0401)), Some(StateAction::Save(1)));
+        assert_eq!(state_action(ActionId(0x040A)), Some(StateAction::Save(10)));
+        assert_eq!(state_action(ActionId(0x0411)), Some(StateAction::Load(1)));
+        assert_eq!(state_action(UNDO_LOAD), Some(StateAction::Undo));
+        assert_eq!(state_action(ActionId(0x0400)), None);
+        assert_eq!(state_action(ActionId(0x040B)), None);
+        assert_eq!(state_action(ActionId(0x0201)), None);
+    }
+
+    fn slots(views: Vec<SlotView>, busy: Option<StateBusy>, undo: bool) -> StateSlots {
+        StateSlots {
+            slots: views,
+            busy,
+            undo,
+        }
+    }
+
+    #[test]
+    fn the_slot_rows_follow_the_spec() {
+        let mut views = vec![SlotView::Empty; 10];
+        views[0] = SlotView::Used {
+            saved_at_s: 1_800_000_000,
+            rank: 2,
+            picture: Some(StatePicture::black()),
+        };
+        views[1] = SlotView::Used {
+            saved_at_s: 0,
+            rank: 1,
+            picture: None,
+        };
+        views[2] = SlotView::Bad(StateFault::OtherVersion);
+        let states = slots(views, Some(StateBusy::Saving(StateFile::Slot(4))), false);
+        let load = slot_page(false, Some(&states));
+        assert_eq!(load.rows.len(), 10);
+        assert_eq!(load.rows[0].note.as_deref(), Some("15 Jan 08:00"));
+        assert_eq!(load.rows[0].help, "Saved on 15 Jan 2027 at 08:00.");
+        assert_eq!(load.rows[1].note.as_deref(), Some("Newest"));
+        assert_eq!(load.rows[2].unavailable.as_deref(), Some(OTHER_VERSION));
+        assert_eq!(load.rows[3].unavailable.as_deref(), Some(SAVING));
+        assert_eq!(load.rows[4].unavailable.as_deref(), Some(EMPTY));
+        let save = slot_page(true, Some(&states));
+        assert!(save.rows[0].confirm.is_some());
+        assert!(save.rows[2].confirm.is_some(), "a bad file asks too");
+        assert!(save.rows[4].confirm.is_none());
+        assert!(save.rows[4].is_enabled());
+        assert!(save.rows.iter().all(|r| r.picture.is_some()));
+    }
+}

@@ -17,10 +17,13 @@ use neptron_video::{
     AnswerRequest, Monitor, Phase, PictureChoices, REFERENCE_SOURCES, VideoStatusText,
 };
 
+use neptron_session::StatesOff;
+
 use super::boot::profile_id;
 use super::{Shell, Stage};
 use crate::core_pages;
 use crate::pages::{self, Names, Scope};
+use crate::state_pages;
 
 /// What the confirm dialog says.
 pub const CONFIRM_TEXT: &str = "Keep the new picture?\nNo answer brings the old one back.";
@@ -208,7 +211,26 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     Stage::Game(game) => (game.session.discs(), game.pad_name.as_deref()),
                     Stage::List(_) | Stage::Ended => (None, None),
                 };
-                pages::quick_menu_page(&self.config, names, discs, pad, shown)
+                let mut page = pages::quick_menu_page(&self.config, names, discs, pad, shown);
+                let (states, off) = match &self.stage {
+                    Stage::Game(game) => (game.session.states(), game.session.states_off()),
+                    Stage::List(_) | Stage::Ended => (None, Some(StatesOff::NotForThisGame)),
+                };
+                let rows = state_pages::quick_rows(&self.config, names, states, off);
+                let at = page
+                    .rows
+                    .iter()
+                    .position(|r| r.label == "Settings")
+                    .unwrap_or(page.rows.len());
+                page.rows.splice(at..at, rows);
+                page
+            }
+            state_pages::SAVE_STATE_PAGE | state_pages::LOAD_STATE_PAGE => {
+                let states = match &self.stage {
+                    Stage::Game(game) => game.session.states(),
+                    Stage::List(_) | Stage::Ended => None,
+                };
+                state_pages::slot_page(page == state_pages::SAVE_STATE_PAGE, states)
             }
             core_pages::GAME_OPTIONS_PAGE => self.game_options_page(),
             SYSTEMS_PAGE => core_pages::systems_page(self.library.catalog()),

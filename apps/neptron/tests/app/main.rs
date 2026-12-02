@@ -39,6 +39,7 @@ mod rig;
 mod saves;
 mod screensaver;
 mod start;
+mod states;
 mod system;
 mod tate;
 mod turned_output;

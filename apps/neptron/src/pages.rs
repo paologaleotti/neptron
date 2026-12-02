@@ -1799,6 +1799,12 @@ fn unit(key: &str) -> &'static str {
     }
 }
 
+/// The row of the schema setting `key` at the game level, as the quick
+/// menu shows it; `None` for a key the display does not show.
+pub fn game_row(config: &Config, names: Names<'_>, key: &str) -> Option<MenuItem> {
+    row(config, names, key, View::Game)
+}
+
 /// A row that opens `page`. Its key is an action key, as for an action
 /// row: it holds no setting.
 fn page_row(n: u32, label: &str, page: PageId) -> MenuItem {

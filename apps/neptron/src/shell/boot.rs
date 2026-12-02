@@ -13,7 +13,7 @@ use neptron_input::{Hotkeys, PortStates};
 use neptron_library::{Catalog, CoreDef, MachineClass};
 use neptron_session::{
     Devices as SessionDevices, GameLaunch, InternalScale, Machine, PadSetup, Session,
-    SessionOptions, VideoSetup,
+    SessionOptions, StateSetup, VideoSetup,
 };
 use neptron_settings::{Level, Storage};
 use neptron_ui::screens::Screens;
@@ -756,6 +756,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
     )?;
     let system_dir = discs.system_dir.clone();
     let save_dir = paths.saves(&system.folder);
+    let state_game = format!("{}/{}", system.folder, files.key());
     let game = GameLaunch {
         core: &core_path,
         content: Some(&content),
@@ -775,7 +776,11 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         save_name: system.has_discs().then_some(files.stem.as_str()),
         core_saves_in_game_folder: system.has_discs(),
         pad: pad_setup(core, config.analog_pad()),
-        states: None,
+        states: Some(StateSetup {
+            game: &state_game,
+            resume: config.resume_on_start(),
+            now_s: crate::state_pages::now_s,
+        }),
     };
     let policy = config.policy().map_err(|e| (e.to_string(), Vec::new()))?;
     let scanlines = config
@@ -816,6 +821,9 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         core: core.id.clone(),
         pad_name: core.pad_device.as_ref().map(|pad| pad.name.clone()),
         disc_numbers: discs.numbers,
+        states_seen: None,
+        resume_told: false,
+        low_space_said: false,
     })
 }
 

@@ -46,6 +46,17 @@ const NEVER_ACCEPT: [&str; 6] = [
     FORMAT_SHARE_LABEL,
 ];
 
+/// Rows the crawler never accepts: [`NEVER_ACCEPT`], and the rows of the
+/// save states, which write a state or load one and close the menu.
+/// `states.rs` presses them.
+fn never_accept(label: &str) -> bool {
+    NEVER_ACCEPT.contains(&label)
+        || label == neptron::state_pages::UNDO_LOAD_LABEL
+        || label
+            .strip_prefix("Slot ")
+            .is_some_and(|n| n.parse::<u8>().is_ok())
+}
+
 /// Action rows that open a dialog over the screen, which back closes:
 /// the guided mapping of a controller.
 const OPENS_A_DIALOG: [&str; 1] = [neptron::pad_page::MAP_BUTTONS_LABEL];
@@ -381,7 +392,7 @@ fn crawl(rig: &mut Rig, found: &mut Found, depth: usize) {
         if !visited.insert(focused.clone()) {
             return;
         }
-        if !NEVER_ACCEPT.contains(&focused.as_str()) {
+        if !never_accept(&focused) {
             let kind = focused_kind(rig);
             rig.tap(&[Control::A]);
             let entered = rig.screen();

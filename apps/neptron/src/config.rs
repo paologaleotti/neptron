@@ -8,9 +8,9 @@ use neptron_settings::{
     DISPLAY_OUTPUT, DISPLAY_PANEL_SCALE, DISPLAY_PICTURE_H, DISPLAY_PICTURE_V,
     DISPLAY_PICTURE_WIDTH, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
     DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
-    DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL, INPUT_MENU_HOLD_START_SECONDS,
-    INPUT_PAD_TYPE, Layer, Layers, Level, PICTURE_MODE_COVERS, Resolved, Schema, SetError, Storage,
-    Target, Value, resolve_key,
+    DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL, GAME_RESUME_ON_START,
+    INPUT_MENU_HOLD_START_SECONDS, INPUT_PAD_TYPE, Layer, Layers, Level, PICTURE_MODE_COVERS,
+    Resolved, Schema, SetError, Storage, Target, Value, resolve_key,
 };
 use neptron_types::{ConsoleTiming, Orientation, Rotation};
 use neptron_video::{
@@ -592,6 +592,12 @@ impl Config {
     /// (`input.pad_type` is `analog`), false for the plain pad.
     pub fn analog_pad(&self) -> bool {
         self.text(INPUT_PAD_TYPE) != "digital"
+    }
+
+    /// True when "Resume on start" is on for the game of the context
+    /// (`game.resume_on_start`).
+    pub fn resume_on_start(&self) -> bool {
+        self.resolved(GAME_RESUME_ON_START).map(|r| r.value) == Some(Value::Bool(true))
     }
 
     /// The Start hold of the quick menu, in nanoseconds; 0 is off.

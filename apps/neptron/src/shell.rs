@@ -20,6 +20,7 @@ mod position;
 mod protocol;
 mod screensaver;
 mod sixty_hz;
+mod states;
 mod view;
 
 use std::cell::{Cell, RefCell};
@@ -328,6 +329,13 @@ struct GameStage<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     /// The number of each disc for the Disc page, the first disc first.
     /// Empty for a game that is not a disc game.
     disc_numbers: Vec<u8>,
+    /// The slots as the pages last showed them: a change loads the page
+    /// on show again.
+    states_seen: Option<neptron_session::StateSlots>,
+    /// The notice of the resume at launch was given, or there is none.
+    resume_told: bool,
+    /// The low space notice was given in this game.
+    low_space_said: bool,
 }
 
 /// When the picture notice of a game shows.

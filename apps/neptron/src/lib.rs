@@ -43,6 +43,7 @@ mod sha256;
 pub mod shell;
 pub mod speed_notice;
 pub mod start_failure;
+pub mod state_pages;
 pub mod stop;
 pub mod storage;
 #[cfg(test)]

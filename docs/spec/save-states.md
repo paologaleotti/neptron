@@ -258,7 +258,7 @@ Accept on an enabled slot in "Load state" sends its action. The row shows "Loadi
 
 ### 10.3 Resume on start
 
-The setting `game.resume_on_start` (Off, On; off by default) has the game and the system levels. The quick menu shows it at the game level, and the page of each system under Settings > Systems at the system level.
+The setting `game.resume_on_start` (Off, On; off by default) has the game and the system levels. The quick menu shows it at the game level. Its keep prompt ("This game", "System") moves a change to the system level, as for every setting of the quick menu; the setting has no global level, so "All games" keeps it for this game.
 
 ### 10.4 Low space
 

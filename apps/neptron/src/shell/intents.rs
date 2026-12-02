@@ -103,6 +103,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             Intent::Action(pages::FORMAT_SHARE) => self.request_share_format(),
             Intent::Action(pages::KEEP_PICTURE) => self.keep_picture(now_ns),
             Intent::Action(pages::TRY_SETTINGS) => self.try_settings(now_ns),
+            Intent::Action(id) if crate::state_pages::state_action(id).is_some() => {
+                if let Some(action) = crate::state_pages::state_action(id) {
+                    self.state_action(action);
+                }
+            }
             Intent::Action(id) if pages::disc_of_action(id).is_some() => {
                 if let Some(index) = pages::disc_of_action(id) {
                     self.change_disc(index);
@@ -146,7 +151,13 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     game.session.resume();
                 }
             }
-            Intent::QuitGame => self.end_game(EndNotice::None),
+            Intent::QuitGame => {
+                let resume = self.config.resume_on_start();
+                if let Stage::Game(game) = &mut self.stage {
+                    game.session.set_resume_on_quit(resume);
+                }
+                self.end_game(EndNotice::None);
+            }
             Intent::DismissNotice(id) => {
                 self.snap.notices.retain(|n| n.id != id);
                 self.pad_notes.answered(id);
@@ -425,7 +436,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         // The last save RAM flush can take longer than the watchdog waits.
         self.runtime.pulse.leave_game();
         let report = game.session.quit();
-        let picked = pick_notice(notice, lost_save(&report));
+        let mut picked = pick_notice(notice, lost_save(&report));
+        if let Some(Err(reason)) = &report.resume {
+            let text = format!("The game could not keep its place: {reason}.");
+            self.log(text.clone());
+            picked.shown.get_or_insert(text);
+        }
         if let Some(text) = picked.logged {
             self.log(format!("a notice the game list does not show: {text}"));
         }

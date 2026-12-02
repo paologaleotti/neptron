@@ -76,9 +76,11 @@ impl PadRoster for RigInput {
 }
 
 /// The script of the test core: a NES-like source that changes its height
-/// at core frame 300, so the engine switches the mode.
+/// at core frame 300, so the engine switches the mode. It makes save
+/// states, as the shipped cores do.
 pub const SCRIPT: &str = "\
-neptron-testcore 1
+neptron-testcore 9
+states
 pixel_format rgb565
 geometry 256 224 1333
 max_size 320 240
