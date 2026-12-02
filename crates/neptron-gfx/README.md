@@ -88,6 +88,8 @@ The doc comment of `ReferenceRenderer` states every pixel rule. In short:
 
 Every scene up to 1920x1920 also goes through the window path: `pbuffer` draws with `draw_to_window` into an EGL pbuffer, and `read_window` reads it back. A nearest pixel must be equal, a sharp bilinear game or UI pixel within 1 per channel, and no row padding byte may change. The exit code is the number of failed checks.
 
+The reference draws each scene once: the GLES output and the window output of a scene are compared with the same reference output, and so are the core pictures of every context type and origin. Each result line ends with the time of the reference, of the GLES draw and of the comparison, in milliseconds, so the log of a slow run shows where the time goes.
+
 Softpipe treats both paths alike; only the target GPU shows a driver that does not. On the Raspberry Pi 3, copy `target/gles-compare/gles_compare` there and run it by hand; no tier does this. It passes there (`VC4 V3D 2.1`, Mesa 26.1.8) on both paths, except the two axis product cases, whose 4096-pixel output is above the 2048 limit of `vc4`. `cargo xtask kms-check` checks the GBM target on `vkms`: its writeback picture equals the reference, also with scanlines on.
 
 ## Goldens

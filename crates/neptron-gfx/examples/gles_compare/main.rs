@@ -14,6 +14,7 @@
 #![deny(unsafe_code)]
 
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 use neptron_gfx::gles::{GlesError, GlesRenderer};
 use neptron_gfx::{Image, OutputBuffer, RectKind, ReferenceRenderer, RenderError};
@@ -87,31 +88,38 @@ fn main() -> ExitCode {
         .chain(turned_ui_cases())
         .chain(portrait_ui_cases())
         .collect();
-    for case in &cases {
-        count += 1;
-        if !compare(&mut gles, &mut reference, case) {
-            failed = failed.saturating_add(1);
-        }
-    }
-    // The same scenes through the window path: a pbuffer is a window-system
-    // framebuffer, which a driver can treat apart from a framebuffer object
-    // (Mesa turns gl_FragCoord upside down for it).
+    // Each scene also goes through the window path: a pbuffer is a
+    // window-system framebuffer, which a driver can treat apart from a
+    // framebuffer object (Mesa turns gl_FragCoord upside down for it).
     let side = WINDOW_SIDE.min(gles.max_output_side());
-    match GlesRenderer::pbuffer(side, side) {
-        Ok(mut window) => {
-            for case in cases.iter().filter(|c| c.width <= side && c.height <= side) {
-                count += 1;
-                if !compare_window(&mut window, &mut reference, case) {
-                    failed = failed.saturating_add(1);
-                }
-            }
-        }
+    let mut window = match GlesRenderer::pbuffer(side, side) {
+        Ok(window) => Some(window),
         Err(e) => {
             count += 1;
             failed = failed.saturating_add(1);
             println!("FAIL cannot make the pbuffer renderer: {e}");
+            None
+        }
+    };
+    for case in &cases {
+        let window = window
+            .as_mut()
+            .filter(|_| case.width <= side && case.height <= side);
+        count += 1 + usize::from(window.is_some());
+        let Some(expected) = expected(&mut reference, case, "") else {
+            failed = failed.saturating_add(1 + u8::from(window.is_some()));
+            continue;
+        };
+        if !compare_to(&mut gles, &expected, case) {
+            failed = failed.saturating_add(1);
+        }
+        if let Some(window) = window
+            && !compare_window_to(window, &expected, case)
+        {
+            failed = failed.saturating_add(1);
         }
     }
+    drop(window);
     // The first scene again: the renderer keeps no state from earlier sizes.
     count += 1;
     if !compare(&mut gles, &mut reference, &cases[0]) {
@@ -518,71 +526,119 @@ fn every_scanline_strength(gles: &mut GlesRenderer, reference: &mut ReferenceRen
     ok
 }
 
-/// Renders `case` with both renderers and prints one line. True when the
-/// output is inside the tolerance.
+/// Renders `case` with both renderers and prints one line with the time of
+/// each renderer. True when the output is inside the tolerance.
 fn compare(gles: &mut GlesRenderer, reference: &mut ReferenceRenderer, case: &Case) -> bool {
-    let scene = case.scene();
-    let expected = match render(case, |out| {
-        reference.render(&scene, out).map_err(|e| e.to_string())
-    }) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            println!("FAIL {}: the reference refuses the scene: {e}", case.name);
-            return false;
-        }
-    };
-    let actual = match render(case, |out| {
-        gles.render(&scene, out).map_err(|e| e.to_string())
-    }) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            println!("FAIL {}: {e}", case.name);
-            return false;
-        }
-    };
-    let report = Diff::of(case, &expected, &actual);
-    let ok = report.within_tolerance();
-    println!(
-        "{} {}: {report}",
-        if ok { "ok  " } else { "FAIL" },
-        case.name
-    );
-    ok
+    expected(reference, case, "").is_some_and(|e| compare_to(gles, &e, case))
 }
 
 /// Draws `case` through the window path of a pbuffer renderer, reads it
-/// back, and prints one line. True when the output is inside the
-/// tolerance.
+/// back, and compares it with the reference as [`compare`] does.
 fn compare_window(
     window: &mut GlesRenderer,
     reference: &mut ReferenceRenderer,
     case: &Case,
 ) -> bool {
-    let scene = case.scene();
-    let expected = render(case, |out| {
-        reference.render(&scene, out).map_err(|e| e.to_string())
+    expected(reference, case, "window ").is_some_and(|e| compare_window_to(window, &e, case))
+}
+
+/// The reference output of a case and the time it took. Each scene is
+/// drawn once by the reference and compared with every GLES path.
+struct Expected {
+    bytes: Vec<u8>,
+    time: Duration,
+}
+
+/// The reference output of `case`, or `None` after a printed failure line
+/// that starts with `prefix`.
+fn expected(reference: &mut ReferenceRenderer, case: &Case, prefix: &str) -> Option<Expected> {
+    let start = Instant::now();
+    match render(case, |out| {
+        reference
+            .render(&case.scene(), out)
+            .map_err(|e| e.to_string())
+    }) {
+        Ok(bytes) => Some(Expected {
+            bytes,
+            time: start.elapsed(),
+        }),
+        Err(e) => {
+            println!(
+                "FAIL {prefix}{}: the reference refuses the scene: {e}",
+                case.name
+            );
+            None
+        }
+    }
+}
+
+/// Renders `case` with the GLES renderer, compares it with `expected` and
+/// prints one line. True when the output is inside the tolerance.
+fn compare_to(gles: &mut GlesRenderer, expected: &Expected, case: &Case) -> bool {
+    let start = Instant::now();
+    let actual = render(case, |out| {
+        gles.render(&case.scene(), out).map_err(|e| e.to_string())
     });
+    report("", case, expected, actual, start.elapsed())
+}
+
+/// Draws `case` through the window path of a pbuffer renderer, reads it
+/// back, compares it with `expected` and prints one line. True when the
+/// output is inside the tolerance.
+fn compare_window_to(window: &mut GlesRenderer, expected: &Expected, case: &Case) -> bool {
+    let scene = case.scene();
+    let start = Instant::now();
     let actual = render(case, |out| {
         window
             .draw_to_window(&scene, out.width, out.height)
             .and_then(|()| window.read_window(out))
             .map_err(|e| e.to_string())
     });
-    let (expected, actual) = match (expected, actual) {
-        (Ok(e), Ok(a)) => (e, a),
-        (Err(e), _) | (_, Err(e)) => {
-            println!("FAIL window {}: {e}", case.name);
+    report("window ", case, expected, actual, start.elapsed())
+}
+
+/// Prints the line of one comparison, with the time of each renderer and
+/// of the comparison. True when the output is inside the tolerance.
+fn report(
+    prefix: &str,
+    case: &Case,
+    expected: &Expected,
+    actual: Result<Vec<u8>, String>,
+    gles_time: Duration,
+) -> bool {
+    let actual = match actual {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            println!("FAIL {prefix}{}: {e}", case.name);
             return false;
         }
     };
-    let report = Diff::of(case, &expected, &actual);
+    let start = Instant::now();
+    let report = Diff::of(case, &expected.bytes, &actual);
+    let times = Times(expected.time, gles_time, start.elapsed());
     let ok = report.within_tolerance();
     println!(
-        "{} window {}: {report}",
+        "{} {prefix}{}: {report}; {times}",
         if ok { "ok  " } else { "FAIL" },
-        case.name
+        case.name,
     );
     ok
+}
+
+/// The time of the reference renderer, of the GLES renderer and of the
+/// comparison for one case, so that the log of a slow run shows where the time goes.
+struct Times(Duration, Duration, Duration);
+
+impl std::fmt::Display for Times {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "reference {} ms, GLES {} ms, comparison {} ms",
+            self.0.as_millis(),
+            self.1.as_millis(),
+            self.2.as_millis()
+        )
+    }
 }
 
 fn render(

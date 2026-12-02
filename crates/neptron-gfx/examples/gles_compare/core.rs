@@ -7,6 +7,8 @@
 //! that starts below line 0 and with sharp bilinear. A core that leaves GL
 //! state dirty or draws into framebuffer 0 must change no pixel.
 
+use std::time::Instant;
+
 use neptron_gfx::gles::{CoreApi, CoreOffer, CoreSpec, GlesError, GlesRenderer};
 use neptron_gfx::{OutputBuffer, ReferenceRenderer};
 use neptron_types::{
@@ -16,7 +18,7 @@ use neptron_types::{
 use crate::core_card::{CoreCard, Leave, card_pixel};
 use crate::scenes::{Case, Source, rect};
 use crate::script::Size;
-use crate::{Diff, render};
+use crate::{Diff, Expected, Times, render};
 
 /// The picture that the stand-in draws.
 const PICTURE: Size = Size {
@@ -41,6 +43,15 @@ pub fn core_checks(gles: &mut GlesRenderer, reference: &mut ReferenceRenderer) -
         "the renderer offers an OpenGL ES 2 core context".to_owned(),
         offer.gles.is_some_and(|v| v >= (2, 0)),
     ));
+    // The reference output of a case is the same for every context type
+    // and origin, so it is drawn once.
+    let cases: Vec<(Case, Result<Expected, String>)> = cases()
+        .into_iter()
+        .map(|case| {
+            let expected = reference_output(reference, &case);
+            (case, expected)
+        })
+        .collect();
     for (label, spec) in specs(&offer) {
         for (depth, stencil) in [(false, false), (true, false), (true, true)] {
             let spec = CoreSpec {
@@ -55,7 +66,7 @@ pub fn core_checks(gles: &mut GlesRenderer, reference: &mut ReferenceRenderer) -
             ));
         }
         for origin in [FrameOrigin::TopLeft, FrameOrigin::BottomLeft] {
-            out.extend(picture_checks(gles, reference, label, &spec, origin));
+            out.extend(picture_checks(gles, &cases, label, &spec, origin));
         }
     }
     out.extend(error_checks(gles));
@@ -205,41 +216,58 @@ fn draw_card(
     Ok(())
 }
 
-/// The GLES output of `case` with the core image, against the reference
-/// output of the card in memory. Prints one line, and the picture when
-/// `show` is true.
-fn compare_gpu(
-    gles: &mut GlesRenderer,
-    reference: &mut ReferenceRenderer,
-    case: &Case,
-    (image, storage): (GpuImageId, (u16, u16)),
-    origin: FrameOrigin,
-    show: Option<&str>,
-) -> Result<String, String> {
-    let expected = render(case, |out| {
+/// The reference output of the card in memory for `case`.
+fn reference_output(reference: &mut ReferenceRenderer, case: &Case) -> Result<Expected, String> {
+    let start = Instant::now();
+    let bytes = render(case, |out| {
         reference
             .render(&case.scene(), out)
             .map_err(|e| e.to_string())
     })?;
+    Ok(Expected {
+        bytes,
+        time: start.elapsed(),
+    })
+}
+
+/// The GLES output of `case` with the core image, against the reference
+/// output of the card in memory. Prints the picture when `show` is set.
+fn compare_gpu(
+    gles: &mut GlesRenderer,
+    (case, expected): &(Case, Result<Expected, String>),
+    (image, storage): (GpuImageId, (u16, u16)),
+    origin: FrameOrigin,
+    show: Option<&str>,
+) -> Result<String, String> {
+    let expected = expected
+        .as_ref()
+        .map_err(|e| format!("the reference refuses the scene: {e}"))?;
     let scene = gpu_scene(case, image, storage, origin);
+    let start = Instant::now();
     let actual = render(case, |out| {
         gles.render(&scene, out).map_err(|e| e.to_string())
     })?;
+    let gles_time = start.elapsed();
     if let Some(name) = show {
         print_picture(name, case, &actual);
     }
-    let diff = Diff::of(case, &expected, &actual);
+    let start = Instant::now();
+    let diff = Diff::of(case, &expected.bytes, &actual);
+    let text = format!(
+        "{diff}; {}",
+        Times(expected.time, gles_time, start.elapsed())
+    );
     if diff.within_tolerance() {
-        Ok(diff.to_string())
+        Ok(text)
     } else {
-        Err(diff.to_string())
+        Err(text)
     }
 }
 
 /// Every picture check of one context type and origin.
 fn picture_checks(
     gles: &mut GlesRenderer,
-    reference: &mut ReferenceRenderer,
+    cases: &[(Case, Result<Expected, String>)],
     label: &str,
     spec: &CoreSpec,
     origin: FrameOrigin,
@@ -276,24 +304,16 @@ fn picture_checks(
         format!("{at}: current only between begin and end"),
         current_checks(gles),
     );
-    let cases = cases();
-    for case in &cases {
-        let show = (label == "gles2").then(|| format!("{label}_{origin:?}_{}", case.name));
-        let result = compare_gpu(
-            gles,
-            reference,
-            case,
-            (surface.image, IMAGE),
-            origin,
-            show.as_deref(),
-        );
-        push(format!("{at}: {}", case.name), result);
+    for case in cases {
+        let show = (label == "gles2").then(|| format!("{label}_{origin:?}_{}", case.0.name));
+        let result = compare_gpu(gles, case, (surface.image, IMAGE), origin, show.as_deref());
+        push(format!("{at}: {}", case.0.name), result);
     }
     push(format!("{at}: read back"), read_back(gles, origin));
 
     let first = &cases[0];
     let dirty = draw_card(gles, &card, surface.framebuffer, origin, Leave::Dirty)
-        .and_then(|()| compare_gpu(gles, reference, first, (surface.image, IMAGE), origin, None));
+        .and_then(|()| compare_gpu(gles, first, (surface.image, IMAGE), origin, None));
     push(format!("{at}: hw_dirty changes no pixel"), dirty);
     let zero = gles
         .core_begin()
@@ -302,25 +322,16 @@ fn picture_checks(
             card.draw_into_zero();
             gles.core_end().map_err(|e| e.to_string())
         })
-        .and_then(|_| compare_gpu(gles, reference, first, (surface.image, IMAGE), origin, None));
+        .and_then(|_| compare_gpu(gles, first, (surface.image, IMAGE), origin, None));
     push(format!("{at}: hw_fbo0 changes no pixel"), zero);
-    let twice = compare_gpu(gles, reference, first, (surface.image, IMAGE), origin, None);
+    let twice = compare_gpu(gles, first, (surface.image, IMAGE), origin, None);
     push(format!("{at}: a second present of the same picture"), twice);
 
     let resized = gles
         .core_resize(RESIZED.0, RESIZED.1)
         .map_err(|e| e.to_string())
         .and_then(|()| draw_card(gles, &card, surface.framebuffer, origin, Leave::Clean))
-        .and_then(|()| {
-            compare_gpu(
-                gles,
-                reference,
-                first,
-                (surface.image, RESIZED),
-                origin,
-                None,
-            )
-        });
+        .and_then(|()| compare_gpu(gles, first, (surface.image, RESIZED), origin, None));
     push(format!("{at}: resize keeps the framebuffer name"), resized);
     out
 }
