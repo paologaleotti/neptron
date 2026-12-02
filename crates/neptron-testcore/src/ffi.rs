@@ -448,22 +448,51 @@ pub extern "C" fn retro_run() {
     });
 }
 
-/// Returns 0: the core has no save states.
+/// The size of a state of the loaded script: 0 with no game or no
+/// `states` line.
 #[unsafe(no_mangle)]
 pub extern "C" fn retro_serialize_size() -> usize {
-    0
+    guarded(0, || {
+        with_global(|g| g.core.as_ref().map_or(0, Core::state_size)).unwrap_or(0)
+    })
 }
 
-/// Returns false: the core has no save states. It does not touch `data`.
+/// Writes the state into `data`, which must hold exactly
+/// `retro_serialize_size` bytes. False with no game, no `states` line, a
+/// null pointer or another length; `data` is then not touched.
+///
+/// # Safety
+///
+/// `data` is null or points to `len` writable bytes for the call.
 #[unsafe(no_mangle)]
-pub extern "C" fn retro_serialize(_data: *mut c_void, _len: usize) -> bool {
-    false
+pub unsafe extern "C" fn retro_serialize(data: *mut c_void, len: usize) -> bool {
+    guarded(false, || {
+        if data.is_null() {
+            return false;
+        }
+        // SAFETY: the caller's guarantee: `len` writable bytes.
+        let out = unsafe { std::slice::from_raw_parts_mut(data.cast::<u8>(), len) };
+        with_global(|g| g.core.as_ref().is_some_and(|core| core.save_state(out))).unwrap_or(false)
+    })
 }
 
-/// Returns false: the core has no save states. It does not touch `data`.
+/// Takes a state that `retro_serialize` wrote. False with no game, no
+/// `states` line, a null pointer, another length or a bad state; the core
+/// then does not change.
+///
+/// # Safety
+///
+/// `data` is null or points to `len` readable bytes for the call.
 #[unsafe(no_mangle)]
-pub extern "C" fn retro_unserialize(_data: *const c_void, _len: usize) -> bool {
-    false
+pub unsafe extern "C" fn retro_unserialize(data: *const c_void, len: usize) -> bool {
+    guarded(false, || {
+        if data.is_null() {
+            return false;
+        }
+        // SAFETY: the caller's guarantee: `len` readable bytes.
+        let state = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) };
+        with_global(|g| g.core.as_mut().is_some_and(|core| core.load_state(state))).unwrap_or(false)
+    })
 }
 
 /// Does nothing: the core has no cheats.
@@ -1514,7 +1543,12 @@ mod tests {
         assert_eq!(retro_api_version(), RETRO_API_VERSION);
         assert!(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM).is_null());
         assert_eq!(retro_get_memory_size(RETRO_MEMORY_SAVE_RAM), 0);
-        assert!(!retro_serialize(ptr::null_mut(), 0));
+        assert_eq!(retro_serialize_size(), 0);
+        // SAFETY: null pointers, which the core refuses without a read.
+        unsafe {
+            assert!(!retro_serialize(ptr::null_mut(), 0));
+            assert!(!retro_unserialize(ptr::null(), 0));
+        }
         retro_run();
         retro_reset();
     }

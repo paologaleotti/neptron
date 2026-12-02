@@ -323,6 +323,116 @@ impl Core {
         }
     }
 
+    /// The size of a state: 0 for a script with no `states` line.
+    pub fn state_size(&self) -> usize {
+        if self.script.states {
+            STATE_FIXED_BYTES + self.save_ram.len()
+        } else {
+            0
+        }
+    }
+
+    /// Writes the state into `out`, which must have [`Core::state_size`]
+    /// bytes. The state holds every value that changes a later frame, its
+    /// sound or its requests: the frame number, the next event, the AV
+    /// info, the frame size, the audio clock, the last frame size, a
+    /// pending AV announce and the save RAM.
+    pub fn save_state(&self, out: &mut [u8]) -> bool {
+        if self.state_size() == 0 || out.len() != self.state_size() {
+            return false;
+        }
+        let mut w = Vec::with_capacity(out.len());
+        w.extend_from_slice(&STATE_MAGIC);
+        w.extend_from_slice(&self.frame.to_le_bytes());
+        w.extend_from_slice(&(self.next_event as u64).to_le_bytes());
+        for v in av_words(self.av) {
+            w.extend_from_slice(&v.to_le_bytes());
+        }
+        w.extend_from_slice(&self.size.width.to_le_bytes());
+        w.extend_from_slice(&self.size.height.to_le_bytes());
+        w.extend_from_slice(&self.timing_start_frame.to_le_bytes());
+        w.extend_from_slice(&self.next_sample.to_le_bytes());
+        let last = self.last_frame_size.unwrap_or(Size {
+            width: 0,
+            height: 0,
+        });
+        w.push(u8::from(self.last_frame_size.is_some()));
+        w.extend_from_slice(&last.width.to_le_bytes());
+        w.extend_from_slice(&last.height.to_le_bytes());
+        w.push(u8::from(self.announce_av));
+        w.extend(self.save_ram.to_vec());
+        if w.len() != out.len() {
+            return false;
+        }
+        out.copy_from_slice(&w);
+        true
+    }
+
+    /// Takes a state that [`Core::save_state`] wrote. A state of another
+    /// size, with a wrong magic, with a size the script cannot have, or
+    /// with an event index past the script is refused, and the core does
+    /// not change.
+    pub fn load_state(&mut self, data: &[u8]) -> bool {
+        if self.state_size() == 0 || data.len() != self.state_size() {
+            return false;
+        }
+        let mut r = StateReader { data, at: 0 };
+        if r.take(STATE_MAGIC.len()) != Some(&STATE_MAGIC[..]) {
+            return false;
+        }
+        let Some(frame) = r.u64() else { return false };
+        let Some(next_event) = r.u64().and_then(|n| usize::try_from(n).ok()) else {
+            return false;
+        };
+        let mut words = [0u32; 7];
+        for word in &mut words {
+            let Some(v) = r.u32() else { return false };
+            *word = v;
+        }
+        let av = av_of(words);
+        let (Some(width), Some(height)) = (r.u32(), r.u32()) else {
+            return false;
+        };
+        let (Some(timing_start_frame), Some(next_sample)) = (r.u64(), r.u64()) else {
+            return false;
+        };
+        let (Some(has_last), Some(last_w), Some(last_h), Some(announce)) =
+            (r.u8(), r.u32(), r.u32(), r.u8())
+        else {
+            return false;
+        };
+        let size = Size { width, height };
+        let buffer = self.script.buffer_size();
+        if next_event > self.script.events.len()
+            || !size.fits(buffer)
+            || !av.max.fits(buffer)
+            || has_last > 1
+            || announce > 1
+            || av.timing.fps_mhz == 0
+        {
+            return false;
+        }
+        let ram = data.get(r.at..).unwrap_or_default();
+        if ram.len() != self.save_ram.len() {
+            return false;
+        }
+        self.frame = frame;
+        self.next_event = next_event;
+        self.av = av;
+        self.size = size;
+        self.timing_start_frame = timing_start_frame;
+        self.next_sample = next_sample;
+        self.last_frame_size = (has_last == 1).then_some(Size {
+            width: last_w,
+            height: last_h,
+        });
+        self.announce_av = announce == 1;
+        for (offset, byte) in ram.iter().enumerate() {
+            self.save_ram.write(offset, *byte);
+        }
+        true
+    }
+
     /// Starts the script again at frame 0. The save RAM stays. If the
     /// geometry or timing differ from the load values, the next step sends
     /// the load values with `SET_SYSTEM_AV_INFO`.
@@ -473,6 +583,71 @@ impl Core {
         }
         self.next_sample = self.next_sample.wrapping_add(count);
         to_usize_u64(count)
+    }
+}
+
+/// The first bytes of a state of the test core.
+const STATE_MAGIC: [u8; 8] = *b"NTCSTAT1";
+/// The bytes of a state before the save RAM: the magic, the frame, the
+/// next event, seven AV words, the size, the audio clock, the last frame
+/// size with its flag, and the announce flag.
+const STATE_FIXED_BYTES: usize = 8 + 8 + 8 + 7 * 4 + 8 + 8 + 8 + 1 + 8 + 1;
+
+fn av_words(av: AvInfo) -> [u32; 7] {
+    [
+        av.geometry.size.width,
+        av.geometry.size.height,
+        av.geometry.aspect_milli,
+        av.max.width,
+        av.max.height,
+        av.timing.fps_mhz,
+        av.timing.sample_rate_hz,
+    ]
+}
+
+fn av_of(w: [u32; 7]) -> AvInfo {
+    AvInfo {
+        geometry: Geometry {
+            size: Size {
+                width: w[0],
+                height: w[1],
+            },
+            aspect_milli: w[2],
+        },
+        max: Size {
+            width: w[3],
+            height: w[4],
+        },
+        timing: crate::script::Timing {
+            fps_mhz: w[5],
+            sample_rate_hz: w[6],
+        },
+    }
+}
+
+/// A bounded little-endian reader of a state.
+struct StateReader<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl<'a> StateReader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let out = self.data.get(self.at..self.at.checked_add(n)?)?;
+        self.at += n;
+        Some(out)
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        self.take(4)?.try_into().ok().map(u32::from_le_bytes)
+    }
+
+    fn u64(&mut self) -> Option<u64> {
+        self.take(8)?.try_into().ok().map(u64::from_le_bytes)
     }
 }
 
@@ -861,5 +1036,104 @@ at 2 rotation 9
                 pitch: 512
             }
         );
+    }
+
+    fn with_states(body: &str) -> Core {
+        Core::new(
+            Script::parse(&format!("neptron-testcore 9\nstates\nsave_ram 16\n{body}")).unwrap(),
+            true,
+        )
+    }
+
+    /// A state at a frame, then the same frames again after the load:
+    /// every frame hash, every sound sample and every request are equal,
+    /// also across an AV change, a size change and a save RAM write.
+    #[test]
+    fn a_loaded_state_gives_the_same_frames_sound_and_requests() {
+        let script = "at 5 geometry 256 224 1333\nat 7 size 256 200\nat 8 sram_write 3 9\n\
+                      at 9 av_info 320 240 0 320 240 50000 32000\nat 12 dupe\n";
+        let mut core = with_states(script);
+        for _ in 0..4 {
+            run(&mut core, 1);
+        }
+        let mut state = vec![0; core.state_size()];
+        assert!(core.save_state(&mut state));
+        let first: Vec<_> = (4..20u16)
+            .map(|b| {
+                let s = run(&mut core, b);
+                (
+                    frame_hash(&s, PixelFormat::Xrgb8888),
+                    s.audio().to_vec(),
+                    s.requests,
+                    s.video,
+                )
+            })
+            .collect();
+        let ram = core.save_ram().to_vec();
+        assert!(core.load_state(&state));
+        assert_eq!(core.frame(), 4);
+        assert_ne!(
+            core.save_ram().to_vec(),
+            ram,
+            "the state holds the save RAM"
+        );
+        let again: Vec<_> = (4..20u16)
+            .map(|b| {
+                let s = run(&mut core, b);
+                (
+                    frame_hash(&s, PixelFormat::Xrgb8888),
+                    s.audio().to_vec(),
+                    s.requests,
+                    s.video,
+                )
+            })
+            .collect();
+        assert_eq!(first, again);
+        assert_eq!(core.save_ram().to_vec(), ram);
+    }
+
+    /// A fresh core of the same script takes the state of another one.
+    #[test]
+    fn a_state_loads_in_a_new_core() {
+        let mut core = with_states("at 3 av_info 320 240 0 320 240 50000 32000\n");
+        for _ in 0..6 {
+            run(&mut core, 0);
+        }
+        let mut state = vec![0; core.state_size()];
+        assert!(core.save_state(&mut state));
+        let want = run(&mut core, 2);
+        let mut fresh = with_states("at 3 av_info 320 240 0 320 240 50000 32000\n");
+        assert!(fresh.load_state(&state));
+        let got = run(&mut fresh, 2);
+        assert_eq!(fresh.av(), core.av());
+        assert_eq!(got.audio(), want.audio());
+        assert_eq!(
+            frame_hash(&got, PixelFormat::Xrgb8888),
+            frame_hash(&want, PixelFormat::Xrgb8888)
+        );
+    }
+
+    #[test]
+    fn a_bad_state_is_refused_and_changes_nothing() {
+        let mut core = with_states("");
+        run(&mut core, 0);
+        let mut state = vec![0; core.state_size()];
+        assert!(core.save_state(&mut state));
+        let short = &state[..state.len() - 1];
+        assert!(!core.load_state(short));
+        let mut magic = state.clone();
+        magic[0] ^= 1;
+        assert!(!core.load_state(&magic));
+        let mut big = state.clone();
+        // The frame width beyond the buffer.
+        big[52..56].copy_from_slice(&5000u32.to_le_bytes());
+        assert!(!core.load_state(&big));
+        assert_eq!(core.frame(), 1);
+        let no_states = core_without_states();
+        assert_eq!(no_states.state_size(), 0);
+    }
+
+    fn core_without_states() -> Core {
+        core("")
     }
 }

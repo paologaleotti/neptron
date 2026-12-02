@@ -19,8 +19,9 @@ pub const HEADER_KEYWORD: &str = "neptron-testcore";
 /// `message`, version 4 the setup line `pattern`, version 5 the setup line
 /// `hw_render` and the actions `hw_null`, `hw_none`, `hw_dirty` and
 /// `hw_fbo0`, version 6 the setup line `discs`, version 7 the setup line
-/// `controllers`, version 8 the setup line `options_v2`.
-pub const SCRIPT_VERSION: u32 = 8;
+/// `controllers`, version 8 the setup line `options_v2`, version 9 the
+/// setup line `states`.
+pub const SCRIPT_VERSION: u32 = 9;
 /// The first script version with the setup lines `load` and `load_error`.
 pub const LOAD_LINES_VERSION: u32 = 2;
 /// The first script version with the actions `log` and `message`.
@@ -36,6 +37,8 @@ pub const DISCS_VERSION: u32 = 6;
 pub const CONTROLLERS_VERSION: u32 = 7;
 /// The first script version with the setup line `options_v2`.
 pub const OPTIONS_V2_VERSION: u32 = 8;
+/// The first script version with the setup line `states`.
+pub const STATES_VERSION: u32 = 9;
 /// The most discs that a `discs` line gives the core at load.
 pub const MAX_DISCS: u32 = 16;
 /// Largest GL version number of a `hw_render` line, major or minor.
@@ -325,6 +328,8 @@ pub struct Script {
     /// version 2 call, gives an update display callback, and reports the
     /// values it reads (`options_v2`).
     pub options_v2: bool,
+    /// The core makes save states (`states`).
+    pub states: bool,
     /// A line that `retro_load_game` logs at error level, if any.
     pub load_error: Option<String>,
     /// The texts of the `log` and `message` actions.
@@ -631,6 +636,7 @@ struct Builder {
     discs: Option<u32>,
     controllers: Option<()>,
     options_v2: Option<()>,
+    states: Option<()>,
     texts: Vec<String>,
     max_line: usize,
     events: Vec<(usize, Event)>,
@@ -674,6 +680,7 @@ impl Builder {
             || (keyword == "discs" && self.version < DISCS_VERSION)
             || (keyword == "controllers" && self.version < CONTROLLERS_VERSION)
             || (keyword == "options_v2" && self.version < OPTIONS_V2_VERSION)
+            || (keyword == "states" && self.version < STATES_VERSION)
         {
             return Err(ScriptError::UnknownKeyword {
                 line,
@@ -737,6 +744,7 @@ impl Builder {
             }),
             "controllers" => set_once(&mut self.controllers, &a, |a| a.count(0)),
             "options_v2" => set_once(&mut self.options_v2, &a, |a| a.count(0)),
+            "states" => set_once(&mut self.states, &a, |a| a.count(0)),
             _ => Err(ScriptError::UnknownKeyword {
                 line,
                 keyword: keyword.to_owned(),
@@ -941,6 +949,7 @@ impl Builder {
             discs: self.discs,
             controllers: self.controllers.is_some(),
             options_v2: self.options_v2.is_some(),
+            states: self.states.is_some(),
             load_error: self.load_error,
             texts: self.texts,
             events: self.events.into_iter().map(|(_, e)| e).collect(),
@@ -957,7 +966,7 @@ fn hw_action_name(action: Action) -> &'static str {
     }
 }
 
-const SETUP_KEYWORDS: [&str; 15] = [
+const SETUP_KEYWORDS: [&str; 16] = [
     "pixel_format",
     "geometry",
     "max_size",
@@ -973,6 +982,7 @@ const SETUP_KEYWORDS: [&str; 15] = [
     "discs",
     "controllers",
     "options_v2",
+    "states",
 ];
 
 /// The setup keywords that a script of version 1 does not have.
@@ -1620,10 +1630,10 @@ rotation 2"
             Err(ScriptError::Header { .. })
         ));
         assert_eq!(
-            Script::parse("neptron-testcore 9"),
+            Script::parse("neptron-testcore 10"),
             Err(ScriptError::Version {
                 line: 1,
-                version: 9
+                version: 10
             })
         );
         assert!(matches!(
@@ -2029,6 +2039,23 @@ rotation 2"
             "neptron-testcore 7\noptions_v2\n",
             "neptron-testcore 8\noptions_v2 on\n",
             "neptron-testcore 8\noptions_v2\noptions_v2\n",
+        ] {
+            assert!(Script::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn version_9_has_the_states_line() {
+        assert!(
+            Script::parse("neptron-testcore 9\nstates\n")
+                .unwrap()
+                .states
+        );
+        assert!(!parse("").unwrap().states);
+        for bad in [
+            "neptron-testcore 8\nstates\n",
+            "neptron-testcore 9\nstates on\n",
+            "neptron-testcore 9\nstates\nstates\n",
         ] {
             assert!(Script::parse(bad).is_err(), "{bad}");
         }
