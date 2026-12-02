@@ -1358,3 +1358,11 @@ Results recorded: none.
   - Do: save a state, play on, load it, and look at the first frame as the menu closes (a phone video at 240 frames per second helps).
   - Expect: no frame of two mixed fields and no black lines. The start rule hides the first frame for a core that draws in memory; for the GL renderer it is not built yet (section 6.7), so record what shows.
   - Record: what the first frame shows on each display.
+- [ ] `needs-hardware` **The output screenshot on the Intel driver.** PC (i3-6100T, `i915`) with a development build (`os push`), on a CRT in a super-resolution mode and on a flat panel, in the menu, in a game of a software core and in a game of a GL core.
+  - Do: `cargo xtask os shot --host A.B.C.D --out shot.png` in each case, with a photo of the screen at the same moment; watch `neptronctl stats` before and after a series of 10 shots.
+  - Expect: the picture equals what the screen shows: the size of the mode on the wire, the game with its filter and scanlines, the UI over it, upright. `late_frames` goes up by at most 1 for each shot, and the game shows no other stall.
+  - Record: each picture with its photo, and the `late_frames` count before and after.
+- [ ] `needs-hardware` **The output screenshot on the Pi.** Pi 3 (`vc4`) with a development build, on composite and on the DPI DAC, in the menu, in a game of a software core and in a game of a GL core.
+  - Do: as on the PC, with `--arch rpi-arm64` for the push.
+  - Expect: as on the PC. The read of `glReadPixels` on `vc4` can be slower than on the PC, but one shot makes one frame late at most.
+  - Record: each picture with its photo, the `late_frames` count before and after, and the time of one shot.
