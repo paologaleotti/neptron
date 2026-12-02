@@ -566,7 +566,7 @@ owns = ["os", "docs/spec/network-share.md", "xtask/src/os"]
 needs = ["C13", "P06"]
 gate = "T1; the boot checks and the share check"
 status = "pending"
-priority = 3
+priority = 2
 
 
 [[task]]
@@ -899,7 +899,7 @@ owns = ["crates/neptron-video", "crates/neptron-safety", "crates/neptron-launch"
 needs = []
 gate = "T2; a second review of the safety paths"
 status = "pending"
-priority = 4
+priority = 3
 
 [[task]]
 id = "N05"
@@ -955,12 +955,12 @@ status = "merged"
 id = "N10"
 wave = 15
 release = "0.2"
-name = "Tidy-up after release 0.1.1: one place for the version number (the crates, the Buildroot package, the licence file paths) and a release check that the tag matches it; smaller files for the 36 turned goldens; the time limits of the load-sensitive xtask tests; remove the draft and the tag of v0.1.0-rc1 on the owner's word; from S03: the tests of `neptron-input` do not compile with the `sdl3` feature (`hotkeys.rs`), and no gate builds that combination: repair them and add the check; from T110: the boot check fails with 'picture damaged' when the Mac is under load, because sound driver lines get into the captured console: make the capture ignore them and prove the cause; a check in the fast gate that `docs/taskboard.toml` parses and keeps its rules (one current release, priorities from 1 with no gaps, no open task in a released version)"
+name = "Tidy-up after release 0.1.1: one place for the version number (the crates, the Buildroot package, the licence file paths) and a release check that the tag matches it; smaller files for the 36 turned goldens; the time limits of the load-sensitive xtask tests; remove the draft and the tag of v0.1.0-rc1 on the owner's word; from S03: the tests of `neptron-input` do not compile with the `sdl3` feature (`hotkeys.rs`), and no gate builds that combination: repair them and add the check; from T110: the boot check fails with 'picture damaged' when the Mac is under load, because sound driver lines get into the captured console: make the capture ignore them and prove the cause; a check in the fast gate that `docs/taskboard.toml` parses and keeps its rules (one current release, priorities from 1 with no gaps, no open task in a released version); the export copy of a guest check that fails now and then on Docker Desktop with 'File exists' (seen in T112)"
 owns = ["xtask", "os", "apps/neptron", ".github"]
 needs = []
 gate = "T1; image builds"
 status = "pending"
-priority = 7
+priority = 6
 
 [[task]]
 id = "S01"
@@ -1051,7 +1051,7 @@ owns = ["os"]
 needs = []
 gate = "image builds; boot checks"
 status = "pending"
-priority = 5
+priority = 4
 
 [[task]]
 id = "S10"
@@ -1072,7 +1072,7 @@ owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 6
+priority = 5
 
 [[task]]
 id = "S12"
@@ -1083,7 +1083,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "R01"
@@ -1183,7 +1183,7 @@ owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
 status = "pending"
-priority = 9
+priority = 8
 
 [[task]]
 id = "T106"
@@ -1224,7 +1224,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 10
+priority = 9
 
 [[task]]
 id = "T110"
@@ -1254,8 +1254,7 @@ name = "A green CI run on every push again: the KMS check program builds, the GL
 owns = ["xtask", ".github", "crates/neptron-kms/examples", "crates/neptron-gfx/examples", "crates/neptron-libretro/examples", "tests/traces"]
 needs = []
 gate = "T1; kms-check, gles-compare and core-trace on both guests; one green CI run on main"
-status = "in_progress"
-priority = 2
+status = "merged"
 
 [[task]]
 id = "T113"
@@ -1266,7 +1265,7 @@ owns = ["crates/neptron-ui", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2"
 status = "in_progress"
-priority = 11
+priority = 10
 
 [[task]]
 id = "T114"
@@ -1277,4 +1276,4 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 12
+priority = 11
