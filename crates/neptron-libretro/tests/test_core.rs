@@ -979,3 +979,113 @@ fn the_test_core_declares_version_2_options_and_reports_what_it_reads() {
     host.run_frame().unwrap();
     assert!(report(&host).is_empty(), "no update, no line");
 }
+
+/// The picture hash and the sound hash of each frame from `from` to
+/// `to`, with a press pattern of its own for each frame, so the input
+/// counts too.
+fn run_hashes(host: &mut Host, from: u64, to: u64) -> Vec<(u64, u64, u64)> {
+    (from..to)
+        .map(|n| {
+            let pad = Pad {
+                buttons: (n as u16).wrapping_mul(0x2B),
+                ..Pad::default()
+            };
+            host.set_pad(0, pad).expect("pad");
+            let out = host.run_frame().expect("frame");
+            let picture = match out.video {
+                Video::Frame(f) => {
+                    let size = Size {
+                        width: u32::from(f.width),
+                        height: u32::from(f.height),
+                    };
+                    hash(f.data, f.pitch, size, core_format(f.format)).expect("hash")
+                }
+                _ => 0,
+            };
+            let mut sound: u64 = 0xCBF2_9CE4_8422_2325;
+            for s in out.audio {
+                for b in s.to_le_bytes() {
+                    sound = (sound ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
+                }
+            }
+            (n, picture, sound)
+        })
+        .collect()
+}
+
+const STATE_SCRIPT: &str = "neptron-testcore 9
+states
+pixel_format rgb565
+save_ram 64
+at 40 geometry 256 224 1333
+at 55 sram_write 7 3
+at 60 av_info 320 240 0 320 240 50000 32000
+at 70 size 300 200
+";
+
+/// The round trip of OP-131 on the test core: a state at frame 30, frames
+/// 30 to 100 recorded, the state loaded, the same frames again: the
+/// picture and the sound of each frame are equal, across a geometry
+/// change, a save RAM write, a timing change and a size change.
+#[test]
+fn a_state_round_trip_gives_equal_pictures_and_sound_frame_for_frame() {
+    let dir = temp_dir("state-round-trip");
+    let content = use_script(&dir, STATE_SCRIPT);
+    let mut host = open(&dir);
+    load(&mut host, &content);
+    run_hashes(&mut host, 0, 30);
+    let size = host.state_size().expect("a state size");
+    let mut state = Vec::with_capacity(size);
+    assert_eq!(host.save_state(&mut state), Ok(size));
+    let first = run_hashes(&mut host, 30, 100);
+    host.load_state(&mut state).expect("the state loads");
+    let again = run_hashes(&mut host, 30, 100);
+    assert_eq!(first.len(), 70);
+    assert!(
+        first
+            .iter()
+            .all(|(_, p, s)| *p != 0 && *s != 0xCBF2_9CE4_8422_2325)
+    );
+    assert_eq!(first, again);
+}
+
+/// A state of the test core fails on a cut or a changed copy, and the core
+/// goes on as before.
+#[test]
+fn a_bad_state_is_refused_by_the_test_core() {
+    let dir = temp_dir("state-refused");
+    let content = use_script(&dir, STATE_SCRIPT);
+    let mut host = open(&dir);
+    load(&mut host, &content);
+    run_hashes(&mut host, 0, 10);
+    let mut state = Vec::new();
+    host.save_state(&mut state).expect("state");
+    let mut long = state.clone();
+    long.push(0);
+    assert_eq!(
+        host.load_state(&mut long),
+        Err(neptron_libretro::StateError::Refused)
+    );
+    let mut bad = state.clone();
+    bad[0] ^= 0xFF;
+    assert_eq!(
+        host.load_state(&mut bad),
+        Err(neptron_libretro::StateError::Refused)
+    );
+    let next = run_hashes(&mut host, 10, 11);
+    host.load_state(&mut state).expect("the good state loads");
+    assert_eq!(run_hashes(&mut host, 10, 11), next);
+}
+
+/// A script with no states line: the core makes no state.
+#[test]
+fn a_test_core_with_no_states_line_has_no_states() {
+    let dir = temp_dir("no-states");
+    let content = use_script(&dir, "neptron-testcore 9\n");
+    let mut host = open(&dir);
+    load(&mut host, &content);
+    assert_eq!(
+        host.state_size(),
+        Err(neptron_libretro::StateError::NoStates)
+    );
+}
