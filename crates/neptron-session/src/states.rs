@@ -27,6 +27,7 @@ pub use store::{
     StateStore, StoreError, WriteStep, Written,
 };
 
+pub(crate) use crc::crc32;
 pub(crate) use live::{LiveStates, PendingLoad};
 pub(crate) use worker::{Done, Job, ReadFailure, StateWorker, WorkerSetup, read as read_state};
 
