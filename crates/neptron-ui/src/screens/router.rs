@@ -54,6 +54,8 @@ pub struct Screens {
     opening: Option<(PageId, Option<SettingKey>)>,
     /// A panel that the app asked to open and that could not open.
     open_failed: Option<PageId>,
+    /// The app asked to leave the quick menu as its Resume row does.
+    leaving_menu: bool,
 }
 
 /// What a screen asks the router to do after an action.
@@ -124,6 +126,7 @@ impl Screens {
             visible: true,
             opening: None,
             open_failed: None,
+            leaving_menu: false,
         }
     }
 
@@ -148,6 +151,10 @@ impl Screens {
         };
         self.follow(snap);
         if self.open_requested(snap) {
+            self.follow(snap);
+        }
+        if self.leaving_menu {
+            self.leave_requested(snap, &mut out.intents);
             self.follow(snap);
         }
         self.confirm.begin_frame();
@@ -273,6 +280,41 @@ impl Screens {
         }
         self.opening = Some((page, focus));
         true
+    }
+
+    /// Leaves the quick menu at the next [`Screens::update`], as its Resume
+    /// row does: the screens above it close, and the keep prompt asks
+    /// first when the player changed a setting in this visit; else the
+    /// quick menu sends [`Intent::Resume`] and closes. The app calls it
+    /// after a state loaded, so the game goes on from it. Returns false,
+    /// and does nothing, when no quick menu is open.
+    pub fn leave_menu(&mut self) -> bool {
+        let open = self.stack.iter().any(|s| matches!(s, Screen::QuickMenu(_)));
+        self.leaving_menu = open;
+        open
+    }
+
+    /// Carries out the request of [`Screens::leave_menu`].
+    fn leave_requested(&mut self, snap: &Snapshot, out: &mut Vec<Intent>) {
+        if !std::mem::take(&mut self.leaving_menu) {
+            return;
+        }
+        while !matches!(self.stack.last(), Some(Screen::QuickMenu(_)) | None) {
+            let depth = self.stack.len();
+            self.back(snap);
+            if self.stack.len() == depth {
+                return;
+            }
+        }
+        let nav = match self.stack.last_mut() {
+            Some(Screen::QuickMenu(menu)) => menu.leave_resume(snap, out),
+            _ => return,
+        };
+        match nav {
+            Nav::Stay => {}
+            Nav::Back => self.back(snap),
+            Nav::Open(target) => self.open(target),
+        }
     }
 
     /// The panel of the last [`Screens::open_panel`] when it could not

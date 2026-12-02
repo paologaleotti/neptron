@@ -254,6 +254,9 @@ impl SettingsList {
         let one_line = match (&item.value, &item.unavailable) {
             (SettingValue::Text(text), None) => fits(text, padded),
             (SettingValue::Link { text, .. }, None) => fits(text, inner),
+            (SettingValue::Action(_), None) if item.note.is_some() => {
+                fits(item.note.as_deref().unwrap_or(""), inner)
+            }
             (SettingValue::Action(_) | SettingValue::Page(_), None) => fits("", inner),
             _ => {
                 self.shape == RowShape::OneLine
@@ -328,6 +331,24 @@ fn draw_tall_row(
         let reason_clipped = text::draw_in(&mut frame.scene, reason_box, Align::Right, dim, reason);
         let clipped = label_clipped || reason_clipped;
         push(frame, item, kind, row, Some(reason), focused, clipped);
+        return;
+    }
+    let note = match (&item.value, &item.note) {
+        (SettingValue::Action(_), Some(note)) => Some(note.as_str()),
+        _ => None,
+    };
+    if let Some(text) = note {
+        let label_clipped = label(frame, color);
+        let text_clipped = draw_text(&mut frame.scene, after_indent(inner2), color, text, true);
+        push(
+            frame,
+            item,
+            kind,
+            row,
+            Some(text),
+            focused,
+            label_clipped || text_clipped,
+        );
         return;
     }
     match &item.value {
@@ -475,7 +496,29 @@ fn draw_row(
         return;
     }
     if let (SettingValue::Link { text, .. }, None) = (&item.value, &item.unavailable) {
-        draw_link(frame, row, inner, item, text, color, focused);
+        draw_link(
+            frame,
+            row,
+            inner,
+            item,
+            (text, RowKind::Page),
+            color,
+            focused,
+        );
+        return;
+    }
+    if let (SettingValue::Action(_), Some(note), None) =
+        (&item.value, &item.note, &item.unavailable)
+    {
+        draw_link(
+            frame,
+            row,
+            inner,
+            item,
+            (note, RowKind::Action),
+            color,
+            focused,
+        );
         return;
     }
     if let (SettingValue::Action(_) | SettingValue::Page(_), None) =
@@ -592,15 +635,16 @@ fn draw_text(
     text::draw_in(scene, rect, Align::Right, color, text)
 }
 
-/// A row with a text that opens a page: the label at the left in its own
-/// width, and the text right-aligned in the rest of the row after one
-/// character of space, before the arrow column.
+/// A row with a text: a link that opens a page, or an action row with a
+/// note. The label is at the left in its own width, and the text
+/// right-aligned in the rest of the row after one character of space,
+/// before the arrow column.
 fn draw_link(
     frame: &mut UiFrame,
     row: Rect,
     inner: Rect,
     item: &MenuItem,
-    text: &str,
+    (text, kind): (&str, RowKind),
     color: crate::geom::Color,
     focused: bool,
 ) {
@@ -613,7 +657,7 @@ fn draw_link(
     push(
         frame,
         item,
-        RowKind::Page,
+        kind,
         row,
         Some(text),
         focused,
@@ -800,6 +844,8 @@ mod tests {
             confirm: None,
             opens_at: None,
             help: String::new(),
+            picture: None,
+            note: None,
         }
     }
 

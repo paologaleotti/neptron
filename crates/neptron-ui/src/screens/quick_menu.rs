@@ -164,6 +164,15 @@ impl QuickMenu {
         }
     }
 
+    /// Leaves as the Resume row does: the keep prompt first when changes
+    /// are noted, else resume.
+    pub(super) fn leave_resume(&mut self, snap: &Snapshot, out: &mut Vec<Intent>) -> Nav {
+        if self.quitting || self.prompt.is_some() {
+            return Nav::Stay;
+        }
+        self.ask(Leave::Resume, snap, out)
+    }
+
     pub(super) fn request(&self, snap: &Snapshot) -> Option<Intent> {
         self.page.request(snap)
     }

@@ -222,6 +222,63 @@ pub struct MenuItem {
     /// cursor is on the row: at most two lines. Empty for no help. A page
     /// with a row that has help shows the help box under its rows.
     pub help: String,
+    /// A small picture of the row, such as the picture of a save state. A
+    /// page with a row that has one shows the picture of the focused row
+    /// at the left of its help box, which grows to hold it. A row with
+    /// [`RowPicture::none`] shows an empty frame there.
+    pub picture: Option<RowPicture>,
+    /// A text of an action row in its value column, such as the date of a
+    /// save state. `None` shows the label alone.
+    pub note: Option<String>,
+}
+
+/// The picture of a settings row: XRGB8888 pixels, rows first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowPicture {
+    width: u32,
+    height: u32,
+    pixels: Vec<u32>,
+}
+
+/// The largest side of a [`RowPicture`], in pixels.
+pub const ROW_PICTURE_MAX_PX: u32 = 64;
+
+impl RowPicture {
+    /// A picture of `width * height` pixels. `None` for a wrong pixel
+    /// count or a side above [`ROW_PICTURE_MAX_PX`].
+    pub fn new(width: u32, height: u32, pixels: Vec<u32>) -> Option<Self> {
+        let fits = width <= ROW_PICTURE_MAX_PX && height <= ROW_PICTURE_MAX_PX;
+        (fits && pixels.len() as u64 == u64::from(width) * u64::from(height)).then_some(Self {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    /// No picture: the row of a page of pictures that has none, such as an
+    /// empty slot.
+    pub fn none() -> Self {
+        Self {
+            width: 0,
+            height: 0,
+            pixels: Vec::new(),
+        }
+    }
+
+    /// Width in pixels.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// Height in pixels.
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The pixels.
+    pub fn pixels(&self) -> &[u32] {
+        &self.pixels
+    }
 }
 
 /// The question that an action row asks before the UI sends its action: a
@@ -605,7 +662,21 @@ impl MenuItem {
             confirm: None,
             opens_at: None,
             help: String::new(),
+            picture: None,
+            note: None,
         }
+    }
+
+    /// The same action row, with `note` in its value column.
+    pub fn with_note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    /// The same row, with a picture for the help box of its page.
+    pub fn with_picture(mut self, picture: RowPicture) -> Self {
+        self.picture = Some(picture);
+        self
     }
 
     /// The same row, with a help line for the help box of its page.

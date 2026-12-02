@@ -265,6 +265,8 @@ mod tests {
                         confirm: None,
                         opens_at: None,
                         help: String::new(),
+                        picture: None,
+                        note: None,
                     })
                     .collect();
                 let mut settings = SettingsList::new(rng.rect(), rng.u32());

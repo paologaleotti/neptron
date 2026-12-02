@@ -7,7 +7,8 @@ use crate::input::UiAction;
 use crate::intent::Intent;
 use crate::metrics::{Metrics, RowShape};
 use crate::snapshot::{
-    ActionId, Confirmation, Level, MenuItem, PageId, SettingKey, SettingValue, Snapshot,
+    ActionId, Confirmation, Level, MenuItem, PageId, ROW_PICTURE_MAX_PX, RowPicture, SettingKey,
+    SettingValue, Snapshot,
 };
 use crate::text::StackText;
 use crate::theme::Theme;
@@ -41,6 +42,10 @@ pub(super) const WORKING_SCREEN: &str = "confirm-action/working";
 
 /// The lines of the help box of a page whose rows have a help line.
 const HELP_LINES: u32 = 2;
+/// The frame of the picture of a row in the help box: the largest
+/// picture, 4:3, in pixels.
+const PICTURE_W_PX: u32 = ROW_PICTURE_MAX_PX;
+const PICTURE_H_PX: u32 = ROW_PICTURE_MAX_PX * 3 / 4;
 /// Space between the box of the rows and the help box, in pixels.
 const HELP_GAP_PX: u32 = 4;
 
@@ -76,8 +81,11 @@ pub(super) struct Page {
     /// it when the rows have help.
     area: Rect,
     /// The help box and the rectangle of its lines, while a row of the
-    /// page has a help line.
+    /// page has a help line or a picture.
     help: Option<(Rect, Rect)>,
+    /// A row of the page has a picture: the help box holds the picture of
+    /// the focused row at its left.
+    pictured: bool,
     /// The confirm question of an action row while it shows.
     asking: Option<Asking>,
 }
@@ -101,7 +109,7 @@ impl Page {
         metrics: &Metrics,
         theme: &Theme,
     ) -> Self {
-        let (list_box, list, _) = layout(area, theme, false);
+        let (list_box, list, _) = layout(area, theme, false, false);
         let shape = metrics.settings_row;
         Self {
             id,
@@ -113,13 +121,14 @@ impl Page {
             list_box,
             area,
             help: None,
+            pictured: false,
             asking: None,
         }
     }
 
     /// Moves the page into a box at the top of `area` and keeps the cursor.
     pub(super) fn place(&mut self, area: Rect, theme: &Theme) {
-        let (list_box, list, help) = layout(area, theme, self.help.is_some());
+        let (list_box, list, help) = layout(area, theme, self.help.is_some(), self.pictured);
         let cursor = self.list.cursor();
         self.list = SettingsList::new(list, theme.row_height_px())
             .with_pickers()
@@ -138,13 +147,15 @@ impl Page {
     pub(super) fn relayout(&mut self, area: Rect, metrics: &Metrics, theme: &Theme) {
         self.shape = metrics.settings_row;
         self.area = area;
-        self.lay_out(theme, self.help.is_some());
+        self.lay_out(theme, self.help.is_some(), self.pictured);
     }
 
     /// Lays the rows out in the area of the page, with the help box under
-    /// them when `helped`. The cursor and the first visible row stay.
-    fn lay_out(&mut self, theme: &Theme, helped: bool) {
-        let (list_box, list, help) = layout(self.area, theme, helped);
+    /// them when `helped`, tall enough for a picture when `pictured`. The
+    /// cursor and the first visible row stay.
+    fn lay_out(&mut self, theme: &Theme, helped: bool, pictured: bool) {
+        self.pictured = pictured;
+        let (list_box, list, help) = layout(self.area, theme, helped, pictured);
         self.list.relayout(list, self.shape);
         self.list_box = list_box;
         self.help = help;
@@ -259,8 +270,13 @@ impl Page {
         self.list.draw(frame, theme, rows);
         if let Some((help_box, help)) = self.help {
             chrome::boxed(frame, theme, help_box);
-            let text = rows.get(self.list.cursor()).map_or("", |r| r.help.as_str());
-            let help = chrome::padded(help, theme);
+            let focused = rows.get(self.list.cursor());
+            let text = focused.map_or("", |r| r.help.as_str());
+            let mut help = chrome::padded(help, theme);
+            if self.pictured {
+                let picture = focused.and_then(|r| r.picture.as_ref());
+                help = draw_picture(frame, theme, help, picture);
+            }
             chrome::paragraph(frame, theme, help, theme.colors.text, text);
         }
         let Some(asking) = &self.asking else {
@@ -299,9 +315,10 @@ impl Page {
     /// show an old question.
     pub(super) fn follow(&mut self, snap: &Snapshot, theme: &Theme) {
         let rows = self.rows(snap);
-        let helped = rows.iter().any(|r| !r.help.is_empty());
-        if helped != self.help.is_some() {
-            self.lay_out(theme, helped);
+        let pictured = rows.iter().any(|r| r.picture.is_some());
+        let helped = pictured || rows.iter().any(|r| !r.help.is_empty());
+        if helped != self.help.is_some() || pictured != self.pictured {
+            self.lay_out(theme, helped, pictured);
         }
         if self
             .asking
@@ -345,13 +362,24 @@ impl Page {
 
 /// The box of the rows at the top of `area`, the rectangle of the rows in
 /// it, and, when `helped`, the help box of [`HELP_LINES`] lines at the
-/// bottom of `area` with the rectangle of its lines.
-fn layout(area: Rect, theme: &Theme, helped: bool) -> (Rect, Rect, Option<(Rect, Rect)>) {
+/// bottom of `area` with the rectangle of its lines. With `pictured` the
+/// help box has the lines that a picture needs, if that is more.
+fn layout(
+    area: Rect,
+    theme: &Theme,
+    helped: bool,
+    pictured: bool,
+) -> (Rect, Rect, Option<(Rect, Rect)>) {
     if !helped {
         let (list_box, list) = chrome::rows_box(area, theme, chrome::box_rows(area, theme));
         return (list_box, list, None);
     }
-    let (help_box, help) = chrome::rows_box_bottom(area, theme, HELP_LINES);
+    let lines = if pictured {
+        HELP_LINES.max((PICTURE_H_PX + 2).div_ceil(theme.row_height_px()))
+    } else {
+        HELP_LINES
+    };
+    let (help_box, help) = chrome::rows_box_bottom(area, theme, lines);
     let above = Rect::new(
         area.x,
         area.y,
@@ -360,6 +388,35 @@ fn layout(area: Rect, theme: &Theme, helped: bool) -> (Rect, Rect, Option<(Rect,
     );
     let (list_box, list) = chrome::rows_box(above, theme, chrome::box_rows(above, theme));
     (list_box, list, Some((help_box, help)))
+}
+
+/// Draws the frame of a row picture at the left of `help`, and the
+/// picture in it, centred; [`RowPicture::none`] or no picture leaves the
+/// frame empty. Gives the rectangle right of the frame for the text.
+fn draw_picture(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    help: Rect,
+    picture: Option<&RowPicture>,
+) -> Rect {
+    let frame_rect = Rect::new(help.x, help.y + 1, PICTURE_W_PX + 2, PICTURE_H_PX + 2);
+    frame.scene.rect(frame_rect, theme.colors.border);
+    let inner = Rect::new(help.x + 1, help.y + 2, PICTURE_W_PX, PICTURE_H_PX);
+    frame.scene.rect(inner, theme.colors.background);
+    if let Some(p) = picture.filter(|p| p.width() > 0 && p.height() > 0) {
+        let x = inner.x + i32::try_from((PICTURE_W_PX.saturating_sub(p.width())) / 2).unwrap_or(0);
+        let y = inner.y + i32::try_from((PICTURE_H_PX.saturating_sub(p.height())) / 2).unwrap_or(0);
+        frame
+            .scene
+            .image(Rect::new(x, y, p.width(), p.height()), p.pixels());
+    }
+    let used = PICTURE_W_PX + 2 + theme.padding_px();
+    Rect::new(
+        chrome::offset(help.x, used),
+        help.y,
+        help.w.saturating_sub(used),
+        help.h,
+    )
 }
 
 /// The enabled row of `rows` with the action `id` and a confirm question.

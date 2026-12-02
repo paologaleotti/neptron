@@ -162,6 +162,12 @@ fn visible_texts(frame: &UiFrame) -> Vec<Run<'_>> {
                     runs.retain(|run| run.rect.intersect(&fill).is_none());
                 }
             }
+            DrawCommand::Image { rect, .. } => {
+                let fill = clip.map_or(Some(rect), |c: Rect| c.intersect(&rect));
+                if let Some(fill) = fill {
+                    runs.retain(|run| run.rect.intersect(&fill).is_none());
+                }
+            }
             DrawCommand::Clip(rect) => clip = rect,
             DrawCommand::Sprite { .. } => {}
         }

@@ -3540,3 +3540,104 @@ fn the_restart_notice_offers_later_first_and_restart_second() {
     run.step(&snap, &[Right, Accept]);
     assert_eq!(run.intents(), [Intent::AcceptNotice(NoticeId(8))]);
 }
+
+mod states {
+    //! The pages of the save states: the picture of the focused slot, the
+    //! date in the value column, and the menu that the app closes after a
+    //! load.
+
+    use super::*;
+    use crate::scene::DrawCommand;
+    use crate::screens::scenes::{LOAD_STATE_PAGE, quick_rows, state_card, state_rows};
+    use crate::snapshot::{ActionId, MenuItem, SettingKey};
+
+    /// The quick menu with a Load state row, and the Load state page.
+    fn load_page() -> (Run, Snapshot, Snapshot) {
+        let mut run = Run::new();
+        let mut first = in_game();
+        let mut rows = quick_rows();
+        rows.insert(
+            2,
+            MenuItem::new(
+                SettingKey(0x0600),
+                "Load state",
+                SettingValue::Page(LOAD_STATE_PAGE),
+            ),
+        );
+        first.settings = SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", rows);
+        run.step(&first, &[]);
+        run.step(&first, &[Menu, Down, Down, Accept]);
+        assert_eq!(
+            run.intents(),
+            [Intent::LoadSettings {
+                page: LOAD_STATE_PAGE
+            }]
+        );
+        let mut page = first.clone();
+        page.settings = SettingsPage::new(LOAD_STATE_PAGE, "Load state", state_rows(false));
+        run.step(&page, &[]);
+        (run, first, page)
+    }
+
+    fn images(run: &Run) -> Vec<(crate::geom::Rect, Vec<u32>)> {
+        run.frame
+            .scene
+            .commands()
+            .iter()
+            .filter_map(|c| match *c {
+                DrawCommand::Image { rect, span } => {
+                    Some((rect, run.frame.scene.pixels(span).to_vec()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_focused_slot_shows_its_picture_and_its_date() {
+        let (mut run, _, page) = load_page();
+        assert_eq!(run.focused(), Some("Slot 1"));
+        let shown = images(&run);
+        assert_eq!(shown.len(), 1);
+        assert_eq!((shown[0].0.w, shown[0].0.h), (64, 48));
+        assert_eq!(shown[0].1, state_card(0).pixels());
+        let row = run.frame.tree.focused().expect("a focused row");
+        assert_eq!(row.value, Some("02 Dec 14:30"));
+        run.step(&page, &[Down]);
+        assert_eq!(images(&run)[0].1, state_card(0x30).pixels());
+        run.step(&page, &[Down, Down]);
+        assert_eq!(run.focused(), Some("Slot 4"));
+        assert!(
+            images(&run).is_empty(),
+            "a slot with no picture shows an empty frame"
+        );
+    }
+
+    #[test]
+    fn accept_on_a_slot_sends_its_action_and_a_disabled_slot_sends_nothing() {
+        let (mut run, _, page) = load_page();
+        run.step(&page, &[Accept]);
+        assert_eq!(run.intents(), [Intent::Action(ActionId(0x0301))]);
+        run.step(&page, &[Down, Down, Down, Accept]);
+        assert!(run.intents().is_empty(), "slot 4 cannot load");
+    }
+
+    #[test]
+    fn leave_menu_closes_the_page_and_the_quick_menu_as_resume_does() {
+        let (mut run, _, page) = load_page();
+        assert!(run.screens.leave_menu());
+        run.step(&page, &[]);
+        assert_eq!(run.intents(), [Intent::Resume]);
+        assert!(!run.screens.shows_ui());
+        assert_eq!(run.screen(), "game");
+        assert!(!run.screens.leave_menu(), "no quick menu is open");
+        run.step(&page, &[]);
+        assert!(run.intents().is_empty());
+    }
+
+    #[test]
+    fn a_picture_of_a_wrong_size_is_refused() {
+        assert!(crate::snapshot::RowPicture::new(65, 1, vec![0; 65]).is_none());
+        assert!(crate::snapshot::RowPicture::new(2, 2, vec![0; 3]).is_none());
+    }
+}

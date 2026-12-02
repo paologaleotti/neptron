@@ -39,7 +39,7 @@ pub use input::UiAction;
 pub use intent::{Intent, PictureIntent, PictureStep, Value};
 pub use metrics::{Form, Metrics, RowShape, Size, SizeError};
 pub use painted::SceneCanvas;
-pub use scene::{DrawCommand, TextSpan, UiScene};
+pub use scene::{DrawCommand, PixelSpan, TextSpan, UiScene};
 pub use snapshot::Snapshot;
 pub use theme::Theme;
 pub use tree::{RowKind, TreeRow, UiTree, WidgetKind};

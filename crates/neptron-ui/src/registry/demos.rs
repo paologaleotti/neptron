@@ -154,6 +154,8 @@ fn setting(key: u32, label: &str, value: SettingValue, source: Level) -> MenuIte
         confirm: None,
         opens_at: None,
         help: String::new(),
+        picture: None,
+        note: None,
     }
 }
 

@@ -32,6 +32,8 @@ pub trait Canvas {
     /// Draws `text` with the built-in font. `x`, `y` is the top-left corner
     /// of the first glyph box.
     fn draw_text(&mut self, x: i32, y: i32, color: Color, text: &str);
+    /// Draws `rect.w * rect.h` XRGB8888 pixels, rows first, at `rect`.
+    fn draw_image(&mut self, rect: Rect, pixels: &[u32]);
 }
 
 /// The number of a sprite, given by [`CpuCanvas::add_sprite`].
@@ -296,6 +298,21 @@ impl Canvas for CpuCanvas {
             None => self.draw_missing_sprite(x, y),
         }
         self.sprites = sprites;
+    }
+
+    fn draw_image(&mut self, rect: Rect, pixels: &[u32]) {
+        let width = rect.w as usize;
+        for (row, line) in pixels
+            .chunks(width.max(1))
+            .enumerate()
+            .take(rect.h as usize)
+        {
+            let y = i64::from(rect.y) + row as i64;
+            for (col, &pixel) in line.iter().enumerate() {
+                let x = i64::from(rect.x) + col as i64;
+                self.put_clipped(x, y, Color::from_xrgb(pixel));
+            }
+        }
     }
 
     fn draw_text(&mut self, x: i32, y: i32, color: Color, text: &str) {

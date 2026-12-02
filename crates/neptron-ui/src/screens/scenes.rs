@@ -466,6 +466,16 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: LANDSCAPE,
     },
     SceneDef {
+        name: "screens/save-state",
+        build: save_state,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/load-state",
+        build: load_state,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/quick-menu-disc",
         build: quick_menu_disc,
         forms: BOTH,
@@ -657,6 +667,138 @@ pub(super) const BIOS_FILES_PAGE: crate::snapshot::PageId = crate::snapshot::Pag
 
 /// The Disc page of the app, under the quick menu.
 pub(super) const DISC_PAGE: crate::snapshot::PageId = crate::snapshot::PageId(0x0201);
+
+/// The Save state page of the app, under the quick menu.
+pub(super) const SAVE_STATE_PAGE: crate::snapshot::PageId = crate::snapshot::PageId(0x0203);
+/// The Load state page of the app, under the quick menu.
+pub(super) const LOAD_STATE_PAGE: crate::snapshot::PageId = crate::snapshot::PageId(0x0204);
+
+/// A test card of 64 by 48 pixels for the picture of a state: a dark
+/// field, a white border, a green diagonal from the top-left to the
+/// bottom-right corner, and a red block at the top-left, so the shape and
+/// the direction show. `hue` moves the colour of the field.
+pub(super) fn state_card(hue: u32) -> crate::snapshot::RowPicture {
+    let (w, h) = (64u32, 48u32);
+    let pixels = (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            if x == 0 || y == 0 || x == w - 1 || y == h - 1 {
+                0x00FF_FFFF
+            } else if x < 12 && y < 9 {
+                0x00E0_2020
+            } else if x * h / w == y {
+                0x0020_E020
+            } else {
+                0x0010_1840 + (hue << 16)
+            }
+        })
+        .collect();
+    crate::snapshot::RowPicture::new(w, h, pixels).unwrap_or_else(crate::snapshot::RowPicture::none)
+}
+
+/// The ten slots of a game: two states with a date, one with no clock, a
+/// damaged file, a save in flight, the rest empty. On the Save state page
+/// a used slot asks first; on the Load state page a slot that cannot load
+/// is disabled with its reason.
+pub(super) fn state_rows(save: bool) -> Vec<MenuItem> {
+    let slot = |n: u32| {
+        MenuItem::new(
+            SettingKey(0x0500 + n),
+            format!("Slot {n}"),
+            SettingValue::Action(crate::snapshot::ActionId(0x0300 + n)),
+        )
+    };
+    let used = |n: u32, note: &str, help: &str, hue: u32| {
+        let row = slot(n)
+            .with_note(note)
+            .with_picture(state_card(hue))
+            .with_help(if save {
+                format!("{help} A save here replaces it.")
+            } else {
+                help.to_owned()
+            });
+        if save {
+            row.with_confirm(
+                "Replace this state?",
+                format!("The state in slot {n} goes, and this moment takes its place."),
+                "Saving...",
+            )
+        } else {
+            row
+        }
+    };
+    let empty = |n: u32| {
+        let row = slot(n)
+            .with_picture(crate::snapshot::RowPicture::none())
+            .with_help("No state in this slot.");
+        if save {
+            row.with_note("Empty")
+        } else {
+            row.unavailable("Empty")
+        }
+    };
+    let mut rows = vec![
+        used(1, "02 Dec 14:30", "Saved on 2 Dec 2026 at 14:30.", 0),
+        used(2, "15 Jan 08:00", "Saved on 15 Jan 2027 at 08:00.", 0x30),
+        used(3, "2nd newest", "The 2nd newest state.", 0x60),
+    ];
+    let damaged = slot(4)
+        .with_picture(crate::snapshot::RowPicture::none())
+        .with_help("The file of this state is damaged. It is kept.");
+    rows.push(if save {
+        damaged.with_note("Damaged")
+    } else {
+        damaged.unavailable("Damaged")
+    });
+    rows.push(
+        slot(5)
+            .with_picture(crate::snapshot::RowPicture::none())
+            .unavailable("Saving..."),
+    );
+    rows.extend((6..=10).map(empty));
+    rows
+}
+
+/// A page of the slots, opened from the quick menu over the game.
+fn state_page(frame: &mut UiFrame, theme: &Theme, form: Form, save: bool) {
+    let (page, label) = if save {
+        (SAVE_STATE_PAGE, "Save state")
+    } else {
+        (LOAD_STATE_PAGE, "Load state")
+    };
+    let mut snap = in_game();
+    let mut rows = quick_rows();
+    rows.insert(
+        2,
+        MenuItem::new(SettingKey(0x0600), label, SettingValue::Page(page)),
+    );
+    snap.settings = SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", rows);
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &[], frame);
+    screens.update(
+        &snap,
+        &[
+            UiAction::Menu,
+            UiAction::Down,
+            UiAction::Down,
+            UiAction::Accept,
+        ],
+        frame,
+    );
+    snap.settings = SettingsPage::new(page, label, state_rows(save));
+    screens.update(&snap, &[], frame);
+    screens.update(&snap, &[UiAction::Down], frame);
+}
+
+/// The Save state page, with the focus on slot 2.
+fn save_state(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    state_page(frame, theme, form, true);
+}
+
+/// The Load state page, with the focus on slot 2.
+fn load_state(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    state_page(frame, theme, form, false);
+}
 
 /// The fixture systems with the System panel in the snapshot.
 pub(super) fn with_system(reason: Option<&str>) -> Snapshot {

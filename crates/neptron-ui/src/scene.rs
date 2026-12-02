@@ -1,5 +1,6 @@
-//! The scene: the draw commands of one UI frame. It holds four primitives
-//! (rectangle, sprite, text run, clip) and never pixels.
+//! The scene: the draw commands of one UI frame. It holds five primitives
+//! (rectangle, sprite, text run, image, clip). Only an image carries
+//! pixels: a small picture, such as the picture of a save state.
 
 use core::fmt;
 use core::ops::Range;
@@ -38,8 +39,23 @@ pub enum DrawCommand {
         /// The text, in the text store of the scene.
         span: TextSpan,
     },
+    /// Draw an image of `rect.w * rect.h` XRGB8888 pixels at `rect`,
+    /// opaque, one pixel for each pixel.
+    Image {
+        /// Where, and the size of the image.
+        rect: Rect,
+        /// The pixels, in the pixel store of the scene.
+        span: PixelSpan,
+    },
     /// Limit the commands that follow to a rectangle, or remove the limit.
     Clip(Option<Rect>),
+}
+
+/// The pixels of an image in the pixel store of a [`UiScene`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PixelSpan {
+    start: u32,
+    end: u32,
 }
 
 /// A run of text in the text store of a [`UiScene`].
@@ -57,6 +73,7 @@ pub struct TextSpan {
 pub struct UiScene {
     commands: Vec<DrawCommand>,
     text: String,
+    pixels: Vec<u32>,
 }
 
 impl UiScene {
@@ -69,6 +86,7 @@ impl UiScene {
     pub fn clear(&mut self) {
         self.commands.clear();
         self.text.clear();
+        self.pixels.clear();
     }
 
     /// Makes this scene equal to `other`. It keeps the memory, as
@@ -78,6 +96,7 @@ impl UiScene {
         self.clear();
         self.commands.extend_from_slice(&other.commands);
         self.text.push_str(&other.text);
+        self.pixels.extend_from_slice(&other.pixels);
     }
 
     /// The commands, in drawing order.
@@ -101,6 +120,29 @@ impl UiScene {
     /// Adds a sprite.
     pub fn sprite(&mut self, id: SpriteId, x: i32, y: i32) {
         self.commands.push(DrawCommand::Sprite { id, x, y });
+    }
+
+    /// The pixels of `span`. A span of a different scene gives an empty or
+    /// a wrong slice, never a panic.
+    pub fn pixels(&self, span: PixelSpan) -> &[u32] {
+        self.pixels
+            .get(span.start as usize..span.end as usize)
+            .unwrap_or(&[])
+    }
+
+    /// Adds an image of `rect.w * rect.h` XRGB8888 pixels, rows first. A
+    /// pixel count that does not match the size adds nothing.
+    pub fn image(&mut self, rect: Rect, pixels: &[u32]) {
+        if rect.is_empty() || pixels.len() as u64 != u64::from(rect.w) * u64::from(rect.h) {
+            return;
+        }
+        let start = offset(self.pixels.len());
+        self.pixels.extend_from_slice(pixels);
+        let span = PixelSpan {
+            start,
+            end: offset(self.pixels.len()),
+        };
+        self.commands.push(DrawCommand::Image { rect, span });
     }
 
     /// Adds a run of text.
@@ -141,6 +183,7 @@ impl UiScene {
                 DrawCommand::Text { x, y, color, span } => {
                     canvas.draw_text(x, y, color, self.text(span));
                 }
+                DrawCommand::Image { rect, span } => canvas.draw_image(rect, self.pixels(span)),
                 DrawCommand::Clip(clip) => canvas.set_clip(clip),
             }
         }
@@ -202,6 +245,32 @@ mod tests {
         fn draw_text(&mut self, x: i32, y: i32, _color: Color, text: &str) {
             self.calls.push(format!("text {x} {y} {text}"));
         }
+        fn draw_image(&mut self, rect: Rect, pixels: &[u32]) {
+            self.calls.push(format!("image {rect:?} {pixels:?}"));
+        }
+    }
+
+    #[test]
+    fn an_image_keeps_its_pixels_and_a_wrong_count_adds_nothing() {
+        let mut scene = UiScene::new();
+        scene.image(Rect::new(1, 2, 2, 1), &[0x11, 0x22]);
+        scene.image(Rect::new(0, 0, 2, 2), &[1, 2, 3]);
+        let mut canvas = Recorder::default();
+        scene.render(&mut canvas);
+        assert_eq!(
+            canvas.calls,
+            [
+                "clip None",
+                "image Rect { x: 1, y: 2, w: 2, h: 1 } [17, 34]",
+                "clip None"
+            ]
+        );
+        let mut copy = UiScene::new();
+        copy.copy_from(&scene);
+        assert_eq!(copy, scene);
+        let mut other = UiScene::new();
+        other.image(Rect::new(1, 2, 2, 1), &[0x11, 0x23]);
+        assert_ne!(other, scene, "the pixels count in the comparison");
     }
 
     #[test]
