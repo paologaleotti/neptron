@@ -149,6 +149,9 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
     for case in &cases {
         failures += usize::from(!check_case(case, &output, &work, &traces, args.bless)?);
     }
+    for case in cases.iter().filter(|c| !c.zip) {
+        failures += usize::from(!check_states(case, &output));
+    }
     eprintln!(
         "xtask: core-trace on {}: {} cases, {} ran, {} skipped, {} failures{}",
         args.arch.name(),
@@ -159,6 +162,45 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
         if args.bless { " (traces written)" } else { "" }
     );
     Ok(super::exit_code(failures == 0))
+}
+
+/// Checks the save state round trip of `case` and prints its numbers. The
+/// comparison is exact: a core whose frames after a load differ fails.
+fn check_states(case: &Case, output: &Output) -> bool {
+    let lines = |suffix: &str| {
+        output
+            .traces
+            .get(&format!("{}{suffix}", case.name))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let check = trace::state_check(
+        &lines(trace::STATE_SAVE_SUFFIX),
+        &lines(trace::STATE_FRESH_SUFFIX),
+    );
+    let size = |v: Option<u64>| v.map_or_else(|| "?".to_owned(), |n| n.to_string());
+    eprintln!(
+        "xtask: state {}: size={} deflate={} frames={} again_differ={} (first {:?}) fresh_differ={} (first {:?}) fresh_retries={}",
+        case.name,
+        size(check.size),
+        size(check.deflate),
+        check.frames,
+        check.again_differ,
+        check.again_first,
+        check.fresh_differ,
+        check.fresh_first,
+        check.fresh_retries
+    );
+    for error in &check.errors {
+        eprintln!("xtask: state {}: {error}", case.name);
+    }
+    if !check.exact() {
+        eprintln!(
+            "xtask: FAIL {}: the save state round trip is not exact",
+            case.name
+        );
+    }
+    check.exact()
 }
 
 /// The directory under the machine cache that holds the test ROMs that the

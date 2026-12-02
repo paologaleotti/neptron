@@ -17,6 +17,15 @@ pub const CORE_DIR: &str = "/usr/lib/libretro";
 pub const GUEST_SHARE: &str = "/mnt/host";
 /// The program that the guest runs, in the shared directory.
 pub const PROGRAM: &str = "core_trace";
+/// The frame of the state of the save state round trip: after the input
+/// of every case.
+pub const STATE_AT: u32 = 450;
+/// The frame where the round trip stops: 3 s of frames after the state.
+pub const STATE_TO: u32 = 630;
+/// The suffix of the case name of the save run of a round trip.
+pub const STATE_SAVE_SUFFIX: &str = ".state";
+/// The suffix of the case name of the fresh run of a round trip.
+pub const STATE_FRESH_SUFFIX: &str = ".fresh";
 /// The trace line that names the architecture. The comparison skips it:
 /// the traces must be equal on every architecture.
 pub const ARCH_PREFIX: &str = "arch ";
@@ -227,7 +236,131 @@ pub fn guest_script(cases: &[Case], dumps: &[u32]) -> String {
         s.push_str(&words.join(" "));
         s.push_str(&format!("\necho \"TRACE {} exit $?\"\n", case.name));
     }
+    for case in cases.iter().filter(|c| !c.zip) {
+        let file = format!("/tmp/core-trace/{}-state/state.bin", case.name);
+        for (suffix, mode) in [
+            (STATE_SAVE_SUFFIX, "--state-save"),
+            (STATE_FRESH_SUFFIX, "--state-load"),
+        ] {
+            let name = format!("{}{suffix}", case.name);
+            let mut words = vec![
+                format!("{GUEST_SHARE}/{PROGRAM}"),
+                "--case".to_owned(),
+                name.clone(),
+                "--core".to_owned(),
+                format!("{CORE_DIR}/{}", case.library),
+                "--content".to_owned(),
+                case.guest_content(),
+                "--ext".to_owned(),
+                case.extensions.to_owned(),
+                "--frames".to_owned(),
+                STATE_TO.to_string(),
+                "--hash-every".to_owned(),
+                HASH_EVERY.to_string(),
+                "--work".to_owned(),
+                format!("/tmp/core-trace/{}-state", case.name),
+                "--state-at".to_owned(),
+                STATE_AT.to_string(),
+                mode.to_owned(),
+                file.clone(),
+            ];
+            for press in case.presses {
+                words.push("--press".to_owned());
+                words.push((*press).to_owned());
+            }
+            s.push_str(&words.join(" "));
+            s.push_str(&format!("\necho \"TRACE {name} exit $?\"\n"));
+        }
+    }
     s
+}
+
+/// What the save state round trip of one core gave
+/// (`docs/spec/save-states.md`, section 12).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct StateCheck {
+    /// The size of the state, raw.
+    pub size: Option<u64>,
+    /// The size of the state, deflated at level 1.
+    pub deflate: Option<u64>,
+    /// The frames of the first run.
+    pub frames: usize,
+    /// Frames of the run after the load in the same process that differ
+    /// from the first run, and the first of them.
+    pub again_differ: usize,
+    pub again_first: Option<u32>,
+    /// Frames of the run of a fresh core that differ from the first run,
+    /// and the first of them.
+    pub fresh_differ: usize,
+    pub fresh_first: Option<u32>,
+    /// Frames the fresh core ran before it took the state.
+    pub fresh_retries: usize,
+    /// The error lines and missing runs.
+    pub errors: Vec<String>,
+}
+
+impl StateCheck {
+    /// Every frame of both runs after a load equals the first run.
+    pub fn exact(&self) -> bool {
+        self.errors.is_empty()
+            && self.frames > 0
+            && self.again_differ == 0
+            && self.fresh_differ == 0
+            && self.fresh_retries == 0
+    }
+}
+
+/// Compares the `first`, `again` and `fresh` lines of the save run and
+/// the fresh run of one core, frame for frame. A frame that is missing in
+/// a run counts as a frame that differs.
+pub fn state_check(save: &[String], fresh: &[String]) -> StateCheck {
+    let mut check = StateCheck::default();
+    let runs = |lines: &[String], what: &str| -> BTreeMap<u32, String> {
+        lines
+            .iter()
+            .filter_map(|l| {
+                let rest = l.strip_prefix(what)?.strip_prefix(' ')?;
+                let (frame, hashes) = rest.split_once(' ')?;
+                Some((frame.parse().ok()?, hashes.to_owned()))
+            })
+            .collect()
+    };
+    for line in save.iter().chain(fresh) {
+        if let Some(rest) = line.strip_prefix("state size=") {
+            let (size, deflate) = rest.split_once(" deflate=").unwrap_or((rest, ""));
+            check.size = size.parse().ok();
+            check.deflate = deflate.parse().ok();
+        }
+        if line.starts_with("error ") {
+            check.errors.push(line.clone());
+        }
+        if line.starts_with("state_load_retry ") {
+            check.fresh_retries += 1;
+        }
+    }
+    for (lines, name) in [(save, "save"), (fresh, "fresh")] {
+        if lines.last().map(String::as_str) != Some("exit 0") {
+            check
+                .errors
+                .push(format!("the {name} run did not end with exit 0"));
+        }
+    }
+    let first = runs(save, "first");
+    check.frames = first.len();
+    let differ = |other: &BTreeMap<u32, String>| {
+        let mut count = 0;
+        let mut at = None;
+        for (frame, hashes) in &first {
+            if other.get(frame) != Some(hashes) {
+                count += 1;
+                at.get_or_insert(*frame);
+            }
+        }
+        (count, at)
+    };
+    (check.again_differ, check.again_first) = differ(&runs(save, "again"));
+    (check.fresh_differ, check.fresh_first) = differ(&runs(fresh, "fresh"));
+    check
 }
 
 /// The guest output, split by case.
@@ -799,5 +932,58 @@ mod tests {
             output.traces["fbneo"],
             ["log load Info Core at 0x<address>"]
         );
+    }
+
+    #[test]
+    fn a_state_round_trip_is_compared_frame_for_frame() {
+        let lines = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let save = lines(&[
+            "state size=1000 deflate=200",
+            "first 450 aa bb",
+            "first 451 cc dd",
+            "again 450 aa bb",
+            "again 451 cc dd",
+            "exit 0",
+        ]);
+        let fresh = lines(&["fresh 450 aa bb", "fresh 451 cc dd", "exit 0"]);
+        let check = state_check(&save, &fresh);
+        assert!(check.exact(), "{check:?}");
+        assert_eq!(
+            (check.size, check.deflate, check.frames),
+            (Some(1000), Some(200), 2)
+        );
+        let bad = lines(&["fresh 450 aa bb", "fresh 451 cc de", "exit 0"]);
+        let check = state_check(&save, &bad);
+        assert!(!check.exact());
+        assert_eq!((check.fresh_differ, check.fresh_first), (1, Some(451)));
+        let cut = lines(&[
+            "state_load_retry 0 the core refused the state",
+            "fresh 450 aa bb",
+            "exit 1",
+        ]);
+        let check = state_check(&save, &cut);
+        assert_eq!(check.fresh_retries, 1);
+        assert_eq!(check.fresh_differ, 1, "a missing frame differs");
+        assert_eq!(check.errors.len(), 1);
+        assert!(!state_check(&[], &[]).exact(), "no frames is no pass");
+    }
+
+    #[test]
+    fn the_guest_script_runs_a_round_trip_for_each_plain_case() {
+        let script = guest_script(&CASES, &[]);
+        for case in CASES.iter().filter(|c| !c.zip) {
+            assert!(
+                script.contains(&format!("--case {}.state ", case.name)),
+                "{}",
+                case.name
+            );
+            assert!(
+                script.contains(&format!("--case {}.fresh ", case.name)),
+                "{}",
+                case.name
+            );
+        }
+        assert!(!script.contains("fceumm-zip.state"));
+        assert!(script.contains("--state-at 450"));
     }
 }

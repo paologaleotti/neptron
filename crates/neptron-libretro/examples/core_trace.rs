@@ -17,6 +17,16 @@
 //! options there). A `rotation r90` line (`r180`, `r270`) follows the `av`
 //! line when the core asked for a turn during the load, and an
 //! `event <frame> rotation r90` line when it asks in a frame.
+//!
+//! With `--state-save FILE` or `--state-load FILE` and `--state-at A` the
+//! program runs the save state round trip of `docs/spec/save-states.md`,
+//! section 12, in place of the trace. `--state-save` runs to frame `A`,
+//! makes a state, writes it to `FILE`, prints `state` and `first <frame>
+//! <picture hash> <sound hash>` for each frame from `A` to `--frames`,
+//! gives the core the state, and prints `again` lines for the same frames.
+//! `--state-load` gives a fresh core the state of `FILE` before its first
+//! frame and prints `fresh` lines for the same frames. `xtask` compares
+//! them frame for frame.
 
 #![forbid(unsafe_code)]
 
@@ -56,7 +66,8 @@ fn main() -> ExitCode {
 const USAGE: &str = "\
 usage: core_trace --case NAME --core FILE --content FILE --ext E[,E...]
                   --frames N --hash-every N --work DIR
-                  [--press FRAME:BUTTON[+BUTTON...]:FRAMES]... [--dump FRAME]...";
+                  [--press FRAME:BUTTON[+BUTTON...]:FRAMES]... [--dump FRAME]...
+                  [--state-at A (--state-save FILE | --state-load FILE)]";
 
 /// The command line.
 #[derive(Debug)]
@@ -73,6 +84,17 @@ struct Args {
     /// Core options held from the open: for a run by hand with the values
     /// of a core file. The cases of `xtask` hold none.
     options: Vec<(String, String)>,
+    /// The state round trip in place of the trace.
+    state: Option<StateRun>,
+}
+
+/// The state round trip: the frame of the state, and the file.
+#[derive(Debug)]
+struct StateRun {
+    at: u32,
+    file: PathBuf,
+    /// Save at `at` and run twice, or load a fresh core and run once.
+    save: bool,
 }
 
 /// Buttons held from frame `start` for `frames` frames, on port 0.
@@ -96,6 +118,8 @@ impl Args {
         let mut presses = Vec::new();
         let mut dumps = Vec::new();
         let mut options = Vec::new();
+        let mut state_at = None;
+        let mut state_file = None;
         while let Some(flag) = it.next() {
             let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
             match flag.as_str() {
@@ -108,6 +132,9 @@ impl Args {
                 "--work" => work = Some(PathBuf::from(value)),
                 "--press" => presses.push(Press::parse(&value)?),
                 "--dump" => dumps.push(number(&flag, &value)?),
+                "--state-at" => state_at = Some(number(&flag, &value)?),
+                "--state-save" => state_file = Some((PathBuf::from(value), true)),
+                "--state-load" => state_file = Some((PathBuf::from(value), false)),
                 "--option" => {
                     let (key, value) = value
                         .split_once('=')
@@ -121,6 +148,11 @@ impl Args {
         if hash_every == 0 {
             return Err("--hash-every must be 1 or more".to_owned());
         }
+        let state = match (state_at, state_file) {
+            (Some(at), Some((file, save))) => Some(StateRun { at, file, save }),
+            (None, None) => None,
+            _ => return Err("--state-at needs --state-save or --state-load".to_owned()),
+        };
         Ok(Self {
             case: case.ok_or("--case is missing")?,
             core: core.ok_or("--core is missing")?,
@@ -132,6 +164,7 @@ impl Args {
             presses,
             dumps,
             options,
+            state,
         })
     }
 
@@ -350,6 +383,12 @@ fn run(args: &Args, out: &Out<'_>) -> bool {
         options_after_load.len()
     ));
 
+    if let Some(state) = &args.state {
+        let ran = state_round_trip(args, state, out, &mut host);
+        drop(host);
+        out.line("end");
+        return ran;
+    }
     let ran = run_frames(args, out, &mut host);
     save_ram(out, &mut host, &save_dir, &args.content);
     drop(host);
@@ -549,6 +588,105 @@ fn frame_hash(frame: &Frame<'_>) -> u64 {
         h.bytes(frame.data.get(start..start + row_bytes).unwrap_or(&[]));
     }
     h.0
+}
+
+/// The picture hash and the sound hash of one frame of the core, with the
+/// input of that frame. `None` when the frame failed.
+fn frame_hashes(args: &Args, host: &mut Host, frame_no: u32) -> Option<(u64, u64)> {
+    host.set_pad(0, args.pad_at(frame_no)).ok()?;
+    let output = host.run_frame().ok()?;
+    let picture = match output.video {
+        Video::Frame(f) => frame_hash(&f),
+        Video::Duplicate(Some(f)) => frame_hash(&f),
+        _ => 0,
+    };
+    let mut sound = Fnv::default();
+    for sample in output.audio {
+        sound.bytes(&sample.to_le_bytes());
+    }
+    Some((picture, sound.0))
+}
+
+/// Runs frames `from..to` and prints `<what> <frame> <picture> <sound>`
+/// for each. False when a frame failed.
+fn hash_frames(args: &Args, out: &Out<'_>, host: &mut Host, what: &str, from: u32) -> bool {
+    for frame_no in from..args.frames {
+        let Some((picture, sound)) = frame_hashes(args, host, frame_no) else {
+            out.line(&format!("error {what} frame {frame_no}"));
+            return false;
+        };
+        out.line(&format!("{what} {frame_no} {picture:016x} {sound:016x}"));
+    }
+    true
+}
+
+/// The state round trip of `docs/spec/save-states.md`, section 12.
+fn state_round_trip(args: &Args, run: &StateRun, out: &Out<'_>, host: &mut Host) -> bool {
+    out.line(&format!(
+        "state_run at={} to={} mode={}",
+        run.at,
+        args.frames,
+        if run.save { "save" } else { "load" }
+    ));
+    let mut state = Vec::new();
+    if !run.save {
+        let bytes = match std::fs::read(&run.file) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                out.line(&format!("error read state {e}"));
+                return false;
+            }
+        };
+        state.extend_from_slice(&bytes);
+        let mut ran = 0;
+        loop {
+            match host.load_state(&mut state) {
+                Ok(()) => break,
+                // A core may take a state only after a frame: one more
+                // try after each frame, at most 10, and the trace says it.
+                Err(e) if ran < 10 => {
+                    out.line(&format!("state_load_retry {ran} {e}"));
+                    if host.run_frame().is_err() {
+                        out.line("error frame before the state");
+                        return false;
+                    }
+                    ran += 1;
+                }
+                Err(e) => {
+                    out.line(&format!("error load state {e}"));
+                    return false;
+                }
+            }
+        }
+        return hash_frames(args, out, host, "fresh", run.at);
+    }
+    for frame_no in 0..run.at {
+        if frame_hashes(args, host, frame_no).is_none() {
+            out.line(&format!("error frame {frame_no}"));
+            return false;
+        }
+    }
+    let size = match host.save_state(&mut state) {
+        Ok(size) => size,
+        Err(e) => {
+            out.line(&format!("error save state {e}"));
+            return false;
+        }
+    };
+    let deflated = miniz_oxide::deflate::compress_to_vec(&state, 1).len();
+    out.line(&format!("state size={size} deflate={deflated}"));
+    if let Err(e) = std::fs::write(&run.file, &state) {
+        out.line(&format!("error write state {e}"));
+        return false;
+    }
+    if !hash_frames(args, out, host, "first", run.at) {
+        return false;
+    }
+    if let Err(e) = host.load_state(&mut state) {
+        out.line(&format!("error load state {e}"));
+        return false;
+    }
+    hash_frames(args, out, host, "again", run.at)
 }
 
 /// Copies the save RAM out through a file and back in, and loads a pattern
