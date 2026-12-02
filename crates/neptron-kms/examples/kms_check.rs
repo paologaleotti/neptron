@@ -626,10 +626,10 @@ mod linux {
             },
             filter: Filter::Nearest,
             scanlines: Scanlines {
-                vertical_blend: VerticalBlend::None,
                 kind: ScanlineKind::Black,
                 strength_percent: SCANLINE_STRENGTH_PERCENT,
             },
+            vertical_blend: VerticalBlend::None,
             ui: None,
             ui_dest: Rect {
                 x: 0,
