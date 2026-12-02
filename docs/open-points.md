@@ -994,7 +994,7 @@ The state column is one line. The full entry below is the reference.
   3. Super Mario World leaves 1.66 ms in its worst frame with the development build (`os push`, no LTO). The release image is not measured yet.
   4. The source texture grows at the first frame of a larger size, because the `Display` contract does not carry the maximum geometry of the core. A game that changes its size in play makes one allocation at that moment.
   5. The DRM vblank sequence of vc4 in 480i is not checked: if it counts frames and not fields, `fields_missed` hides real misses in interlace.
-  6. `neptronctl screenshot` answers `unavailable` on the image, because the build has no PNG encoder.
+  6. `neptronctl screenshot` gives the menu (`ui`) and the picture as it goes to the display (`output`) on a development build since T115 (ADR 0026); `scanout` stays `unavailable`. Checked on the bench PC with the Intel driver on 2026-12-02: the menu, a game of a software core and a game of a GL core at 2560x1440.
 - Where: `crates/neptron-session` (frame loop), `crates/neptron-ui` and `apps/neptron` (the dialog path), `crates/neptron-audio` (mute cover), `crates/neptron-gfx/src/gles`, `os/board/rpi/system.config`
 - How to change: for 1, add a UI generation number to `Scene` so the renderer skips the row comparison (a contract change, so an ADR). For 2, a longer muted cover, which adds delay after a short modeset. For 3, measure with the release image. For 4, pass the maximum geometry through the contract (an ADR). For 5, the hardware check in the checklist.
 
