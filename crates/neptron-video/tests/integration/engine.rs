@@ -546,3 +546,27 @@ fn the_modeset_count_holds_every_modeset_since_the_start() {
         "the trace keeps the newest only"
     );
 }
+
+/// A read is one-shot: the next present reads its picture at the size of
+/// the mode on the wire, a super-resolution width here, and the present
+/// after it reads nothing.
+#[test]
+fn an_asked_read_reads_one_present_at_the_size_on_the_wire() {
+    let mut rig = Rig::generic_15(fixed_width());
+    rig.frame(SNES);
+    assert_eq!(rig.engine.take_read(), None, "no read was asked");
+    rig.engine.ask_read();
+    rig.frame(SNES);
+    let wire = rig.engine.current().unwrap().read_back;
+    let picture = rig.engine.take_read().unwrap().unwrap();
+    assert_eq!(
+        (picture.width, picture.height),
+        (u32::from(wire.hactive), u32::from(wire.vactive))
+    );
+    assert_eq!(picture.width, 2_560);
+    assert_eq!(picture.pixels.len(), 2_560 * picture.height as usize * 4);
+    assert_eq!(rig.engine.take_read(), None, "taken once");
+    rig.frame(SNES);
+    assert_eq!(rig.engine.take_read(), None, "one-shot");
+    assert!(rig.fake.dropped_frames().is_empty());
+}

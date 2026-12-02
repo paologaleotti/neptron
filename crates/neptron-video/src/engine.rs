@@ -1,4 +1,4 @@
-use neptron_backend::{CoreRender, Display, DisplayError};
+use neptron_backend::{CoreRender, Display, DisplayError, OutputPicture, ReadError};
 use neptron_modeline::policy::{Offer, PictureChoices, PolicySettings, Proposal};
 
 use crate::answers::AnswerRequest;
@@ -76,6 +76,10 @@ pub struct VideoEngine<D: Display> {
     /// returns its event, because the display refuses `set_mode` and
     /// `present` as busy until then.
     flip_pending: bool,
+    /// The next present reads its picture (`ask_read`).
+    read_asked: bool,
+    /// The read of the last present that `ask_read` asked for.
+    read: Option<Result<OutputPicture, ReadError>>,
 }
 
 impl<D: Display> VideoEngine<D> {
@@ -87,7 +91,23 @@ impl<D: Display> VideoEngine<D> {
             display,
             odren,
             flip_pending: false,
+            read_asked: false,
+            read: None,
         }
+    }
+
+    /// Asks the next present that reaches the display to read its picture
+    /// as well ([`Display::present_read`]). It is one-shot: the read stalls
+    /// the GPU and allocates, so the frame of that present can be late.
+    /// A present that fails keeps the request.
+    pub fn ask_read(&mut self) {
+        self.read_asked = true;
+    }
+
+    /// The read that [`VideoEngine::ask_read`] asked for, once the present
+    /// has run, and then `None` until the next one.
+    pub fn take_read(&mut self) -> Option<Result<OutputPicture, ReadError>> {
+        self.read.take()
     }
 
     /// Adds a check that runs before the validator. It can only refuse
@@ -232,7 +252,16 @@ impl<D: Display> VideoEngine<D> {
             .odren
             .picture_scene(game, picture_scale, ui)
             .ok_or(VideoError::NoMode)?;
-        self.display.present(&scene).map_err(VideoError::Present)?;
+        if self.read_asked {
+            let read = self
+                .display
+                .present_read(&scene)
+                .map_err(VideoError::Present)?;
+            self.read_asked = false;
+            self.read = Some(read);
+        } else {
+            self.display.present(&scene).map_err(VideoError::Present)?;
+        }
         self.flip_pending = true;
         Ok(presented)
     }
