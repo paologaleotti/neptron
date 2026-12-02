@@ -2558,7 +2558,7 @@ fn the_library_panel_is_a_page_of_the_settings_page() {
             ("Systems", page),
             ("Library", page),
             ("Network", page),
-            ("System", page)
+            ("Machine", page)
         ]
     );
 }
@@ -2749,7 +2749,7 @@ fn the_system_panel_is_the_last_page_of_the_settings_page() {
     let snap = with_system(None);
     run.step(&snap, &TO_SYSTEM);
     assert_eq!(run.screen(), "system");
-    assert_eq!(title(&run), ("Settings > System", None));
+    assert_eq!(title(&run), ("Settings > Machine", None));
     assert_eq!(run.focused(), Some("BIOS files"));
     let rows: Vec<_> = run
         .frame
@@ -2768,7 +2768,7 @@ fn the_system_panel_is_the_last_page_of_the_settings_page() {
         ]
     );
     run.step(&snap, &[Back]);
-    assert_eq!((run.screen(), run.focused()), ("settings", Some("System")));
+    assert_eq!((run.screen(), run.focused()), ("settings", Some("Machine")));
     let empty = with_systems();
     let mut run = Run::new();
     run.step(&empty, &TO_SYSTEM);
@@ -2789,7 +2789,10 @@ fn a_page_with_help_shows_the_help_of_the_focused_row() {
     let mut snap = with_system(None);
     run.step(&snap, &TO_SYSTEM);
     let help_of = |run: &Run, text: &str| run.labels().iter().any(|l| text.starts_with(*l));
-    assert!(!help_of(&run, "6 versions"), "the System panel has no help");
+    assert!(
+        !help_of(&run, "6 versions"),
+        "the Machine panel has no help"
+    );
     run.step(&snap, &[Accept]);
     snap.settings = SettingsPage::new(BIOS_FILES_PAGE, "BIOS files", bios_rows());
     run.step(&snap, &[]);

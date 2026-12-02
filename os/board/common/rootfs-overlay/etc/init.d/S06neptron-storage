@@ -15,7 +15,7 @@
 # folder, with the reason. When an empty partition 4 stays unused only
 # because the rules below forbid this script to format it, the file also
 # names it as an offer (share_fix): the user may ask for its format in
-# Settings > System. The frontend then writes a request file on the state
+# Settings > Machine. The frontend then writes a request file on the state
 # partition and reboots, and the next boot checks the disk again before
 # it formats; this script stays the only code that formats.
 #
@@ -668,7 +668,7 @@ format_exfat() {
 	}
 }
 
-# The format that the user may ask for in Settings > System (the offer)
+# The format that the user may ask for in Settings > Machine (the offer)
 # and the format of the request that follows it obey these rules, on the
 # disk as it is at that moment:
 #
@@ -949,7 +949,7 @@ note_offer() {
 	# shellcheck disable=SC2086 # the three numbers of the entry
 	set -- "$1" $(entry_of_table)
 	fix_device=$1 fix_start=$2 fix_size=$3 fix_type=$4
-	log "a format of $1 (start $2, size $3, type $4) is offered in Settings > System"
+	log "a format of $1 (start $2, size $3, type $4) is offered in Settings > Machine"
 }
 
 # Why the request does not name partition 4 ($1) as it is now, or

@@ -53,7 +53,7 @@ if [ -d "$hot" ] && [ ! -e "$hot/DISABLED" ]; then
 fi
 
 # With --power the launcher carries out the reboot or the power-off of the
-# System panel. A launcher in the hot folder that was pushed before the
+# Machine panel. A launcher in the hot folder that was pushed before the
 # flag existed exits with the usage error code. Init would start it again
 # at once, in a tight loop with no menus, so this start then takes the
 # image's own launcher, frontend and data, with one line that says so.

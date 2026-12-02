@@ -212,7 +212,7 @@ fn the_bios_page_of_a_game_run_surveys_when_it_opens() {
         rig.open_menu();
         rig.focus("Settings");
         rig.tap(&[Control::A]);
-        rig.focus("System");
+        rig.focus("Machine");
         rig.tap(&[Control::A]);
         rig.focus("BIOS files");
         rig.tap(&[Control::A]);

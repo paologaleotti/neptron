@@ -20,7 +20,7 @@ Home with no games follows the same rule: the text that says where the games go,
 
 ## The Settings page
 
-`Settings` opens a page that lists the settings panels. The list is data: `screens::SETTINGS_PANELS`, a static table of `Panel { label, page }` in `neptron-ui`. It holds `Display` (`DISPLAY_PAGE`), `Audio` (`AUDIO_PAGE`), `Input` (`INPUT_PAGE`), `Library` (`LIBRARY_PAGE`), `Network` (`NETWORK_PAGE`) and `System` (`SYSTEM_PAGE`), in that order. A new panel is one line in that table and one page id; the app then answers `LoadSettings` for that page. A panel page other than the display page shows in the generic page screen (see "Pages"), so a new panel needs no new screen code.
+`Settings` opens a page that lists the settings panels. The list is data: `screens::SETTINGS_PANELS`, a static table of `Panel { label, page }` in `neptron-ui`. It holds `Display` (`DISPLAY_PAGE`), `Audio` (`AUDIO_PAGE`), `Input` (`INPUT_PAGE`), `Library` (`LIBRARY_PAGE`), `Network` (`NETWORK_PAGE`) and `Machine` (`SYSTEM_PAGE`), in that order. A new panel is one line in that table and one page id; the app then answers `LoadSettings` for that page. A panel page other than the display page shows in the generic page screen (see "Pages"), so a new panel needs no new screen code.
 
 The Settings page writes nothing. Its panels write at the global level, also when the page opens from the quick menu.
 
@@ -113,9 +113,9 @@ Screen ids: `audio` for `AUDIO_PAGE`, `input` for `INPUT_PAGE` (`INPUT_SCREEN`),
 
 `Settings > Library` holds the `Rescan games` action row of the app (no arrow). While a scan runs the row keeps its label and is disabled with the reason `Scanning...`. In a game the panel is still listed, and the row is disabled with the reason `Not during a game`: one list of panels for the menus and the game is simpler than a list that changes. The row keys of the app are all different: the `Settings` row of the quick menu has its own key, and a test checks it.
 
-### The System panel
+### The Machine panel
 
-`Settings > System` opens with the row `BIOS files`, which opens the page of the BIOS files (`docs/spec/disc-games.md`, section 10.2); it changes nothing, so it stays enabled in a game and with no power control. Then it holds two action rows of the app, with no arrow: `Reboot` and `Shut down`, and a further row when a format of the share partition is on offer (see below). Each row has a confirm question, so accept opens a dialog first:
+`Settings > Machine` opens with the row `BIOS files`, which opens the page of the BIOS files (`docs/spec/disc-games.md`, section 10.2); it changes nothing, so it stays enabled in a game and with no power control. Then it holds two action rows of the app, with no arrow: `Reboot` and `Shut down`, and a further row when a format of the share partition is on offer (see below). Each row has a confirm question, so accept opens a dialog first:
 
 | Row | Dialog title | Dialog message | Buttons |
 | --- | --- | --- | --- |
@@ -140,7 +140,7 @@ A third action row, `Format share`, comes after `Shut down`, but only when the s
 
 The frontend never formats. On the confirm it writes the request file `/state/share-format-request` (the device, start, size and type of the offer, one `key=value` per line) through the writer thread, with the write rule of user data (temp file, fsync, rename), and shows the working box `Formatting at the next start...`. The run ends with the reboot outcome (exit code 80), as `Reboot` does, only after the writer thread has written the file. When the write fails, the run goes on: a Warning notice says `The format request was not saved, so nothing is formatted.`, and the row is disabled with `Not saved` for the rest of the run, which closes the working box. When the file is written but the run cannot end now (a display change opened its confirmation while the writer wrote), the run goes on: an Info notice says `The format runs at the next restart.`, and the row is disabled with `At next restart` for the rest of the run. The next start formats, after every check. At the next boot the storage script reads the request, removes it first, checks every condition again on the disk, and only then formats and mounts. A request that does not match the disk formats nothing.
 
-The Warning notice of a share in a RAM folder gains one sentence when a format is on offer and the run has power control: `Settings > System can format it.` With no power control the row is disabled, so the notice does not point to it. After a boot with a request, `storage.toml` holds `share_format` (`done`, `refused` or `failed`) and, when it is not `done`, `share_format_reason`. The frontend shows `The share partition is formatted.` as an Info notice, or `The share partition was not formatted (<reason>).` as a Warning.
+The Warning notice of a share in a RAM folder gains one sentence when a format is on offer and the run has power control: `Settings > Machine can format it.` With no power control the row is disabled, so the notice does not point to it. After a boot with a request, `storage.toml` holds `share_format` (`done`, `refused` or `failed`) and, when it is not `done`, `share_format_reason`. The frontend shows `The share partition is formatted.` as an Info notice, or `The share partition was not formatted (<reason>).` as a Warning.
 
 Not in this panel yet: the version and a sleep timer.
 
@@ -200,7 +200,7 @@ The quick menu hotkey (Select and Start held together for 0.5 s, or the Start ho
 | `SETTINGS_PAGE` | `PageId(RESERVED_ID_MIN + 5)` | The Settings page, as the target of a `page` row. The app never loads it |
 | `VIDEO_PAGE` | `PageId(RESERVED_ID_MIN + 6)` | The video page of the quick menu |
 | `LIBRARY_PAGE` | `PageId(RESERVED_ID_MIN + 7)` | The Library panel: the rescan of the games folder |
-| `SYSTEM_PAGE` | `PageId(RESERVED_ID_MIN + 8)` | The System panel: reboot, shut down, and the format of the share partition when it is on offer |
+| `SYSTEM_PAGE` | `PageId(RESERVED_ID_MIN + 8)` | The Machine panel: reboot, shut down, and the format of the share partition when it is on offer |
 | `NETWORK_PAGE` | `PageId(RESERVED_ID_MIN + 9)` | The Network panel: the address, the host name and the share |
 | `INPUT_PAGE` | `PageId(RESERVED_ID_MIN + 10)` | The Input panel: the pad of each player and `Hold Start for menu` (`docs/spec/input-players.md`) |
 | `POSITION_MONITOR_PAGE` | `PageId(RESERVED_ID_MIN + 11)` | The picture position of the monitor profile, on the grid pattern (`docs/spec/picture-position.md`). The app never loads it |
@@ -213,7 +213,7 @@ A row opens the display panel with `SettingValue::Page(DISPLAY_PAGE)` and the gr
 
 ## Scenes and goldens
 
-Scenes: `screens/system` (the System panel), `screens/system-shutdown-confirm` (the confirm question of `Shut down`, with the focus on `Cancel`), `screens/system-shutting-down` (the last frame after the confirm), `screens/settings` (the Settings page), `screens/breadcrumb-long` (a long game title cut by the rule, on the video page) and `screens/library-scanning` (the Library panel during a scan, with a focused disabled row). The Network panel has `screens/network`, `screens/network-two-ports`, `screens/network-no-address`, `screens/network-unknown` and `screens/network-share-off` (`docs/spec/network-panel.md`). The Input panel has `screens/input` and `screens/input-empty` (`docs/spec/input-players.md`). Existing scenes show the other states: `screens/audio-output` an option list with a three-part breadcrumb (`Settings > Audio > Audio output`), `screens/quick-menu-video` the video page of the quick menu with the video block, `screens/home` the `Settings` row and `screens/quick-menu` the first page. `screens/home-empty` shows the `Settings` row with its arrow, as the tier 3 boot golden does. The TV scenes `screens/display-tv`, `screens/display-tv-standard` and `screens/quick-menu-video-filtered` show the Display panel on a TV, its standard list and the video page with a filtered result.
+Scenes: `screens/system` (the Machine panel), `screens/system-shutdown-confirm` (the confirm question of `Shut down`, with the focus on `Cancel`), `screens/system-shutting-down` (the last frame after the confirm), `screens/settings` (the Settings page), `screens/breadcrumb-long` (a long game title cut by the rule, on the video page) and `screens/library-scanning` (the Library panel during a scan, with a focused disabled row). The Network panel has `screens/network`, `screens/network-two-ports`, `screens/network-no-address`, `screens/network-unknown` and `screens/network-share-off` (`docs/spec/network-panel.md`). The Input panel has `screens/input` and `screens/input-empty` (`docs/spec/input-players.md`). Existing scenes show the other states: `screens/audio-output` an option list with a three-part breadcrumb (`Settings > Audio > Audio output`), `screens/quick-menu-video` the video page of the quick menu with the video block, `screens/home` the `Settings` row and `screens/quick-menu` the first page. `screens/home-empty` shows the `Settings` row with its arrow, as the tier 3 boot golden does. The TV scenes `screens/display-tv`, `screens/display-tv-standard` and `screens/quick-menu-video-filtered` show the Display panel on a TV, its standard list and the video page with a filtered result.
 
 ## Tests
 
@@ -222,9 +222,9 @@ Scenes: `screens/system` (the System panel), `screens/system-shutdown-confirm` (
 - The router: Back closes one level and gives the focus back to the row it came from, at every level, from home and from the quick menu; a page that is not loaded takes only Back; the footer hint of each kind.
 - The quick menu: a change on the video page is moved by the keep prompt; a change that the guard took back on the video page is not asked about; the hotkey case is a tier 2 test that exists.
 - The empty home: one `Settings` row of the kind `page`, which opens the Settings page; the scene `screens/home-empty` shows it.
-- The crawler (tier 2): every row that opens a screen has the kind `page`, every enabled `page` row opens a screen, Back from every screen returns to the screen under it with the focus on the row it came from. It finds the System panel and never accepts `Reboot` or `Shut down`: accept opens their confirm question, and a confirm ends the run.
+- The crawler (tier 2): every row that opens a screen has the kind `page`, every enabled `page` row opens a screen, Back from every screen returns to the screen under it with the focus on the row it came from. It finds the Machine panel and never accepts `Reboot` or `Shut down`: accept opens their confirm question, and a confirm ends the run.
 - The confirm question: accept opens it with the focus on `Cancel`; accept on `Cancel`, and back, send nothing; right, then accept, sends the action once; a row that goes away or is disabled closes it.
-- The System panel (tier 2): confirm `Reboot` ends the run with `Outcome::Reboot`, confirm `Shut down` with `Outcome::PowerOff`, cancel changes nothing, and in a game both rows are disabled.
+- The Machine panel (tier 2): confirm `Reboot` ends the run with `Outcome::Reboot`, confirm `Shut down` with `Outcome::PowerOff`, cancel changes nothing, and in a game both rows are disabled.
 - The format row (tier 2): an offer in `storage.toml` shows the row, and no offer hides it; confirm writes the request file with the numbers of the offer and ends the run with `Outcome::Reboot`; cancel writes nothing; in a game and with no power control the row is disabled. The crawler, with an offer, finds the row and never accepts it. Scenes `screens/system-format` (the panel with the row) and `screens/system-format-confirm` (its question, focus on `Cancel`).
 
 ## Not built

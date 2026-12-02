@@ -1739,7 +1739,7 @@ fn an_empty_partition_4_with_no_marker_is_offered_a_format() {
         "{out:#?}"
     );
     assert!(
-        out.state_log.contains("is offered in Settings > System"),
+        out.state_log.contains("is offered in Settings > Machine"),
         "{out:#?}"
     );
 }

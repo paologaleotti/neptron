@@ -7,7 +7,7 @@
 # tool can take the display: create the file, then stop the launcher.
 #
 # With --power the launcher carries out the reboot or the power-off of the
-# System panel: it asks init, which runs the shutdown entries of inittab.
+# Machine panel: it asks init, which runs the shutdown entries of inittab.
 
 mkdir -p /run/neptron
 # The launcher binds the heartbeat socket of its watchdog in the temp

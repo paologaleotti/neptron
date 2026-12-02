@@ -223,7 +223,7 @@ impl StorageStatus {
         }
         if self.share == Mounted::Ram {
             let fix = if power && self.format_offer().is_some() {
-                " Settings > System can format it."
+                " Settings > Machine can format it."
             } else {
                 ""
             };
@@ -393,7 +393,7 @@ mod tests {
         let notices = status.notices(true);
         assert_eq!(notices.len(), 1);
         assert!(
-            notices[0].ends_with("lost at power-off. Settings > System can format it."),
+            notices[0].ends_with("lost at power-off. Settings > Machine can format it."),
             "{notices:?}"
         );
         let no_power = status.notices(false);
@@ -430,7 +430,7 @@ mod tests {
             let dir = folder("bad-offer", Some(&offer_text(device, kind)));
             let status = StorageStatus::read(&dir).expect("read").expect("a status");
             assert_eq!(status.format_offer(), None, "{device:?} {kind:?}");
-            assert!(!status.notices(true)[0].contains("Settings > System"));
+            assert!(!status.notices(true)[0].contains("Settings > Machine"));
         }
         let partial = "state = \"partition\"\nshare = \"ram\"\nshare_fix = \"format\"\n";
         let dir = folder("partial-offer", Some(partial));

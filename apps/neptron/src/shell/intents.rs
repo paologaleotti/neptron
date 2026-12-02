@@ -337,14 +337,14 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// confirmation, and after the run has an outcome. The end of the run
     /// is clean, so it counts no failed boot.
     ///
-    /// The rows of the System panel call it through their intents. It is
+    /// The rows of the Machine panel call it through their intents. It is
     /// public for the tier 2 tests.
     pub fn request_power(&mut self, request: PowerRequest) {
         if !power::takes_request(self.run_state()) {
             return;
         }
         let outcome = request.outcome();
-        self.log(format!("{outcome:?} from the System panel"));
+        self.log(format!("{outcome:?} from the Machine panel"));
         self.outcome = Some(outcome);
     }
 
@@ -368,7 +368,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             return;
         }
         self.log(format!(
-            "format of the share partition {} asked from the System panel",
+            "format of the share partition {} asked from the Machine panel",
             offer.device
         ));
         self.outbox.send(Job::ShareFormatRequest {

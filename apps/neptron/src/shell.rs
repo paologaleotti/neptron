@@ -118,7 +118,7 @@ pub struct Runtime {
     /// options of the audio output row after `auto`.
     pub audio_outputs: Vec<neptron_audio::OutputDevice>,
     /// True when the launcher carries out a reboot or a power-off
-    /// ([`crate::power::POWER_ENV`]). Else the rows of the System panel
+    /// ([`crate::power::POWER_ENV`]). Else the rows of the Machine panel
     /// are disabled.
     pub power: bool,
     /// The game frames for the watchdog of the launcher

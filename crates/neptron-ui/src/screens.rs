@@ -73,7 +73,7 @@ pub const VIDEO_PAGE: PageId = PageId(RESERVED_ID_MIN + 6);
 /// of the app, written at the global level.
 pub const LIBRARY_PAGE: PageId = PageId(RESERVED_ID_MIN + 7);
 
-/// The System panel: the rows of the app that reboot and turn off the
+/// The Machine panel: the rows of the app that reboot and turn off the
 /// machine.
 pub const SYSTEM_PAGE: PageId = PageId(RESERVED_ID_MIN + 8);
 
@@ -164,7 +164,7 @@ pub static SETTINGS_PANELS: &[Panel] = &[
         page: NETWORK_PAGE,
     },
     Panel {
-        label: "System",
+        label: "Machine",
         page: SYSTEM_PAGE,
     },
 ];

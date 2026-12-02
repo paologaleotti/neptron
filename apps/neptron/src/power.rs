@@ -1,4 +1,4 @@
-//! A reboot or a power-off from the System panel. The frontend ends its
+//! A reboot or a power-off from the Machine panel. The frontend ends its
 //! run as a quit and exits with a code that asks the launcher for it; the
 //! launcher asks init, and init runs the shutdown steps of the image. The
 //! frontend itself never stops the machine.
@@ -53,7 +53,7 @@ pub fn control_from(value: Option<&OsStr>) -> bool {
     value.is_some_and(|v| v == "1")
 }
 
-/// A reboot or a power-off that the System panel asks the run for.
+/// A reboot or a power-off that the Machine panel asks the run for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerRequest {
     /// Start the machine again.

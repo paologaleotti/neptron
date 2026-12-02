@@ -96,7 +96,7 @@ flowchart TD
 
 ### Share partition: the format that the user confirms
 
-The offer comes after a refusal of the rules above for an empty partition 4 (no marker, another type or start, a marker of other numbers) and after a failed `mkfs.exfat`, never after an unclean probe, a filesystem, or a failed mount. `Settings > System > Format share` writes `/state/share-format-request` and reboots. The next boot:
+The offer comes after a refusal of the rules above for an empty partition 4 (no marker, another type or start, a marker of other numbers) and after a failed `mkfs.exfat`, never after an unclean probe, a filesystem, or a failed mount. `Settings > Machine > Format share` writes `/state/share-format-request` and reboots. The next boot:
 
 ```mermaid
 flowchart TD
@@ -152,7 +152,7 @@ BusyBox init starts the launch script again each time the launcher ends (the `re
 
 ```mermaid
 flowchart TD
-    SP["System panel: Shut down or Reboot<br/>frontend exits 81 or 80"] --> LP["launcher --power runs<br/>/sbin/poweroff or /sbin/reboot"]
+    SP["Machine panel: Shut down or Reboot<br/>frontend exits 81 or 80"] --> LP["launcher --power runs<br/>/sbin/poweroff or /sbin/reboot"]
     LP --> T
     T["poweroff or reboot<br/>BusyBox init shutdown"] --> ST["stop script<br/>touch /run/neptron/hold"]
     ST -->|"launcher runs"| TERM["SIGTERM to neptron-launch"]
@@ -202,7 +202,7 @@ Which mode stays on the wire until the first commit depends on the driver. The h
 | --- | --- |
 | `/state` on disk, `/share` on disk | Normal. Settings, saves and the guard record are kept. The game list shows the ROMs of `/share/roms`. |
 | `/state` is a RAM folder | A Warning notice that stays until OK: "The state partition is not in use (<reason>). Settings, saves and display choices are lost at power-off." The guard record in RAM still counts the failed boots of this power cycle, so the guard boots as usual: the boot prompt, then the safe default with nothing kept. Settings, saves and the guard record are lost at power off. No share partition is made. |
-| `/share` is a RAM folder | A Warning notice that stays until OK: "The share partition is not in use (<reason>). The game folder is empty, and files copied to it are lost at power-off." The ROM folders are empty, so the game list has no games. When `storage.toml` offers a format, the notice ends with "Settings > System can format it." |
+| `/share` is a RAM folder | A Warning notice that stays until OK: "The share partition is not in use (<reason>). The game folder is empty, and files copied to it are lost at power-off." The ROM folders are empty, so the game list has no games. When `storage.toml` offers a format, the notice ends with "Settings > Machine can format it." |
 
 The script writes one line for each decision to the console (`ttyS0`) and to syslog with the tag `neptron-storage` (`/var/log/messages`, a RAM folder). With `/state` mounted, the script also appends the lines of the boot to `/state/log/storage.log` itself (the last 300 lines). `cargo xtask os logs` prints both. The console lines start with `neptron-storage:`. A RAM folder at `/share` always comes with a line that names its reason, and that line is the reason in `storage.toml` and in the notice.
 
@@ -246,7 +246,7 @@ The disk signature is fixed for each build variant: `4e505452` (release), `4e505
 | Partition 4 | `/share` RAM folder | One rule fails | | Line: `neptron-storage: the share partition <dev> was left untouched: <reason>`. The reasons are in "What can go wrong" |
 | Mounted | Marker removed | The mount worked and the marker exists | | `rm -f /state/share-pending /state/share-format-interrupted`, `sync`. Line: `neptron-storage: <dev> mounted at /share` |
 | First format cut off | `/share` RAM folder at every boot | The marker (or `/state/share-format-interrupted`) says `format=started` with no `format=done`, and the share does not mount | | Never formatted again by the script. `share_first_format = "interrupted"` in `storage.toml` and a notice: format partition 4 as exFAT on a computer |
-| Partition 4, empty, refused by the rules | Format offer | Every rule of the user format holds (`os/REFERENCE.md`, "A format that the user confirms") | `EXTENDED_TYPES` = 5 f 85, `READ_CHECK_MIB`, `EXFAT_BACKUP_SECTORS`, `OLD_SHARE_SCAN_SECTORS` | `share_fix` in `storage.toml`. Line: `neptron-storage: a format of <dev> (start <n>, size <m>, type <t>) is offered in Settings > System`, or `neptron-storage: the share partition <dev> cannot be offered a format: <why>` |
+| Partition 4, empty, refused by the rules | Format offer | Every rule of the user format holds (`os/REFERENCE.md`, "A format that the user confirms") | `EXTENDED_TYPES` = 5 f 85, `READ_CHECK_MIB`, `EXFAT_BACKUP_SECTORS`, `OLD_SHARE_SCAN_SECTORS` | `share_fix` in `storage.toml`. Line: `neptron-storage: a format of <dev> (start <n>, size <m>, type <t>) is offered in Settings > Machine`, or `neptron-storage: the share partition <dev> cannot be offered a format: <why>` |
 | `/state` mounted | Request read | `/state/share-format-request` exists | | Read, removed, synced. Line: `neptron-storage: format request of the user for <dev>: start <n>, size <m>, type <t>; <file> removed` |
 | Request read | Formatted | Partition 4 matches the request and every rule holds | | `sfdisk --part-type <disk> 4 7` when the type differs, then `mkfs.exfat -L NEPTRON`. Line: `neptron-storage: <dev> is formatted exFAT on the request of the user`; `share_format = "done"` |
 | Request read | Refused | Any mismatch, or no partition 4 reaches the rules | | Nothing is formatted. Line: `neptron-storage: the format request is refused: <why>`; `share_format = "refused"`, `share_format_reason` |
@@ -280,8 +280,8 @@ Exit codes of the frontend, as the launcher sees them:
 | --- | --- | --- |
 | 0 | SIGTERM or SIGINT (`Outcome::Quit`) | Stops |
 | 75 | A planned relaunch: into a game, back to the list, a game that did not start | Starts it at once |
-| 80 | `Settings > System > Reboot`, confirmed (`Outcome::Reboot`) | With `--power`: `/sbin/reboot`, no new run |
-| 81 | `Settings > System > Shut down`, confirmed (`Outcome::PowerOff`) | With `--power`: `/sbin/poweroff`, no new run |
+| 80 | `Settings > Machine > Reboot`, confirmed (`Outcome::Reboot`) | With `--power`: `/sbin/reboot`, no new run |
+| 81 | `Settings > Machine > Shut down`, confirmed (`Outcome::PowerOff`) | With `--power`: `/sbin/poweroff`, no new run |
 | 69 | No connected display. The first run of a boot waits up to 15 s (`DISPLAY_WAIT_MAX_NS`), or 3 s (`COMPOSITE_FALLBACK_WAIT_NS`) when a composite TV connector is there, which then opens. Log: `neptron: no connected display after <ms> ms`, then `neptron: cannot open the display: no connected display found; ...`. Also a TV connector whose `TV mode` property lists no standard that NEPTRON knows | Restart after 1 s, no backoff |
 | 1 | The display does not open for another reason (`neptron: cannot open the display: ...`), the boot fails (`neptron: the frontend cannot start: ...`), the relaunch file cannot be written, the build has no backend | Crash, backoff |
 | 2 | A wrong command line | Crash, backoff |
@@ -300,7 +300,7 @@ Exit codes of the launcher: 0 after a quit or a stop, 1 after a device error or 
 
 The frontend's quit writes the game's save RAM (`Session::quit`) and the writer backlog (`Outbox::finish`) before exit 0. Steps 1 to 3 run before the file systems become read-only, so these writes reach the disk.
 
-`Settings > System` starts this order on both images. The frontend ends its run in the game list (the rows are disabled in a game, so the game's own quit always writes its save RAM first), writes its backlog and exits 80 or 81. The launcher (both launch scripts pass `--power`) runs BusyBox `reboot` or `poweroff`, which only signal init. The launcher does not make the system call and does not run the stop script: init runs it as step 1, and it stops the launcher. On the development image, `poweroff` or `reboot` over SSH runs the same order. The power button of a PC has no handler: a press is a power cut, unless the firmware turns it into an ACPI event that nothing reads.
+`Settings > Machine` starts this order on both images. The frontend ends its run in the game list (the rows are disabled in a game, so the game's own quit always writes its save RAM first), writes its backlog and exits 80 or 81. The launcher (both launch scripts pass `--power`) runs BusyBox `reboot` or `poweroff`, which only signal init. The launcher does not make the system call and does not run the stop script: init runs it as step 1, and it stops the launcher. On the development image, `poweroff` or `reboot` over SSH runs the same order. The power button of a PC has no handler: a press is a power cut, unless the firmware turns it into an ACPI event that nothing reads.
 
 ## What can go wrong
 

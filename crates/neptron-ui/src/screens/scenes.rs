@@ -601,7 +601,7 @@ pub(super) const TO_NETWORK: [UiAction; 12] = [
     UiAction::Accept,
 ];
 
-/// The path from home to the System panel with the fixture systems.
+/// The path from home to the Machine panel with the fixture systems.
 pub(super) const TO_SYSTEM: [UiAction; 13] = [
     UiAction::Down,
     UiAction::Down,
@@ -623,7 +623,7 @@ pub(super) const REBOOT: crate::snapshot::ActionId = crate::snapshot::ActionId(2
 /// The action of the fixture `Shut down` row.
 pub(super) const SHUT_DOWN: crate::snapshot::ActionId = crate::snapshot::ActionId(3);
 
-/// The rows of the System panel as the app gives them: the BIOS files page,
+/// The rows of the Machine panel as the app gives them: the BIOS files page,
 /// always enabled, then the power rows, enabled or disabled for `reason`.
 pub(super) fn system_rows(reason: Option<&str>) -> Vec<MenuItem> {
     let bios = MenuItem::new(
@@ -662,7 +662,7 @@ pub(super) fn system_rows(reason: Option<&str>) -> Vec<MenuItem> {
     std::iter::once(bios).chain(power).collect()
 }
 
-/// The BIOS files page of the app, under Settings > System.
+/// The BIOS files page of the app, under Settings > Machine.
 pub(super) const BIOS_FILES_PAGE: crate::snapshot::PageId = crate::snapshot::PageId(0x0200);
 
 /// The Disc page of the app, under the quick menu.
@@ -800,10 +800,10 @@ fn load_state(frame: &mut UiFrame, theme: &Theme, form: Form) {
     state_page(frame, theme, form, false);
 }
 
-/// The fixture systems with the System panel in the snapshot.
+/// The fixture systems with the Machine panel in the snapshot.
 pub(super) fn with_system(reason: Option<&str>) -> Snapshot {
     let mut snap = with_systems();
-    snap.settings = SettingsPage::new(SYSTEM_PAGE, "System", system_rows(reason));
+    snap.settings = SettingsPage::new(SYSTEM_PAGE, "Machine", system_rows(reason));
     snap
 }
 
@@ -1563,7 +1563,7 @@ fn library_scanning(frame: &mut UiFrame, theme: &Theme, form: Form) {
     screens.update(&snap, &[], frame);
 }
 
-/// The System panel with the focus on `Shut down`.
+/// The Machine panel with the focus on `Shut down`.
 fn system(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let snap = with_system(None);
     let mut screens = Screens::with_form(theme.clone(), form);
@@ -1605,7 +1605,7 @@ fn system_shutting_down(frame: &mut UiFrame, theme: &Theme, form: Form) {
 /// The action of the fixture `Format share` row.
 const FORMAT_SHARE: crate::snapshot::ActionId = crate::snapshot::ActionId(4);
 
-/// The System panel as the app gives it when the storage script offers a
+/// The Machine panel as the app gives it when the storage script offers a
 /// format of the share partition: the third row.
 fn with_format_offer() -> Snapshot {
     let mut snap = with_system(None);
@@ -1624,7 +1624,7 @@ fn with_format_offer() -> Snapshot {
     snap
 }
 
-/// The System panel with the format row, with the focus on it.
+/// The Machine panel with the format row, with the focus on it.
 fn system_format(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let snap = with_format_offer();
     let mut screens = Screens::with_form(theme.clone(), form);
@@ -1682,7 +1682,7 @@ pub(super) fn bios_rows() -> Vec<MenuItem> {
     .collect()
 }
 
-/// The System panel, then the BIOS files page with `rows`.
+/// The Machine panel, then the BIOS files page with `rows`.
 fn bios_files_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<MenuItem>) {
     let mut snap = with_system(None);
     let mut screens = Screens::with_form(theme.clone(), form);

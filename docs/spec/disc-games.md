@@ -14,7 +14,7 @@ A statement about libretro comes from `libretro.h` as `neptron-libretro-sys` hol
 - A system file can declare disc formats and BIOS files (section 2).
 - One entry in the game list for each game: a cue hides its bin files, an m3u hides the files it names, and the files of one game with "(Disc N)" in the name make one entry (section 3).
 - A check of the disc files before launch (section 5).
-- BIOS files: found by their content in the `bios` folder and its subfolders, checked before launch, with a notice that names the file (section 6). A page Settings > System > BIOS files (section 10).
+- BIOS files: found by their content in the `bios` folder and its subfolders, checked before launch, with a notice that names the file (section 6). A page Settings > Machine > BIOS files (section 10).
 - The disc control interface of libretro, and a row "Disc" in the quick menu to change the disc (sections 7 and 9).
 - Memory cards as save data (section 8).
 
@@ -257,7 +257,7 @@ The quick menu gets a row "Disc" after "Video" when the game has a disc control 
 
 ### 10.2 The BIOS files page
 
-Settings > System gets a row "BIOS files", before "Reboot". It opens the page "BIOS files". The row is enabled in a game too, because the page changes nothing.
+Settings > Machine gets a row "BIOS files", before "Reboot". It opens the page "BIOS files". The row is enabled in a game too, because the page changes nothing.
 
 - One row for each region of each system that has entries, in catalog order, then the order of the first entry of each region; an entry with no region has a row of its own. A region with several versions (task S10) shows the version that a game gets, the first found in file order (`Found: <file>`); with none found, the first file of a wrong copy (`Wrong file: <file>`); else its preferred file, the first entry of the region (`Missing: <file>`).
 - The label is the system name, with the region in brackets for an entry with a region: "PlayStation (USA)". `ntsc-j` is "Japan", `ntsc-u` "USA", `pal` "Europe".
@@ -280,7 +280,7 @@ Every text that the player sees. `<game>` is the name in the list, `<system>` th
 | Quick menu row | `Disc` |
 | Disc page title | `Disc` |
 | Disc page rows | `Disc <n>`; reason of the disc in the drive: `In the drive` |
-| System panel row | `BIOS files` |
+| Machine panel row | `BIOS files` |
 | BIOS page title | `BIOS files` |
 | BIOS page values | `Found: <file>`, `Missing: <file>`, `Wrong file: <file>` |
 | BIOS page help | `<n> versions of this BIOS work.` or `1 version of this BIOS works.`, then `Games use the file shown.`, `The file shown is not a good copy.` or `Put a good copy in the bios folder.` |

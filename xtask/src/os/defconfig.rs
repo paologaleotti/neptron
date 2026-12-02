@@ -462,7 +462,7 @@ mod tests {
             .collect()
     }
 
-    /// The System panel asks the launcher, and the launcher asks init with
+    /// The Machine panel asks the launcher, and the launcher asks init with
     /// BusyBox `reboot` or `poweroff`. Init then runs the `::shutdown:`
     /// entries in order before it turns the machine off: the stop script
     /// first (the launcher and the frontend end while the file systems
@@ -503,7 +503,7 @@ mod tests {
     }
 
     /// Every launch script of the images starts the launcher with power
-    /// control, so the System panel can reboot and turn off the machine.
+    /// control, so the Machine panel can reboot and turn off the machine.
     /// The launcher holds `/dev/dri/card0` there, which `--power` needs.
     #[test]
     fn every_launch_script_gives_the_launcher_power_control() {

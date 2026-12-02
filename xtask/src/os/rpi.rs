@@ -943,7 +943,7 @@ fn the_dev_variant_adds_ssh_the_hot_folder_and_the_serial_console() {
     assert!(read("board/rpi/dev-overlay/etc/neptron/development").contains("Raspberry Pi"));
 }
 
-/// The System panel turns a Pi off through the launcher (`--power`) and
+/// The Machine panel turns a Pi off through the launcher (`--power`) and
 /// BusyBox `poweroff`, as on the PC. A Pi has no ACPI: the watchdog driver
 /// halts the firmware.
 #[test]

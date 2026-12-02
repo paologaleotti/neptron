@@ -55,13 +55,13 @@ pub const SCANNING_REASON: &str = "Scanning...";
 /// no games, and the return to the list checks the folders.
 pub const RESCAN_IN_GAME: &str = "Not during a game";
 
-/// The action of the `Reboot` row of the System panel.
+/// The action of the `Reboot` row of the Machine panel.
 pub const REBOOT: ActionId = ActionId(2);
 
-/// The action of the `Shut down` row of the System panel.
+/// The action of the `Shut down` row of the Machine panel.
 pub const POWER_OFF: ActionId = ActionId(3);
 
-/// The action of the `Format share` row of the System panel.
+/// The action of the `Format share` row of the Machine panel.
 pub const FORMAT_SHARE: ActionId = ActionId(4);
 
 /// The action of the `Keep this picture` row of the Display panel in safe
@@ -116,11 +116,11 @@ pub const REBOOT_LABEL: &str = "Reboot";
 /// The label of the row that turns the machine off.
 pub const SHUT_DOWN_LABEL: &str = "Shut down";
 
-/// The reason that the rows of the System panel are disabled in a game:
+/// The reason that the rows of the Machine panel are disabled in a game:
 /// the player quits the game first, so its quit writes the save RAM.
 pub const POWER_IN_GAME: &str = "Not during a game";
 
-/// The reason that the rows of the System panel are disabled in a run
+/// The reason that the rows of the Machine panel are disabled in a run
 /// that no launcher with power control started: the desktop window, or
 /// the frontend alone on a bench.
 pub const POWER_NO_LAUNCHER: &str = "Needs the launcher";
@@ -946,7 +946,7 @@ pub fn library_page(scanning: bool, in_game: bool) -> SettingsPage {
     SettingsPage::new(LIBRARY_PAGE, "Library", vec![rescan_row(scanning, in_game)])
 }
 
-/// The rows of the System panel: the BIOS files page, always enabled, as
+/// The rows of the Machine panel: the BIOS files page, always enabled, as
 /// it changes nothing; reboot and shut down, each behind a
 /// confirm question, and the format of the share partition when the
 /// storage script offers it (`offer`); with no offer that row is absent,
@@ -999,7 +999,7 @@ pub fn system_page(
             None => row,
         }))
         .collect();
-    SettingsPage::new(SYSTEM_PAGE, "System", rows)
+    SettingsPage::new(SYSTEM_PAGE, "Machine", rows)
 }
 
 /// The rows of the Network panel: one address row for each port, the
@@ -1131,7 +1131,7 @@ fn name_rows(config: &Config, names: Names<'_>, name: &NameInfo) -> Vec<MenuItem
     rows
 }
 
-/// The page of the BIOS files, under Settings > System.
+/// The page of the BIOS files, under Settings > Machine.
 pub const BIOS_PAGE: PageId = PageId(0x0200);
 
 /// The Disc page of the quick menu.
@@ -1168,7 +1168,7 @@ pub fn position_choice_page() -> SettingsPage {
     )
 }
 
-/// The label of the System row that opens [`BIOS_PAGE`], and its title.
+/// The label of the Machine row that opens [`BIOS_PAGE`], and its title.
 pub const BIOS_FILES_LABEL: &str = "BIOS files";
 
 /// The text of the row of the BIOS files page when no system needs one.

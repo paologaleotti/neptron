@@ -566,7 +566,7 @@ status 'share_fix = "format"' || fail "no format is offered"
 status 'share_fix_device = "/dev/sda4"' || fail "the offer does not name /dev/sda4"
 status "share_fix_start = $(cat /sys/class/block/sda4/start)" || fail "the offer does not name the start of partition 4"
 status "share_fix_size = $(cat /sys/class/block/sda4/size)" || fail "the offer does not name the size of partition 4"
-this_boot | grep -q 'is offered in Settings > System' || fail "/state/log/storage.log has no line of the offer"
+this_boot | grep -q 'is offered in Settings > Machine' || fail "/state/log/storage.log has no line of the offer"
 "#;
 /// Writes the request file from the offer, as the frontend writes it: a
 /// temporary file, a sync, a rename.

@@ -1,4 +1,4 @@
-//! The System panel: reboot and shut down end the run cleanly with the
+//! The Machine panel: reboot and shut down end the run cleanly with the
 //! outcome that the launcher turns into a reboot or a power-off.
 
 use neptron::pages::{
@@ -16,25 +16,25 @@ use neptron_video::{Phase, SAFE_MODE_FAILED_BOOTS, SafeReason};
 
 use crate::rig::{Rig, in_child, test_name};
 
-/// A game list run with the boot prompt kept, on the System panel.
+/// A game list run with the boot prompt kept, on the Machine panel.
 fn on_the_system_panel(rig: &mut Rig) {
     rig.boot(None);
     rig.frames(2);
     open_system(rig);
 }
 
-/// Opens `Settings > System` from home or the quick menu.
+/// Opens `Settings > Machine` from home or the quick menu.
 fn open_system(rig: &mut Rig) {
     rig.scanned();
     rig.focus("Settings");
     rig.tap(&[Control::A]);
     assert_eq!(rig.screen(), "settings");
-    rig.focus("System");
+    rig.focus("Machine");
     rig.tap(&[Control::A]);
     assert_eq!(rig.screen(), "system");
 }
 
-/// The reasons of the two rows of the System panel in the snapshot.
+/// The reasons of the two rows of the Machine panel in the snapshot.
 fn reasons(rig: &mut Rig) -> Vec<Option<String>> {
     let rows = &rig.shell().snapshot().settings.rows;
     [REBOOT_LABEL, SHUT_DOWN_LABEL]
@@ -130,7 +130,7 @@ fn confirm_shut_down_writes_the_settings_and_ends_with_the_power_off_code() {
             rig.focus("Volume");
             rig.tap(&[Control::Left]);
             rig.tap(&[Control::B]);
-            rig.focus("System");
+            rig.focus("Machine");
             rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "system");
             let outcome = confirm(&mut rig, SHUT_DOWN_LABEL);
@@ -177,7 +177,7 @@ fn cancel_and_back_change_nothing() {
             rig.frames(10);
             rig.tap(&[Control::B]);
             assert_eq!(rig.screen(), "settings");
-            assert_eq!(rig.focused().as_deref(), Some("System"));
+            assert_eq!(rig.focused().as_deref(), Some("Machine"));
             rig.finish();
         },
     );
@@ -467,7 +467,7 @@ pub fn storage_status(rig: &Rig, status: &str) {
     std::fs::write(rig.paths.run.join("storage.toml"), status).expect("the status");
 }
 
-/// The labels of the rows of the System panel in the snapshot.
+/// The labels of the rows of the Machine panel in the snapshot.
 fn labels(rig: &mut Rig) -> Vec<String> {
     rig.shell()
         .snapshot()
@@ -479,7 +479,7 @@ fn labels(rig: &mut Rig) -> Vec<String> {
 }
 
 /// A game list run with an offer in the status file, the boot prompt kept
-/// and the notices dismissed, on the System panel.
+/// and the notices dismissed, on the Machine panel.
 fn offered(rig: &mut Rig) {
     storage_status(rig, OFFER);
     rig.boot(None);
@@ -510,7 +510,7 @@ fn an_offer_shows_the_format_row_and_its_notice_says_where() {
             assert!(
                 notices
                     .iter()
-                    .any(|n| n.ends_with("Settings > System can format it.")),
+                    .any(|n| n.ends_with("Settings > Machine can format it.")),
                 "{notices:?}"
             );
             rig.frames(2);
@@ -714,7 +714,7 @@ fn with_no_launcher_the_format_row_is_disabled() {
             assert!(
                 !notices
                     .iter()
-                    .any(|n| n.contains("Settings > System can format it")),
+                    .any(|n| n.contains("Settings > Machine can format it")),
                 "the row cannot run here: {notices:?}"
             );
             rig.finish();
