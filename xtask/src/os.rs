@@ -361,6 +361,15 @@ pub struct GuestCheck {
     pub lint: bool,
 }
 
+/// The guest deadline of `gles-compare`, in seconds. The aarch64 runner
+/// of CI emulates the guest CPU, and softpipe draws there. A run of
+/// 2026-12-02 reached the deadline of 1200 s at 1202 s of 1434 s of work,
+/// counted from its per-case times: boot 16 s, the core context 557 s,
+/// the scenes 358 s, the window path 381 s, the rest at most 122 s. 1800 s
+/// is that time with a margin of a quarter for a slow runner. A hang still
+/// ends the run in 30 minutes.
+pub const GLES_COMPARE_DEADLINE_SECS: u64 = 1800;
+
 /// `cargo xtask gles-compare`: the GLES renderer of `neptron-gfx` against
 /// the reference renderer.
 pub const GLES_COMPARE: GuestCheck = GuestCheck {
@@ -368,10 +377,7 @@ pub const GLES_COMPARE: GuestCheck = GuestCheck {
     features: "gles",
     example: "gles_compare",
     export: "gles-compare",
-    // Software GL draws the largest scenes in seconds each, and a CI
-    // runner emulates the guest CPU: the run with the turned canvas cases
-    // took more than 600 s there.
-    default_timeout_secs: 1200,
+    default_timeout_secs: GLES_COMPARE_DEADLINE_SECS,
     guest_command: plain_command,
     lint: false,
 };
@@ -889,7 +895,10 @@ mod tests {
 
     #[test]
     fn gles_compare_runs_its_program_alone() {
-        assert_eq!(GLES_COMPARE.default_timeout_secs, 1200);
+        assert_eq!(GLES_COMPARE.default_timeout_secs, 1800);
+        // The work that a CI run measured, with a quarter on top.
+        let measured_secs = 1434;
+        assert!(GLES_COMPARE.default_timeout_secs >= measured_secs * 5 / 4);
         assert_eq!(
             (GLES_COMPARE.guest_command)("/mnt/host/gles_compare"),
             ["/mnt/host/gles_compare"]
