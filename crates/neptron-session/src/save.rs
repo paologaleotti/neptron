@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::thread::{self, JoinHandle};
 
-use neptron_libretro::{Backup, SaveFileError, SaveRamError, back_up_save_file, write_save_file};
+use neptron_libretro::{SaveFileError, SaveRamError};
+
+use crate::saves::{SaveFs, SaveTarget, TargetError, WriteNote};
 
 /// How often the session flushes the save RAM while the game runs, in
 /// nanoseconds. A crash loses at most this much of the game's saves. The
@@ -65,6 +67,16 @@ pub struct SaveStats {
     pub backups: u64,
     /// Failed copies or writes.
     pub failures: u64,
+    /// The share failed during this session, and the writes go to the
+    /// internal folder: the error of the share
+    /// (`docs/spec/saves-on-share.md`, section 7).
+    pub saves_inside: Option<String>,
+    /// Share files that a computer changed during play, kept beside under
+    /// a kept name before the game's write.
+    pub kept: Vec<PathBuf>,
+    /// The last failure of a step on the internal partition (the write
+    /// record or the last good copy) of a write that reached the share.
+    pub guard_issue: Option<String>,
     /// The last failure, if any.
     pub last_error: Option<SaveError>,
     /// Bytes of the loaded save file beyond the core's save RAM. Every
@@ -82,6 +94,9 @@ pub enum SaveError {
     /// The writer could not write the save file.
     #[error("cannot write the save file: {0}")]
     Write(#[from] SaveFileError),
+    /// The writer could not write the save file, on the share or inside.
+    #[error("cannot write the save file: {0}")]
+    Target(#[from] TargetError),
     /// The writer thread stopped: it panicked.
     #[error("the save RAM writer for {path} stopped")]
     WriterStopped {
@@ -126,7 +141,7 @@ enum Job {
 struct Done {
     /// The buffer of a write; `None` for a backup.
     buffer: Option<Vec<u8>>,
-    result: Result<(), SaveFileError>,
+    result: Result<WriteNote, TargetError>,
 }
 
 /// What [`SaveRamWriter::back_up`] did.
@@ -141,7 +156,7 @@ pub(crate) enum BackupRequest {
 }
 
 impl SaveRamWriter {
-    /// Starts the writer for `path`. `loaded` is the save file as it was
+    /// Starts the writer for `target`. `loaded` is the save file as it was
     /// loaded (empty when there was none), and `ram_bytes` the size of the
     /// core's save RAM, so that no copy allocates.
     ///
@@ -153,13 +168,17 @@ impl SaveRamWriter {
     /// # Errors
     ///
     /// The error of [`thread::Builder::spawn`].
-    pub(crate) fn start(path: PathBuf, loaded: &[u8], ram_bytes: usize) -> std::io::Result<Self> {
+    pub(crate) fn start<F: SaveFs + Send + 'static>(
+        target: SaveTarget<F>,
+        loaded: &[u8],
+        ram_bytes: usize,
+    ) -> std::io::Result<Self> {
         let (jobs, job_queue) = mpsc::sync_channel::<Job>(BUFFERS + BACKUPS);
         let (done_tx, done) = mpsc::sync_channel::<Done>(BUFFERS + BACKUPS);
-        let file = path.clone();
+        let path = target.path().to_owned();
         let worker = thread::Builder::new()
             .name("save-ram".to_owned())
-            .spawn(move || write_loop(&file, &job_queue, &done_tx))?;
+            .spawn(move || write_loop(target, &job_queue, &done_tx))?;
         let tail = loaded.get(ram_bytes..).unwrap_or_default().to_vec();
         let file_bytes = ram_bytes + tail.len();
         let mut last = Vec::with_capacity(file_bytes);
@@ -358,14 +377,23 @@ impl SaveRamWriter {
         let Some(buffer) = done.buffer else {
             self.backup_in_flight = false;
             match done.result {
-                Ok(()) => self.stats.backups += 1,
+                Ok(_) => self.stats.backups += 1,
                 Err(error) => self.fail(error.into()),
             }
             return;
         };
         self.last_write_ok = Some(done.result.is_ok());
         match done.result {
-            Ok(()) => self.stats.written += 1,
+            Ok(note) => {
+                self.stats.written += 1;
+                if note.went_inside.is_some() && self.stats.saves_inside.is_none() {
+                    self.stats.saves_inside = note.went_inside;
+                }
+                self.stats.kept.extend(note.kept);
+                if note.guard_issue.is_some() {
+                    self.stats.guard_issue = note.guard_issue;
+                }
+            }
             Err(error) => {
                 // The file does not hold `last`, so the next flush must
                 // write again even when the save RAM did not change.
@@ -391,29 +419,21 @@ impl Drop for SaveRamWriter {
 /// The writer thread: writes each buffer it gets, and sends it back with
 /// the result. It ends when the frame thread drops its sender.
 ///
-/// Before its first write, it copies the save file to the `.bak`: the
-/// save as it was when the game started. Every later write of the session
-/// leaves the `.bak`, so a bad save that the game writes in play never
-/// reaches it. When the copy fails, nothing is written, and the next write
-/// tries the copy again. A backup job copies the file again: before a
-/// save state loads, the save of that moment becomes the backup.
-fn write_loop(path: &std::path::Path, jobs: &Receiver<Job>, done: &SyncSender<Done>) {
-    let mut backed_up = false;
+/// The first write of the session copies the save file to the `.bak`
+/// first: the save as it was when the game started. Every later write of
+/// the session leaves the `.bak`, so a bad save that the game writes in
+/// play never reaches it. A backup job copies the file again: before a
+/// save state loads, the save of that moment becomes the backup. The
+/// target writes on the share or inside ([`SaveTarget::write`]).
+fn write_loop<F: SaveFs>(mut target: SaveTarget<F>, jobs: &Receiver<Job>, done: &SyncSender<Done>) {
     for job in jobs {
         let done_job = match job {
             Job::Backup => Done {
                 buffer: None,
-                result: back_up_save_file(path).inspect(|()| backed_up = true),
+                result: target.back_up().map(|()| WriteNote::default()),
             },
             Job::Write(buffer) => {
-                let result = if backed_up {
-                    write_save_file(path, &buffer, Backup::Keep)
-                } else {
-                    back_up_save_file(path).and_then(|()| {
-                        backed_up = true;
-                        write_save_file(path, &buffer, Backup::Keep)
-                    })
-                };
+                let result = target.write(&buffer);
                 Done {
                     buffer: Some(buffer),
                     result,
@@ -433,6 +453,7 @@ mod tests {
     use neptron_libretro::read_save_file;
 
     use super::*;
+    use crate::saves::{DiskFs, SavePaths};
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -444,6 +465,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// A writer that plays inside: the writes of the session before the
+    /// saves went to the share.
+    fn start(path: PathBuf, loaded: &[u8], ram_bytes: usize) -> std::io::Result<SaveRamWriter> {
+        let last_good = path.with_extension("last-good");
+        let paths = SavePaths {
+            share: None,
+            internal: path,
+            last_good,
+        };
+        SaveRamWriter::start(SaveTarget::new(DiskFs, paths, loaded), loaded, ram_bytes)
     }
 
     fn ram(bytes: &[u8]) -> impl FnOnce(&mut Vec<u8>) -> Result<usize, SaveRamError> + '_ {
@@ -463,7 +496,7 @@ mod tests {
         let dir = temp_dir("changed");
         let path = dir.join("game.srm");
         std::fs::write(&path, [1, 2, 3, 4]).unwrap();
-        let mut writer = SaveRamWriter::start(path.clone(), &[1, 2, 3, 4], 4).unwrap();
+        let mut writer = start(path.clone(), &[1, 2, 3, 4], 4).unwrap();
         assert_eq!(writer.flush(ram(&[1, 2, 3, 4])), Flush::Unchanged);
         assert_eq!(writer.finish(ram(&[9, 2, 3, 4])), Flush::Written);
         assert_eq!(read(&path), Some(vec![9, 2, 3, 4]));
@@ -479,7 +512,7 @@ mod tests {
         let path = dir.join("game.srm");
         let old = [1, 2, 3, 4, 5, 6, 7, 8];
         std::fs::write(&path, old).unwrap();
-        let mut writer = SaveRamWriter::start(path.clone(), &old, 4).unwrap();
+        let mut writer = start(path.clone(), &old, 4).unwrap();
         assert_eq!(writer.stats().kept_tail_bytes, 4);
         assert_eq!(writer.flush(ram(&[1, 2, 3, 4])), Flush::Unchanged);
         assert_eq!(writer.finish(ram(&[9, 2, 3, 4])), Flush::Written);
@@ -492,7 +525,7 @@ mod tests {
         let dir = temp_dir("short");
         let path = dir.join("game.srm");
         std::fs::write(&path, [1, 2]).unwrap();
-        let mut writer = SaveRamWriter::start(path.clone(), &[1, 2], 4).unwrap();
+        let mut writer = start(path.clone(), &[1, 2], 4).unwrap();
         assert_eq!(writer.stats().kept_tail_bytes, 0);
         assert_eq!(writer.finish(ram(&[1, 2, 0, 0])), Flush::Written);
         assert_eq!(read(&path), Some(vec![1, 2, 0, 0]));
@@ -502,7 +535,7 @@ mod tests {
     fn an_unchanged_save_ram_writes_no_file() {
         let dir = temp_dir("unchanged");
         let path = dir.join("game.srm");
-        let mut writer = SaveRamWriter::start(path.clone(), &[0; 8], 8).unwrap();
+        let mut writer = start(path.clone(), &[0; 8], 8).unwrap();
         assert_eq!(writer.finish(ram(&[0; 8])), Flush::Unchanged);
         assert_eq!(read(&path), None);
     }
@@ -511,7 +544,7 @@ mod tests {
     fn the_last_write_wins_and_the_writer_never_blocks() {
         let dir = temp_dir("many");
         let path = dir.join("game.srm");
-        let mut writer = SaveRamWriter::start(path.clone(), &[], 1).unwrap();
+        let mut writer = start(path.clone(), &[], 1).unwrap();
         for value in 0..50_u8 {
             let flush = writer.flush(ram(&[value]));
             assert!(matches!(flush, Flush::Sent | Flush::Busy), "{flush:?}");
@@ -529,7 +562,7 @@ mod tests {
         let path = dir.join("game.srm");
         std::fs::create_dir(&path).unwrap();
         std::fs::write(path.join("inside"), [0]).unwrap();
-        let mut writer = SaveRamWriter::start(path.clone(), &[], 2).unwrap();
+        let mut writer = start(path.clone(), &[], 2).unwrap();
         assert_eq!(writer.flush(ram(&[1, 2])), Flush::Sent);
         while writer.stats().failures == 0 {
             assert!(writer.wait_for_done());
@@ -541,7 +574,7 @@ mod tests {
             "the same bytes are sent again after a failure"
         );
         assert_eq!(stats.failures, 2);
-        assert!(matches!(stats.last_error, Some(SaveError::Write(_))));
+        assert!(matches!(stats.last_error, Some(SaveError::Target(_))));
         assert!(path.join("inside").exists(), "nothing is removed");
     }
 
@@ -553,7 +586,7 @@ mod tests {
         let dir = temp_dir("empty");
         let path = dir.join("game.srm");
         std::fs::write(&path, [1, 2, 3, 4]).unwrap();
-        let mut writer = SaveRamWriter::start(path.clone(), &[1, 2, 3, 4], 4).unwrap();
+        let mut writer = start(path.clone(), &[1, 2, 3, 4], 4).unwrap();
         assert_eq!(writer.flush(ram(&[])), Flush::NoSaveRam);
         assert_eq!(writer.finish(ram(&[])), Flush::NoSaveRam);
         assert_eq!(read(&path), Some(vec![1, 2, 3, 4]));
@@ -569,7 +602,7 @@ mod tests {
         let path = dir.join("game.srm");
         let old = [1, 2, 3, 4, 5, 6];
         std::fs::write(&path, old).unwrap();
-        let mut writer = SaveRamWriter::start(path.clone(), &old, 4).unwrap();
+        let mut writer = start(path.clone(), &old, 4).unwrap();
         assert_eq!(writer.finish(ram(&[])), Flush::NoSaveRam);
         assert_eq!(read(&path), Some(old.to_vec()));
     }
@@ -582,7 +615,7 @@ mod tests {
         let path = dir.join("game.srm");
         std::fs::create_dir(&path).unwrap();
         std::fs::write(path.join("inside"), [0]).unwrap();
-        let mut writer = SaveRamWriter::start(path.clone(), &[], 2).unwrap();
+        let mut writer = start(path.clone(), &[], 2).unwrap();
         assert_eq!(writer.flush(ram(&[1, 2])), Flush::Sent);
         while writer.stats().failures == 0 {
             assert!(writer.wait_for_done());
@@ -593,7 +626,7 @@ mod tests {
     #[test]
     fn a_failed_copy_is_counted() {
         let dir = temp_dir("copy");
-        let mut writer = SaveRamWriter::start(dir.join("game.srm"), &[], 2).unwrap();
+        let mut writer = start(dir.join("game.srm"), &[], 2).unwrap();
         let flush = writer.flush(|_| Err(SaveRamError::NoGame));
         assert_eq!(flush, Flush::Failed);
         assert!(matches!(
@@ -609,7 +642,7 @@ mod tests {
         let dir = temp_dir("backup-job");
         let path = dir.join("game.srm");
         std::fs::write(&path, [1, 1]).unwrap();
-        let mut writer = SaveRamWriter::start(path.clone(), &[1, 1], 2).unwrap();
+        let mut writer = start(path.clone(), &[1, 1], 2).unwrap();
         assert_eq!(writer.flush(ram(&[2, 2])), Flush::Sent);
         assert_eq!(writer.back_up(), BackupRequest::Queued);
         assert_eq!(writer.back_up(), BackupRequest::Busy);

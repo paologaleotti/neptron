@@ -13,6 +13,7 @@ mod launch;
 mod pacing;
 mod pacing_edges;
 mod pads;
+mod saves;
 mod session;
 mod slow_notice;
 mod speed;

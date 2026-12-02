@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use neptron_audio::Resampling;
 use neptron_backend::ContextOffer;
 
+use crate::saves::SaveRoots;
 use crate::{InternalScale, Machine};
 use neptron_video::{Monitor, PolicySettings, ScanlineSettings};
 
@@ -18,17 +19,20 @@ pub struct GameLaunch<'a> {
     pub extensions: &'a [String],
     /// The BIOS folder.
     pub system_dir: &'a Path,
-    /// The save folder of the system. The session makes it when it is
-    /// missing. The core gets it as its save directory.
-    pub save_dir: &'a Path,
+    /// The save folders of the system: the share folder, the internal
+    /// folder, the last good copies, and whether the share works
+    /// (`docs/spec/saves-on-share.md`). The launch picks the place of the
+    /// game's saves, makes its folder when it is missing, and gives it to
+    /// the core as its save directory.
+    pub saves: SaveRoots<'a>,
     /// The folders of the game below its system's ROM folder, in order:
     /// empty for a game at the top of the system folder. The save file is
-    /// `<save_dir>/<folders>/<content stem>.srm`, so two games of one name
+    /// `<place>/<folders>/<content stem>.srm`, so two games of one name
     /// in two folders keep two saves. The session makes the folders and
     /// follows no link (see `neptron_libretro::save_folder`).
     pub save_folders: &'a [String],
     /// Before the save followed the folders, a game in a folder used the
-    /// flat save `<save_dir>/<content stem>.srm`. When this is true, the
+    /// flat save `<place>/<content stem>.srm`. When this is true, the
     /// game is in a folder, it has no save file of its own yet, and the
     /// flat save exists, the launch copies the flat save to the game's own
     /// path first, and never changes or removes the flat save. The caller
@@ -62,7 +66,8 @@ pub struct GameLaunch<'a> {
     /// `None` takes the stem of the content.
     pub save_name: Option<&'a str>,
     /// The core gets the save folder of the game, which follows
-    /// `save_folders`, as its save directory, in place of `save_dir`: a
+    /// `save_folders`, as its save directory, in place of the system
+    /// folder of the place: a
     /// disc core that writes its own memory card files puts them with the
     /// saves of the game.
     pub core_saves_in_game_folder: bool,

@@ -79,6 +79,30 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.follow_states();
     }
 
+    /// Each game frame: the notice when the share failed during play and
+    /// the save RAM went to the internal folder, once in a game.
+    pub(super) fn poll_saves(&mut self) {
+        let Stage::Game(game) = &mut self.stage else {
+            return;
+        };
+        if game.saves_inside_said {
+            return;
+        }
+        let Some(reason) = game
+            .session
+            .save_stats()
+            .and_then(|s| s.saves_inside.clone())
+        else {
+            return;
+        };
+        game.saves_inside_said = true;
+        self.log(format!("saves: the share failed in the game: {reason}"));
+        self.notice(
+            neptron_ui::snapshot::NoticeKind::Warning,
+            crate::share_saves::INSIDE_NOTICE.to_owned(),
+        );
+    }
+
     /// Loads the page on show again when the slots changed since it was
     /// made: a quick menu or a slot page.
     fn follow_states(&mut self) {

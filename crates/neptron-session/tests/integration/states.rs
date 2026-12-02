@@ -197,6 +197,38 @@ fn a_save_and_a_load_give_the_same_frames_again() {
     );
 }
 
+/// The states folder follows the place of the saves: the share folder
+/// (the other tests), or the internal folder when the share does not
+/// work (`docs/spec/saves-on-share.md`, section 5).
+#[test]
+fn states_go_to_the_internal_folder_when_the_share_does_not_work() {
+    with_script!(
+        "states_go_to_the_internal_folder_when_the_share_does_not_work",
+        SCRIPT,
+        |dir| {
+            let setup = Setup {
+                share_works: false,
+                ..setup(false)
+            };
+            let mut rig = Rig::launch(dir, setup);
+            wait_slots(&mut rig, |s| s.iter().all(|v| *v == SlotView::Empty));
+            rig.run(20);
+            rig.open_menu();
+            rig.session.save_state(1).expect("save");
+            let event = wait_event(&mut rig);
+            assert!(
+                matches!(event, StateEvent::Saved { slot: 1, .. }),
+                "{event:?}"
+            );
+            assert!(
+                dir.join("internal-saves/game.states/slot-01.state")
+                    .is_file()
+            );
+            assert!(!states_dir(dir).exists());
+        }
+    );
+}
+
 #[test]
 fn undo_load_goes_back_to_the_moment_before_the_load() {
     with_script!(

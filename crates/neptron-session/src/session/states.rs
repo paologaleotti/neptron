@@ -218,7 +218,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         let Ok(size) = self.host.state_size() else {
             return;
         };
-        let Some(dir) = states_folder(game) else {
+        let Some(dir) = states_folder(game, &self.save_root) else {
             return;
         };
         let info = self.host.system_info();
@@ -690,7 +690,7 @@ fn load_fault(failure: ReadFailure) -> LoadFault {
 /// The states folder of a game: `<save folder>/<save name>.states`. `None`
 /// when the game has no content, no usable save name, or a save folder
 /// that cannot be made.
-fn states_folder(game: &GameLaunch<'_>) -> Option<PathBuf> {
+fn states_folder(game: &GameLaunch<'_>, root: &std::path::Path) -> Option<PathBuf> {
     let content = game.content?;
     let name = match game.save_name {
         Some(name) => name.to_owned(),
@@ -700,6 +700,6 @@ fn states_folder(game: &GameLaunch<'_>) -> Option<PathBuf> {
         return None;
     }
     let folders: Vec<&str> = game.save_folders.iter().map(String::as_str).collect();
-    let folder = save_folder(game.save_dir, &folders).ok()?;
+    let folder = save_folder(root, &folders).ok()?;
     Some(folder.join(format!("{name}.states")))
 }

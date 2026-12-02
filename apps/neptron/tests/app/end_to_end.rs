@@ -151,8 +151,7 @@ fn list_launch_mode_switches_quick_menu_and_quit() {
             rig.finish();
             let game_file = rig.state_file("config/games/nes/Test Game.toml");
             assert!(game_file.contains("style = \"native\""), "{game_file}");
-            let save =
-                std::fs::read(rig.paths.state.join("saves/nes/Test Game.srm")).expect("save");
+            let save = std::fs::read(rig.paths.saves("nes").join("Test Game.srm")).expect("save");
             assert_eq!(
                 save.first(),
                 Some(&7),

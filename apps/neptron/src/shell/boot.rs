@@ -11,6 +11,7 @@ use neptron_backend::{AudioSink, Clock, ContextOffer, Display, InputSource};
 use neptron_input::PadRoster;
 use neptron_input::{Hotkeys, PortStates};
 use neptron_library::{Catalog, CoreDef, MachineClass};
+use neptron_session::saves::SaveRoots;
 use neptron_session::{
     Devices as SessionDevices, GameLaunch, InternalScale, Machine, PadSetup, Session,
     SessionOptions, StateSetup, VideoSetup,
@@ -113,6 +114,16 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             None => Catalog::builtin()?,
         }
         .for_machine(machine);
+        let storage_status = match StorageStatus::read(&paths.run) {
+            Ok(status) => status,
+            Err(e) => {
+                found.warn(e.to_string());
+                None
+            }
+        };
+        // Before any game: the launch takes the place of the saves from
+        // it, and the move runs before the frame loop.
+        let saves = crate::share_saves::at_start_on_disk(&paths, storage_status.as_ref());
         let game = next.as_ref().and_then(|n| n.game.clone());
         let storage = Storage::new(paths.config());
         let mut game_log = Vec::new();
@@ -291,6 +302,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     &files,
                     &wanted,
                     &runtime,
+                    saves.share_works,
                     SessionDevices {
                         audio: devices.audio,
                         input,
@@ -304,6 +316,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                             game.session.host().hw_refusal(),
                         ));
                         game_log.extend(game.session.disc_issues().iter().cloned());
+                        game_log.extend(
+                            game.session
+                                .save_notes()
+                                .iter()
+                                .map(|note| format!("saves: {note}")),
+                        );
                         if let Some((system, core)) = library.resolve(&reference.system) {
                             game_log.extend(crate::core_pages::launch_lines(
                                 core,
@@ -355,13 +373,6 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     Some(library),
                     Some(game_mhz),
                 )
-            }
-        };
-        let storage = match StorageStatus::read(&paths.run) {
-            Ok(status) => status,
-            Err(e) => {
-                found.warn(e.to_string());
-                None
             }
         };
         // A record in a RAM folder still counts the failed boots of this
@@ -417,7 +428,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             pad_maps: paths.pad_maps(),
         })
         .map_err(BootError::Writer)?;
-        let share_offer = storage.as_ref().and_then(StorageStatus::format_offer);
+        let share_offer = storage_status
+            .as_ref()
+            .and_then(StorageStatus::format_offer);
         // The first read starts now, so the Network panel has its rows when
         // the player opens it.
         let (network, network_info) =
@@ -539,7 +552,18 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             shell.safe_for_this_run(text);
         }
         let power = shell.runtime.power;
-        for text in storage.iter().flat_map(|s| s.notices(power)) {
+        for line in &saves.log {
+            shell.log(line.clone());
+        }
+        for text in crate::share_saves::notices(&saves, &shell.paths.saves_inside_told()) {
+            let kind = if text == crate::share_saves::MOVED_NOTICE {
+                NoticeKind::Info
+            } else {
+                NoticeKind::Warning
+            };
+            found.issues.push((kind, text.to_owned()));
+        }
+        for text in storage_status.iter().flat_map(|s| s.notices(power)) {
             shell.log(format!("storage: {text}"));
             let kind = if text == crate::storage::FORMATTED_NOTICE {
                 NoticeKind::Info
@@ -722,6 +746,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
     files: &GameFiles,
     wanted: &DisplayConfig,
     runtime: &Runtime,
+    share_works: bool,
     devices: SessionDevices<S, ControlInput<I>, C>,
     (display, core_offer): (D, ContextOffer),
 ) -> Result<GameStage<D, S, I, C>, Failure> {
@@ -755,14 +780,21 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         &core.bios_names,
     )?;
     let system_dir = discs.system_dir.clone();
-    let save_dir = paths.saves(&system.folder);
+    let share_saves = paths.saves(&system.folder);
+    let internal_saves = paths.internal_saves().join(&system.folder);
+    let last_good = paths.last_good().join(&system.folder);
     let state_game = format!("{}/{}", system.folder, files.key());
     let game = GameLaunch {
         core: &core_path,
         content: Some(&content),
         extensions: &system.extensions,
         system_dir: &system_dir,
-        save_dir: &save_dir,
+        saves: SaveRoots {
+            share: &share_saves,
+            internal: &internal_saves,
+            last_good: &last_good,
+            share_works,
+        },
         save_folders: &files.folders,
         adopt_flat_save: files.adopt_flat,
         core_options: &options.values,
@@ -824,6 +856,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         states_seen: None,
         resume_told: false,
         low_space_said: false,
+        saves_inside_said: false,
     })
 }
 

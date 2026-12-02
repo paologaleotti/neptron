@@ -1,14 +1,14 @@
 //! Launch: open the core, load the content and the save RAM, settle the
 //! source, start the audio and the save RAM writer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use neptron_audio::{AudioPipeline, CoreTiming, FlipRateMeter};
 use neptron_backend::{AudioSink, Clock, ContextOffer, Display, InputSource};
 use neptron_input::{Hotkeys, PortStates};
 use neptron_libretro::{
     Backup, ContentRequest, Host, HostConfig, LOG_TEXT_MAX_BYTES, LoadError, MESSAGE_MAX_BYTES,
-    read_save_file, save_file_path, save_folder, write_save_file,
+    SaveFileError, read_save_file, save_file_path, save_folder, write_save_file,
 };
 use neptron_video::VideoEngine;
 
@@ -18,6 +18,7 @@ use crate::pacing::{FlipClock, Pacing};
 use crate::pads::PadMask;
 use crate::picture::Picture;
 use crate::save::{SAVE_RAM_FLUSH_INTERVAL_NS, SaveRamWriter};
+use crate::saves::{DiskFs, Place, SavePaths, SaveTarget, game_place, prepare};
 use crate::source::{FrameRules, LaunchSettle, source_geometry};
 use crate::speed::Speed;
 use crate::start::{START_ERRORS_MAX, StartFacts, collect_errors};
@@ -25,9 +26,13 @@ use crate::{Counters, Devices, GameLaunch, LaunchError, SessionOptions, VideoSet
 
 /// The save file of a game and what it held at launch.
 struct SaveFile {
-    path: PathBuf,
+    paths: SavePaths,
     loaded: Vec<u8>,
+    /// The bytes that the share file holds now.
+    share_holds: Vec<u8>,
     ram_bytes: usize,
+    /// The place of the session.
+    place: Place,
 }
 
 impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
@@ -63,15 +68,19 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         devices: Devices<S, I, C>,
         options: SessionOptions,
     ) -> Result<Self, LaunchError> {
-        std::fs::create_dir_all(game.save_dir).map_err(|source| LaunchError::SaveDir {
-            path: game.save_dir.to_owned(),
+        let folders: Vec<&str> = game.save_folders.iter().map(String::as_str).collect();
+        check_folder_names(&folders).map_err(LaunchError::SaveFolder)?;
+        let rel = save_rel(game);
+        let place = game_place(&DiskFs, &game.saves, rel.as_deref());
+        let save_root = place_root(game, place);
+        std::fs::create_dir_all(save_root).map_err(|source| LaunchError::SaveDir {
+            path: save_root.to_owned(),
             source,
         })?;
         let core_save_dir = if game.core_saves_in_game_folder {
-            let folders: Vec<&str> = game.save_folders.iter().map(String::as_str).collect();
-            save_folder(game.save_dir, &folders).map_err(LaunchError::SaveFolder)?
+            save_folder(save_root, &folders).map_err(LaunchError::SaveFolder)?
         } else {
-            game.save_dir.to_owned()
+            save_root.to_owned()
         };
         let config = HostConfig {
             system_dir: game.system_dir.to_owned(),
@@ -122,7 +131,12 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         };
         let refused_options = host.held_option_report().len();
         let disc_issues = add_discs(&mut host, game.more_discs);
-        let save = load_save_file(&mut host, game)?;
+        let mut save_notes = Vec::new();
+        let save = load_save_file(&mut host, game, save_root, &mut save_notes)?;
+        let save_root = save
+            .as_ref()
+            .map_or(save_root, |save| place_root(game, save.place))
+            .to_owned();
 
         let mut engine = VideoEngine::new(display, video.monitor, video.policy);
         engine.set_scanlines(video.scanlines);
@@ -195,6 +209,8 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             picture_hidden: false,
             disc_close_frames: 0,
             disc_issues,
+            save_root,
+            save_notes,
             states: None,
             resume: None,
             after_load: crate::after_load::AfterLoad::default(),
@@ -228,7 +244,8 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         .with_volume_percent(options.volume_percent);
         session.audio = Some(pipeline);
         if let Some(save) = save {
-            let writer = SaveRamWriter::start(save.path, &save.loaded, save.ram_bytes)
+            let target = SaveTarget::new(DiskFs, save.paths, &save.share_holds);
+            let writer = SaveRamWriter::start(target, &save.loaded, save.ram_bytes)
                 .map_err(LaunchError::Writer)?;
             session.writer = Some(writer);
         }
@@ -264,36 +281,72 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
     }
 }
 
-/// Reads the save file into the core's save RAM. `None` when the core has
-/// no save RAM or the content has no file name.
-fn load_save_file(host: &mut Host, game: &GameLaunch<'_>) -> Result<Option<SaveFile>, LaunchError> {
+/// Reads the save file into the core's save RAM, by the launch rule of
+/// `docs/spec/saves-on-share.md`, section 5. `None` when the core has no
+/// save RAM or the content has no file name.
+fn load_save_file(
+    host: &mut Host,
+    game: &GameLaunch<'_>,
+    root: &Path,
+    notes: &mut Vec<String>,
+) -> Result<Option<SaveFile>, LaunchError> {
     let mut scratch = Vec::new();
     let ram_bytes = host
         .copy_save_ram(&mut scratch)
         .map_err(LaunchError::SaveRam)?;
-    let (Some(content), true) = (game.content, ram_bytes > 0) else {
+    let (Some(content), Some(rel), true) = (game.content, save_rel(game), ram_bytes > 0) else {
         return Ok(None);
     };
     let folders: Vec<&str> = game.save_folders.iter().map(String::as_str).collect();
-    let folder = save_folder(game.save_dir, &folders).map_err(LaunchError::SaveFolder)?;
-    let Some(path) = save_path(&folder, content, game.save_name) else {
-        return Ok(None);
-    };
+    let folder = save_folder(root, &folders).map_err(LaunchError::SaveFolder)?;
     if game.adopt_flat_save && !folders.is_empty() {
-        let flat = save_path(game.save_dir, content, game.save_name);
-        adopt_flat_save(flat, &path)?;
+        let flat = save_path(root, content, game.save_name);
+        if let Some(path) = save_path(&folder, content, game.save_name) {
+            adopt_flat_save(flat, &path)?;
+        }
     }
-    let loaded = read_save_file(&path)
-        .map_err(LaunchError::ReadSave)?
-        .unwrap_or_default();
-    if !loaded.is_empty() {
-        host.load_save_ram(&loaded).map_err(LaunchError::SaveRam)?;
+    let prepared = prepare(&DiskFs, &game.saves, &rel).map_err(LaunchError::Saves)?;
+    notes.extend(prepared.notes);
+    if !prepared.loaded.is_empty() {
+        host.load_save_ram(&prepared.loaded)
+            .map_err(LaunchError::SaveRam)?;
     }
     Ok(Some(SaveFile {
-        path,
-        loaded,
+        paths: prepared.paths,
+        loaded: prepared.loaded,
+        share_holds: prepared.share_holds,
         ram_bytes,
+        place: prepared.choice.place,
     }))
+}
+
+/// The save file of the game below its system folder:
+/// `<folders>/<save name>.srm`. `None` when the content has no file stem.
+fn save_rel(game: &GameLaunch<'_>) -> Option<PathBuf> {
+    let folders: PathBuf = game.save_folders.iter().collect();
+    save_path(&folders, game.content?, game.save_name)
+}
+
+/// The system folder of the place.
+fn place_root<'a>(game: &GameLaunch<'a>, place: Place) -> &'a Path {
+    match place {
+        Place::Share => game.saves.share,
+        Place::Inside => game.saves.internal,
+    }
+}
+
+/// Refuses a folder name that could leave the save folder, before any
+/// path is read: the rule of `neptron_libretro::save_folder`.
+fn check_folder_names(folders: &[&str]) -> Result<(), SaveFileError> {
+    match folders
+        .iter()
+        .find(|name| name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '\0']))
+    {
+        Some(name) => Err(SaveFileError::BadFolderName {
+            name: (*name).to_owned(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// The save file of a game in `folder`: `<save name>.srm` with the save

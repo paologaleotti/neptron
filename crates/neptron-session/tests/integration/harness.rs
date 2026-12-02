@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use neptron_audio::Resampling;
 use neptron_backend::{AudioSink, Clock, InputSource};
+use neptron_session::saves::SaveRoots;
 use neptron_session::{
     Devices, GameLaunch, InternalScale, LaunchError, Machine, PadSetup, RunRateSource, Session,
     SessionOptions, StateSetup, VideoSetup,
@@ -217,6 +218,9 @@ pub struct Setup {
     pub save_name: Option<String>,
     /// The core gets the save folder of the game as its save directory.
     pub core_saves_in_game_folder: bool,
+    /// The share works: the saves go to `<dir>/saves`, the share folder.
+    /// Else they go to `<dir>/internal-saves`.
+    pub share_works: bool,
     /// The pad of the game.
     pub pad: PadSetup,
     /// A monitor in place of the preset of `monitor`, such as a panel.
@@ -295,6 +299,7 @@ impl Default for Setup {
             more_discs: Vec::new(),
             save_name: None,
             core_saves_in_game_folder: false,
+            share_works: true,
             pad: PadSetup::default(),
             monitor_profile: None,
             internal_scale: None,
@@ -319,6 +324,16 @@ pub struct Rig {
     pub session: TestSession,
 }
 
+/// The share folder, the internal folder and the last good copies of a
+/// test: `<dir>/saves`, `<dir>/internal-saves`, `<dir>/last-good`.
+pub fn save_folders(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    (
+        dir.join("saves"),
+        dir.join("internal-saves"),
+        dir.join("last-good"),
+    )
+}
+
 /// Launches the test core with the script in `dir` and `setup` on `audio`,
 /// a sink of the test's own type, made on the session's clock with a
 /// clone of the display.
@@ -329,7 +344,7 @@ pub fn launch_on<S: AudioSink>(
 ) -> (Session<FakeDisplay, S, ScriptedInput, SimClock>, SimClock) {
     let clock = SimClock::starting_at(START_NS);
     let display = FakeDisplay::with_options(clock.clone(), setup.caps, setup.display.clone());
-    let save_dir = dir.join("saves");
+    let (share, internal, last_good) = save_folders(dir);
     let content = dir.join("game.ntc");
     let extensions = ["ntc".to_owned()];
     let core = core_path();
@@ -339,7 +354,12 @@ pub fn launch_on<S: AudioSink>(
         content: Some(&content),
         extensions: &extensions,
         system_dir: &system_dir,
-        save_dir: &save_dir,
+        saves: SaveRoots {
+            share: &share,
+            internal: &internal,
+            last_good: &last_good,
+            share_works: setup.share_works,
+        },
         core_options: &setup.core_options,
         always_progressive: setup.always_progressive,
         save_folders: &setup.save_folders,
@@ -419,7 +439,7 @@ impl Rig {
         );
         let input = ScriptedInput::new(clock.clone(), Vec::new());
         let cost = FrameCost::default();
-        let save_dir = dir.join("saves");
+        let (share, internal, last_good) = save_folders(dir);
         let content = dir.join("game.ntc");
         let extensions = ["ntc".to_owned()];
         let core = core_path();
@@ -429,7 +449,12 @@ impl Rig {
             content: Some(&content),
             extensions: &extensions,
             system_dir: &system_dir,
-            save_dir: &save_dir,
+            saves: SaveRoots {
+                share: &share,
+                internal: &internal,
+                last_good: &last_good,
+                share_works: setup.share_works,
+            },
             core_options: &setup.core_options,
             always_progressive: setup.always_progressive,
             save_folders: &setup.save_folders,

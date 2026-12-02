@@ -5,6 +5,7 @@
 
 use neptron::NextRun;
 use neptron::relaunch::GameRef;
+use neptron_ui::snapshot::NoticeKind;
 
 use crate::rig::{Rig, in_children, test_name};
 
@@ -161,5 +162,85 @@ fn a_game_in_a_folder_takes_a_copy_of_its_earlier_flat_files() {
             std::fs::read(rig.paths.config().join("games/nes/Other Game.toml")).expect("flat"),
             flat_settings
         );
+    });
+}
+
+fn notices(rig: &mut Rig) -> Vec<(NoticeKind, String)> {
+    rig.shell()
+        .snapshot()
+        .notices
+        .iter()
+        .map(|n| (n.kind, n.text.clone()))
+        .collect()
+}
+
+/// The saves of the internal folder move to the share at the first start
+/// that finds it working, with one notice; the game then plays from the
+/// share (`docs/spec/saves-on-share.md`, section 4).
+#[test]
+#[ignore = "tier 2"]
+fn saves_move_to_the_share_with_one_notice() {
+    let name = test_name(module_path!(), "saves_move_to_the_share_with_one_notice");
+    in_children(&name, 2, |dir, stage| {
+        let mut rig = Rig::new(dir);
+        let inside = rig.paths.internal_saves().join("nes");
+        if stage == 0 {
+            std::fs::create_dir_all(&inside).expect("the internal folder");
+            std::fs::write(inside.join("Test Game.srm"), [9_u8; 64]).expect("save");
+            rig.boot(None);
+            rig.scanned();
+            let shown = notices(&mut rig);
+            assert!(
+                shown.contains(&(NoticeKind::Info, "Saves moved to the share.".to_owned())),
+                "{shown:?}"
+            );
+            assert!(!inside.join("Test Game.srm").exists());
+            assert_eq!(save(&rig, "Test Game").expect("moved")[..2], [9, 9]);
+            rig.frames(2);
+            rig.finish();
+        } else {
+            play(&mut rig, "nes/Test Game.nes");
+            assert_eq!(save(&rig, "Test Game").expect("on the share")[..2], [7, 9]);
+            assert!(!inside.join("Test Game.srm").exists());
+        }
+    });
+}
+
+/// A share mounted read-only: the game still starts and plays, its saves
+/// go to the internal folder, and the start says so once per power cycle
+/// (`docs/spec/saves-on-share.md`, section 3).
+#[test]
+#[ignore = "tier 2"]
+fn saves_stay_inside_with_a_notice_when_the_share_is_read_only() {
+    let name = test_name(
+        module_path!(),
+        "saves_stay_inside_with_a_notice_when_the_share_is_read_only",
+    );
+    in_children(&name, 2, |dir, stage| {
+        let mut rig = Rig::new(dir);
+        std::fs::create_dir_all(&rig.paths.run).expect("the run folder");
+        std::fs::write(
+            rig.paths.run.join("storage.toml"),
+            "state = \"partition\"\nshare = \"partition\"\nshare_read_only = true\nshare_read_only_reason = \"fsck.exfat left errors\"\n",
+        )
+        .expect("the status");
+        let inside = rig.paths.internal_saves().join("nes");
+        if stage == 0 {
+            rig.boot(None);
+            rig.scanned();
+            let shown = notices(&mut rig);
+            let text = "Saves are kept inside the machine until the share works.";
+            assert!(
+                shown.contains(&(NoticeKind::Warning, text.to_owned())),
+                "{shown:?}"
+            );
+            rig.frames(2);
+            rig.finish();
+        } else {
+            play(&mut rig, "nes/Test Game.nes");
+            let kept = std::fs::read(inside.join("Test Game.srm")).expect("inside");
+            assert_eq!(kept[..2], [7, 0]);
+            assert_eq!(save(&rig, "Test Game"), None, "nothing on the share");
+        }
     });
 }

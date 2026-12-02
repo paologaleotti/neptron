@@ -74,6 +74,10 @@ pub enum LaunchError {
     /// so it cannot write over a save file it did not load.
     #[error("cannot read the save file: {0}")]
     ReadSave(#[source] SaveFileError),
+    /// The save of the game does not read, and no copy of it does
+    /// (`docs/spec/saves-on-share.md`, section 5). Nothing was written.
+    #[error("cannot use the save of the game: {0}")]
+    Saves(#[source] crate::saves::PrepareError),
     /// The save RAM of the core could not be read or written.
     #[error("cannot use the save RAM of the core: {0}")]
     SaveRam(#[source] SaveRamError),

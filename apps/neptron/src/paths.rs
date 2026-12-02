@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 /// The folders of the frontend.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
-    /// The share partition: `roms/`, `bios/`.
+    /// The share partition: `roms/`, `bios/`, `saves/`.
     pub share: PathBuf,
-    /// The state partition: `config/`, `saves/`, `video/`, `cache/`.
+    /// The state partition: `config/`, `saves/`, `last-good/`, `video/`,
+    /// `cache/`.
     pub state: PathBuf,
     /// The read-only data of the image: `monitors/`, `skins/`, `arcade/`.
     pub data: PathBuf,
@@ -73,9 +74,34 @@ impl Paths {
         self.config().join("notices.toml")
     }
 
-    /// `state/saves/<system>`.
+    /// `share/saves`, the saves folder on the share partition.
+    pub fn share_saves(&self) -> PathBuf {
+        self.share.join("saves")
+    }
+
+    /// `share/saves/<system>`, where the saves of a system are when the
+    /// share works.
     pub fn saves(&self, system: &str) -> PathBuf {
-        self.state.join("saves").join(system)
+        self.share_saves().join(system)
+    }
+
+    /// `state/saves`, the internal folder of the saves: their place before
+    /// they moved to the share, and while the share does not work.
+    pub fn internal_saves(&self) -> PathBuf {
+        self.state.join("saves")
+    }
+
+    /// `state/last-good`, the last good copies of the save RAM files on
+    /// the share.
+    pub fn last_good(&self) -> PathBuf {
+        self.state.join("last-good")
+    }
+
+    /// `run/saves-inside-told`: present when a start of this power cycle
+    /// said that saves are kept inside. The run folder is a RAM folder, so
+    /// a new power cycle says it again.
+    pub fn saves_inside_told(&self) -> PathBuf {
+        self.run.join("saves-inside-told")
     }
 
     /// `state/system/<system>`, the system folder of the core of a system

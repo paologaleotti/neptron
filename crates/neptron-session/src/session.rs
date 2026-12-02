@@ -151,6 +151,11 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     /// What went wrong with the discs of the game: an added disc that the
     /// core refused, a tray that would not close. The app logs them.
     disc_issues: Vec<String>,
+    /// The system folder of the place of the game's saves: the states
+    /// folder is below it.
+    save_root: std::path::PathBuf,
+    /// What the launch did with the save files on the share, for the log.
+    save_notes: Vec<String>,
     /// The save states of the game; `None` when it has none.
     states: Option<crate::states::LiveStates>,
     /// What "Resume on start" did at the launch.

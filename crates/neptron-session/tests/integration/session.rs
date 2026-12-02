@@ -600,16 +600,19 @@ fn a_failed_write_at_exit_is_reported_and_the_old_file_kept() {
             let mut rig = Rig::launch(dir, Setup::default());
             rig.run(30);
             // A folder in place of the backup makes the write fail before
-            // the new file replaces the old one.
+            // the new file replaces the old one. The write then goes to
+            // the internal folder, where a file in place of the folder
+            // makes it fail too.
             let bak = dir.join("saves/game.srm.bak");
             std::fs::create_dir(&bak).unwrap();
             std::fs::write(bak.join("inside"), [0]).unwrap();
+            std::fs::write(dir.join("internal-saves"), [0]).unwrap();
             let exit = rig.session.quit();
             assert_eq!(exit.save, Flush::WriteFailed);
             assert_eq!(exit.save_stats.written, 0);
             assert!(matches!(
                 exit.save_stats.last_error,
-                Some(SaveError::Write(_))
+                Some(SaveError::Target(_))
             ));
             assert_eq!(std::fs::read(&path).unwrap(), [7; 64], "the old file stays");
         }

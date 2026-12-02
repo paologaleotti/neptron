@@ -40,6 +40,7 @@ pub mod prestart;
 pub mod record;
 pub mod relaunch;
 mod sha256;
+pub mod share_saves;
 pub mod shell;
 pub mod speed_notice;
 pub mod start_failure;

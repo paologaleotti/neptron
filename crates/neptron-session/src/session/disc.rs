@@ -35,6 +35,12 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         &self.disc_issues
     }
 
+    /// What the launch did with the save files on the share: a temp file
+    /// renamed in, a kept copy, a save set aside. For the log of the app.
+    pub fn save_notes(&self) -> &[String] {
+        &self.save_notes
+    }
+
     /// Counts a core frame with the tray open for a change, and closes the
     /// tray after the last one. A tray that does not close is noted once.
     pub(super) fn tick_disc_tray(&mut self) {
