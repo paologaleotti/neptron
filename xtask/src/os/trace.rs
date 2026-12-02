@@ -236,6 +236,14 @@ pub fn guest_script(cases: &[Case], dumps: &[u32]) -> String {
         s.push_str(&words.join(" "));
         s.push_str(&format!("\necho \"TRACE {} exit $?\"\n", case.name));
     }
+    s
+}
+
+/// The guest script of the save state round trips: two processes for each
+/// plain case of `cases`. The sound of a run from frame `stream_from` of
+/// its case on is also hashed as one stream.
+pub fn state_script(cases: &[Case], stream_from: impl Fn(&Case) -> u32) -> String {
+    let mut s = String::new();
     for case in cases.iter().filter(|c| !c.zip) {
         let file = format!("/tmp/core-trace/{}-state/state.bin", case.name);
         for (suffix, mode) in [
@@ -261,6 +269,8 @@ pub fn guest_script(cases: &[Case], dumps: &[u32]) -> String {
                 format!("/tmp/core-trace/{}-state", case.name),
                 "--state-at".to_owned(),
                 STATE_AT.to_string(),
+                "--state-stream-from".to_owned(),
+                stream_from(case).to_string(),
                 mode.to_owned(),
                 file.clone(),
             ];
@@ -275,102 +285,181 @@ pub fn guest_script(cases: &[Case], dumps: &[u32]) -> String {
     s
 }
 
-/// What the save state round trip of one core gave
-/// (`docs/spec/save-states.md`, section 12).
+/// What a core declares that its states do after a load (the table
+/// `states_after_load` of its file in `data/cores`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Declared {
+    /// Core frames after a load until the picture is exact.
+    pub picture_frames: u32,
+    /// Core frames after a load until the sound is exact.
+    pub sound_frames: u32,
+    /// The sample count of the frames can shift after a load.
+    pub sample_count_shift: bool,
+}
+
+/// One frame of a run: picture hash, sound hash, stereo frames, peak.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RunFrame {
+    picture: String,
+    sound: String,
+    peak: u32,
+}
+
+/// What the save state round trip of one core gave against its
+/// declaration (`docs/spec/save-states.md`, section 12).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct StateCheck {
-    /// The size of the state, raw.
+    /// The size of the state, raw and deflated at level 1.
     pub size: Option<u64>,
-    /// The size of the state, deflated at level 1.
     pub deflate: Option<u64>,
     /// The frames of the first run.
     pub frames: usize,
-    /// Frames of the run after the load in the same process that differ
-    /// from the first run, and the first of them.
-    pub again_differ: usize,
-    pub again_first: Option<u32>,
-    /// Frames of the run of a fresh core that differ from the first run,
-    /// and the first of them.
-    pub fresh_differ: usize,
-    pub fresh_first: Option<u32>,
-    /// Of the frames that differ after the load in the same process, and
-    /// after the load of a fresh core: those whose picture differs, and
-    /// those whose sound differs.
-    pub again_split: (usize, usize),
-    pub fresh_split: (usize, usize),
-    /// Frames the fresh core ran before it took the state.
-    pub fresh_retries: usize,
-    /// The error lines and missing runs.
-    pub errors: Vec<String>,
+    /// Why the run does not match the declaration; empty when it does.
+    pub faults: Vec<String>,
+    /// The differences before the settle points, for
+    /// `tests/traces/<case>.state`.
+    pub summary: Vec<String>,
 }
 
 impl StateCheck {
-    /// Every frame of both runs after a load equals the first run.
+    /// The runs match the declaration exactly.
     pub fn exact(&self) -> bool {
-        self.errors.is_empty()
-            && self.frames > 0
-            && self.again_differ == 0
-            && self.fresh_differ == 0
-            && self.fresh_retries == 0
+        self.faults.is_empty() && self.frames > 0
     }
 }
 
-/// Compares the `first`, `again` and `fresh` lines of the save run and
-/// the fresh run of one core, frame for frame. A frame that is missing in
-/// a run counts as a frame that differs.
-pub fn state_check(save: &[String], fresh: &[String]) -> StateCheck {
+fn run_frames(lines: &[String], what: &str) -> BTreeMap<u32, RunFrame> {
+    lines
+        .iter()
+        .filter_map(|l| {
+            let mut words = l.strip_prefix(what)?.strip_prefix(' ')?.split(' ');
+            let frame = words.next()?.parse().ok()?;
+            let picture = words.next()?.to_owned();
+            let sound = words.next()?.to_owned();
+            let _samples = words.next()?;
+            let peak = words.next()?.parse().ok()?;
+            Some((
+                frame,
+                RunFrame {
+                    picture,
+                    sound,
+                    peak,
+                },
+            ))
+        })
+        .collect()
+}
+
+fn stream(lines: &[String], what: &str) -> Vec<String> {
+    let key = format!("{what}_stream ");
+    lines
+        .iter()
+        .filter_map(|l| Some(l.strip_prefix(&key)?.split_once(' ')?.1.to_owned()))
+        .collect()
+}
+
+/// Checks the `first`, `again` and `fresh` lines of the save run and the
+/// fresh run of one core against `declared`, exactly.
+pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> StateCheck {
     let mut check = StateCheck::default();
-    let runs = |lines: &[String], what: &str| -> BTreeMap<u32, String> {
-        lines
-            .iter()
-            .filter_map(|l| {
-                let rest = l.strip_prefix(what)?.strip_prefix(' ')?;
-                let (frame, hashes) = rest.split_once(' ')?;
-                Some((frame.parse().ok()?, hashes.to_owned()))
-            })
-            .collect()
-    };
     for line in save.iter().chain(fresh) {
         if let Some(rest) = line.strip_prefix("state size=") {
             let (size, deflate) = rest.split_once(" deflate=").unwrap_or((rest, ""));
             check.size = size.parse().ok();
             check.deflate = deflate.parse().ok();
         }
-        if line.starts_with("error ") {
-            check.errors.push(line.clone());
-        }
-        if line.starts_with("state_load_retry ") {
-            check.fresh_retries += 1;
+        if line.starts_with("error ") || line.starts_with("state_load_retry ") {
+            check.faults.push(line.clone());
         }
     }
     for (lines, name) in [(save, "save"), (fresh, "fresh")] {
         if lines.last().map(String::as_str) != Some("exit 0") {
             check
-                .errors
+                .faults
                 .push(format!("the {name} run did not end with exit 0"));
         }
     }
-    let first = runs(save, "first");
+    let first = run_frames(save, "first");
     check.frames = first.len();
-    let differ = |other: &BTreeMap<u32, String>| {
-        let mut count = 0;
-        let mut at = None;
-        let (mut picture, mut sound) = (0, 0);
-        for (frame, hashes) in &first {
-            let theirs = other.get(frame);
-            if theirs != Some(hashes) {
-                count += 1;
-                at.get_or_insert(*frame);
-                let (p, s) = hashes.split_once(' ').unwrap_or((hashes, ""));
-                let (q, t) = theirs.and_then(|h| h.split_once(' ')).unwrap_or(("", ""));
-                picture += usize::from(p != q);
-                sound += usize::from(s != t);
+    if first.is_empty() {
+        check.faults.push("no frames".to_owned());
+        return check;
+    }
+    let picture_from = STATE_AT + declared.picture_frames;
+    let sound_from = STATE_AT + declared.sound_frames;
+    check.summary.push(format!(
+        "declared picture_frames={} sound_frames={} sample_count_shift={}",
+        declared.picture_frames, declared.sound_frames, declared.sample_count_shift
+    ));
+    let mut picture_last_needed = declared.picture_frames == 0;
+    let mut sound_last_needed = declared.sound_frames == 0;
+    let first_stream = stream(save, "first");
+    for (lines, what) in [(save, "again"), (fresh, "fresh")] {
+        let after = run_frames(lines, what);
+        let mut pictures = Vec::new();
+        let mut sounds = Vec::new();
+        for (frame, want) in &first {
+            let got = after.get(frame);
+            let picture_differs = got.is_none_or(|g| g.picture != want.picture);
+            let sound_differs = got.is_none_or(|g| g.sound != want.sound);
+            if *frame < picture_from {
+                if picture_differs {
+                    pictures.push(frame.to_string());
+                    picture_last_needed |= *frame + 1 == picture_from;
+                }
+            } else if picture_differs {
+                check
+                    .faults
+                    .push(format!("{what}: the picture of frame {frame} differs"));
+            }
+            if *frame < sound_from {
+                if sound_differs {
+                    let peak = got.map_or(0, |g| g.peak);
+                    sounds.push(format!("{frame}:peak={peak}"));
+                    sound_last_needed |= *frame + 1 == sound_from;
+                }
+            } else if sound_differs && !declared.sample_count_shift {
+                check
+                    .faults
+                    .push(format!("{what}: the sound of frame {frame} differs"));
             }
         }
-        (count, at, (picture, sound))
-    };
-    (check.again_differ, check.again_first, check.again_split) = differ(&runs(save, "again"));
-    (check.fresh_differ, check.fresh_first, check.fresh_split) = differ(&runs(fresh, "fresh"));
+        if declared.sample_count_shift {
+            let theirs = stream(lines, what);
+            let common = first_stream.len().min(theirs.len());
+            if common == 0 {
+                check
+                    .faults
+                    .push(format!("{what}: no whole block of the sound stream"));
+            }
+            if let Some(i) = (0..common).find(|&i| first_stream[i] != theirs[i]) {
+                check.faults.push(format!(
+                    "{what}: block {i} of the sound stream from frame {sound_from} differs ({} blocks)",
+                    common
+                ));
+            }
+        }
+        check.summary.push(
+            format!("{what} picture {}", pictures.join(" "))
+                .trim_end()
+                .to_owned(),
+        );
+        check.summary.push(
+            format!("{what} sound {}", sounds.join(" "))
+                .trim_end()
+                .to_owned(),
+        );
+    }
+    if !picture_last_needed {
+        check.faults.push(format!(
+            "the picture is exact before frame {picture_from}: the declaration is wider than the core"
+        ));
+    }
+    if !sound_last_needed {
+        check.faults.push(format!(
+            "the sound is exact before frame {sound_from}: the declaration is wider than the core"
+        ));
+    }
     check
 }
 
@@ -945,44 +1034,125 @@ mod tests {
         );
     }
 
+    fn owned(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn run(what: &str, sounds: &[(&str, u32)]) -> Vec<String> {
+        sounds
+            .iter()
+            .enumerate()
+            .map(|(i, (sound, peak))| format!("{what} {} p{i} {sound} 800 {peak}", 450 + i))
+            .collect()
+    }
+
+    fn with_exit(mut v: Vec<String>, head: &[&str]) -> Vec<String> {
+        let mut out = owned(head);
+        out.append(&mut v);
+        out.push("exit 0".to_owned());
+        out
+    }
+
     #[test]
-    fn a_state_round_trip_is_compared_frame_for_frame() {
-        let lines = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        let save = lines(&[
-            "state size=1000 deflate=200",
-            "first 450 aa bb",
-            "first 451 cc dd",
-            "again 450 aa bb",
-            "again 451 cc dd",
-            "exit 0",
-        ]);
-        let fresh = lines(&["fresh 450 aa bb", "fresh 451 cc dd", "exit 0"]);
-        let check = state_check(&save, &fresh);
+    fn an_exact_core_is_exact_in_both_runs() {
+        let frames = [("a", 0), ("b", 0)];
+        let mut save = run("first", &frames);
+        save.extend(run("again", &frames));
+        let save = with_exit(save, &["state size=1000 deflate=200"]);
+        let fresh = with_exit(run("fresh", &frames), &[]);
+        let check = state_check(&save, &fresh, Declared::default());
         assert!(check.exact(), "{check:?}");
         assert_eq!(
             (check.size, check.deflate, check.frames),
             (Some(1000), Some(200), 2)
         );
-        let bad = lines(&["fresh 450 aa bb", "fresh 451 cc de", "exit 0"]);
-        let check = state_check(&save, &bad);
-        assert!(!check.exact());
-        assert_eq!((check.fresh_differ, check.fresh_first), (1, Some(451)));
-        assert_eq!(check.fresh_split, (0, 1), "the sound of frame 451 differs");
-        let cut = lines(&[
-            "state_load_retry 0 the core refused the state",
-            "fresh 450 aa bb",
-            "exit 1",
-        ]);
-        let check = state_check(&save, &cut);
-        assert_eq!(check.fresh_retries, 1);
-        assert_eq!(check.fresh_differ, 1, "a missing frame differs");
-        assert_eq!(check.errors.len(), 1);
-        assert!(!state_check(&[], &[]).exact(), "no frames is no pass");
+        assert_eq!(
+            check.summary,
+            [
+                "declared picture_frames=0 sound_frames=0 sample_count_shift=false",
+                "again picture",
+                "again sound",
+                "fresh picture",
+                "fresh sound"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_difference_after_the_settle_point_fails_and_one_before_is_stored() {
+        let mut save = run("first", &[("a", 0), ("b", 0), ("c", 0)]);
+        save.extend(run("again", &[("x", 770), ("y", 185), ("c", 0)]));
+        let save = with_exit(save, &[]);
+        let fresh = with_exit(run("fresh", &[("x", 770), ("y", 185), ("c", 0)]), &[]);
+        let two = Declared {
+            sound_frames: 2,
+            ..Declared::default()
+        };
+        let check = state_check(&save, &fresh, two);
+        assert!(check.exact(), "{check:?}");
+        assert_eq!(check.summary[2], "again sound 450:peak=770 451:peak=185");
+        let one = Declared {
+            sound_frames: 1,
+            ..Declared::default()
+        };
+        assert!(
+            !state_check(&save, &fresh, one).exact(),
+            "narrower than the core"
+        );
+        let three = Declared {
+            sound_frames: 3,
+            ..Declared::default()
+        };
+        let wide = state_check(&save, &fresh, three);
+        assert!(!wide.exact(), "wider than the core");
+        assert!(wide.faults[0].contains("wider"), "{wide:?}");
+    }
+
+    #[test]
+    fn a_count_shift_compares_the_sound_as_one_stream() {
+        let mut save = run("first", &[("a", 0), ("b", 0), ("c", 0)]);
+        save.extend(run("again", &[("x", 9), ("q", 0), ("r", 0)]));
+        save.extend(owned(&[
+            "first_stream 0 s0",
+            "first_stream 1 s1",
+            "again_stream 0 s0",
+            "again_stream 1 s1",
+        ]));
+        let save = with_exit(save, &[]);
+        let mut fresh = run("fresh", &[("x", 9), ("q", 0), ("r", 0)]);
+        fresh.extend(owned(&["fresh_stream 0 s0"]));
+        let fresh = with_exit(fresh, &[]);
+        let declared = Declared {
+            sound_frames: 1,
+            sample_count_shift: true,
+            ..Declared::default()
+        };
+        assert!(state_check(&save, &fresh, declared).exact());
+        let mut bad = fresh.clone();
+        bad.insert(0, "fresh_stream 0 zz".to_owned());
+        bad.retain(|l| l != "fresh_stream 0 s0");
+        assert!(!state_check(&save, &bad, declared).exact());
+        let no_shift = Declared {
+            sample_count_shift: false,
+            ..declared
+        };
+        assert!(
+            !state_check(&save, &fresh, no_shift).exact(),
+            "per frame, the shift shows"
+        );
+    }
+
+    #[test]
+    fn a_retry_an_error_or_no_frames_fail() {
+        let save = with_exit(run("first", &[("a", 0)]), &[]);
+        let fresh = with_exit(run("fresh", &[("a", 0)]), &["state_load_retry 0 refused"]);
+        assert!(!state_check(&save, &fresh, Declared::default()).exact());
+        assert!(!state_check(&[], &[], Declared::default()).exact());
     }
 
     #[test]
     fn the_guest_script_runs_a_round_trip_for_each_plain_case() {
-        let script = guest_script(&CASES, &[]);
+        let script = state_script(&CASES, |c| if c.name == "fbneo" { 451 } else { 450 });
         for case in CASES.iter().filter(|c| !c.zip) {
             assert!(
                 script.contains(&format!("--case {}.state ", case.name)),
@@ -996,6 +1166,6 @@ mod tests {
             );
         }
         assert!(!script.contains("fceumm-zip.state"));
-        assert!(script.contains("--state-at 450"));
+        assert!(script.contains("--state-at 450 --state-stream-from 451"));
     }
 }

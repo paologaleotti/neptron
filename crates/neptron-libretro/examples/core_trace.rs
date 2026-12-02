@@ -25,8 +25,11 @@
 //! <picture hash> <sound hash>` for each frame from `A` to `--frames`,
 //! gives the core the state, and prints `again` lines for the same frames.
 //! `--state-load` gives a fresh core the state of `FILE` before its first
-//! frame and prints `fresh` lines for the same frames. `xtask` compares
-//! them frame for frame.
+//! frame and prints `fresh` lines for the same frames. Each line holds the
+//! picture hash, the sound hash, the stereo frames and the sample peak of
+//! its frame; with `--state-stream-from F` the sound from frame `F` on is
+//! also hashed as one stream in blocks. `xtask` compares them against the
+//! declaration of the core.
 
 #![forbid(unsafe_code)]
 
@@ -67,7 +70,7 @@ const USAGE: &str = "\
 usage: core_trace --case NAME --core FILE --content FILE --ext E[,E...]
                   --frames N --hash-every N --work DIR
                   [--press FRAME:BUTTON[+BUTTON...]:FRAMES]... [--dump FRAME]...
-                  [--state-at A (--state-save FILE | --state-load FILE)]";
+                  [--state-at A [--state-stream-from F] (--state-save FILE | --state-load FILE)]";
 
 /// The command line.
 #[derive(Debug)]
@@ -92,6 +95,8 @@ struct Args {
 #[derive(Debug)]
 struct StateRun {
     at: u32,
+    /// From this frame on the sound is also hashed as one stream.
+    stream_from: u32,
     file: PathBuf,
     /// Save at `at` and run twice, or load a fresh core and run once.
     save: bool,
@@ -119,6 +124,7 @@ impl Args {
         let mut dumps = Vec::new();
         let mut options = Vec::new();
         let mut state_at = None;
+        let mut stream_from = None;
         let mut state_file = None;
         while let Some(flag) = it.next() {
             let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -133,6 +139,7 @@ impl Args {
                 "--press" => presses.push(Press::parse(&value)?),
                 "--dump" => dumps.push(number(&flag, &value)?),
                 "--state-at" => state_at = Some(number(&flag, &value)?),
+                "--state-stream-from" => stream_from = Some(number(&flag, &value)?),
                 "--state-save" => state_file = Some((PathBuf::from(value), true)),
                 "--state-load" => state_file = Some((PathBuf::from(value), false)),
                 "--option" => {
@@ -149,7 +156,12 @@ impl Args {
             return Err("--hash-every must be 1 or more".to_owned());
         }
         let state = match (state_at, state_file) {
-            (Some(at), Some((file, save))) => Some(StateRun { at, file, save }),
+            (Some(at), Some((file, save))) => Some(StateRun {
+                at,
+                stream_from: stream_from.unwrap_or(at),
+                file,
+                save,
+            }),
             (None, None) => None,
             _ => return Err("--state-at needs --state-save or --state-load".to_owned()),
         };
@@ -590,9 +602,24 @@ fn frame_hash(frame: &Frame<'_>) -> u64 {
     h.0
 }
 
-/// The picture hash and the sound hash of one frame of the core, with the
-/// input of that frame. `None` when the frame failed.
-fn frame_hashes(args: &Args, host: &mut Host, frame_no: u32) -> Option<(u64, u64)> {
+/// What one frame of the core gave: the picture hash, the sound hash, its
+/// stereo frames and the peak of its samples.
+struct FrameMeasure {
+    picture: u64,
+    sound: u64,
+    stereo_frames: usize,
+    peak: u32,
+}
+
+/// Runs one frame of the core with the input of that frame, measures it,
+/// and adds its samples to `stream` when given. `None` when the frame
+/// failed.
+fn frame_hashes(
+    args: &Args,
+    host: &mut Host,
+    frame_no: u32,
+    stream: Option<&mut SoundStream>,
+) -> Option<FrameMeasure> {
     host.set_pad(0, args.pad_at(frame_no)).ok()?;
     let output = host.run_frame().ok()?;
     let picture = match output.video {
@@ -604,18 +631,73 @@ fn frame_hashes(args: &Args, host: &mut Host, frame_no: u32) -> Option<(u64, u64
     for sample in output.audio {
         sound.bytes(&sample.to_le_bytes());
     }
-    Some((picture, sound.0))
+    if let Some(stream) = stream {
+        stream.add(output.audio);
+    }
+    Some(FrameMeasure {
+        picture,
+        sound: sound.0,
+        stereo_frames: output.audio.len() / 2,
+        peak: output
+            .audio
+            .iter()
+            .map(|s| i32::from(*s).unsigned_abs())
+            .max()
+            .unwrap_or(0),
+    })
 }
 
-/// Runs frames `from..to` and prints `<what> <frame> <picture> <sound>`
-/// for each. False when a frame failed.
-fn hash_frames(args: &Args, out: &Out<'_>, host: &mut Host, what: &str, from: u32) -> bool {
+/// The stereo frames of one block of the sound stream.
+const STREAM_BLOCK_FRAMES: usize = 1024;
+
+/// The sound of a run as one stream, hashed in blocks of
+/// [`STREAM_BLOCK_FRAMES`], so the frame boundaries do not count.
+#[derive(Default)]
+struct SoundStream {
+    hash: Fnv,
+    in_block: usize,
+    blocks: Vec<u64>,
+}
+
+impl SoundStream {
+    fn add(&mut self, samples: &[i16]) {
+        for pair in samples.chunks_exact(2) {
+            self.hash.bytes(&pair[0].to_le_bytes());
+            self.hash.bytes(&pair[1].to_le_bytes());
+            self.in_block += 1;
+            if self.in_block == STREAM_BLOCK_FRAMES {
+                self.blocks.push(std::mem::take(&mut self.hash).0);
+                self.in_block = 0;
+            }
+        }
+    }
+}
+
+/// Runs frames `from..args.frames` and prints `<what> <frame> <picture>
+/// <sound> <stereo frames> <peak>` for each, then `<what>_stream <block>
+/// <hash>` for each whole block of the sound from `stream_from` on. False
+/// when a frame failed.
+fn hash_frames(
+    args: &Args,
+    out: &Out<'_>,
+    host: &mut Host,
+    what: &str,
+    (from, stream_from): (u32, u32),
+) -> bool {
+    let mut stream = SoundStream::default();
     for frame_no in from..args.frames {
-        let Some((picture, sound)) = frame_hashes(args, host, frame_no) else {
+        let streamed = (frame_no >= stream_from).then_some(&mut stream);
+        let Some(m) = frame_hashes(args, host, frame_no, streamed) else {
             out.line(&format!("error {what} frame {frame_no}"));
             return false;
         };
-        out.line(&format!("{what} {frame_no} {picture:016x} {sound:016x}"));
+        out.line(&format!(
+            "{what} {frame_no} {:016x} {:016x} {} {}",
+            m.picture, m.sound, m.stereo_frames, m.peak
+        ));
+    }
+    for (i, block) in stream.blocks.iter().enumerate() {
+        out.line(&format!("{what}_stream {i} {block:016x}"));
     }
     true
 }
@@ -658,10 +740,10 @@ fn state_round_trip(args: &Args, run: &StateRun, out: &Out<'_>, host: &mut Host)
                 }
             }
         }
-        return hash_frames(args, out, host, "fresh", run.at);
+        return hash_frames(args, out, host, "fresh", (run.at, run.stream_from));
     }
     for frame_no in 0..run.at {
-        if frame_hashes(args, host, frame_no).is_none() {
+        if frame_hashes(args, host, frame_no, None).is_none() {
             out.line(&format!("error frame {frame_no}"));
             return false;
         }
@@ -679,14 +761,14 @@ fn state_round_trip(args: &Args, run: &StateRun, out: &Out<'_>, host: &mut Host)
         out.line(&format!("error write state {e}"));
         return false;
     }
-    if !hash_frames(args, out, host, "first", run.at) {
+    if !hash_frames(args, out, host, "first", (run.at, run.stream_from)) {
         return false;
     }
     if let Err(e) = host.load_state(&mut state) {
         out.line(&format!("error load state {e}"));
         return false;
     }
-    hash_frames(args, out, host, "again", run.at)
+    hash_frames(args, out, host, "again", (run.at, run.stream_from))
 }
 
 /// Copies the save RAM out through a file and back in, and loads a pattern

@@ -112,7 +112,11 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
 
     build_program(&repo.root, &cache, args.arch, &share)?;
     let script = work.join("run.sh");
-    super::write_file(&script, &trace::guest_script(&cases, &args.dumps))?;
+    let mut text = trace::guest_script(&cases, &args.dumps);
+    text.push_str(&trace::state_script(&cases, |case| {
+        trace::STATE_AT + declared(case).sound_frames
+    }));
+    super::write_file(&script, &text)?;
     let timeout = args.timeout;
     let qemu = QemuArgs {
         arch: args.arch,
@@ -150,7 +154,7 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
         failures += usize::from(!check_case(case, &output, &work, &traces, args.bless)?);
     }
     for case in cases.iter().filter(|c| !c.zip) {
-        failures += usize::from(!check_states(case, &output, &work)?);
+        failures += usize::from(!check_states(case, &output, &work, &traces, args.bless)?);
     }
     eprintln!(
         "xtask: core-trace on {}: {} cases, {} ran, {} skipped, {} failures{}",
@@ -164,9 +168,36 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
     Ok(super::exit_code(failures == 0))
 }
 
-/// Checks the save state round trip of `case` and prints its numbers. The
-/// comparison is exact: a core whose frames after a load differ fails.
-fn check_states(case: &Case, output: &Output, work: &Path) -> Result<bool, OsError> {
+/// The declaration of the core of `case` in `data/cores`: exact when its
+/// file has no `states_after_load` table, or when no file names its
+/// library.
+fn declared(case: &Case) -> trace::Declared {
+    neptron_library::Catalog::builtin()
+        .ok()
+        .and_then(|catalog| {
+            catalog
+                .cores()
+                .iter()
+                .find(|c| c.library == case.library)
+                .map(|c| c.states_after_load)
+        })
+        .map_or_else(trace::Declared::default, |d| trace::Declared {
+            picture_frames: d.picture_frames,
+            sound_frames: d.sound_frames,
+            sample_count_shift: d.sample_count_shift,
+        })
+}
+
+/// Checks the save state round trip of `case` against its declaration,
+/// exactly, and compares the differences before the settle points with
+/// `tests/traces/<case>.state`; `bless` writes that file instead.
+fn check_states(
+    case: &Case,
+    output: &Output,
+    work: &Path,
+    traces: &Path,
+    bless: bool,
+) -> Result<bool, OsError> {
     let lines = |suffix: &str| {
         output
             .traces
@@ -182,37 +213,52 @@ fn check_states(case: &Case, output: &Output, work: &Path) -> Result<bool, OsErr
             &trace::trace_text(&lines(suffix)),
         )?;
     }
+    let declared = declared(case);
     let check = trace::state_check(
         &lines(trace::STATE_SAVE_SUFFIX),
         &lines(trace::STATE_FRESH_SUFFIX),
+        declared,
     );
     let size = |v: Option<u64>| v.map_or_else(|| "?".to_owned(), |n| n.to_string());
     eprintln!(
-        "xtask: state {}: size={} deflate={} frames={} again_differ={} (first {:?}, picture {}, sound {}) fresh_differ={} (first {:?}, picture {}, sound {}) fresh_retries={}",
+        "xtask: state {}: size={} deflate={} frames={} {}",
         case.name,
         size(check.size),
         size(check.deflate),
         check.frames,
-        check.again_differ,
-        check.again_first,
-        check.again_split.0,
-        check.again_split.1,
-        check.fresh_differ,
-        check.fresh_first,
-        check.fresh_split.0,
-        check.fresh_split.1,
-        check.fresh_retries
+        check.summary.join("; ")
     );
-    for error in &check.errors {
-        eprintln!("xtask: state {}: {error}", case.name);
+    for fault in &check.faults {
+        eprintln!("xtask: state {}: {fault}", case.name);
     }
-    if !check.exact() {
+    let mut passed = check.exact();
+    let text = trace::trace_text(&check.summary);
+    super::write_file(
+        &work.join("actual").join(format!("{}.state", case.name)),
+        &text,
+    )?;
+    let path = traces.join(format!("{}.state", case.name));
+    if bless {
+        super::write_file(&path, &text)?;
+        eprintln!("xtask: wrote {}", path.display());
+    } else {
+        let expected = std::fs::read_to_string(&path).unwrap_or_default();
+        if expected != text {
+            eprintln!(
+                "xtask: state {}: the differences before the settle points differ from {}",
+                case.name,
+                path.display()
+            );
+            passed = false;
+        }
+    }
+    if !passed {
         eprintln!(
-            "xtask: FAIL {}: the save state round trip is not exact",
+            "xtask: FAIL {}: the save state round trip does not match its declaration",
             case.name
         );
     }
-    Ok(check.exact())
+    Ok(passed)
 }
 
 /// The directory under the machine cache that holds the test ROMs that the
