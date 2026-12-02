@@ -565,8 +565,7 @@ name = "After 0.1, with TATE mode: the saves live on the share partition, in a s
 owns = ["os", "docs/spec/network-share.md", "xtask/src/os"]
 needs = ["C13", "P06"]
 gate = "T1; the boot checks and the share check"
-status = "in_progress"
-priority = 2
+status = "merged"
 
 
 [[task]]
@@ -899,7 +898,7 @@ owns = ["crates/neptron-video", "crates/neptron-safety", "crates/neptron-launch"
 needs = []
 gate = "T2; a second review of the safety paths"
 status = "pending"
-priority = 3
+priority = 2
 
 [[task]]
 id = "N05"
@@ -960,7 +959,7 @@ owns = ["xtask", "os", "apps/neptron", ".github"]
 needs = []
 gate = "T1; image builds"
 status = "pending"
-priority = 6
+priority = 5
 
 [[task]]
 id = "S01"
@@ -1051,7 +1050,7 @@ owns = ["os"]
 needs = []
 gate = "image builds; boot checks"
 status = "pending"
-priority = 4
+priority = 3
 
 [[task]]
 id = "S10"
@@ -1072,7 +1071,7 @@ owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 5
+priority = 4
 
 [[task]]
 id = "S12"
@@ -1083,7 +1082,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 7
+priority = 6
 
 [[task]]
 id = "R01"
@@ -1183,7 +1182,7 @@ owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "T106"
@@ -1224,7 +1223,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 9
+priority = 8
 
 [[task]]
 id = "T110"
@@ -1275,7 +1274,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 10
+priority = 9
 
 [[task]]
 id = "T115"

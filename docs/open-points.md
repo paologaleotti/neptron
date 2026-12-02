@@ -1294,3 +1294,11 @@ The state column is one line. The full entry below is the reference.
   6. **Saves of other systems.** The file names of the cores stay, so a save of RetroArch or Recalbox can work when it is put in the folder. The design step checks each core before the documents promise it.
 - NEPTRON still never writes into `roms` or `bios`.
 
+**As built (C19, merged).** The spec is `docs/spec/saves-on-share.md`. The owner answered three more cases on 2026-12-02, yes to all:
+
+- **A write that was cut.** Before each write of an in-game save to the share, NEPTRON records on the internal partition that the write is in progress, and clears the record after the write has ended whole. The last good copy inside is updated only after a clean write. A record that is still set at the start of the game means the write was cut: the game uses the last good copy, the suspect file is kept beside it, and the notice is "The last save was not written whole. The save from before is used." No rule by size, date or a guess of the content.
+- **The share file is gone.** With no record set, somebody removed it: the game starts with no save, and the copy inside is kept.
+- **The newer save wins when the share file is proven unchanged.** After saves were kept inside, the newer internal save moves to the share when the share file is byte for byte the one NEPTRON last wrote; the older file becomes the backup. A changed file, or one with no record, stays, by point 2.
+- Default taken: when the record cannot be written, the save goes inside.
+- Not verified: a real stick, a real power cut during a save, a stick that ignores the cache flush (`docs/hardware-checklist.md`). The exFAT facts come from the kernel source, not from a test.
+
