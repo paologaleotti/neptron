@@ -619,6 +619,14 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
     }
 
+    /// The counters of the session of the game. `None` in the game list.
+    pub fn session_counters(&self) -> Option<neptron_session::Counters> {
+        match &self.stage {
+            Stage::Game(game) => Some(*game.session.counters()),
+            _ => None,
+        }
+    }
+
     /// The video engine: the mode on screen and the trace.
     pub fn engine(&self) -> Option<&VideoEngine<D>> {
         match &self.stage {

@@ -301,12 +301,24 @@ fn resume_on_start_continues_the_game_after_a_quit() {
         }
         rig.boot(Some(game()));
         assert!(rig.shell().in_game());
-        rig.frames(2);
+        rig.scanned();
+        rig.frames(30);
         let log = rig.shell().log_lines(200);
         assert!(
             log.iter().any(|l| l == "resume on start: Resumed"),
             "{log:?}"
         );
+        // The start rule after the resume: one picture not shown, the
+        // sound silent and ramped, and no underrun for the rate control.
+        let counters = rig.shell().session_counters().expect("a game");
+        assert_eq!(counters.after_load_hidden_pictures, 1);
+        assert!(
+            counters.after_load_shaped_frames
+                > u64::from(neptron_session::AFTER_LOAD_SILENT_FRAMES),
+            "{counters:?}"
+        );
+        let audio = rig.shell().audio_stats().expect("the audio");
+        assert_eq!(audio.underruns, 0, "{audio:?}");
         rig.finish();
     });
 }
