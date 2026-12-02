@@ -100,7 +100,25 @@ pub struct CoreDef {
     /// `ntsc-j`, `ntsc-u`, `pal`. Empty when the file has none: the core
     /// finds a BIOS in its system folder by its content.
     pub bios_names: Vec<(Region, String)>,
+    /// What the states of the core do after a load (the table
+    /// `states_after_load`). Exact when the file has none.
+    pub states_after_load: StatesAfterLoad,
 }
+
+/// What the states of a core do after a load (`docs/spec/save-states.md`,
+/// section 11.2), as `core-trace` measures it. The default is exact.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StatesAfterLoad {
+    /// Core frames after a load until the picture is exact.
+    pub picture_frames: u32,
+    /// Core frames after a load until the sound is exact.
+    pub sound_frames: u32,
+    /// The sample count of the frames can shift after a load.
+    pub sample_count_shift: bool,
+}
+
+/// The largest frame count of a `states_after_load` table: one second.
+pub const STATES_AFTER_LOAD_FRAMES_MAX: u32 = 60;
 
 /// The analog pad of a core: a device that the core announces in
 /// `SET_CONTROLLER_INFO` (ADR 0024).
@@ -498,6 +516,19 @@ struct CoreFile {
     machines: Option<Vec<String>>,
     #[serde(default)]
     bios_names: BTreeMap<String, String>,
+    #[serde(default)]
+    states_after_load: Option<StatesAfterLoadFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatesAfterLoadFile {
+    #[serde(default)]
+    picture_frames: u32,
+    #[serde(default)]
+    sound_frames: u32,
+    #[serde(default)]
+    sample_count_shift: bool,
 }
 
 #[derive(Deserialize)]
@@ -708,6 +739,32 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
     let machine_options = parse_machines(source, file.machine, &option_specs)?;
     let machines = parse_machine_list(source, file.machines)?;
     let bios_names = parse_bios_names(source, file.bios_names)?;
+    let states_after_load = match file.states_after_load {
+        None => StatesAfterLoad::default(),
+        Some(t) => {
+            for (name, frames) in [
+                ("picture_frames", t.picture_frames),
+                ("sound_frames", t.sound_frames),
+            ] {
+                if frames > STATES_AFTER_LOAD_FRAMES_MAX {
+                    return Err(bad_name(
+                        source,
+                        &frames.to_string(),
+                        if name == "picture_frames" {
+                            "states_after_load.picture_frames (0 to 60)"
+                        } else {
+                            "states_after_load.sound_frames (0 to 60)"
+                        },
+                    ));
+                }
+            }
+            StatesAfterLoad {
+                picture_frames: t.picture_frames,
+                sound_frames: t.sound_frames,
+                sample_count_shift: t.sample_count_shift,
+            }
+        }
+    };
     Ok(CoreDef {
         id: file.id,
         name: file.name,
@@ -723,6 +780,7 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         option_specs,
         machines,
         bios_names,
+        states_after_load,
     })
 }
 

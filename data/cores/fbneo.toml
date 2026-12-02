@@ -23,3 +23,12 @@ rule = "fixed"
 key = "fbneo-force-60hz"
 class = "owned"
 rule = "fixed"
+
+# What a state does after a load, as core-trace measures it
+# (docs/spec/save-states.md, section 11).
+# A fresh core sends a repeated frame (NULL) as its first frame after the
+# AV info (src/burner/libretro/libretro.cpp:1525-1533, 1574).
+[states_after_load]
+picture_frames = 1
+sound_frames = 0
+sample_count_shift = false
