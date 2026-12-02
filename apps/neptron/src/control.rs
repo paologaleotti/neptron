@@ -5,6 +5,14 @@
 //! command to the frame thread over a bounded channel. The frame thread
 //! answers between two frames and never waits on the socket. A `wait`
 //! stays on the frame thread until its condition holds or its time ends.
+//!
+//! In a development build (the `control` feature) the frame thread also
+//! takes screenshots: it copies the UI canvas, or asks the video engine to
+//! read the picture of its next present, and hands the pixels to the
+//! socket thread, which encodes the PNG file.
+
+#[cfg(feature = "control")]
+mod shot;
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -28,6 +36,9 @@ use neptron_types::Rect;
 
 use crate::shell::Shell;
 
+#[cfg(feature = "control")]
+pub use shot::SHOT_FRAMES_MAX;
+
 /// The commands the channel to the frame thread holds. A client that finds
 /// it full gets `unavailable`.
 const REQUESTS: usize = 8;
@@ -48,19 +59,31 @@ pub const WAIT_TIMEOUT_MAX_MS: u32 = 60_000;
 /// One command for the frame thread and where its answer goes.
 struct Request {
     command: Command,
-    answer: SyncSender<Result<Reply, ErrorBody>>,
+    answer: SyncSender<Answer>,
+}
+
+/// What the frame thread sends back for one command.
+#[derive(Debug)]
+enum Answer {
+    /// The reply, or the error.
+    Reply(Result<Reply, ErrorBody>),
+    /// The pixels of a screenshot, which the socket thread encodes.
+    #[cfg(feature = "control")]
+    Picture(shot::Picture),
 }
 
 /// The frame thread's side of the control socket.
 pub struct ControlPort {
     requests: Receiver<Request>,
     waits: Vec<Waiting>,
+    #[cfg(feature = "control")]
+    shot: Option<shot::PendingShot>,
 }
 
 struct Waiting {
     until: WaitCondition,
     deadline_ns: u64,
-    answer: SyncSender<Result<Reply, ErrorBody>>,
+    answer: SyncSender<Answer>,
 }
 
 /// The socket thread. Drop stops and joins it.
@@ -106,6 +129,8 @@ impl ControlServer {
             ControlPort {
                 requests,
                 waits: Vec::with_capacity(WAITS_MAX),
+                #[cfg(feature = "control")]
+                shot: None,
             },
         ))
     }
@@ -154,10 +179,14 @@ impl ControlPort {
                         "clock_step steps simulated time; this frontend runs in real time",
                     );
                     // A client that left needs no answer.
-                    let _ = request.answer.try_send(Err(error));
+                    let _ = request.answer.try_send(Answer::Reply(Err(error)));
                 }
+                #[cfg(feature = "control")]
+                Command::Screenshot(args) => self.shoot(shell, args.stage, request.answer),
                 command => {
-                    let _ = request.answer.try_send(dispatch(shell, command));
+                    let _ = request
+                        .answer
+                        .try_send(Answer::Reply(dispatch(shell, command)));
                 }
             }
         }
@@ -167,14 +196,16 @@ impl ControlPort {
             if reached {
                 let _ = wait
                     .answer
-                    .try_send(Ok(Reply::Wait(FrameReached { frame })));
+                    .try_send(Answer::Reply(Ok(Reply::Wait(FrameReached { frame }))));
             } else if now_ns >= wait.deadline_ns {
                 let timeout =
                     ErrorBody::new(ErrorCode::Timeout, "the condition did not hold in time");
-                let _ = wait.answer.try_send(Err(timeout));
+                let _ = wait.answer.try_send(Answer::Reply(Err(timeout)));
             }
             !reached && now_ns < wait.deadline_ns
         });
+        #[cfg(feature = "control")]
+        self.serve_shot(shell);
     }
 
     /// The `wait` commands that wait on the frame thread now.
@@ -185,25 +216,100 @@ impl ControlPort {
     /// Answers every open wait and every queued command with
     /// `unavailable`: the run ends.
     pub fn close(&mut self) {
+        let ended = || Answer::Reply(Err(unavailable("the run has ended")));
         for wait in self.waits.drain(..) {
             // A client that left needs no answer.
-            let _ = wait.answer.try_send(Err(unavailable("the run has ended")));
+            let _ = wait.answer.try_send(ended());
+        }
+        #[cfg(feature = "control")]
+        if let Some(pending) = self.shot.take() {
+            let _ = pending.answer.try_send(ended());
         }
         while let Ok(request) = self.requests.try_recv() {
-            let _ = request
-                .answer
-                .try_send(Err(unavailable("the run has ended")));
+            let _ = request.answer.try_send(ended());
         }
     }
 
-    fn add_wait(
+    /// Starts a screenshot. The UI canvas is copied now. The output waits
+    /// for the next present: the video engine reads it there, and
+    /// [`ControlPort::serve_shot`] hands it over at the next frame
+    /// boundary.
+    #[cfg(feature = "control")]
+    fn shoot<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone>(
         &mut self,
-        args: WaitArgs,
-        answer: SyncSender<Result<Reply, ErrorBody>>,
-        now_ns: u64,
+        shell: &mut Shell<D, S, I, C>,
+        stage: neptron_ipc::Stage,
+        answer: SyncSender<Answer>,
     ) {
+        use neptron_ipc::Stage;
+        let refuse = |message: &str| Answer::Reply(Err(unavailable(message)));
+        // A client that left needs no answer.
+        let _ = match stage {
+            Stage::Ui => {
+                let canvas = shell.canvas().canvas();
+                let size = canvas.size();
+                answer.try_send(Answer::Picture(shot::Picture::of_canvas(
+                    size.width(),
+                    size.height(),
+                    canvas.pitch(),
+                    canvas.as_bytes(),
+                )))
+            }
+            Stage::Scanout => answer.try_send(refuse(SCANOUT_UNAVAILABLE)),
+            Stage::Output if self.shot.is_some() => {
+                answer.try_send(refuse("a screenshot of the output is in work; ask again"))
+            }
+            Stage::Output => {
+                // A read that an earlier request asked for and left is
+                // older than this request.
+                drop(shell.take_output_read());
+                if shell.ask_output_read() {
+                    self.shot = Some(shot::PendingShot {
+                        answer,
+                        frames_left: SHOT_FRAMES_MAX,
+                    });
+                    return;
+                }
+                answer.try_send(refuse("the run has ended"))
+            }
+        };
+    }
+
+    /// Hands a read of the output to the socket thread, once the present
+    /// that read it has run.
+    #[cfg(feature = "control")]
+    fn serve_shot<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone>(
+        &mut self,
+        shell: &mut Shell<D, S, I, C>,
+    ) {
+        let Some(mut pending) = self.shot.take() else {
+            return;
+        };
+        let answer = match shell.take_output_read() {
+            Some(Ok(picture)) => Answer::Picture(shot::Picture::of_output(picture)),
+            Some(Err(e)) => Answer::Reply(Err(shot::read_error(&e))),
+            None if pending.frames_left == 0 => Answer::Reply(Err(ErrorBody::new(
+                ErrorCode::Timeout,
+                format!("no frame reached the display in {SHOT_FRAMES_MAX} frames"),
+            ))),
+            None => {
+                // The stage can change between two frames (a game starts
+                // or ends), and the new stage has its own video engine.
+                if shell.ask_output_read() {
+                    pending.frames_left -= 1;
+                    self.shot = Some(pending);
+                    return;
+                }
+                Answer::Reply(Err(unavailable("the run has ended")))
+            }
+        };
+        // A client that left needs no answer.
+        let _ = pending.answer.try_send(answer);
+    }
+
+    fn add_wait(&mut self, args: WaitArgs, answer: SyncSender<Answer>, now_ns: u64) {
         if self.waits.len() == WAITS_MAX {
-            let _ = answer.try_send(Err(unavailable("too many waits")));
+            let _ = answer.try_send(Answer::Reply(Err(unavailable("too many waits"))));
             return;
         }
         self.waits.push(Waiting {
@@ -254,10 +360,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Han
         concat!("neptron ", env!("CARGO_PKG_VERSION"))
     }
 
-    fn screenshot(&mut self, _args: ScreenshotArgs) -> Result<neptron_ipc::Screenshot, ErrorBody> {
-        Err(unavailable(
-            "this build has no PNG encoder; see the open points of the README",
-        ))
+    fn screenshot(&mut self, args: ScreenshotArgs) -> Result<neptron_ipc::Screenshot, ErrorBody> {
+        if args.stage == neptron_ipc::Stage::Scanout {
+            return Err(unavailable(SCANOUT_UNAVAILABLE));
+        }
+        Err(unavailable(SHOT_TEXT))
     }
 
     fn ui_tree(&mut self) -> Result<UiTree, ErrorBody> {
@@ -398,6 +505,14 @@ struct Forward<'a> {
 
 impl Forward<'_> {
     fn call(&self, command: Command) -> Result<Reply, ErrorBody> {
+        match self.answer(command)? {
+            Answer::Reply(reply) => reply,
+            #[cfg(feature = "control")]
+            Answer::Picture(picture) => picture.encode().map(Reply::Screenshot),
+        }
+    }
+
+    fn answer(&self, command: Command) -> Result<Answer, ErrorBody> {
         let (answer, rx) = mpsc::sync_channel(1);
         let wait = match &command {
             Command::Wait(args) => {
@@ -414,7 +529,7 @@ impl Forward<'_> {
             }
         }
         match rx.recv_timeout(wait) {
-            Ok(answer) => answer,
+            Ok(answer) => Ok(answer),
             Err(RecvTimeoutError::Timeout) => Err(ErrorBody::new(
                 ErrorCode::Timeout,
                 "the frontend did not answer in time",
@@ -550,6 +665,18 @@ impl<R: Read> BufRead for StopReader<'_, BufReader<R>> {
         self.inner.consume(amount);
     }
 }
+
+/// The answer to `screenshot scanout`, in every build.
+pub const SCANOUT_UNAVAILABLE: &str = "the frontend does not read the scanout buffer: only a writeback \
+     connector reads it, and the commit of the frontend routes none; `screenshot output` gives \
+     the picture that the renderer hands to the display";
+
+/// Why the frame thread does not take a screenshot through [`dispatch`].
+#[cfg(not(feature = "control"))]
+const SHOT_TEXT: &str =
+    "this build takes no screenshot: only a development build (the control feature) takes one";
+#[cfg(feature = "control")]
+const SHOT_TEXT: &str = "the control port takes a screenshot between two frames";
 
 fn unavailable(message: &str) -> ErrorBody {
     ErrorBody::new(ErrorCode::Unavailable, message)

@@ -12,6 +12,22 @@ use crate::pages::{self, Gate};
 use crate::relaunch::GameRef;
 
 impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Shell<D, S, I, C> {
+    /// Asks the video engine of the stage on show to read the picture of
+    /// its next present. False when the run has no engine: it has ended.
+    #[cfg(feature = "control")]
+    pub fn ask_output_read(&mut self) -> bool {
+        self.with_engine(|_, engine| engine.ask_read()).is_some()
+    }
+
+    /// The read that [`Shell::ask_output_read`] asked for, once its
+    /// present has run.
+    #[cfg(feature = "control")]
+    pub fn take_output_read(
+        &mut self,
+    ) -> Option<Result<neptron_backend::OutputPicture, neptron_backend::ReadError>> {
+        self.with_engine(|_, engine| engine.take_read()).flatten()
+    }
+
     /// The game of the run and its core id.
     pub fn game_reference(&self) -> Option<(&GameRef, &str)> {
         match &self.stage {

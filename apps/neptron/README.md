@@ -9,7 +9,7 @@ The frontend binary. It holds only wiring, no logic: it joins the library, the s
 ## Rules
 
 - `unsafe` is forbidden: the crate root carries `#![forbid(unsafe_code)]`.
-- Features: `kms` (Linux: KMS, SDL3 gamepads and audio, evdev keyboards), `window` (SDL3 window and audio), `control` (the commands that change the frontend). No feature is on by default.
+- Features: `kms` (Linux: KMS, SDL3 gamepads and audio, evdev keyboards), `window` (SDL3 window and audio), `control` (the commands that change the frontend, and the screenshots). No feature is on by default. The tests build the library with `control` through a dev-dependency on the package itself, so its commands have tests; a build of the binary alone does not turn it on.
 - The frame thread does no file I/O. Every write (settings, the guard record, the library cache, the notice and pad files, the format request) goes to the writer thread (`outbox.rs`) over a bounded channel. A full channel keeps the job in a backlog on the frame thread, in order; nothing is dropped.
 - Each frame reads the clock once and gives that time to every guard call, the hotkeys and the key repeat of the frame.
 
@@ -168,7 +168,18 @@ The guard record is written before every step that can fail for a reason other t
 | `input_send`, `input_script`, `session_launch`, `settings_set` | With the `control` feature. A display setting goes through the guard, as a menu choice does |
 | `wait` | Always, on the frame thread |
 | `clock_step` | `unavailable`: the binary runs in real time. The tier 2 tests step the simulated clock themselves |
-| `screenshot` | `unavailable`: the frontend has no PNG encoder |
+| `screenshot ui`, `screenshot output` | With the `control` feature (see below). Without it, `unavailable` |
+| `screenshot scanout` | `unavailable` in every build (`SCANOUT_UNAVAILABLE`): the frontend does not read the scanout buffer |
+
+### Screenshots
+
+A development build (the `control` feature) takes screenshots, so a developer reads the screen of a bench machine over SSH (`os/README.md`, "Working on the bench"). The release image has no `control` feature and no capture code. The socket stays local: a Unix socket with mode 0600, and the PNG file goes only to the client in the reply.
+
+- `ui`: the UI canvas as the menu draws it, at the size of the canvas (320x240, or 240x320 on a turned screen). The frame thread copies the canvas rows at a frame boundary.
+- `output`: the picture as it goes to the display, the game with its filter and its scanlines and the UI over it, at the size of the mode on the wire (a 1280x240 super-resolution mode gives a 1280x240 picture). The frame thread asks the video engine (`VideoEngine::ask_read`) to read the next present; the display reads it where the renderer owns the frame (`Display::present_read`, ADR 0026). The KMS backend reads the GLES window surface after the draw and before the swap; the fake display of the tests reads it with the reference renderer. It works in the menu, in a game of a software core and in a game of a GL core. A display that cannot read its picture (the window backend) answers `unavailable`; a failed read answers `failed`. With no present that reaches the display in 120 frames (`SHOT_FRAMES_MAX`), the answer is `timeout`. One output screenshot is in work at a time; a second one gets `unavailable`.
+- `scanout`: `unavailable`. Only a writeback connector reads the scanout buffer, and the commit of the frontend routes none. `output` is the picture that the renderer hands to the display; on `vkms` in QEMU, `neptron-capture` reads the writeback picture.
+
+The frame thread does no file work and no encoding: it hands the pixels (XRGB8888) to the socket thread through the answer channel of the request, and the socket thread encodes the PNG file with `neptron_ui::png`. The cost on the frame thread: for `ui`, one copy of the canvas (300 KB at 320x240); for `output`, one GPU stall for `glReadPixels` and one allocation of the picture (1.2 MB at 1280x240) in the frame of the read. That frame can be late by the time of the read; no other frame changes. With no request, the frame loop does nothing more than before.
 
 ## The log and the stop
 
@@ -178,7 +189,7 @@ The guard record is written before every step that can fail for a reason other t
 ## Tests
 
 - Unit tests of each module, among them the detection in `display/tests.rs` (panels, a TV, analog EDIDs on digital connectors, a DAC, a VGA CRT, a broken EDID, no EDID, a named 15 kHz preset with a PC-range EDID, the fit to the limits, `flat`).
-- `tests/app/control.rs` (tier 1): the control socket with a real client.
+- `tests/app/control.rs` (tier 1): the control socket with a real client; the screenshots `ui` and `output` in the menu, compared with the canvas and with the frame on screen, and `unavailable` for `scanout` and for a display that cannot read. In tier 2, the same screenshots in a game of the test core in memory and with a GL context.
 - Tier 2, ignored in tier 1 and run by `cargo xtask verify --tier 2`, on the fakes of `neptron-testkit` with the built test core:
   - `panel.rs`: a fake 1080p HDMI panel: native mode, menu and game at 4x, a CRT preset that reverts with no answer.
   - `end_to_end.rs`: boot, list, launch, the core's mode switch, the quick menu, a display change reverted and then kept, the quit with the keep prompt, save RAM, one boot counted.
@@ -193,7 +204,7 @@ The guard record is written before every step that can fail for a reason other t
 ## Open points
 
 - The output connector is not an input of the guard, and a new connector needs the display opened again. So the display panel shows it read-only and `settings_set display.output` is refused. It changes in `global.toml` or `neptron.toml` and takes effect at the next start, where the record's output check opens the boot prompt.
-- `screenshot` is not served: the frontend has no PNG encoder.
+- `screenshot scanout` is not served: see "Screenshots".
 - Favourites and recent games are not kept; their lists are empty.
 - The KMS caps follow ADR 0010: `Detected::backend_caps` gives the caps by the output kind (`OutputKind`). The output is digital only for a flat panel on a digital link that `display.monitor` gives (`auto` or `flat`); every other case is analog. An analog output gets the table's caps, with buffers of at most 2560x1200. A digital output gets the table's digital limits (`Matrix::caps_for_output`), with buffers that also hold the panel's largest listed mode up to 3840x2160. The caps carry the buffer size as the largest mode. The validator is unchanged; the kernel's test-only commit is the last word, and a refused mode falls to the next listed one. Before the open the subconnector is not known, so a DP connector with a digital EDID opens with the digital caps; right after the open, an analog result (a `VGA` subconnector, or a digital adapter with no EDID) cuts the caps of the policy and the validator to the analog ones (`Detected::policy_caps`, `KmsDisplay::lower_caps`). No CRT path runs with the digital limits. The GPU caps come from the output of the settings, else the connector that gave the profile, else the first connected output. A 3840x2160 XRGB8888 buffer is 33 MB, and the GBM surface has at most four.
 - Only `intel_gen9` has digital limits today: 300 MHz on HDMI, 165 MHz on DVI-D, 533.25 MHz on DP, 4096x2160. Every other GPU gives a digital output its analog values (165 MHz, 1920x1200), so a 1440p or 4K panel there runs in its largest listed mode of at least 50 Hz that fits, usually 1080p60, with a notice.
