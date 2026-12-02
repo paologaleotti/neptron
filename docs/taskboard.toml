@@ -899,7 +899,7 @@ owns = ["crates/neptron-video", "crates/neptron-safety", "crates/neptron-launch"
 needs = []
 gate = "T2; a second review of the safety paths"
 status = "pending"
-priority = 3
+priority = 4
 
 [[task]]
 id = "N05"
@@ -960,7 +960,7 @@ owns = ["xtask", "os", "apps/neptron", ".github"]
 needs = []
 gate = "T1; image builds"
 status = "pending"
-priority = 6
+priority = 7
 
 [[task]]
 id = "S01"
@@ -1051,7 +1051,7 @@ owns = ["os"]
 needs = []
 gate = "image builds; boot checks"
 status = "pending"
-priority = 4
+priority = 5
 
 [[task]]
 id = "S10"
@@ -1072,7 +1072,7 @@ owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 5
+priority = 6
 
 [[task]]
 id = "S12"
@@ -1083,7 +1083,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 7
+priority = 8
 
 [[task]]
 id = "R01"
@@ -1183,7 +1183,7 @@ owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
 status = "pending"
-priority = 8
+priority = 9
 
 [[task]]
 id = "T106"
@@ -1219,12 +1219,12 @@ status = "merged"
 id = "T109"
 wave = 16
 release = "0.2"
-name = "One image for each machine with a developer mode: Settings > System > Developer mode, off by default and set only at the machine, turns on the SSH server, the log file, the hot folder and the control commands; the login is a password that NEPTRON makes and shows on the screen, with a public key as an option; the development variant of the images and its build folder go away; an ADR for the change to the release check of the image (OP-129)"
+name = "One image for each machine with a developer mode: Settings > Machine > Developer mode, off by default and set only at the machine, turns on the SSH server, the log file, the hot folder and the control commands; the login is a password that NEPTRON makes and shows on the screen, with a public key as an option; the development variant of the images and its build folder go away; an ADR for the change to the release check of the image (OP-129); the picture capture of T115 is one of the control commands, in the one image and active only in developer mode"
 owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/neptron", "crates/neptron-ui", ".github", "docs/adr", "docs/spec"]
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 9
+priority = 10
 
 [[task]]
 id = "T110"
@@ -1264,8 +1264,7 @@ name = "Two settings rows that the user can tell apart: today Settings has Syste
 owns = ["crates/neptron-ui", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2"
-status = "in_progress"
-priority = 10
+status = "merged"
 
 [[task]]
 id = "T114"
@@ -1277,3 +1276,14 @@ needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
 priority = 11
+
+[[task]]
+id = "T115"
+wave = 17
+release = "0.2"
+name = "A developer reads the screen of a bench machine over SSH: the control command screenshot gives the menu (ui) and the picture as it goes to the display (output), in development builds only, with one xtask command that brings the file to the Mac"
+owns = ["apps/neptron", "apps/neptronctl", "crates/neptron-ipc", "crates/neptron-gfx", "crates/neptron-kms", "xtask", "os"]
+needs = []
+gate = "T2; app-check on the guest"
+status = "in_progress"
+priority = 3
