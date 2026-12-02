@@ -21,6 +21,7 @@ mod input;
 mod intent;
 pub mod metrics;
 mod painted;
+pub mod png;
 pub mod registry;
 pub mod scene;
 pub mod screens;

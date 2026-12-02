@@ -532,7 +532,7 @@ fn write_dumps(dir: &Path, output: &Output) -> Result<(), OsError> {
             Some(rgb) => {
                 write_bytes(
                     &path,
-                    &crate::ui::png::encode(dump.width, dump.height, &rgb),
+                    &neptron_ui::png::encode(dump.width, dump.height, &rgb)?,
                 )?;
                 eprintln!("xtask: frame {frame} of {case} in {}", path.display());
             }

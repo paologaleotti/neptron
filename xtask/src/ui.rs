@@ -5,13 +5,13 @@
 
 mod font;
 mod image;
-pub(crate) mod png;
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use neptron_ui::golden::{GOLDEN_DIR, GOLDEN_EXTENSION, GoldenError, Image};
+use neptron_ui::png;
 use neptron_ui::registry::{self, Shot};
 use neptron_ui::{CpuCanvas, Form, Theme, UiFrame};
 
@@ -38,6 +38,9 @@ pub enum UiError {
         /// Every registered name.
         known: String,
     },
+    /// A picture cannot be a PNG file.
+    #[error("{0}")]
+    Png(#[from] neptron_ui::png::PngError),
     /// A file cannot be read or written.
     #[error("{path}: {source}")]
     Io {
@@ -95,12 +98,12 @@ pub fn shot(args: &[&str]) -> Result<ExitCode, UiError> {
     let large = with_suffix(&base, &format!("@{SHOT_SCALE}x.png"));
     write(
         &plain,
-        &png::encode(image.width(), image.height(), image.rgb()),
+        &png::encode(image.width(), image.height(), image.rgb())?,
     )?;
     let scaled = image::scale(&image, SHOT_SCALE);
     write(
         &large,
-        &png::encode(scaled.width, scaled.height, &scaled.rgb),
+        &png::encode(scaled.width, scaled.height, &scaled.rgb)?,
     )?;
     println!("{}\n{}", plain.display(), large.display());
     Ok(ExitCode::SUCCESS)
@@ -123,7 +126,7 @@ pub fn gallery(args: &[&str]) -> Result<ExitCode, UiError> {
             .collect();
         let sheet = image::contact_sheet(&tiles);
         let path = root.join(OUT_DIR).join(file);
-        write(&path, &png::encode(sheet.width, sheet.height, &sheet.rgb))?;
+        write(&path, &png::encode(sheet.width, sheet.height, &sheet.rgb)?)?;
         println!("{} ({} scenes)", path.display(), tiles.len());
     }
     Ok(ExitCode::SUCCESS)
@@ -243,7 +246,7 @@ pub(crate) fn write_report_images(
         (".diff.png", image::diff(expected, actual)),
     ] {
         let path = with_suffix(base, suffix);
-        write(&path, &png::encode(img.width, img.height, &img.rgb))?;
+        write(&path, &png::encode(img.width, img.height, &img.rgb)?)?;
         written.push(path);
     }
     for path in written {

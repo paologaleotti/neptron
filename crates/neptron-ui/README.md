@@ -7,7 +7,7 @@ The sealed UI: snapshot in, scene and intents out. An XRGB8888 canvas of one for
 - Any other NEPTRON crate
 - Any hardware crate
 
-Only the app and `xtask` (for `shot`, `gallery` and `golden`) depend on this crate.
+Only the app and `xtask` (for `shot`, `gallery`, `golden` and its PNG files) depend on this crate.
 
 ## Rules
 
@@ -37,6 +37,7 @@ Only the app and `xtask` (for `shot`, `gallery` and `golden`) depend on this cra
 - `widgets`: `List`, `SettingsList`, `Dialog` (`DialogTone` sets the colour of its title bar), `Grid`, `Slider`. Each holds only its cursor or focus. `handle(action, ...)` returns an event (`SettingsList` returns ready intents); `draw(frame, theme, data)` adds commands and tree rows. `SettingsList::with_pickers()` makes accept on a choice row give `SettingsEvent::Pick`; accept on a `Page` row gives `SettingsEvent::Open`.
 - `registry`: `SceneDef { name, build, forms }`: `build(frame, theme, form)` builds the scene in a form, and `forms` lists the forms with a golden (`LANDSCAPE` or `BOTH`). A `Shot` is a scene in one form; its id is the scene name in landscape and `portrait/<name>` in portrait. `scenes()`, `shots()`, `find()`, `find_shot()`, `render(scene, theme, form, frame, canvas)`.
 - `golden`: the golden image format and a bit-exact comparison with a readable difference.
+- `png`: `encode(width, height, rgb) -> Result<Vec<u8>, PngError>`, a small PNG writer with no dependency: 8-bit RGB, the Up filter, one deflate block of fixed Huffman codes. It is the one PNG encoder of the workspace. `xtask` writes its shots with it, and the frontend of a development build (the `control` feature) its screenshots. It works on bytes; the caller writes the file.
 - `screens`: `Screens`, the router that the app calls once per frame; the page ids and the reserved actions; the scenes of the screens.
 - `screensaver`: `Idle` and `pose`, pure (`docs/spec/screensaver.md`). While `Snapshot::screensaver` holds a frame count, the router draws the screensaver over every screen (screen id `screensaver`) and ignores every action.
 

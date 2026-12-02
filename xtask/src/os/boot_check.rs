@@ -682,7 +682,7 @@ fn judge(
     };
     let ppm = out_dir.join(format!("{label}.ppm"));
     write_bytes(&ppm, bytes)?;
-    let png = crate::ui::png::encode(actual.width(), actual.height(), actual.rgb());
+    let png = neptron_ui::png::encode(actual.width(), actual.height(), actual.rgb())?;
     write_bytes(&out_dir.join(format!("{label}.png")), &png)?;
     eprintln!("xtask: the picture is in {}", ppm.display());
     let golden = root.join(GOLDEN);

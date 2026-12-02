@@ -180,6 +180,9 @@ pub enum OsError {
     /// The arcade index of `os push --data` could not be made.
     #[error("the arcade index of the push: {0}")]
     Arcade(#[from] crate::arcade::ArcadeError),
+    /// A picture cannot be a PNG file.
+    #[error("{0}")]
+    Png(#[from] neptron_ui::png::PngError),
 }
 
 /// The usage text of `os build`, `qemu`, `gles-compare`, `kms-check` and

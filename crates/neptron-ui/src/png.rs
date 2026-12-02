@@ -2,6 +2,43 @@
 //! with one deflate block of fixed Huffman codes over a greedy LZ77 match.
 //! The pictures are flat areas and repeated rows, which this compresses
 //! well enough with no compression crate.
+//!
+//! It is the one PNG encoder of the workspace: `xtask` writes its shots
+//! with it, and the frontend of a development build its screenshots. Like
+//! the golden module, it works on bytes only.
+
+/// The most pixel bytes a picture can have: 1 GiB. A PNG chunk holds at
+/// most 2^31 - 1 bytes, and with this limit the one IDAT chunk stays
+/// below it, since a fixed Huffman code spends at most 9 bits on a byte.
+pub const MAX_RGB_BYTES: u64 = 1 << 30;
+
+/// A picture that [`encode`] does not write.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PngError {
+    /// A side is 0, or the picture has more than [`MAX_RGB_BYTES`] bytes.
+    /// PNG has no empty picture.
+    #[error(
+        "a {width}x{height} picture cannot be a PNG file: each side must be at least 1, and the RGB bytes at most {MAX_RGB_BYTES}"
+    )]
+    Size {
+        /// Width, in pixels.
+        width: u32,
+        /// Height, in pixels.
+        height: u32,
+    },
+    /// The pixel bytes do not match the size.
+    #[error("a {width}x{height} RGB picture needs {expected} bytes, got {actual}")]
+    Length {
+        /// Width, in pixels.
+        width: u32,
+        /// Height, in pixels.
+        height: u32,
+        /// The bytes the size needs.
+        expected: u64,
+        /// The bytes given.
+        actual: usize,
+    },
+}
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
 /// The PNG filter type Up: each byte less the byte above it.
@@ -15,9 +52,27 @@ const MAX_MATCH: usize = 258;
 const MAX_CHAIN: usize = 48;
 const HASH_BITS: u32 = 15;
 
-/// Encodes `rgb` (rows first, three bytes per pixel) as a PNG file. The
-/// caller passes `width * height * 3` bytes.
-pub fn encode(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
+/// Encodes `rgb` (rows first, three bytes per pixel, `width * height * 3`
+/// bytes) as a PNG file.
+///
+/// # Errors
+///
+/// [`PngError::Size`] for a side of 0 or more than [`MAX_RGB_BYTES`]
+/// bytes, and [`PngError::Length`] when `rgb` does not hold the picture.
+pub fn encode(width: u32, height: u32, rgb: &[u8]) -> Result<Vec<u8>, PngError> {
+    // Two u32 sides and 3 fit in a u64 with no overflow.
+    let expected = u64::from(width) * u64::from(height) * 3;
+    if width == 0 || height == 0 || expected > MAX_RGB_BYTES {
+        return Err(PngError::Size { width, height });
+    }
+    if rgb.len() as u64 != expected {
+        return Err(PngError::Length {
+            width,
+            height,
+            expected,
+            actual: rgb.len(),
+        });
+    }
     let mut out = Vec::with_capacity(rgb.len() / 8 + 128);
     out.extend_from_slice(&SIGNATURE);
     let mut ihdr = Vec::with_capacity(13);
@@ -29,7 +84,7 @@ pub fn encode(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     chunk(&mut out, b"IHDR", &ihdr);
     chunk(&mut out, b"IDAT", &zlib(&scanlines(width, rgb)));
     chunk(&mut out, b"IEND", &[]);
-    out
+    Ok(out)
 }
 
 /// Every row with the Up filter: the filter byte, then each byte less the
@@ -252,8 +307,7 @@ impl BitWriter {
 }
 
 fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-    // A PNG chunk is far below 4 GiB here: the largest is the IDAT of a
-    // contact sheet, a few megabytes.
+    // `encode` keeps every chunk below 2^31 bytes (MAX_RGB_BYTES).
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     let start = out.len();
     out.extend_from_slice(kind);
@@ -362,7 +416,7 @@ mod tests {
 
     #[test]
     fn a_one_pixel_image() {
-        let png = encode(1, 1, &[0xFF, 0x00, 0x80]);
+        let png = encode(1, 1, &[0xFF, 0x00, 0x80]).unwrap();
         assert_eq!(&png[..8], &SIGNATURE);
         assert_eq!(&png[12..16], b"IHDR");
         assert_eq!(&png[16..24], &[0, 0, 0, 1, 0, 0, 0, 1]);
@@ -382,6 +436,77 @@ mod tests {
             assert_eq!(inflate(&zlib(sample)), sample);
         }
         assert!(zlib(&data).len() < data.len() / 10, "repeats compress");
+    }
+
+    /// The RGB bytes of a PNG file of this writer: the IDAT inflated and
+    /// the Up filter undone.
+    fn decode(png: &[u8]) -> (u32, u32, Vec<u8>) {
+        assert_eq!(&png[..8], &SIGNATURE);
+        let (mut pos, mut size, mut idat) = (8, (0, 0), Vec::new());
+        while pos < png.len() {
+            let len = u32::from_be_bytes(png[pos..pos + 4].try_into().unwrap()) as usize;
+            let kind = &png[pos + 4..pos + 8];
+            let data = &png[pos + 8..pos + 8 + len];
+            let crc = u32::from_be_bytes(png[pos + 8 + len..pos + 12 + len].try_into().unwrap());
+            assert_eq!(crc, crc32(&png[pos + 4..pos + 8 + len]), "CRC of {kind:?}");
+            match kind {
+                b"IHDR" => {
+                    size = (
+                        u32::from_be_bytes(data[..4].try_into().unwrap()),
+                        u32::from_be_bytes(data[4..8].try_into().unwrap()),
+                    );
+                }
+                b"IDAT" => idat.extend_from_slice(data),
+                _ => {}
+            }
+            pos += 12 + len;
+        }
+        let raw = inflate(&idat);
+        let row = size.0 as usize * 3;
+        let mut rgb: Vec<u8> = Vec::with_capacity(row * size.1 as usize);
+        for (y, line) in raw.chunks(row + 1).enumerate() {
+            assert_eq!(line[0], FILTER_UP);
+            for (i, &b) in line[1..].iter().enumerate() {
+                let above = if y == 0 { 0 } else { rgb[(y - 1) * row + i] };
+                rgb.push(b.wrapping_add(above));
+            }
+        }
+        (size.0, size.1, rgb)
+    }
+
+    #[test]
+    fn a_picture_decodes_to_its_pixels() {
+        let (w, h) = (37_u32, 11_u32);
+        let rgb: Vec<u8> = (0..w * h * 3).map(|i| (i * 7 % 256) as u8).collect();
+        let png = encode(w, h, &rgb).unwrap();
+        assert_eq!(decode(&png), (w, h, rgb));
+    }
+
+    #[test]
+    fn a_wrong_size_or_length_is_refused() {
+        assert_eq!(
+            encode(0, 4, &[]),
+            Err(PngError::Size {
+                width: 0,
+                height: 4
+            })
+        );
+        assert_eq!(
+            encode(65_536, 8_192, &[]),
+            Err(PngError::Size {
+                width: 65_536,
+                height: 8_192
+            })
+        );
+        assert_eq!(
+            encode(2, 2, &[0; 11]),
+            Err(PngError::Length {
+                width: 2,
+                height: 2,
+                expected: 12,
+                actual: 11
+            })
+        );
     }
 
     #[test]

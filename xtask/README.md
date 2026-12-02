@@ -109,7 +109,7 @@ Every SSH call of these three commands uses the SSH agent or key of the user and
 
 ### Screen simulator
 
-The simulator lives in `neptron_testkit::screen`; `docs/spec/screen-simulator.md` defines the model, the measures and the flags. xtask does not depend on it: `cargo xtask screen ARGS` runs `cargo run -p neptron-testkit --example screen -- ARGS` under the machine-load rules, then turns each PPM file the simulator wrote under `target/screen/` into a PNG file (the writer of `src/ui/png.rs`) and draws the labels of the contact sheets with the UI font.
+The simulator lives in `neptron_testkit::screen`; `docs/spec/screen-simulator.md` defines the model, the measures and the flags. xtask does not depend on it: `cargo xtask screen ARGS` runs `cargo run -p neptron-testkit --example screen -- ARGS` under the machine-load rules, then turns each PPM file the simulator wrote under `target/screen/` into a PNG file (the writer of `neptron_ui::png`) and draws the labels of the contact sheets with the UI font.
 
 - `cargo xtask screen --display D --source S [--set KEY=VALUE]...`: one case. It writes `frame.png`, `wire.png` (the frame buffer of the mode), `glass.png` (the model of the screen) and `measures.json` to `target/screen/<case>/` and prints the measures as one table row.
 - `cargo xtask screen survey [--display D]... [--source S]...`: every picture mode and every refresh rate for each display and source (default: 7 displays, 13 sources, 1001 cases, a few minutes). It writes `target/screen/survey/`: a contact sheet `<display>.png` per display, `survey.md` and `survey.json` with the rows to look at first, and the glass of each row to look at in `look/<display>/`.
@@ -180,7 +180,7 @@ Before its first step, each guest build removes the target directories of checko
 
 ## Dependencies
 
-- `neptron-ui`: the scene registry, the CPU canvas and the golden format for `shot`, `gallery` and `golden`. The PNG files are written by a small encoder in `src/ui/png.rs` (one deflate block of fixed Huffman codes over a greedy LZ77 match), so no image crate is needed.
+- `neptron-ui`: the scene registry, the CPU canvas, the golden format and the PNG writer for `shot`, `gallery`, `golden`, `screen`, `os boot-check` and `os core-trace`. The PNG writer (`neptron_ui::png`: one deflate block of fixed Huffman codes over a greedy LZ77 match) is the one PNG encoder of the workspace; the frontend uses it for its screenshots. No image crate is needed.
 - `signal-hook`: sets a flag on SIGTERM, SIGHUP and SIGINT, so that `qemu` stops its QEMU child before it exits. It needs `unsafe` code to install a handler, which xtask forbids in its own code. It is small: it pulls in `libc` (already in the build) and `signal-hook-registry`.
 - `neptron-library`: the encoder of the arcade index, so the index is written by the code that the frontend reads it with.
 - `roxmltree`: reads the DAT for `arcade-index`. A read-only XML tree with no dependency but `memchr`, MIT or Apache-2.0. Only xtask has XML code; the image has none.

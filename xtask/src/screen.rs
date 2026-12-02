@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::load::{LoadError, LoadPolicy, lock_dir};
 use crate::repo::{self, Repo, RepoError};
-use crate::ui::png;
+use neptron_ui::png;
 
 /// The output directory of the simulator, relative to the repository root.
 const OUT_DIR: &str = "target/screen";
@@ -47,6 +47,9 @@ pub enum ScreenError {
         /// What is wrong.
         source: GoldenError,
     },
+    /// A picture cannot be a PNG file.
+    #[error("{0}")]
+    Png(#[from] neptron_ui::png::PngError),
     /// A labels file is not the JSON the simulator writes.
     #[error("{path}: not a list of labels")]
     Labels {
@@ -109,7 +112,7 @@ fn convert_tree(dir: &Path) -> Result<usize, ScreenError> {
             remove(&labels)?;
         }
         let png_path = ppm.with_extension("png");
-        std::fs::write(&png_path, png::encode(width, height, &rgb)).map_err(|source| {
+        std::fs::write(&png_path, png::encode(width, height, &rgb)?).map_err(|source| {
             ScreenError::Io {
                 path: png_path.clone(),
                 source,
