@@ -583,16 +583,15 @@ fn compare_to(gles: &mut GlesRenderer, expected: &Expected, case: &Case) -> bool
 }
 
 /// Draws `case` through the window path of a pbuffer renderer, reads it
-/// back, compares it with `expected` and prints one line. True when the
+/// back before the swap as a screenshot of the KMS backend does, compares
+/// it with `expected` and prints one line. True when the
 /// output is inside the tolerance.
 fn compare_window_to(window: &mut GlesRenderer, expected: &Expected, case: &Case) -> bool {
     let scene = case.scene();
     let start = Instant::now();
-    let actual = render(case, |out| {
-        window
-            .draw_to_window(&scene, out.width, out.height)
-            .and_then(|()| window.read_window(out))
-            .map_err(|e| e.to_string())
+    let actual = render(case, |out| match window.draw_to_window_read(&scene, out) {
+        Ok(read) => read.map_err(|e| format!("the read before the swap: {e}")),
+        Err(e) => Err(e.to_string()),
     });
     report("window ", case, expected, actual, start.elapsed())
 }

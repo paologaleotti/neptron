@@ -272,6 +272,37 @@ impl GlesRenderer {
         self.context.swap()
     }
 
+    /// [`draw_to_window`](Self::draw_to_window) as an `out.width` by
+    /// `out.height` output, with a read of the drawn picture into `out`
+    /// before the swap, as [`read_window`](Self::read_window) reads it.
+    /// After the swap the back buffer of a window surface is undefined, so
+    /// the read cannot come later. The read stalls the GPU and allocates,
+    /// so it is for a request, not for a steady frame.
+    ///
+    /// The outer result is the draw and the swap; the inner result is the
+    /// read. A failed read still swaps, so the frame goes to the display.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`draw_to_window`](Self::draw_to_window). The inner
+    /// error is [`GlesError::Scene`] for an output buffer that is too small,
+    /// or [`GlesError::Gl`] for a failed read.
+    pub fn draw_to_window_read(
+        &mut self,
+        scene: &Scene<'_>,
+        out: &mut OutputBuffer<'_>,
+    ) -> Result<Result<(), GlesError>, GlesError> {
+        if !self.context.has_window() {
+            return Err(GlesError::NoWindow);
+        }
+        if !self.draw(scene, out.width, out.height, Surface::Window)? {
+            return Ok(Ok(()));
+        }
+        let read = self.read_window(out);
+        self.context.swap()?;
+        Ok(read)
+    }
+
     fn on(context: EglContext) -> Result<Self, GlesError> {
         let gl = context.current()?;
         gl.check_highp()?;

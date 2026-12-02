@@ -26,7 +26,7 @@ On every host (pure, no I/O):
 On Linux with the `kms` feature:
 
 - `KmsDisplay::from_env(KmsConfig) -> Result<KmsDisplay, KmsError>`: the display on the descriptor in `NEPTRON_DRM_FD` (`DRM_FD_ENV`), the path of the frontend. A process takes the descriptor once. `KmsDisplay::open(OwnedFd, KmsConfig)` takes a descriptor the caller opened (tests, tools).
-- `impl Display for KmsDisplay`: `caps`, `set_mode`, `present`, `wait_flip`, `blank`.
+- `impl Display for KmsDisplay`: `caps`, `set_mode`, `present`, `present_read`, `wait_flip`, `blank`. `present_read` draws with `GlesRenderer::draw_to_window_read`: it reads the window surface after the draw and before the swap (glReadPixels of `hactive` by `vactive`), then commits the flip as `present` does. A failed read is `ReadError::Failed` and the flip still goes. It is for the screenshot of a development build (ADR 0026).
 - `core_render()` gives `Some(&mut dyn CoreRender)`: the display hosts the GL context of a core on the EGL display of its renderer (`docs/spec/hw-render.md`). `offer`, `create`, `resize`, `begin`, `end`, `read_back` and `destroy` go to the `core_*` calls of `GlesRenderer`, with the types of `neptron-backend` mapped to the ones of `neptron-gfx`. `present` draws a `GamePicture::Gpu` picture of that image; an image the display does not hold, or a picture larger than its image, is `SceneRefused`.
 - `capture() -> Result<Capture, DisplayError>`: the composed picture through a writeback connector, when `KmsConfig::writeback` is on. For tests and the self-test, not for the frame loop.
 - `connector_name()`, `crtc_id()`, `driver_name()`, `linear_by_modifier()`: for logs and reports.
@@ -58,7 +58,7 @@ let flip = display.wait_flip()?;
 - TV standard (ADR 0012): a mode with a standard needs a connector whose `TV mode` property has that value, and a mode with no standard is refused on a connector with a `TV mode` property. Both refusals are `ModeRefused`, before anything is drawn. Every modeset sets each margin property to 0, because a margin makes the scaler resample the lines. After the commit the value name and the horizontal total read back (858 for 525 lines, 864 for 625) must give the requested standard, else `Device` and `WireMode::recommit`.
 - The CRTC mode read back is the blob of the request with its flags: `drm_mode_getcrtc` converts the CRTC state's mode, and the `vc4` encoder check only reads the adjusted mode. The `720x240` and `720x288` modes that `vc4` lists have no sync flag, and `to_modeline` refuses them (`Polarity`); the backend never reads a listed mode.
 - `present`, `set_mode` and `blank` are `Device` (busy) while a flip is pending. `wait_flip` waits at most `FLIP_WAIT_LIMIT_MS`; a late flip is an error, not a hang, and stays pending.
-- The present path allocates nothing.
+- The present path allocates nothing. `present_read` allocates the picture and a read buffer, and stalls the GPU for the read; it runs only on a request.
 - Drop and panic: see [spec, "Restore"](../../docs/spec/kms.md#restore).
 - `kms-spike` has its own copy of the mode record conversion: the dependency rules allow that tool only `drm`, `neptron-types` and `neptron-safety`. Both refuse a clock that is not a whole number of kHz.
 - `unsafe` only in `src/kms/ffi.rs` (a descriptor by number, libgbm, the GBM pointers for EGL). Every other module carries `#[forbid(unsafe_code)]`. Every `unsafe` block has a `// SAFETY:` comment.

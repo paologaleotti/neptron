@@ -2,7 +2,8 @@ use std::os::fd::OwnedFd;
 use std::rc::Rc;
 use std::time::Duration;
 
-use neptron_backend::{CoreRender, Display, DisplayError};
+use neptron_backend::{CoreRender, Display, DisplayError, OutputPicture, ReadError};
+use neptron_gfx::OutputBuffer;
 use neptron_gfx::gles::{GbmTarget, GlesError, GlesRenderer};
 use neptron_safety::ValidatedMode;
 use neptron_types::{FlipEvent, GpuCaps, Modeline, Scene, TvStandard};
@@ -218,6 +219,25 @@ impl KmsDisplay {
         Ok(fb)
     }
 
+    /// Queues the page flip of the buffer that the last swap made the
+    /// front buffer of the GBM surface.
+    fn commit_swapped(&mut self) -> Result<(), DisplayError> {
+        let (bo, fb) = self.lock_swapped()?;
+        let mut req = Request::new();
+        req.add(
+            self.objects.plane,
+            self.objects.props.plane[PLANE_FB_ID],
+            u64::from(fb),
+        );
+        if let Err(refusal) = request::commit(&req, &self.card, NONBLOCK | PAGE_FLIP_EVENT) {
+            self.gbm.release(bo);
+            return Err(refusal.device("page flip commit"));
+        }
+        self.queued = Some(bo);
+        self.state.flip_queued();
+        Ok(())
+    }
+
     /// Locks the buffer the renderer just swapped, with its framebuffer.
     pub(super) fn lock_swapped(&mut self) -> Result<(Bo, u32), DisplayError> {
         let bo = self.gbm.lock_front().ok_or(DisplayError::Device {
@@ -259,20 +279,40 @@ impl Display for KmsDisplay {
         self.renderer
             .draw_to_window(scene, u32::from(m.hactive), u32::from(m.vactive))
             .map_err(render_error)?;
-        let (bo, fb) = self.lock_swapped()?;
-        let mut req = Request::new();
-        req.add(
-            self.objects.plane,
-            self.objects.props.plane[PLANE_FB_ID],
-            u64::from(fb),
-        );
-        if let Err(refusal) = request::commit(&req, &self.card, NONBLOCK | PAGE_FLIP_EVENT) {
-            self.gbm.release(bo);
-            return Err(refusal.device("page flip commit"));
-        }
-        self.queued = Some(bo);
-        self.state.flip_queued();
-        Ok(())
+        self.commit_swapped()
+    }
+
+    fn present_read(
+        &mut self,
+        scene: &Scene,
+    ) -> Result<Result<OutputPicture, ReadError>, DisplayError> {
+        self.state.check_present()?;
+        let Some(m) = self.wire.on_wire() else {
+            return Err(DisplayError::NoMode);
+        };
+        let (width, height) = (u32::from(m.hactive), u32::from(m.vactive));
+        let mut pixels = vec![0; width as usize * height as usize * 4];
+        let mut out = OutputBuffer {
+            data: &mut pixels,
+            width,
+            height,
+            pitch: width as usize * 4,
+        };
+        let read = self
+            .renderer
+            .draw_to_window_read(scene, &mut out)
+            .map_err(render_error)?;
+        self.commit_swapped()?;
+        Ok(match read {
+            Ok(()) => Ok(OutputPicture {
+                width,
+                height,
+                pixels,
+            }),
+            Err(e) => Err(ReadError::Failed {
+                reason: e.to_string(),
+            }),
+        })
     }
 
     fn wait_flip(&mut self) -> Result<FlipEvent, DisplayError> {
