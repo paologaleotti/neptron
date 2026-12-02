@@ -1019,8 +1019,8 @@ release = "0.2"
 name = "Save states: slots for each game, save and load in the quick menu, written as temp file, fsync, rename"
 owns = ["crates/neptron-session", "crates/neptron-libretro", "crates/neptron-ui", "apps/neptron"]
 needs = []
-gate = "T2"
-status = "pending"
+gate = "T2; core-trace with the state round trip of each real core; the test plan of OP-131"
+status = "in_progress"
 priority = 2
 
 [[task]]
