@@ -561,11 +561,11 @@ status = "merged"
 id = "C19"
 wave = 11
 release = "0.2"
-name = "After 0.1, with TATE mode: the saves live on the share partition, in a saves folder beside roms and bios, as Recalbox does; no second network share (OP-092, OP-117)"
+name = "After 0.1, with TATE mode: the saves live on the share partition, in a saves folder beside roms and bios, as Recalbox does; no second network share (OP-092, OP-117, OP-132)"
 owns = ["os", "docs/spec/network-share.md", "xtask/src/os"]
 needs = ["C13", "P06"]
 gate = "T1; the boot checks and the share check"
-status = "pending"
+status = "in_progress"
 priority = 2
 
 

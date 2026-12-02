@@ -1277,3 +1277,20 @@ The state column is one line. The full entry below is the reference.
   - Genesis Plus GX: a click in the first 6 frames (peak 2.35 % of full scale), then the same sound at another phase of its resampler (`sound = "phase"`). The stream after a load is stored and compared exactly. The owner accepted this.
 - **Defaults taken.** A state of another core version is refused. The save RAM notice shows once per session. The clock counts as known from 2026-01-01, and dates are UTC. The undo state is in memory only. A load closes the menu; a save stays on the page. A load is allowed while the disc tray is open. "Resume on start" has no row of its own on the Systems page; the keep prompt moves it to the system level. To change one of them: the spec section of that rule.
 - **Not verified.** The GL renderer of Beetle PSX HW on a real PC with a state, and every timing, click and power cut on real hardware: `docs/hardware-checklist.md`.
+
+### OP-132: The saves on the share (task C19).
+
+- Raised by: the owner's answers (2026-12-02)
+- Status: decided, to build
+- Default: the six answers below.
+- Where: `crates/neptron-session`, `apps/neptron`, `os/`, `docs/spec`
+- How to change: the spec of C19.
+- Decision: Owner, 2026-12-02, yes to all six.
+  1. **What moves.** The in-game saves, their backups and the save states with their pictures, in one tree `saves/<system>/...` on the share, beside `roms` and `bios`.
+  2. **Saves inside the machine.** They move once, at the first start with the new version: copy, compare, then remove the old file. One notice: "Saves moved to the share." Nothing is overwritten: when a file of the same name is on the share, that one stays and the old one is kept beside it as a backup.
+  3. **The share is missing or read-only.** The game still starts. The saves go to the internal folder, with the notice "Saves are kept inside the machine until the share works." At the next start with a share that works, they move by the rule of point 2.
+  4. **A power cut.** The write stays as it is (temp file, sync, rename, one backup). One more guard: a last good copy of each in-game save on the internal partition, which has a journal. States get no second copy: a damaged state is refused by its checksum.
+  5. **A save changed from a computer during play.** The running game wins. A changed file is read at the next start of the game.
+  6. **Saves of other systems.** The file names of the cores stay, so a save of RetroArch or Recalbox can work when it is put in the folder. The design step checks each core before the documents promise it.
+- NEPTRON still never writes into `roms` or `bios`.
+
