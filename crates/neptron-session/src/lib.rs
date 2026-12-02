@@ -21,6 +21,7 @@ mod session;
 mod source;
 mod speed;
 mod start;
+pub mod states;
 
 pub use config::{Devices, GameLaunch, PadSetup, RunRateSource, SessionOptions, VideoSetup};
 pub use error::{LaunchError, SessionError};

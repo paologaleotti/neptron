@@ -14,6 +14,11 @@ neptron-input = { path = "../neptron-input" }
 neptron-libretro = { path = "../neptron-libretro" }
 neptron-types = { path = "../neptron-types" }
 neptron-video = { path = "../neptron-video" }
+# The deflate of the save state files.
+miniz_oxide.workspace = true
+# statvfs(2) for the free space before and after a save state, with no
+# unsafe code.
+rustix = { workspace = true, features = ["fs"] }
 # The code standards make each crate own a thiserror enum.
 thiserror.workspace = true
 
