@@ -898,7 +898,7 @@ owns = ["crates/neptron-video", "crates/neptron-safety", "crates/neptron-launch"
 needs = []
 gate = "T2; a second review of the safety paths"
 status = "pending"
-priority = 2
+priority = 3
 
 [[task]]
 id = "N05"
@@ -959,7 +959,7 @@ owns = ["xtask", "os", "apps/neptron", ".github"]
 needs = []
 gate = "T1; image builds"
 status = "pending"
-priority = 5
+priority = 6
 
 [[task]]
 id = "S01"
@@ -1050,7 +1050,7 @@ owns = ["os"]
 needs = []
 gate = "image builds; boot checks"
 status = "pending"
-priority = 3
+priority = 4
 
 [[task]]
 id = "S10"
@@ -1071,7 +1071,7 @@ owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 4
+priority = 5
 
 [[task]]
 id = "S12"
@@ -1082,7 +1082,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 6
+priority = 7
 
 [[task]]
 id = "R01"
@@ -1182,7 +1182,7 @@ owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
 status = "pending"
-priority = 7
+priority = 8
 
 [[task]]
 id = "T106"
@@ -1223,7 +1223,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 8
+priority = 9
 
 [[task]]
 id = "T110"
@@ -1274,7 +1274,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 9
+priority = 10
 
 [[task]]
 id = "T115"
@@ -1285,3 +1285,14 @@ owns = ["apps/neptron", "apps/neptronctl", "crates/neptron-ipc", "crates/neptron
 needs = []
 gate = "T2; app-check on the guest"
 status = "merged"
+
+[[task]]
+id = "T116"
+wave = 17
+release = "0.2"
+name = "A game start that the control tool and the guest checks can rely on: the boot saves-restored of the share check fails about one run in two on the image of main with 'the game did not start', and on the bench PC the control socket is gone for a moment at each game start. Find the cause first; no repeat of a step to hide it"
+owns = ["apps/neptron", "crates/neptron-ipc", "apps/neptronctl", "xtask", "os"]
+needs = []
+gate = "T2; share-check, the saves case 10 times in a row"
+status = "in_progress"
+priority = 2
