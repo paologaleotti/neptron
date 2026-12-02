@@ -113,6 +113,9 @@ commands:
                        log of the state partition), and dmesg, of that PC
   os ssh --host H [--user U] [--port P] -- command...
                        run a command on that PC
+  os shot --host H [--user U] [--port P] [--what ui|output] --out FILE
+                       take a screenshot on that PC (a development build)
+                       and write the PNG file to FILE here
   qemu [--arch A] [--images DIR] [--timeout SECS] [--share DIR]
        [--disk FILE] [--ssh-port PORT] [--beside-launcher]
        [--script FILE | -- command...]

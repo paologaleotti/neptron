@@ -1,8 +1,9 @@
 //! The bench commands for a PC or a Raspberry Pi that runs the development
 //! variant of its image: `os push` builds the frontend, the launcher and
 //! `neptronctl` in the bench profile and puts them in the hot folder of the
-//! machine over SSH, `os logs` reads the log, and `os ssh` runs a command
-//! there.
+//! machine over SSH, `os logs` reads the log, `os ssh` runs a command
+//! there, and `os shot` takes a screenshot there and brings the PNG file
+//! back.
 //!
 //! Every connection uses the SSH agent and key of the user, never a
 //! password (`BatchMode=yes`), and a known-hosts file of its own in the
@@ -139,6 +140,15 @@ pub enum Bench {
         /// The command and its words.
         command: Vec<String>,
     },
+    /// `os shot`.
+    Shot {
+        /// The PC.
+        target: Target,
+        /// The stage: `ui` or `output`.
+        stage: String,
+        /// The PNG file on this machine.
+        out: PathBuf,
+    },
 }
 
 impl Bench {
@@ -153,6 +163,8 @@ impl Bench {
         let mut board = Board::Pc;
         let mut output = None;
         let mut command = Vec::new();
+        let mut stage = "output".to_owned();
+        let mut out = None;
         let mut it = args.iter();
         while let Some(&arg) = it.next() {
             let mut value = || {
@@ -189,6 +201,17 @@ impl Bench {
                 ("push", "--data") => data = true,
                 ("push", "--no-restart") => restart = false,
                 ("logs", "--follow") => follow = true,
+                ("shot", "--what") => {
+                    let text = value()?;
+                    if !SHOT_STAGES.contains(&text) {
+                        return Err(OsError::Usage(format!(
+                            "--what takes {}, not {text:?}",
+                            SHOT_STAGES.join(" or ")
+                        )));
+                    }
+                    stage = text.to_owned();
+                }
+                ("shot", "--out") => out = Some(PathBuf::from(value()?)),
                 ("ssh", "--") => {
                     command = it.map(|s| (*s).to_owned()).collect();
                     break;
@@ -216,6 +239,11 @@ impl Bench {
                 Err(OsError::Usage("give the command after --".to_owned()))
             }
             "ssh" => Ok(Self::Ssh { target, command }),
+            "shot" => Ok(Self::Shot {
+                target,
+                stage,
+                out: out.ok_or_else(|| OsError::Usage("--out FILE is needed".to_owned()))?,
+            }),
             other => Err(OsError::Usage(format!("unknown os subcommand {other:?}"))),
         }
     }
@@ -263,6 +291,24 @@ pub fn receive_file(path: &str) -> String {
 /// input into `dir`.
 pub fn receive_tree(dir: &str) -> String {
     format!("tar -x -f - -C {}", super::qemu::shell_quote(dir))
+}
+
+/// The stages that `os shot` takes. `scanout` is not served by the
+/// frontend.
+pub const SHOT_STAGES: [&str; 2] = ["ui", "output"];
+
+/// The shell script on the PC that takes a screenshot of `stage` into a
+/// temporary file and writes the file to standard output. Dropbear has no
+/// SFTP server, so the file comes back over the SSH connection itself. The
+/// summary line of `neptronctl` goes to standard error, so standard output
+/// holds the PNG bytes only. The exit code is the one of `neptronctl`, and
+/// the temporary file goes in every case.
+pub fn shot_script(stage: &str) -> String {
+    format!(
+        "{HOT_PATH}; f=$(mktemp /tmp/neptron-shot.XXXXXX) || exit 1; \
+         neptronctl screenshot {} --out \"$f\" >&2 && cat \"$f\"; s=$?; rm -f \"$f\"; exit $s",
+        super::qemu::shell_quote(stage)
+    )
 }
 
 /// The shell script on the PC that makes the folders of a push.
@@ -341,6 +387,7 @@ pub fn run(subcommand: &str, args: &[&str]) -> Result<ExitCode, OsError> {
     match bench {
         Bench::Ssh { target, command } => remote_run(&target, &known_hosts, &ssh_command(&command)),
         Bench::Logs { target, follow } => remote_run(&target, &known_hosts, &logs_script(follow)),
+        Bench::Shot { target, stage, out } => shot(&target, &known_hosts, &stage, &out),
         Bench::Push {
             target,
             board,
@@ -507,6 +554,47 @@ fn send_data(
     }
 }
 
+/// Takes the screenshot on the PC and writes it to `out`: first to a part
+/// file next to it, which becomes `out` only when the command succeeded
+/// and the bytes are a PNG file.
+fn shot(target: &Target, known_hosts: &Path, stage: &str, out: &Path) -> Result<ExitCode, OsError> {
+    let mut part = out.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let io = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| OsError::Io { path, source }
+    };
+    let file = std::fs::File::create(&part).map_err(io(&part))?;
+    let mut ssh = Command::new("ssh");
+    ssh.args(ssh_args(target, known_hosts, &shot_script(stage)))
+        .stdout(file);
+    let taken = super::run_step(&mut ssh);
+    let bytes = std::fs::read(&part).map_err(io(&part))?;
+    if taken.is_err() || !bytes.starts_with(&PNG_SIGNATURE) {
+        // The part file holds nothing of use; a file that cannot be
+        // removed only stays next to `out`.
+        let _ = std::fs::remove_file(&part);
+        taken?;
+        return Err(OsError::Usage(format!(
+            "the screenshot from {} is not a PNG file ({} bytes)",
+            target.host,
+            bytes.len()
+        )));
+    }
+    std::fs::rename(&part, out).map_err(io(out))?;
+    eprintln!(
+        "xtask: the {stage} screenshot of {} is in {} ({} bytes)",
+        target.host,
+        out.display(),
+        bytes.len()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The first bytes of every PNG file.
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
+
 fn remote_step(target: &Target, known_hosts: &Path, remote: &str) -> Result<(), OsError> {
     super::run_step(Command::new("ssh").args(ssh_args(target, known_hosts, remote)))
 }
@@ -666,6 +754,49 @@ mod tests {
             panic!("not ssh");
         };
         assert_eq!(command, ["ls", "-l", "/state"]);
+    }
+
+    #[test]
+    fn shot_needs_an_out_file_and_takes_ui_or_output() {
+        assert_eq!(
+            Bench::parse("shot", &["--host", "pc", "--out", "/tmp/a.png"]).unwrap(),
+            Bench::Shot {
+                target: Target {
+                    host: "pc".to_owned(),
+                    user: "root".to_owned(),
+                    port: 22
+                },
+                stage: "output".to_owned(),
+                out: PathBuf::from("/tmp/a.png"),
+            }
+        );
+        let Bench::Shot { stage, .. } =
+            Bench::parse("shot", &["--host", "pc", "--what", "ui", "--out", "a.png"]).unwrap()
+        else {
+            panic!("not shot");
+        };
+        assert_eq!(stage, "ui");
+        for bad in [
+            &["--host", "pc"][..],
+            &["--host", "pc", "--out", "a.png", "--what", "scanout"],
+            &["--host", "pc", "--out", "a.png", "--follow"],
+        ] {
+            assert!(Bench::parse("shot", bad).is_err(), "{bad:?}");
+        }
+    }
+
+    /// The screenshot runs the pushed `neptronctl`, keeps standard output
+    /// for the PNG bytes, and removes its temporary file.
+    #[test]
+    fn the_shot_script_sends_only_the_png_bytes() {
+        let script = shot_script("output");
+        assert!(script.starts_with(HOT_PATH), "{script}");
+        assert!(
+            script.contains("neptronctl screenshot output --out \"$f\" >&2 && cat \"$f\""),
+            "{script}"
+        );
+        assert!(script.ends_with("rm -f \"$f\"; exit $s"), "{script}");
+        assert_eq!(PNG_SIGNATURE[1..4], *b"PNG");
     }
 
     /// `os ssh -- neptronctl stats` runs the pushed `neptronctl`, not the

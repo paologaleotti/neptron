@@ -63,7 +63,7 @@ pub enum OsError {
     /// The name is not an image of `os build` or of the bench commands.
     #[error(
         "unknown image {0:?}; os build takes aarch64, x86_64 or rpi-arm64, \
-         and os push, logs and ssh take x86_64 or rpi-arm64"
+         and os push, logs, ssh and shot take x86_64 or rpi-arm64"
     )]
     BadBoard(String),
     /// A numeric flag holds no positive integer.
@@ -204,6 +204,7 @@ usage: cargo xtask os build [--arch aarch64|x86_64|rpi-arm64] [--jobs N] [--dev-
                            [--user U] [--port P] [--data] [--no-restart]
        cargo xtask os logs --host H [--user U] [--port P] [--follow]
        cargo xtask os ssh --host H [--user U] [--port P] -- command...
+       cargo xtask os shot --host H [--user U] [--port P] [--what ui|output] --out FILE
        cargo xtask kms-check [--arch A] [--timeout SECS]
        cargo xtask core-trace [--arch A] [--timeout SECS] [--bless]
                               [--dump FRAME[,FRAME...]] [--allow-missing-roms]";
@@ -216,7 +217,7 @@ pub fn run_os(args: &[&str]) -> Result<ExitCode, OsError> {
         Some((&"selftest-check", rest)) => selftest_check::run(rest),
         Some((&"boot-check", rest)) => boot_check::run(rest),
         Some((&"share-check", rest)) => share_check::run(rest),
-        Some((&sub @ ("push" | "logs" | "ssh"), rest)) => bench::run(sub, rest),
+        Some((&sub @ ("push" | "logs" | "ssh" | "shot"), rest)) => bench::run(sub, rest),
         _ => Err(OsError::Usage("unknown os subcommand".to_owned())),
     }
 }
