@@ -1261,11 +1261,11 @@ priority = 2
 id = "T113"
 wave = 17
 release = "0.2"
-name = "Two settings rows that the user can tell apart: today Settings has Systems (the options of each console) and System (the machine itself); one of them gets a new name, chosen by the owner"
+name = "Two settings rows that the user can tell apart: today Settings has Systems (the options of each console) and System (the machine itself); System becomes Machine by owner decision, and Systems stays"
 owns = ["crates/neptron-ui", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2"
-status = "pending"
+status = "in_progress"
 priority = 11
 
 [[task]]
