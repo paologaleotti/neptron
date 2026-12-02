@@ -1,4 +1,4 @@
-declared picture_frames=0 sound_frames=0 sample_count_shift=false
+declared picture_frames=0 sound_frames=0 sound=exact
 again picture
 again sound
 fresh picture
