@@ -1268,3 +1268,14 @@ needs = []
 gate = "T2"
 status = "pending"
 priority = 12
+
+[[task]]
+id = "T114"
+wave = 17
+release = "0.2"
+name = "A game keeps its speed while the drive is busy, and a slow game can be explained: found on the PC, where R-Type Delta ran at 74 % in its first run after the game was copied over the network and at full speed in every later run. Research first: reproduce it in the guest with a slow and busy drive; the disc reads of the PlayStation cores inside the frame (the core's own access method: sync, async or precache); what else reads the drive during play. Then the cure, a speed notice that names only a cause NEPTRON knows, and frame times in the log (core, present, wait) when a game is slow"
+owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "data/cores", "xtask", "docs/spec"]
+needs = ["S10"]
+gate = "T2; core-trace; a guest check with a slow drive"
+status = "pending"
+priority = 13
