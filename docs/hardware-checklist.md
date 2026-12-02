@@ -1323,3 +1323,30 @@ The checks of `docs/spec/playstation.md` that only a real machine, a BIOS file a
   - Do: start a game that needs the analog mode and a game that is digital only, with the Controller row on "DualShock" and on "Digital pad".
   - Expect: the DualShock starts in digital mode, as the real pad; the analog game turns it to analog itself or with the button combination of the core; the digital pad has no sticks.
   - Record: which games worked in each mode.
+
+## Save states (S06)
+
+`docs/spec/save-states.md`, OP-131. The test core and `cargo xtask core-trace` check the round trip; these checks need the machines.
+
+Results recorded: none.
+
+- [ ] `needs-hardware` **The time to save and to load, each system.** Raspberry Pi 3 and the PC i3-6100T. A game of each system: NES (FCEUmm), SNES (Snes9x), Mega Drive (Genesis Plus GX), arcade (FinalBurn Neo), PlayStation (PCSX ReARMed on the Pi, Beetle PSX HW on the PC).
+  - Do: in the quick menu, Save state, an empty slot; then Load state, that slot. Read the log lines `save state:` and their times, and time the save from the press to the date in the row.
+  - Expect: the menu stays smooth while the slot shows "Saving..."; the date shows in less than 1 s for the 8-bit and 16-bit systems and in less than 3 s for PlayStation on the Pi 3; a load closes the menu in less than 1 s.
+  - Record: the two times for each system and machine, and the size of each `.state` file.
+- [ ] `needs-hardware` **No click in the sound at a load.** Pi 3 on composite and the PC on a CRT, a game with music.
+  - Do: save a state, play on, load the state from the quick menu, and listen when the menu closes; then "Undo load".
+  - Expect: the sound starts again with no click or pop, as after a plain resume (the mute of the quick menu and the prime of the pipeline, OP-042).
+  - Record: what you hear, for each machine.
+- [ ] `needs-hardware` **A state across a power cut on real storage.** Pi 3 with its SD card, and the PC with its SSD.
+  - Do: save a state into a used slot, and cut the power about 1 s after the press of "Slot N"; start again and open Load state. Do it five times.
+  - Expect: each time the slot holds the old state or the new state and loads; never a damaged slot. A `.tmp` file can stay in the folder; the next save of that slot removes it.
+  - Record: for each cut, which state loaded.
+- [ ] `needs-hardware` **The owner's own games.** Any machine, the owner's games of each system.
+  - Do: save, load, undo, replace, and "Resume on start" across a quit, in each game.
+  - Expect: the game goes on from the moment of each state; in-game saves come back from the `.bak` after a load, as the notice says.
+  - Record: each game and core where a state did not load or the game went wrong after a load.
+- [ ] `needs-hardware` **Beetle PSX HW with its GL renderer.** PC on a flat panel and on a CRT. `core-trace` runs this core with no GL context, so its software renderer.
+  - Do: save a state in a 3D scene, play on, load it; quit with "Resume on start" on and start again.
+  - Expect: the picture after the load is the picture of the state (the core uploads its VRAM in the context, `mednafen/psx/gpu.c`); the slot picture is the game picture.
+  - Record: a photo before the save and after the load.
