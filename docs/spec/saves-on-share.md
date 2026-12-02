@@ -2,7 +2,7 @@
 
 This spec defines where NEPTRON keeps the saves of the games from task C19 on: the folder on the share partition, the move of the saves from the state partition, the internal folder when the share does not work, the last good copy, the write path, the facts of exFAT, the save files of the shipped cores, the texts and the tests.
 
-The owner decided the rules on 2026-12-02 (OP-132, six answers). This spec does not change them. A choice that OP-132 does not make is marked "default" and is listed in section 13. Section 14 holds the questions for the owner.
+The owner decided the rules on 2026-12-02 (OP-132, six answers), and answered the three questions of the first version of this spec the same day (section 14): the write-intent note (sections 5 and 6) and the newer internal save that wins over a share file proven unchanged (section 4.2). A choice that the owner did not make is marked "default" and is listed in section 13.
 
 ## 1. The words
 
@@ -12,7 +12,7 @@ The owner decided the rules on 2026-12-02 (OP-132, six answers). This spec does 
 | Share folder | `/share/saves/<system>/`, on the share partition (exFAT). |
 | Internal folder | `/state/saves/<system>/`, on the state partition (ext4, with a journal). It is the place of every save before C19, and the place of the saves while the share does not work. |
 | Last good copy | `/state/last-good/<system>/<folders>/<save name>.srm`: a copy of the save RAM file that NEPTRON last wrote to the share with no error (section 6). |
-| Write record | `/state/last-good/<system>/<folders>/<save name>.srm.write`: the length and the CRC-32 of the share write in progress (section 6). |
+| Write-intent note | `/state/last-good/<system>/<folders>/<save name>.srm.write`: the record that a write of the save to the share is in progress, with the length and the CRC-32 of its bytes (section 6). "Set" when the file is there, "clear" when it is not. The file name and its format (24 bytes: `NEPWRITE`, version 1, CRC-32, length) are those of the first version, which called it the write record. |
 | Kept copy | A file that NEPTRON keeps beside another one so that nothing is overwritten, with the name of section 4.3. |
 
 ## 2. The tree on the share
@@ -62,11 +62,12 @@ For each file `f` in the internal folder (a walk that follows no link; an entry 
 2. Choose the destination:
    1. `t` is missing: the destination is `t`.
    2. `t` is there and its content equals `f`: the copy is done (an earlier move stopped after it). Go to step 4.
-   3. `t` is there with other content: the file of the share stays. For `n` = 1, 2, ...: when the kept name `k(t, n)` (section 4.3) is there with the content of `f`, go to step 4 with it; when it is there with other content, try `n + 1`; when it is missing, it is the destination.
+   3. `t` is there with other content, `f` is a save RAM file, and `t` is proven unchanged (section 4.6): the newer internal save wins. Copy `t` to its first free kept name `k(t, n)` (step 3, with no replace; a kept name that holds the bytes of `t` already is used again), then write `f` over `t` (temp file, `fsync`, rename, folder `fsync`). Go to step 4 with `t`.
+   4. `t` is there with other content, and step 3 does not apply: the file of the share stays (OP-132, point 2). For `n` = 1, 2, ...: when the kept name `k(t, n)` (section 4.3) is there with the content of `f`, go to step 4 with it; when it is there with other content, try `n + 1`; when it is missing, it is the destination.
 3. Copy: remove `<destination>.tmp` when it is there, make it with `create_new`, write the bytes of `f`, `fsync` it, rename it to the destination with no replace (`RENAME_NOREPLACE`; a destination that appeared since step 2 makes the rename fail, and the next start tries again), `fsync` the folder.
 4. Compare: read the destination back and compare it with `f`, byte for byte. Other bytes stop the move of this file: `f` stays.
 5. Sync: `fsync` the destination and its folder (also when step 2 found it done: the earlier move can have stopped before its sync).
-6. For a save RAM file moved to `t` (not a kept copy): write the last good copy and remove the write record (section 6), so the last good copy follows the share.
+6. For a save RAM file moved to `t` (not a kept copy): write the last good copy, then clear the write-intent note (section 6), so the last good copy follows the share.
 7. Remove `f`, and `fsync` the internal folder of `f`.
 
 A failed step leaves `f` in the internal folder and goes to the next file. A full share (`ENOSPC`) or a share that went read-only (`EROFS`) stops the move: the files left stay inside. The internal folders are not removed; an empty folder costs nothing.
@@ -78,10 +79,21 @@ The crash points (a power cut or a stop of the process at any step):
 | 1 or 2 | `f` inside. Maybe an empty folder on the share. | The move starts again. |
 | 3, before the rename | `f` inside, a cut or a whole `.tmp` on the share. | Step 3 removes the `.tmp` and writes it again. A `.tmp` is never read as a save. |
 | 3, after the rename | `f` inside, the destination with the content of `f` (or, after a power cut before the folder sync, no destination and the `.tmp`, section 9). | Step 2 finds the destination equal and goes on; or it copies again. |
+| 2.3, after the kept copy of `t` | `f` inside, `t` old (still proven), `k(t, n)` with the bytes of `t`. | Step 2.3 again; the kept name with the bytes of `t` is used again. |
+| 2.3, inside the write over `t` | `f` inside; `t` old, or `t` new, or (exFAT, section 9) `t` missing with `t.tmp`. | `t` old: step 2.3 again. `t` new: step 2.2. `t` missing: step 2.1 writes it again. |
 | 4, 5 or 6 | `f` inside, the destination equal. | Step 2 finds it equal and goes on. |
 | 7 | `f` gone or not yet gone (ext4 journal), the destination on the share. | Nothing to do, or step 2 finds it equal. |
 
-At no point is `f` removed before its copy was read back equal and synced, and no file of the share is replaced: a rename with no replace never takes the place of a file.
+At no point is `f` removed before its copy was read back equal and synced. A file of the share is replaced only in step 2.3, after a copy of it is under a kept name; every other rename has no replace.
+
+### 4.6 A share file proven unchanged
+
+A save went inside because the share did not work (section 7, or a start with a share that did not work), and the share holds a file `t` of the same name. `t` is proven unchanged when it is the file that NEPTRON last wrote there, by content, never by a date:
+
+- `t` equals the last good copy `L` byte for byte. `L` holds the bytes of the last share write that ended clean (section 6), so it is the record of that write; or
+- the write-intent note is set and `t` has its length and CRC-32: `t` is the whole write that the share lost before the note cleared.
+
+Then the internal save is newer (it was written after `t`), and it wins (step 2.3). With no `L` and no note, or with other bytes (a save copied in from a computer), `t` is not proven, and the rule of OP-132, point 2, stays: `t` stays and the internal file is kept beside it.
 
 ### 4.3 The name of a kept copy
 
@@ -112,70 +124,71 @@ The app gives the session the share folder, the internal folder, the last-good f
 - the internal file `F`: there or not;
 - the internal `.states` folder: holds a file that is not a `.tmp`, or not;
 - the share file `S`: reads, missing, or does not read (any read error but "not found": an I/O error, a link, not a regular file, longer than `MAX_SAVE_RAM_BYTES`);
-- the temp file `S.tmp`: missing, equal to the write record (length and CRC-32), or other;
-- the last good copy `L`: there or not;
-- `S` equal to `L`.
+- the write-intent note: set or clear;
+- the temp file `S.tmp`: equal to the note (length and CRC-32) or not;
+- the last good copy `L`: there or not.
 
 The place is **inside** when the share does not work, or `F` is there, or the internal `.states` folder holds a file. Else it is **the share**.
 
-Inside, the file to load is the first that reads of: `F`; `S` (a read-only share still reads); `S.tmp` when it equals the write record; `L`. NEPTRON changes nothing on the share.
+Inside, the file to load is the first of: `F` (an `F` that does not read fails the launch: it is the newest save); with the note set, `L`; `S` when it reads; `L`. NEPTRON changes nothing on the share.
 
-On the share:
+On the share, the four cases of the owner, in this order:
 
-| `S` | `S.tmp` | Load | Then |
-| --- | --- | --- | --- |
-| reads | equal to the record, and `S` equals `L` or no `L` | `S.tmp` | Rename `S.tmp` over `S` (the newest write stopped before its rename). |
-| reads | equal to the record, `S` not equal to `L` | `S` | `S.tmp` is kept as `k(S.tmp, n)`: the share file changed from a computer, and the newest write of the game is kept. |
-| reads | missing or other | `S` | A cut `S.tmp` is removed by the next write. |
-| missing | equal to the record | `S.tmp` | Rename `S.tmp` to `S`. |
-| missing | missing or other | nothing: the game starts with no save | With `L` there: `L` is copied to the share as `k(S, n)`, so a save that is gone from the share is never lost (question Q1). |
-| does not read | any | `L` | `S` is renamed to `k(S, n)` with no replace. When no `L` is there, or the rename fails, the place is inside for this session, and `S` stays. With no `L` and no other file, the launch fails as today ("cannot read"): NEPTRON never writes over a save it cannot read. |
+| Case | Load | Then |
+| --- | --- | --- |
+| The note is set: the last write was cut, and `S` is suspect. | `L`, or nothing with no `L`. | `S`, when it is there, is renamed to `k(S, n)` with no replace: kept, never deleted. A `S.tmp` equal to the note (a whole write) is copied to a kept name too. The notice "The last save was not written whole. The save from before is used." The first flush of the session writes the restored save to `S` even when the save RAM did not change, and the note clears only at the end of that write (section 6). |
+| `S` does not read (the note set or clear). | `L`. | As above: `S` set aside, the same notice. With no `L`, the launch fails as before ("cannot read"): NEPTRON never writes over a save it cannot read. |
+| The note is clear and `S` reads. | `S`. | Nothing. A `S.tmp` is a cut write: the next write removes it. |
+| The note is clear, `S` is missing and `L` is there: somebody removed the save. | Nothing: the game starts with no save. | `L` is copied to the share as `k(S, n)`, so the save is not lost. |
+| The note is clear, `S` and `L` are missing. | Nothing. | Nothing. |
+
+When a rename or a copy of the first two cases fails, the place is inside for this session: the share file stays as it is, the game loads `L` and writes inside.
+
+No rule uses a size, a date or a guess of the content.
 
 The states folder follows the place: `<place>/<folders>/<save name>.states`. The core save directory follows the place too.
 
 ### 5.1 How "damaged" is known
 
-Save RAM has no checksum, so NEPTRON cannot tell a damaged file from a file that a computer changed. The one sound rule: a share file that does not read is damaged. A file that reads is the save (OP-132, point 5: a changed file is read at the next start). NEPTRON's own writes on exFAT never leave a readable file with cut content when the stick obeys a cache flush (section 9): the data is synced before the rename, and the rename only changes directory entries. A stick that ignores the flush can; that is a hardware check.
-
-A share file that is older than the last good copy comes only from such a stick, or from a stop inside the rename of section 6, which the write record covers. So "older" has no rule of its own. The options for more (question Q1 and Q3 in section 14) need the owner.
+Save RAM has no checksum. A share file is suspect in two cases only: the write-intent note says that the last write of NEPTRON did not end (section 6), or the file does not read. In both cases the last good copy loads. A file that reads, with the note clear, is the save (OP-132, point 5: a changed file is read at the next start).
 
 ## 6. The write of save RAM
 
-The writer thread (`save-ram`) owns every file step. The frame thread copies the save RAM into a buffer and sends it with `try_send`, as before (`SAVE_RAM_FLUSH_INTERVAL_NS`, 30 s). For each buffer `B`, on the share:
+The writer thread (`save-ram`) owns every file step. The frame thread copies the save RAM into a buffer and sends it with `try_send`, as before (`SAVE_RAM_FLUSH_INTERVAL_NS`, 30 s). For each buffer `B`, on the share, in this order:
 
 1. Changed from a computer: the writer reads `S`. When `S` is there and not equal to the bytes that the session last loaded or wrote, `S` is copied to `k(S, n)` (OP-132, point 5: the running game wins; the changed file is kept).
-2. The write record: `{length of B, CRC-32 of B}` is written to the internal partition (temp file, `fsync`, rename, folder `fsync`). An error here is logged and the write goes on.
-3. The first write of the session copies `S` to `S.bak` first (temp file, `fsync`, rename), as before.
-4. `S.tmp`: remove a left one, make it with `create_new`, write `B`, `fsync`. Rename it over `S`. `fsync` the folder.
-5. The last good copy: `B` to `L` (temp file, `fsync`, rename, folder `fsync`), on the internal partition.
-6. Remove the write record, and `fsync` its folder.
+2. The note: `{length of B, CRC-32 of B}` is written to the internal partition: temp file, `fsync`, rename, folder `fsync`. From here, a stop leaves the note set.
+3. The first write of the session copies `S` to `S.bak` first (temp file, `fsync`, rename).
+4. `S.tmp`: remove a left one, make it with `create_new`, write `B`, `fsync`. Rename it over `S`. `fsync` the folder. The share write has ended with its sync.
+5. The last good copy: `B` to `L` (temp file, `fsync`, rename, folder `fsync`), on the internal partition. Only a share write that ended clean reaches this step, so `L` is never newer than a write that was cut, and the temp file and the rename keep `L` itself whole.
+6. Clear the note: remove it, and `fsync` its folder.
 
-A failed step 1, 3 or 4 on the share is the share that fails (section 7). A failed step 5 or 6 is logged; the save is on the share.
+A failed step 2 stops the write on the share: with no note, a cut write would not be seen. The write then goes inside (section 7). A failed step 1, 3 or 4 is the share that fails (section 7): the note stays set. A failed step 5 leaves the note set (the next launch restores the older `L`, and keeps `S` beside it); a failed step 6 too. Both are logged.
 
 The crash points of a write on the share:
 
 | A stop after step | On the disks | The next launch (section 5) |
 | --- | --- | --- |
-| 1 or 2 | `S` old. The record maybe. | `S` (old). No `S.tmp`. |
-| 3 | `S` old, `S.bak`. | `S` (old). |
-| 4, during the write | `S` old, `S.tmp` cut: not equal to the record. | `S` (old). |
-| 4, after the `fsync` of `S.tmp`, before the rename | `S` old (equal to `L`), `S.tmp` equal to the record. | `S.tmp`, renamed in: the newest save. |
-| 4, inside the rename (exFAT is not atomic, section 9) | `S` missing and `S.tmp` whole; or `S` twice. | `S.tmp` renamed in; or `S` after the check of the boot (old or new, both whole). |
-| 4, after the rename | `S` new. | `S` (new). |
-| 5 or 6 | `S` new, `L` old or new. | `S` (new). |
+| 1 | `S` old, the note clear. | `S` (old). |
+| 2, 3 or 4 (during the `.bak`, the write of `S.tmp`, the rename) | The note set; `S` old, new, missing, or twice (exFAT, section 9); `L` old. | `L` (old) and the notice; `S` and a whole `S.tmp` kept beside. |
+| 4, after the folder `fsync` | The note set; `S` new; `L` old. | `L` (old) and the notice; `S` (new, whole) kept beside. |
+| 5 | The note set; `S` new; `L` old or new. | `L` and the notice; `S` kept beside. |
+| 6 | The note set or clear; `S` new; `L` new. | `L` (new) and the notice, or `S` (new). |
+
+In every row the next launch loads a whole save that NEPTRON wrote, and every newer file is kept on the share. After a restore, the first flush writes the restored save in the same order, so the note clears only after a whole write.
 
 The backup job of a state load (`docs/spec/save-states.md`, section 8) copies the file of the place to its `.bak`, after the writes before it, as before.
 
-Inside, the writer writes `F` as before (temp file, `fsync`, rename, one `.bak`), with no record and no last good copy: the internal partition has a journal.
+Inside, the writer writes `F` as before (temp file, `fsync`, rename, one `.bak`), with no note and no last good copy: the internal partition has a journal. Save states get no note and no second copy: a damaged state is refused by its checksum.
 
 ## 7. The share that fails during play
 
 When step 1, 3 or 4 of section 6 fails on the share (any error: `EROFS`, `ENOSPC`, `EIO`):
 
-1. The writer writes the same buffer to `F` in the internal folder, at once, with the `.bak` rule of the first write.
+1. The writer writes the same buffer to `F` in the internal folder, at once, with the `.bak` rule of the first write. The note stays set: `S` can be cut.
 2. Every later write of this session goes to `F`.
 3. `SaveStats::saves_inside` becomes true. The app shows "Saves are kept inside the machine until the share works." once in this game session.
-4. The next start moves `F` by the rule of section 4 (OP-132, point 3). Until then each launch of the game plays from `F` (section 5).
+4. The next start moves `F` by the rule of section 4 (OP-132, point 3): when `S` equals `L`, or is the whole write of the note, `F` takes its place and `S` is kept beside it (section 4.6); the move then writes `L` and clears the note. Until then each launch of the game plays from `F` (section 5).
 
 The game goes on with no stop. A write to `F` that fails is a failed save as before (`SaveStats::last_error`).
 
@@ -194,8 +207,8 @@ From the Linux source of the kernel of the images, 6.18.63 (`fs/exfat/`, read at
 
 | Fact | Source | What NEPTRON does |
 | --- | --- | --- |
-| No journal. A change goes to the buffer cache and back to the disk in any order. | `misc.c` `exfat_update_bhs` | Data is synced before a rename; the record of section 6 covers the rename. |
-| A rename over an existing file is not atomic: the source entries are written with the new name, then the target entries are marked deleted, in two writes with no order. A power cut can leave `S` missing with `S.tmp` there, or `S` twice. | `namei.c` `__exfat_rename`, `exfat_rename_file` | The launch rule of section 5 renames a whole `S.tmp` in. `fsck.exfat` at boot repairs a double name. |
+| No journal. A change goes to the buffer cache and back to the disk in any order. | `misc.c` `exfat_update_bhs` | Data is synced before a rename; the write-intent note of section 6 covers the rename. |
+| A rename over an existing file is not atomic: the source entries are written with the new name, then the target entries are marked deleted, in two writes with no order. A power cut can leave `S` missing with `S.tmp` there, or `S` twice. | `namei.c` `__exfat_rename`, `exfat_rename_file` | The note stays set over the rename, so the next launch restores the last good copy and keeps `S` and a whole `S.tmp` beside it (section 5). `fsck.exfat` at boot repairs a double name. |
 | `fsync` of a file writes its data and its entry, then every dirty buffer of the volume (`sync_blockdev`), then sends a cache flush. `fsync` of a folder does the same. | `file.c` `exfat_file_fsync`, `dir.c` | Each write syncs its temp file and the folder after the rename. |
 | The volume dirty bit is set by each change and cleared only at unmount. A dirty volume mounts with a warning. | `super.c` | The storage script checks the share at each boot (`fsck.exfat -n`, then `-p`). |
 | `errors=remount-ro` is the default: an error found at run time makes the volume read-only. | `super.c`, `misc.c` | A write then fails (`EROFS`): section 7. |
@@ -237,17 +250,20 @@ Pure code is tested on a fake file system (`saves::fake`, test only) that can st
 | The move on a read-only share | `a_read_only_share_moves_nothing` | `src/saves/moving.rs` |
 | What stays | `temp_files_stay_inside`, `a_refused_name_stays_inside`, `the_states_folders_move_with_the_saves` | `src/saves/moving.rs` |
 | The probe | `the_probe_passes_on_a_share_that_works`, `the_probe_fails_on_a_read_only_share`, `the_probe_fails_on_a_full_share`, `a_ram_share_or_a_read_only_mount_does_not_work` | `src/saves/probe.rs` |
-| The launch rule | `a_share_copy_that_reads_wins`, `a_whole_temp_file_of_the_last_write_is_renamed_in`, `a_cut_temp_file_is_never_read`, `a_temp_file_after_a_change_from_a_computer_is_kept`, `a_missing_share_copy_keeps_the_last_good_copy`, `a_share_copy_that_does_not_read_loads_the_last_good_copy`, `a_share_that_does_not_work_reads_the_internal_copy_first`, `a_game_with_an_internal_file_stays_inside` | `src/saves/choice.rs` |
-| The launch on the disk | `a_whole_temp_file_is_renamed_in_at_launch`, `a_damaged_share_file_is_set_aside_and_the_last_good_copy_loads`, `a_failed_action_keeps_the_game_inside`, `a_save_that_does_not_read_and_has_no_copy_stops_the_launch`, `the_place_follows_the_internal_files_of_the_game` | `src/saves/prepare.rs` |
-| The write stopped at every step | `a_share_write_stopped_at_every_step_loses_nothing` | `src/saves/guarded.rs` |
+| The launch rule | `a_set_note_restores_the_last_good_copy`, `a_clear_note_uses_the_share_file`, `a_removed_share_file_starts_with_no_save`, `a_share_file_that_does_not_read_restores_the_last_good_copy` (the four cases of the owner), `a_share_that_does_not_work_reads_the_internal_copy_first`, `a_game_with_an_internal_file_stays_inside` | `src/saves/choice.rs` |
+| The launch on the disk | `a_set_note_keeps_the_suspect_files_beside_at_launch`, `a_damaged_share_file_is_set_aside_and_the_last_good_copy_loads`, `a_failed_action_keeps_the_game_inside`, `a_save_that_does_not_read_and_has_no_copy_stops_the_launch`, `the_place_follows_the_internal_files_of_the_game` | `src/saves/prepare.rs` |
 | The share lost during play, a full share | `the_share_lost_during_play_moves_the_writes_inside`, `a_full_share_during_play_moves_the_writes_inside` | `src/saves/guarded.rs` |
 | A change from a computer | `a_save_changed_from_a_computer_during_play_is_kept_beside`, `a_session_inside_from_the_start_never_writes_the_share` | `src/saves/guarded.rs` |
-| The write record | `a_record_round_trips_and_matches_only_its_bytes` | `src/saves/record.rs` |
+| The write-intent note | `a_record_round_trips_and_matches_only_its_bytes` | `src/saves/record.rs` |
 | The last good copy | `the_last_good_copy_follows_each_share_write`, and on a real disk `the_last_good_copy_loads_after_a_damaged_share_copy` | `src/saves/guarded.rs`, `tests/integration/saves.rs` |
 | The session on a real disk | `saves_go_to_the_share_folder`, `a_share_that_does_not_work_keeps_the_saves_inside`, `the_share_lost_during_play_keeps_the_game_running` | `tests/integration/saves.rs` |
 | States at the new place | Every test of `tests/integration/states.rs`, the model-based test included, runs with the share folder as the place (the harness puts the share folder at `<dir>/saves`); `states_go_to_the_internal_folder_when_the_share_does_not_work` | `tests/integration/states.rs` |
 | The notices in the app | `saves_move_to_the_share_with_one_notice`, `saves_stay_inside_with_a_notice_when_the_share_is_read_only`; `the_saves_move_once_with_one_notice`, `a_share_that_does_not_work_keeps_the_saves_inside_with_one_notice` | `apps/neptron/tests/app/saves.rs`; `apps/neptron/src/share_saves.rs` |
 | In the guest | `cargo xtask os share-check --case saves`: boot 1 leaves saves of an older version in the internal folder, a clash, and a NES game with a battery; boot 2 runs the frontend, whose start moves the saves, and a game session that writes its save RAM; boot 3 finds the save on the share partition after the reboot. Test of the scripts: `the_saves_case_moves_the_saves_and_keeps_the_save_of_a_game`. | `xtask/src/os/share_check.rs` |
+| The note: every stop of the write order, then the next launch and a run again | `every_stop_of_the_write_order_loads_a_whole_save_and_runs_again` | `src/saves/guarded.rs` |
+| The newer save wins over a proven share file | `a_newer_internal_save_wins_over_a_proven_share_file`, `a_changed_share_file_stays_and_the_internal_save_is_kept_beside`, `a_share_file_with_no_record_stays` | `src/saves/moving.rs` |
+| The share lost between the note and the write | `the_share_lost_between_the_note_and_the_write_keeps_the_newest_save` | `src/saves/guarded.rs` |
+| The notice of a restore | `a_cut_save_restores_the_last_good_copy_with_a_notice` | `apps/neptron/tests/app/saves.rs` |
 | Hardware | A real stick and a real power cut | `docs/hardware-checklist.md`, "Saves on the share (C19)" |
 
 ## 13. Defaults
@@ -260,19 +276,8 @@ Pure code is tested on a fake file system (`saves::fake`, test only) that can st
 | Is the write probe one file per start? | Yes, 64 bytes, removed at once. | Section 3 | `saves::probe`. |
 | Where is the last good copy? | `/state/last-good/<system>/...` | Section 1 | `Paths::last_good`. |
 
-## 14. Questions for the owner
+## 14. The answers of the owner (2026-12-02)
 
-These points have no sound rule from the facts. NEPTRON takes the safe default (nothing lost, nothing guessed) until the owner answers.
+**Q1 and Q3: the write-intent note.** Before each write of a save to the share, NEPTRON records on the internal partition, durably, that the write is in progress, and clears the record after the share write ended with its sync and the last good copy follows it (section 6). At a launch a set note, or a share file that does not read, restores the last good copy with the notice "The last save was not written whole. The save from before is used.", and keeps the suspect file beside it (section 5). A share file that is gone with the note clear was removed by somebody: the game starts with no save, and the last good copy is kept on the share. No rule by size, date or content guess.
 
-**Q1. The share file is missing and a last good copy is there.** NEPTRON cannot tell a save that the player removed on a computer (to start again) from a save that is gone for another reason (a stick that lost a write; a case of exFAT that is not proven). Options:
-
-- A. Load the last good copy and write it back. A save that the player removed comes back at each start; the player cannot remove it.
-- B. (Default.) Start with no save, and put the last good copy on the share as `<name>.srm.kept-<n>`. Nothing is lost; the player sees the copy and renames it to use it.
-- C. Start with no save, and keep the last good copy only inside. The player cannot reach it.
-
-**Q2. A save that went inside while the share did not work, and the share file of the same name.** OP-132, points 2 and 3, say that the share file stays and the internal file is kept beside it. After a share that failed (full, read-only, not mounted), the internal file is the newer progress, and the share file is the one from before: the game then starts from the older save, and the newer one is `<name>.srm.kept-<n>`. NEPTRON can prove that the share file did not change since its last good write (it equals the last good copy). Options:
-
-- A. (Default, the rule as written.) The share file stays; the internal file is kept beside it.
-- B. When the share file equals the last good copy, the internal file takes its place, and the share file is kept beside it as `<name>.srm.kept-<n>`. When it does not, A.
-
-**Q3. More ways to find a damaged save.** Only a read error says "damaged" now. Options: a checksum file beside each save on the share (a file that a computer or RetroArch changes then looks damaged, against points 5 and 6); a check of the size against the core's save RAM size (RetroArch files of Genesis Plus GX are shorter by design); time stamps (no clock on a Pi with no network). Default: none of these.
+**Q2: the newer save wins when the share file is proven unchanged.** A save kept inside while the share did not work takes the place of the share file of the same name when that file is the one NEPTRON last wrote, proven by its content (section 4.6); the share file is then kept beside it. Else the rule of OP-132, point 2, stays.
