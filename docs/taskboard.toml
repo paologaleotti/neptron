@@ -1257,3 +1257,14 @@ needs = []
 gate = "T1; kms-check, gles-compare and core-trace on both guests; one green CI run on main"
 status = "in_progress"
 priority = 3
+
+[[task]]
+id = "T113"
+wave = 17
+release = "0.2"
+name = "Two settings rows that the user can tell apart: today Settings has Systems (the options of each console) and System (the machine itself); one of them gets a new name, chosen by the owner"
+owns = ["crates/neptron-ui", "apps/neptron", "docs/spec"]
+needs = []
+gate = "T2"
+status = "pending"
+priority = 12
