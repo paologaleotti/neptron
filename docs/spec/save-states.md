@@ -170,6 +170,15 @@ For a game with a disc control interface, a state holds the index of the disc in
 | --- | --- | --- |
 | `retro_serialize_size`, `retro_serialize`, `retro_unserialize` | The frame thread (the host thread) | Inside `CoreRender::begin` and `end` for a GL core: Beetle PSX HW reads its VRAM back from the GPU at a save and uploads it at a load (`mednafen/psx/gpu.c:3277-3305`, `3578-3588`). |
 
+### 6.7 The start after a load
+
+The owner decided one rule for every load, the same for every core (2026-12-02). A load from a slot, "Undo load" and the resume state at launch all follow it. A load in the time of the rule starts the rule again.
+
+- **Picture.** The first frame that the core gives after a load is not shown: the screen keeps what it shows for that frame. At "Resume on start" the last settle picture stays one frame more. A repeated frame with no earlier picture shows nothing new either.
+- **Sound.** The samples of the core are silent for `AFTER_LOAD_SILENT_FRAMES` (6) core frames after the load. Then a linear ramp takes them to full level over `AFTER_LOAD_RAMP_NS` (20 ms) of core samples: the gain of stereo frame `i` of the ramp is `i * 32768 / n` in Q15, with `n` the stereo frames of the ramp at the core's sample rate. About 0.12 s in total.
+- The session decides and applies the rule to the samples of the core before they enter the audio pipeline, in a buffer made at launch. The pipeline gets the same number of samples as with no rule, so its rate control sees no underrun. No allocation and no lock.
+- A GL core draws its frame into the image of the display, which the session cannot keep. For a GL core the picture rule needs a copy of that image and is not built yet; the sound rule holds.
+
 ## 7. The bad file cases
 
 | Case | Found at | Row in "Load state" | Notice at a load |
@@ -277,6 +286,29 @@ From the source at the pinned commit. Paths are in the core repository.
 | PCSX ReARMed `921faa0` | Fixed, 0x440000 (`frontend/libretro.c:1272-1276`). | Both ignore the size; unserialize reads the size it expects (`1300-1320`, `1364-1390`): the host pads (section 6.3). The state version must be exact (`libpcsxcore/misc.c:913-920`). | No: the memory card is not in the state; the load marks the card changed (`libpcsxcore/sio.c:791-794`). | None. Holds and sets the disc index (`misc.c:810`). |
 | Beetle PSX HW `b76bfc5` | Fixed 16 MiB, unless the frontend accepts `FRONT_VARIABLE_SIZE` (`libretro.c:4612`, `7640-7662`). The host does not, so the size stays fixed. | The GL context at both (section 6.6). Serialize fails when the state does not fit (`7675-7734`). Unserialize takes a longer buffer (`mednafen/state.c:850-890`). | Yes: the memory card, which a load marks dirty, so the card of the state goes to the card file (`libretro.c:7781`, `frontio.c:5364`). | `CORE_VARIABLE_SIZE` (answered without `FRONT_VARIABLE_SIZE`). Holds the tray, the disc index and the disc serial (`3976-3979`). |
 
+### 11.1 Why three cores are not exact after a load
+
+Measured with `core-trace` on aarch64 (state at frame 450):
+
+| Core | What differs | Cause in the source |
+|---|---|---|
+| Genesis Plus GX | Sound only, both runs. The reference is silent; after a load frame 450 has a peak of 770 (2.35 % of 32767), then 185, 44, 10, 2, 1, then 0 from frame 456. The 735 and 736 sample counts of the frames shift. | `state_load` calls `system_reset()` (`core/state.c:63-66`), which runs `sound_reset()` and `audio_reset()` (`core/system.c:344-352`): the blip buffers and the low-pass history `llp`, `rrp` are cleared (`system.c:165-176`), and so is the FM output `fm_last` (`core/sound/sound.c:381-395`). With AV bit 4 the core keeps its sound buffer, but only in the memory of the process, not in the state (`libretro/libretro.c:3307-3343`, `sound.c:647-680`). |
+| FinalBurn Neo | The fresh run only: frame 450 is `video_cb(NULL, 352, 240, pitch)`, a repeated frame, and no earlier frame exists. | `retro_get_system_av_info` sets `bVidImageNeedRealloc` (`src/burner/libretro/libretro.cpp:1574`); the next `retro_run` then sends `NULL` (`1525-1533`). |
+| Beetle PSX HW | Frame 450 in both runs, interlaced 640x472: the 236 lines of the field of the frame are right; the 236 lines of the other field come from before the load (the same process) or are black (a fresh process). | Each field writes only its own lines (`mednafen/psx/gpu.c:2761-2766`) into the surface `surf` (`libretro.c:435`, made at `4309`), which the state does not hold. |
+
+### 11.2 The declaration of each core
+
+A core file of `data/cores` declares what its states do after a load, in the table `states_after_load`: `picture_frames` (core frames after a load until the picture is exact), `sound_frames` (the same for the sound) and `sample_count_shift` (the sample count of the frames can shift after a load). A file with no table declares an exact core (0, 0, no shift). The values come from the measures of section 11.1, never wider:
+
+| Core | `picture_frames` | `sound_frames` | `sample_count_shift` |
+|---|---|---|---|
+| FCEUmm, Snes9x, PCSX ReARMed | 0 | 0 | no |
+| Genesis Plus GX | 0 | 6 | yes |
+| FinalBurn Neo | 1 | 0 | no |
+| Beetle PSX HW | 1 | 0 | no |
+
+The rule of section 6.7 covers each declaration: the first frame is not shown, and the sound is silent for 6 frames.
+
 The host answers:
 
 | Call | Answer |
@@ -293,7 +325,12 @@ The host answers:
 
 1. Process 1 runs the case to frame `A` (450), makes a state and writes it to the work folder, runs to frame `B` (750) and prints the hash of the picture and of the sound of each frame (`first`). It gives the core the state, runs from `A` to `B` again and prints the hashes (`again`).
 2. Process 2 opens the core again with the same content, gives it the state of process 1 before the first frame, runs from `A` to `B` with the input of those frames, and prints the hashes (`fresh`).
-3. `xtask` compares, frame by frame, `again` with `first` and `fresh` with `first`. A difference fails the run and prints the first frame that differs and the count of differing frames. The comparison is exact. It also prints the size of the state, raw and compressed.
+3. `xtask` reads the declaration of the core (section 11.2) and checks both runs against it, exactly:
+   - The picture hash of every frame from `A + picture_frames` on equals the first run.
+   - The sound: with no count shift, the sound hash of every frame from `A + sound_frames` on equals the first run. With a count shift, the program also hashes the samples from frame `A + sound_frames` to the end as one stream, in blocks of 1024 stereo frames, and the blocks that both runs have whole must be equal; the frame boundaries then neither hide nor make a difference.
+   - A core that does better than its declaration fails too: with `picture_frames` above 0, frame `A + picture_frames - 1` differs in at least one run, and the same for the sound.
+   - The frames that differ before the settle point, with the sound peak of each, go to `tests/traces/<case>.state`, which the run compares as a trace; `--bless` writes it. A core update that changes them fails.
+4. It prints the size of the state, raw and compressed.
 
 The trace program draws with no GL context, so Beetle PSX HW runs its software renderer there. The state path of its GL renderer is a hardware check (`docs/hardware-checklist.md`).
 
@@ -320,6 +357,7 @@ The trace program draws with no GL context, so Beetle PSX HW runs its software r
 | When is the clock known? | At or after 2026-01-01 UTC. | Section 9.3 | `CLOCK_KNOWN_AFTER_S`. |
 | The time zone of the date | UTC: the image has no time zone setting. | Section 9.2 | A time zone setting. |
 | Is the undo state kept across a restart? | No: in memory for the session. | Section 6.3 | A hidden `undo.state` file. |
+| The ramp after a load | 20 ms, linear, after 6 silent frames. | Section 6.7 | `AFTER_LOAD_RAMP_NS`, `AFTER_LOAD_SILENT_FRAMES`. |
 | What does the menu do after a save and after a load? | A save stays on the page; a load and an undo close the menu. | Section 10 | `shell/states.rs` of the app. |
 | The picture size | 64 by 48 pixels, RGB565. | Section 3 | A new field, with the size in the header. |
 | The low space limit | 64 MiB free, and 1 MiB margin over the file. | Sections 4 and 10.4 | `LOW_SPACE_BYTES`, `STATE_SPACE_MARGIN_BYTES`. |
