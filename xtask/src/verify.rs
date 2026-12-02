@@ -12,6 +12,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use crate::load::{self, LoadError, LoadPolicy};
+use crate::os;
 use crate::repo::{self, Repo, RepoError};
 use crate::rules;
 
@@ -101,6 +102,9 @@ const TIER_BUDGET_SECONDS: [f64; MAX_TIER as usize + 1] = [60.0, 120.0, 300.0];
 enum Action {
     Cargo(&'static [&'static str]),
     Rules,
+    /// `cargo check` of every target of each package and hardware feature
+    /// set that only the guest builds, from [`os::guest_feature_sets`].
+    GuestTargets,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -110,28 +114,35 @@ struct Step {
     action: Action,
     /// The step compiles code, so its time counts as build time.
     builds: bool,
+    /// The step runs only on a Linux host: the hardware features build
+    /// only there.
+    linux_only: bool,
 }
 
 /// The steps of every tier. The headless feature set is the default one, so
-/// no step passes `--features` or `--all-features`.
+/// no cargo step passes `--features` or `--all-features`. Only the
+/// `guest-targets` step turns on hardware features, on a Linux host.
 const STEPS: &[Step] = &[
     Step {
         name: "fmt",
         tier: 0,
         action: Action::Cargo(&["fmt", "--all", "--check"]),
         builds: false,
+        linux_only: false,
     },
     Step {
         name: "rules",
         tier: 0,
         action: Action::Rules,
         builds: false,
+        linux_only: false,
     },
     Step {
         name: "deny",
         tier: 0,
         action: Action::Cargo(&["deny", "check", "licenses", "bans", "sources"]),
         builds: false,
+        linux_only: false,
     },
     Step {
         name: "clippy",
@@ -145,12 +156,21 @@ const STEPS: &[Step] = &[
             "warnings",
         ]),
         builds: true,
+        linux_only: false,
+    },
+    Step {
+        name: "guest-targets",
+        tier: 0,
+        action: Action::GuestTargets,
+        builds: true,
+        linux_only: true,
     },
     Step {
         name: "build-tests",
         tier: 1,
         action: Action::Cargo(&["nextest", "run", "--workspace", "--no-run"]),
         builds: true,
+        linux_only: false,
     },
     Step {
         name: "test",
@@ -158,12 +178,14 @@ const STEPS: &[Step] = &[
         // A stub crate has no tests yet; that is not a failure.
         action: Action::Cargo(&["nextest", "run", "--workspace", "--no-tests=warn"]),
         builds: false,
+        linux_only: false,
     },
     Step {
         name: "doctest",
         tier: 1,
         action: Action::Cargo(&["test", "--workspace", "--doc"]),
         builds: true,
+        linux_only: false,
     },
     Step {
         name: "app",
@@ -173,6 +195,7 @@ const STEPS: &[Step] = &[
         // them; the test binary is built in tier 1.
         action: Action::Cargo(&["nextest", "run", "-p", "neptron", "--run-ignored", "only"]),
         builds: false,
+        linux_only: false,
     },
 ];
 
@@ -184,13 +207,46 @@ fn parse_tier(args: &[&str]) -> Result<u8, VerifyError> {
 }
 
 fn plan(tier: u8) -> Result<Vec<Step>, VerifyError> {
+    plan_for(tier, cfg!(target_os = "linux"))
+}
+
+fn plan_for(tier: u8, linux: bool) -> Result<Vec<Step>, VerifyError> {
     if tier > MAX_TIER {
         return Err(VerifyError::UnknownTier {
             tier,
             max: MAX_TIER,
         });
     }
-    Ok(STEPS.iter().filter(|s| s.tier <= tier).copied().collect())
+    Ok(STEPS
+        .iter()
+        .filter(|s| s.tier <= tier && (linux || !s.linux_only))
+        .copied()
+        .collect())
+}
+
+/// The `cargo` arguments of the `guest-targets` step: one `cargo check` of
+/// every target for each set of [`os::guest_feature_sets`]. The guest
+/// builds deny warnings; `build.warnings` denies them here too, and it
+/// changes no build flag, so the step shares the compiled dependencies of
+/// the other steps.
+fn guest_target_commands() -> Vec<Vec<String>> {
+    os::guest_feature_sets()
+        .into_iter()
+        .map(|(package, features)| {
+            [
+                "check",
+                "--package",
+                package,
+                "--features",
+                features,
+                "--all-targets",
+                "--config",
+                "build.warnings=\"deny\"",
+            ]
+            .map(str::to_owned)
+            .to_vec()
+        })
+        .collect()
 }
 
 /// Runs every step under one build slot. Only a failure to find the checkout
@@ -219,6 +275,16 @@ fn run_step(step: &Step, repo: &Repo, policy: &LoadPolicy) -> Outcome {
                 false
             }
         },
+        Action::GuestTargets => guest_target_commands().iter().all(|args| {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            match repo::status(policy.cargo(&args).current_dir(&repo.root)) {
+                Ok(status) => status.success(),
+                Err(e) => {
+                    eprintln!("xtask: step {}: {e}", step.name);
+                    false
+                }
+            }
+        }),
         Action::Rules => match rules::run(repo, policy) {
             Ok(violations) => violations == 0,
             Err(e) => {
@@ -253,13 +319,51 @@ mod tests {
 
     #[test]
     fn tier_zero_is_static_checks_only() {
-        assert_eq!(names(&plan(0).unwrap()), ["fmt", "rules", "deny", "clippy"]);
+        assert_eq!(
+            names(&plan_for(0, false).unwrap()),
+            ["fmt", "rules", "deny", "clippy"]
+        );
+    }
+
+    #[test]
+    fn tier_zero_on_linux_checks_the_guest_targets() {
+        assert_eq!(
+            names(&plan_for(0, true).unwrap()),
+            ["fmt", "rules", "deny", "clippy", "guest-targets"]
+        );
+        assert!(names(&plan_for(2, true).unwrap()).contains(&"guest-targets"));
+        assert!(!names(&plan_for(2, false).unwrap()).contains(&"guest-targets"));
+    }
+
+    #[test]
+    fn the_guest_targets_are_every_feature_set_of_the_guest_builds() {
+        let lines: Vec<String> = guest_target_commands()
+            .iter()
+            .map(|args| args.join(" "))
+            .collect();
+        let check = |package: &str, features: &str| {
+            format!(
+                "check --package {package} --features {features} --all-targets \
+                 --config build.warnings=\"deny\""
+            )
+        };
+        assert_eq!(
+            lines,
+            [
+                check("neptron-kms", "kms"),
+                check("neptron-gfx", "gles"),
+                check("neptronctl", "kms"),
+                check("neptron", "kms"),
+                check("neptron", "kms,control"),
+            ]
+        );
     }
 
     #[test]
     fn tier_one_includes_tier_zero() {
         let steps = plan(1).unwrap();
         assert_eq!(&names(&steps)[..4], ["fmt", "rules", "deny", "clippy"]);
+        assert_eq!(names(&plan_for(1, false).unwrap())[4], "build-tests");
         assert!(names(&steps).contains(&"test"));
     }
 
@@ -333,6 +437,7 @@ mod tests {
             tier: 0,
             action: Action::Cargo(&["no-such-subcommand-xyz"]),
             builds: false,
+            linux_only: false,
         };
         let outcome = run_step(&step, &repo, &policy);
         assert!(!outcome.ok);

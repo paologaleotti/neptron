@@ -32,8 +32,10 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 600;
 /// The exit code of a refused self-test run.
 pub const REFUSED_EXIT_CODE: i32 = 6;
 
-const PACKAGE: &str = "neptronctl";
-const FEATURES: &str = "kms";
+/// The package of the guest program.
+pub const PACKAGE: &str = "neptronctl";
+/// The features of the guest program.
+pub const FEATURES: &str = "kms";
 const GUEST_DIR: &str = "/mnt/host";
 const REPORT_LINE: &str = "selftest-report";
 const EXIT_LINE: &str = "selftest-exit";

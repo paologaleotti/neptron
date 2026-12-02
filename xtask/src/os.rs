@@ -415,6 +415,28 @@ fn launcher_command(program: &str) -> Vec<String> {
 /// feature.
 pub const APP_CHECK_PACKAGES: [(&str, &str); 2] = [("neptron", "kms"), ("neptron-launch", "")];
 
+/// Each package and hardware feature set that a guest check or `os push`
+/// builds for the guest, once each, in a fixed order. A package that the
+/// guest builds with no feature is not in the list: the host gates compile
+/// it already.
+pub fn guest_feature_sets() -> Vec<(&'static str, &'static str)> {
+    let mut sets: Vec<(&'static str, &'static str)> = Vec::new();
+    let all = [
+        (KMS_CHECK.package, KMS_CHECK.features),
+        (GLES_COMPARE.package, GLES_COMPARE.features),
+        (selftest_check::PACKAGE, selftest_check::FEATURES),
+    ]
+    .into_iter()
+    .chain(APP_CHECK_PACKAGES)
+    .chain(bench::PUSHED.map(|(package, features, _)| (package, features)));
+    for set in all {
+        if !set.1.is_empty() && !sets.contains(&set) {
+            sets.push(set);
+        }
+    }
+    sets
+}
+
 /// `cargo xtask os app-check`: checks every target (warnings denied) and
 /// builds the binaries of the frontend with `kms` and of the launcher for
 /// Linux, in the development container with the Buildroot toolchains.
