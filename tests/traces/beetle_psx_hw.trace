@@ -8,7 +8,6 @@ extensions exe|cue|toc|ccd|m3u|pbp|chd|bin|img|iso
 log open Warn Host unknown environment call 0x1002d
 log open Warn Host unknown environment call 0x1002e
 log open Warn Host unknown environment call 0x1c
-log open Warn Host unknown environment call 0x2c
 log open Warn Host unknown environment call 0x3b
 log open Warn Host unknown environment call 0x10069
 log open Warn Host unknown environment call 0x8

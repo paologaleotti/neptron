@@ -12,9 +12,6 @@ log open Warn Host unknown environment call 0x57
 log open Info Core [FBNeo] Running v1.0.0.03 261115 GITd7450cf
 log open Warn Host unknown environment call 0x3b
 log open Warn Host unknown environment call 0x3e
-log open Warn Host unknown environment call 0x10048
-log open Warn Core [FBNeo] Frontend doesn\'t support RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT
-log open Warn Core [FBNeo] hiscore.dat requires this feature to work in a runahead context
 log load Info Core Setting save dir to /tmp/core-trace/fbneo/saves
 log load Info Core Setting system dir to /tmp/core-trace/fbneo/system
 log load Info Core [FBNeo] Romset name: robby
