@@ -1350,3 +1350,11 @@ Results recorded: none.
   - Do: save a state in a 3D scene, play on, load it; quit with "Resume on start" on and start again.
   - Expect: the picture after the load is the picture of the state (the core uploads its VRAM in the context, `mednafen/psx/gpu.c`); the slot picture is the game picture.
   - Record: a photo before the save and after the load.
+- [ ] `needs-hardware` **The click of a Mega Drive game after a load.** PC on a CRT and Pi 3 on composite, a Mega Drive game with music (Genesis Plus GX).
+  - Do: save a state during the music, play on, load it, and listen as the menu closes; then the same in a silent scene.
+  - Expect: no click: the core resets its sound chips at a load (a decaying step of 2.35 % of full scale, `docs/spec/save-states.md`, section 11.1), and the start rule keeps 6 frames silent and ramps up over 20 ms.
+  - Record: what you hear on each machine.
+- [ ] `needs-hardware` **The first frame after a load on the PC PlayStation core.** PC on a flat panel and on a CRT, Beetle PSX HW with its GL renderer, a game with an interlaced 480i screen and a game at 240 lines.
+  - Do: save a state, play on, load it, and look at the first frame as the menu closes (a phone video at 240 frames per second helps).
+  - Expect: no frame of two mixed fields and no black lines. The start rule hides the first frame for a core that draws in memory; for the GL renderer it is not built yet (section 6.7), so record what shows.
+  - Record: what the first frame shows on each display.
