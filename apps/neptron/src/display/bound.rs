@@ -19,7 +19,8 @@ pub const DERIVED_ID_MARK: char = '@';
 /// is an EDID profile with the pixel clock limit of `edid` and the id
 /// `<preset>@<edid id>`, so a revert writes the preset's id, never `auto`:
 ///
-/// - `edid` inside `preset`: the ranges of `edid`.
+/// - `edid` inside `preset`: the ranges of `edid`, each with the sync
+///   polarity of the range of `preset` that holds it.
 /// - `preset` inside `edid`: the ranges of `preset`.
 /// - Else `preset` cut to the ranges of `edid`, with the timings of
 ///   `preset`.
@@ -41,7 +42,7 @@ pub fn safe_for_preset(
         && let Some(found) = crt_ranges(&edid.profile)
     {
         let ranges = if inside(found, named) {
-            found.to_vec()
+            with_polarity_of(found, named)
         } else if inside(named, found) {
             named.to_vec()
         } else {
@@ -116,6 +117,25 @@ fn range_inside(inner: &CrtRange, outer: &CrtRange) -> bool {
         && outer.progressive_lines_min <= inner.progressive_lines_min
         && inner.progressive_lines_max <= outer.progressive_lines_max
         && interlace_inside
+}
+
+/// The ranges of `found`, each inside a range of `named`, with the sync
+/// polarity of the first range of `named` that holds it. An EDID range
+/// carries the polarity of its timing formula, and the validator refuses a
+/// mode whose polarity differs from its range, so the polarity of the
+/// named preset must win.
+fn with_polarity_of(found: &[CrtRange], named: &[CrtRange]) -> Vec<CrtRange> {
+    found
+        .iter()
+        .filter_map(|f| {
+            let n = named.iter().find(|n| range_inside(f, n))?;
+            Some(CrtRange {
+                hsync_positive: n.hsync_positive,
+                vsync_positive: n.vsync_positive,
+                ..*f
+            })
+        })
+        .collect()
 }
 
 /// The parts of the ranges of `named` that lie inside a range of `found`,

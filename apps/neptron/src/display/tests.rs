@@ -245,6 +245,42 @@ fn an_analog_edid_inside_the_named_preset_stays_the_safe_default() {
     assert_eq!(detected.monitor_setting(&safe.monitor), "arcade_15");
 }
 
+/// An EDID range carries the sync polarity of its timing formula (GTF
+/// gives a negative horizontal and a positive vertical pulse), and the
+/// presets carry their own. An EDID inside the preset gives its ranges
+/// with the polarity of the preset, or the validator refuses every mode of
+/// the safe default.
+#[test]
+fn an_edid_inside_the_preset_takes_the_sync_polarity_of_the_preset() {
+    let presets = shipped_presets();
+    let preset = presets.get("pc_70_120").expect("pc_70_120");
+    let mut range = ranges(preset)[1];
+    range.h_min_mhz = 31_000_000;
+    range.h_max_mhz = 60_000_000;
+    range.hsync_positive = false;
+    range.vsync_positive = true;
+    let mut edid = pc_edid();
+    edid.profile.kind = MonitorKind::Crt {
+        ranges: vec![range],
+    };
+    assert!(inside(&edid.profile, preset));
+    let (safe, written) = safe_of(&analog(edid), "pc_70_120");
+    let got = ranges(safe.profile());
+    assert_eq!(
+        line_rates_khz(safe.profile()),
+        [(31, 60)],
+        "the EDID ranges"
+    );
+    for r in got {
+        assert_eq!(
+            (r.hsync_positive, r.vsync_positive),
+            (false, false),
+            "the polarity of pc_70_120: {r:?}"
+        );
+    }
+    assert_eq!(written, "pc_70_120");
+}
+
 /// `arcade_15` named on a 15 kHz EDID inside it, a revert to the safe
 /// default, then a device that shows a PC EDID of 30 to 71 kHz (a KVM, a
 /// dongle): the setting still names `arcade_15`, so the next safe default
