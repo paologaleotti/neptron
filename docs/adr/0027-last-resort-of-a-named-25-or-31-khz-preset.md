@@ -1,6 +1,6 @@
 # 0027: The last resort of a named 25 or 31 kHz preset with no usable EDID
 
-- Status: proposed
+- Status: accepted (owner, 2026-12-03, OP-133 point 3)
 - Date: 2026-12-03
 - Task: N04
 
@@ -97,7 +97,7 @@ From F1 to F4 the author of this ADR infers, with no source that says it in thes
   - or the blind recovery hold, in that state, tries the preset under a prompt.
 - On a monitor with protection, no signal and 15 kHz look the same: no picture.
 
-## Recommendation
+## Recommendation of the proposal
 
 Option C, for a named preset whose every range is at 19 kHz or more, when the display gives no usable EDID. The bound of the named preset and every other case stay as they are: a preset with a range under 19 kHz keeps that range as its safe default, and `auto` with no EDID keeps `generic_15`.
 
@@ -105,25 +105,31 @@ The way back: every boot with such a preset opens the boot prompt for the preset
 
 Reasons: the facts give no support to option A for a fixed chassis, and some evidence against it. Option B removes the time bound of the one case that all sources agree is dangerous. Option C is the only state that no source names as harmful in steady use. Its cost is usability, not safety.
 
-This ADR changes no code. The behaviour stays as it is (option A) until the owner decides.
+## Decision
 
-## Questions for the owner
+The owner accepted option C on 2026-12-03 and answered questions 1 to 5 of the proposal with yes:
 
-1. Do you accept option C for a named preset with no range under 19 kHz and no usable EDID? Or do you want option A (today) or option B?
-2. With option C, may the boot prompt for the named preset open at every boot, also in safe mode (the 15 s window, at most 30 s for a chain)? That is the only way to a picture with no second computer.
-3. With option C, what does the blind recovery do in that state: no signal again, or the preset under a prompt?
-4. Does option C apply to the PC presets (`pc_31_120`, `pc_70_120`) too, or only to the arcade presets? The PC monitors that NEPTRON targets have out-of-range detection (F20), but the old fixed-frequency VGA monitors do not (F17, F18).
-5. Should the first-boot text and the documentation tell the owner of a fixed-frequency arcade monitor to name the preset in `neptron.toml` and to fit a sync-protecting adapter, as the safety model already says for the PC boot screen?
-6. The definition (`docs/definition/05-crt-safety-model.md`) says "A 31 kHz monitor shows "out of range" harmlessly". F5, F7 and F17 contest this for old fixed-frequency monitors. Should the definition say "a 31 kHz monitor with out-of-range detection"?
+1. For a named preset with no range under 19 kHz and no usable EDID (no EDID, a panel EDID, or an analog EDID with no part in common with the preset), the safe default is no signal with the recovery tone, not 15 kHz. A preset with a range under 19 kHz keeps the rule of the bound of the named preset.
+2. In that state the boot prompt for the preset opens at every boot until the user keeps it, also in safe mode.
+3. The blind recovery in that state opens the prompt of the preset again: 15 s from its first settled frame, then no signal.
+4. The rule holds for the PC presets and the arcade presets: every preset with no range under 19 kHz.
+5. The documents tell the owner of a fixed-frequency monitor to name the preset (`docs/spec/display-guard.md`, "Advice for a fixed-frequency monitor", and `apps/neptron/README.md`).
+
+Question 6 (the words of the definition on "out of range") has no answer. The definition is not changed here.
+
+The design (`docs/spec/display-guard.md`, "No signal for a fixed-frequency preset"):
+
+- No signal is a monitor profile: a CRT profile with no range (`Monitor::no_signal`), id `<preset>@no_signal`. It goes through the one display path: the guard gives it to the engine as any configuration. The validator accepts no mode for it, so no mode reaches the hard rails, and the engine turns the output off with `Display::blank` (ADR 0007). The engine also blanks a decision with no winner when no mode of its own is on the wire, so the console mode of the kernel leaves the wire at the start of a run. No contract changes: `Display::blank` exists, and the KMS backend does not change.
+- The app plays the recovery tone each time the guard puts no signal on the engine.
+- The frame loop runs with no picture, paced by the clock. Keep needs a picture, so nothing can be kept with no signal.
+- A revert to no signal writes no setting, so the settings keep the preset and the next boot asks again. A Keep makes the preset the last known good of the place and ends safe mode, so the next boots need no prompt.
 
 ## Consequences
 
-If the owner accepts option C:
-
-- `Detected::safe` gives a "no signal" safe default for that case, and the guard and the engine need a safe state with the output off. The validator does not change: no mode is sent.
-- The tests of "A named preset bounds the safe default" change for `arcade_31`, `arcade_25` and the PC presets with no EDID.
+- `Detected::safe` gives no signal for that case. The guard opens the prompt of the preset in safe mode and at the blind recovery when its safe default is no signal.
+- The tests of "A named preset bounds the safe default" change for `arcade_31`, `arcade_25` and the PC presets with no usable EDID. A test checks that an EDID inside the preset never gives no signal: the owner's own 31 kHz monitor has such an EDID.
 - The boot-check golden of tier 3 does not change: it runs with no named preset.
-- A hardware check on a fixed 31 kHz arcade monitor is needed before a release says that it is supported.
+- A hardware check on a fixed 31 kHz arcade monitor is needed before a release says that it is supported (`docs/hardware-checklist.md`).
 
 ## Alternatives
 
