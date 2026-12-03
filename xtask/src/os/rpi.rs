@@ -738,21 +738,49 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
             "kernel=Image",
             "disable_splash=1",
             "disable_fw_kms_setup=1",
+            "[pi3]",
+            "core_freq_fixed=1",
             "dtparam=audio=on",
             "dtoverlay=vc4-kms-v3d,composite",
-            "core_freq_fixed=1",
             "[pi02]",
+            "core_freq_fixed=1",
+            "dtoverlay=vc4-kms-v3d,composite",
             "enable_tvout=1",
+            "[pi4]",
+            "dtparam=audio=on",
+            "dtoverlay=vc4-kms-v3d-pi4",
+            "include neptron-output.txt",
+            "[pi5]",
+            "dtoverlay=vc4-kms-v3d-pi5,composite",
             "[all]",
         ]
     );
     assert!(text.starts_with("# Written by the NEPTRON image."));
     // A dtparam after a dtoverlay sets a parameter of that overlay, and
     // vc4-kms-v3d has an `audio` of its own: the jack then has no card.
+    // Each model section has one overlay, after its audio line.
     let keys = entries(&text);
-    let audio = keys.iter().position(|l| *l == "dtparam=audio=on");
-    let overlay = keys.iter().position(|l| l.starts_with("dtoverlay="));
-    assert!(audio < overlay, "dtparam=audio=on is after an overlay");
+    let sections = keys
+        .split(|l| l.starts_with('['))
+        .filter(|s| s.iter().any(|l| l.starts_with("dtoverlay=")));
+    assert_eq!(sections.clone().count(), 4, "one overlay for each model");
+    for section in sections {
+        let overlays = section
+            .iter()
+            .filter(|l| l.starts_with("dtoverlay="))
+            .count();
+        assert_eq!(overlays, 1, "{section:?}");
+        let audio = section.iter().position(|l| *l == "dtparam=audio=on");
+        let overlay = section.iter().position(|l| l.starts_with("dtoverlay="));
+        assert!(audio < overlay, "dtparam=audio=on is after an overlay");
+    }
+    let before_models = keys.iter().take_while(|l| !l.starts_with('['));
+    for line in before_models {
+        assert!(
+            !line.starts_with("dtoverlay=") && !line.starts_with("dtparam="),
+            "{line} is for every model"
+        );
+    }
     let lines: Vec<&str> = text.lines().collect();
     for (i, line) in lines.iter().enumerate() {
         if line.contains('=') && !line.starts_with('#') {
@@ -766,7 +794,29 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
         }
     }
     let dev = read("board/rpi/config-dev.txt");
-    assert_eq!(entries(&dev), ["enable_uart=1", "dtoverlay=disable-bt"]);
+    assert_eq!(
+        entries(&dev),
+        [
+            "enable_uart=1",
+            "[pi3]",
+            "dtoverlay=disable-bt",
+            "[pi02]",
+            "dtoverlay=disable-bt",
+            "[pi4]",
+            "dtoverlay=disable-bt",
+            "[all]",
+        ]
+    );
+    let dev_lines: Vec<&str> = dev.lines().collect();
+    for (i, line) in dev_lines.iter().enumerate() {
+        if line.contains('=') && !line.starts_with('#') {
+            let above = dev_lines[..i].iter().rev().find(|l| !l.starts_with('['));
+            assert!(
+                above.is_some_and(|l| l.starts_with('#')),
+                "{line} has no reason above it"
+            );
+        }
+    }
     for line in entries(&text).into_iter().chain(entries(&dev)) {
         assert!(!line.contains("dpi"), "no GPIO DAC overlay: {line}");
         assert!(
@@ -783,6 +833,10 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
     assert!(!cmdline.contains("video="), "the kernel sets no mode");
     let post_image = read("board/rpi/post-image.sh");
     assert!(post_image.contains("cat \"$board/config-dev.txt\" >> \"$part/config.txt\""));
+    assert!(
+        post_image.contains(": > \"$part/neptron-output.txt\""),
+        "the output file of a Pi 4 is empty: HDMI"
+    );
     assert!(post_image.contains("signature=4e505052"), "release");
     assert!(post_image.contains("signature=4e505044"), "development");
 }
@@ -905,6 +959,7 @@ fn the_sd_card_has_the_pc_layout_and_leaves_room_for_the_share() {
         "start4.elf",
         "fixup4.dat",
         "config.txt",
+        "neptron-output.txt",
         "cmdline.txt",
         "Image",
         "bcm2710-rpi-3-b.dtb",

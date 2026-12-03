@@ -1,4 +1,3 @@
-
 # The development variant only: post-image.sh appends these lines.
 #
 # The serial port on GPIO 14 (TX) and 15 (RX), 115200 baud, 3.3 V. It
@@ -6,5 +5,15 @@
 enable_uart=1
 # The PL011 UART goes to GPIO 14 and 15, and Bluetooth is off. The clock
 # of the PL011 does not follow the core clock, so the baud rate stays
-# right.
+# right. On a Pi 5 the UART of GPIO 14 and 15 is not shared with
+# Bluetooth, and disable-bt is an overlay of the older boards only.
+# The Pi 3 B and 3 B+.
+[pi3]
 dtoverlay=disable-bt
+# The Zero 2 W.
+[pi02]
+dtoverlay=disable-bt
+# The Pi 4 B.
+[pi4]
+dtoverlay=disable-bt
+[all]

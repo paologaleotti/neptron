@@ -35,6 +35,8 @@ for overlay in vc4-kms-v3d vc4-kms-v3d-pi4 vc4-kms-v3d-pi5; do
 	cp "$images/$overlay.dtbo" "$part/overlays/$overlay.dtbo"
 done
 cp "$board/config.txt" "$part/config.txt"
+# The output file of the Pi 4 that config.txt includes. Empty: HDMI.
+: > "$part/neptron-output.txt"
 if [ "$dev" = yes ]; then
 	cp "$images/disable-bt.dtbo" "$part/overlays/disable-bt.dtbo"
 	cat "$board/config-dev.txt" >> "$part/config.txt"
