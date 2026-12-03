@@ -2,7 +2,7 @@ use neptron_types::{GpuCaps, Modeline, MonitorKind, MonitorProfile, TvStandard};
 
 use crate::measure::Measure;
 use crate::rails::check_rails;
-use crate::range::check_ranges;
+use crate::range::{Polarity, check_ranges};
 use crate::structure::check_structure;
 use crate::{InterlaceLimit, Rejection};
 
@@ -59,7 +59,11 @@ pub fn validate(
     let tv = match &profile.kind {
         MonitorKind::Crt { ranges } => {
             let measure = Measure::of(mode);
-            check_ranges(&measure, ranges)?;
+            let sync = Polarity {
+                h_positive: mode.hsync_positive,
+                v_positive: mode.vsync_positive,
+            };
+            check_ranges(&measure, sync, ranges)?;
             check_rails(&measure)?;
             None
         }
@@ -230,6 +234,79 @@ mod tests {
                 value_ns: 1_492,
                 min_ns: 1_800
             })
+        );
+    }
+
+    #[test]
+    fn a_wrong_sync_polarity_is_refused() {
+        let positive_h = Modeline {
+            hsync_positive: true,
+            ..mode_240p()
+        };
+        assert_eq!(
+            validate(&positive_h, &generic_15(), &LOW_CLOCK),
+            Err(Rejection::SyncPolarity {
+                axis: crate::Axis::Horizontal,
+                positive: true
+            })
+        );
+        let positive_v = Modeline {
+            vsync_positive: true,
+            ..mode_240p()
+        };
+        assert_eq!(
+            validate(&positive_v, &generic_15(), &LOW_CLOCK),
+            Err(Rejection::SyncPolarity {
+                axis: crate::Axis::Vertical,
+                positive: true
+            })
+        );
+        // A timing fault of the only range comes first: the polarity counts
+        // only for a range that takes the timings.
+        let fast = Modeline {
+            pclock_hz: 13_400_000,
+            ..positive_h
+        };
+        assert!(matches!(
+            validate(&fast, &generic_15(), &LOW_CLOCK),
+            Err(Rejection::LineRate { .. })
+        ));
+    }
+
+    #[test]
+    fn a_range_with_the_polarity_of_the_mode_accepts_it() {
+        let MonitorKind::Crt { ranges } = generic_15().kind else {
+            unreachable!("generic_15 is a CRT");
+        };
+        let positive_range = CrtRange {
+            hsync_positive: true,
+            vsync_positive: true,
+            ..ranges[0]
+        };
+        let both = MonitorProfile {
+            id: "both".to_owned(),
+            kind: MonitorKind::Crt {
+                ranges: vec![ranges[0], positive_range],
+            },
+        };
+        let positive = Modeline {
+            hsync_positive: true,
+            vsync_positive: true,
+            ..mode_240p()
+        };
+        assert!(validate(&positive, &both, &LOW_CLOCK).is_ok());
+        assert!(validate(&mode_240p(), &both, &LOW_CLOCK).is_ok());
+        let mixed = Modeline {
+            vsync_positive: true,
+            ..mode_240p()
+        };
+        assert_eq!(
+            validate(&mixed, &both, &LOW_CLOCK),
+            Err(Rejection::SyncPolarity {
+                axis: crate::Axis::Vertical,
+                positive: true
+            }),
+            "the first range that takes the timings names the axis"
         );
     }
 

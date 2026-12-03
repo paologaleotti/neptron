@@ -5,16 +5,35 @@ use crate::limits::{Fault, Limits};
 use crate::measure::Measure;
 use crate::{Axis, InterlaceLimit, PorchEdge, Rejection};
 
-/// Accepts a mode when one range of the profile takes it whole. Otherwise
-/// it reports the range that is the closest to the mode: the range that
-/// failed at the latest stage, and among those the range whose broken
-/// limit is nearest to the value of the mode, the first one on a tie.
-pub(crate) fn check_ranges(m: &Measure, ranges: &[CrtRange]) -> Result<(), Rejection> {
+/// The sync polarities of a mode: true for a positive pulse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Polarity {
+    pub(crate) h_positive: bool,
+    pub(crate) v_positive: bool,
+}
+
+/// Accepts a mode when one range of the profile takes it whole: every
+/// timing, and the sync polarity of each axis. Otherwise it reports the
+/// range that is the closest to the mode: a range whose timings fit and
+/// whose polarity does not, else the range that failed at the latest
+/// stage, and among those the range whose broken limit is nearest to the
+/// value of the mode, the first one on a tie.
+pub(crate) fn check_ranges(
+    m: &Measure,
+    sync: Polarity,
+    ranges: &[CrtRange],
+) -> Result<(), Rejection> {
     let mut closest: Option<(Fault, Limits)> = None;
+    let mut wrong_polarity = None;
     for range in ranges {
         let limits = Limits::of_range(range, m.field_rate_mhz);
         match limits.check(m) {
-            Ok(()) => return Ok(()),
+            Ok(()) => match polarity_fault(sync, range) {
+                None => return Ok(()),
+                Some(fault) => {
+                    wrong_polarity.get_or_insert(fault);
+                }
+            },
             Err(fault) => {
                 let closer = closest.is_none_or(|(best, _)| {
                     let (now, then) = (stage(fault.check), stage(best.check));
@@ -26,6 +45,9 @@ pub(crate) fn check_ranges(m: &Measure, ranges: &[CrtRange]) -> Result<(), Rejec
             }
         }
     }
+    if let Some(fault) = wrong_polarity {
+        return Err(fault);
+    }
     match closest {
         Some((fault, limits)) => Err(rejection(m, &fault, &limits)),
         // A profile with no range accepts no line rate.
@@ -35,6 +57,21 @@ pub(crate) fn check_ranges(m: &Measure, ranges: &[CrtRange]) -> Result<(), Rejec
             max_mhz: 0,
         }),
     }
+}
+
+/// The rejection of a mode whose polarity differs from the one `range`
+/// names, the horizontal axis first.
+fn polarity_fault(sync: Polarity, range: &CrtRange) -> Option<Rejection> {
+    if sync.h_positive != range.hsync_positive {
+        return Some(Rejection::SyncPolarity {
+            axis: Axis::Horizontal,
+            positive: sync.h_positive,
+        });
+    }
+    (sync.v_positive != range.vsync_positive).then_some(Rejection::SyncPolarity {
+        axis: Axis::Vertical,
+        positive: sync.v_positive,
+    })
 }
 
 /// The checks of one value share a stage, so that a range that fails low
@@ -122,6 +159,11 @@ mod tests {
     use super::*;
     use crate::measure::Span;
 
+    const NEGATIVE: Polarity = Polarity {
+        h_positive: false,
+        v_positive: false,
+    };
+
     fn range() -> CrtRange {
         CrtRange {
             h_min_mhz: 15_625_000,
@@ -162,19 +204,19 @@ mod tests {
 
     #[test]
     fn a_mode_inside_one_range_passes() {
-        assert_eq!(check_ranges(&measure(), &[range()]), Ok(()));
+        assert_eq!(check_ranges(&measure(), NEGATIVE, &[range()]), Ok(()));
         let far = CrtRange {
             h_min_mhz: 31_000_000,
             h_max_mhz: 32_000_000,
             ..range()
         };
-        assert_eq!(check_ranges(&measure(), &[far, range()]), Ok(()));
+        assert_eq!(check_ranges(&measure(), NEGATIVE, &[far, range()]), Ok(()));
     }
 
     #[test]
     fn no_range_accepts_nothing() {
         assert_eq!(
-            check_ranges(&measure(), &[]),
+            check_ranges(&measure(), NEGATIVE, &[]),
             Err(Rejection::LineRate {
                 value_mhz: 15_700_000,
                 min_mhz: 0,
@@ -331,7 +373,7 @@ mod tests {
             ),
         ];
         for (m, expected) in cases {
-            assert_eq!(check_ranges(&m, &[range()]), Err(expected));
+            assert_eq!(check_ranges(&m, NEGATIVE, &[range()]), Err(expected));
         }
     }
 
@@ -347,9 +389,9 @@ mod tests {
             lines: 480,
             ..measure()
         };
-        assert_eq!(check_ranges(&interlaced, &[range()]), Ok(()));
+        assert_eq!(check_ranges(&interlaced, NEGATIVE, &[range()]), Ok(()));
         assert_eq!(
-            check_ranges(&interlaced, &[progressive_only]),
+            check_ranges(&interlaced, NEGATIVE, &[progressive_only]),
             Err(Rejection::Interlace {
                 forbidden_by: InterlaceLimit::Profile
             })
@@ -369,7 +411,7 @@ mod tests {
         };
         // `far` fails at the line rate, `short_lines` at the line count.
         assert_eq!(
-            check_ranges(&measure(), &[far, short_lines]),
+            check_ranges(&measure(), NEGATIVE, &[far, short_lines]),
             Err(Rejection::LineCount {
                 value: 240,
                 min: 192,
@@ -388,15 +430,24 @@ mod tests {
             min_mhz: 16_000_000,
             max_mhz: 17_000_000,
         });
-        assert_eq!(check_ranges(&measure(), &[far, higher]), higher_rejection);
-        assert_eq!(check_ranges(&measure(), &[higher, far]), higher_rejection);
+        assert_eq!(
+            check_ranges(&measure(), NEGATIVE, &[far, higher]),
+            higher_rejection
+        );
+        assert_eq!(
+            check_ranges(&measure(), NEGATIVE, &[higher, far]),
+            higher_rejection
+        );
         // At the same distance the first range is reported.
         let lower = CrtRange {
             h_min_mhz: 15_000_000,
             h_max_mhz: 15_400_000,
             ..range()
         };
-        assert_eq!(check_ranges(&measure(), &[higher, lower]), higher_rejection);
+        assert_eq!(
+            check_ranges(&measure(), NEGATIVE, &[higher, lower]),
+            higher_rejection
+        );
     }
 
     #[test]
@@ -413,7 +464,7 @@ mod tests {
             ..measure()
         };
         assert_eq!(
-            check_ranges(&mode, &[range(), fixed_25]),
+            check_ranges(&mode, NEGATIVE, &[range(), fixed_25]),
             Err(Rejection::LineRate {
                 value_mhz: 24_800_000,
                 min_mhz: 24_900_000,
@@ -435,7 +486,7 @@ mod tests {
                 field_rate_mhz: 50_000,
                 ..measure()
             };
-            check_ranges(&m, &[pal])
+            check_ranges(&m, NEGATIVE, &[pal])
         };
         let rejected = |value_mhz| {
             Err(Rejection::LineRate {
@@ -457,7 +508,7 @@ mod tests {
             field_rate_mhz: 60_000,
             ..measure()
         };
-        assert_eq!(check_ranges(&fast, &[pal]), Ok(()));
+        assert_eq!(check_ranges(&fast, NEGATIVE, &[pal]), Ok(()));
     }
 
     #[test]
@@ -467,7 +518,7 @@ mod tests {
             ..measure()
         };
         assert_eq!(
-            check_ranges(&low, &[range()]),
+            check_ranges(&low, NEGATIVE, &[range()]),
             Err(Rejection::LineRate {
                 value_mhz: 15_624_999,
                 min_mhz: 15_625_000,

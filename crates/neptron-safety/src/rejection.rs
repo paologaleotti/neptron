@@ -92,6 +92,14 @@ pub enum Rejection {
         /// The limit of the rail, in the same unit.
         limit: u64,
     },
+    /// The timings of the mode fit a range of the profile, but the sync
+    /// polarity of one axis differs from the polarity of that range.
+    SyncPolarity {
+        /// The axis whose polarity differs, the horizontal one first.
+        axis: Axis,
+        /// The polarity of the mode on that axis: true for positive.
+        positive: bool,
+    },
     /// The profile is a flat panel and the mode is not one of its modes.
     NotAPanelMode {
         /// The mode that was asked for.
@@ -206,6 +214,17 @@ impl fmt::Display for Rejection {
             }
             Rejection::HardRail { rail, value, limit } => {
                 write!(f, "hard rail {rail}: {value} is beyond the limit {limit}")
+            }
+            Rejection::SyncPolarity { axis, positive } => {
+                let (mode, range) = if *positive {
+                    ("positive", "negative")
+                } else {
+                    ("negative", "positive")
+                };
+                write!(
+                    f,
+                    "{axis} sync is {mode}, the monitor profile wants it {range}"
+                )
             }
             Rejection::NotAPanelMode { mode, panel_modes } => write!(
                 f,
@@ -353,6 +372,13 @@ mod tests {
                     panel_modes: 3,
                 },
                 "720x480 at 13500000 Hz pixel clock is not one of the 3 panel modes",
+            ),
+            (
+                Rejection::SyncPolarity {
+                    axis: Axis::Vertical,
+                    positive: true,
+                },
+                "vertical sync is positive, the monitor profile wants it negative",
             ),
             (
                 Rejection::NotATvMode {
