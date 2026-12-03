@@ -41,6 +41,7 @@ if [ "$dev" = yes ]; then
 	cp "$images/disable-bt.dtbo" "$part/overlays/disable-bt.dtbo"
 	cat "$board/config-dev.txt" >> "$part/config.txt"
 fi
+"$board/check-device-trees.sh" "$part" "$HOST_DIR/bin" || exit 1
 variant=release
 [ "$dev" = yes ] && variant=dev
 "$board/cmdline.sh" "$board/cmdline.txt" "$signature" "$variant" > "$part/cmdline.txt"

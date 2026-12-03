@@ -244,6 +244,23 @@ fn the_device_trees_and_overlays_come_from_the_kernel_not_the_firmware() {
     assert!(post_image.contains("for overlay in vc4-kms-v3d vc4-kms-v3d-pi4 vc4-kms-v3d-pi5; do"));
     assert!(post_image.contains("\"$part/overlays/$overlay.dtbo\""));
     assert!(post_image.contains("\"$part/overlays/disable-bt.dtbo\""));
+    assert_eq!(pi["BR2_PACKAGE_HOST_DTC"], "y", "fdtoverlay and fdtget");
+    assert!(
+        post_image
+            .contains("\"$board/check-device-trees.sh\" \"$part\" \"$HOST_DIR/bin\" || exit 1")
+    );
+    let check = read("board/rpi/check-device-trees.sh");
+    for (tree, overlay) in [
+        ("\"$tree\"", "vc4-kms-v3d composite"),
+        ("bcm2711-rpi-4-b", "vc4-kms-v3d-pi4 -"),
+        ("bcm2711-rpi-4-b", "vc4-kms-v3d-pi4 composite"),
+        ("\"$tree\"", "vc4-kms-v3d-pi5 composite"),
+    ] {
+        assert!(
+            check.contains(&format!("{tree} {overlay}")),
+            "check-device-trees.sh misses {tree} {overlay}"
+        );
+    }
 }
 
 #[test]
@@ -1191,6 +1208,7 @@ fn every_external_path_of_the_pi_image_exists() {
         "post-image.sh",
         "check-kernel-config.sh",
         "check-kernel-patches.sh",
+        "check-device-trees.sh",
         "cmdline.sh",
     ] {
         let mode = std::fs::metadata(os_dir().join("board/rpi").join(script))
