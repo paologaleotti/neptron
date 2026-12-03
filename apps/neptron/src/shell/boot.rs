@@ -439,6 +439,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             notices: paths.notices(),
             pad_notes: paths.pad_notes(),
             pad_maps: paths.pad_maps(),
+            boot: paths.boot.clone(),
         })
         .map_err(BootError::Writer)?;
         let share_offer = storage_status

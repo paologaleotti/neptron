@@ -22,6 +22,9 @@ const FAILURE_MESSAGES: usize = 16;
 /// The results of format request writes the channel back holds. The run
 /// sends one request and waits for its result before it sends another.
 const REQUEST_RESULTS: usize = 1;
+/// The results of boot output writes the channel back holds, by the same
+/// rule.
+const OUTPUT_RESULTS: usize = 1;
 
 /// The settings file of one level.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +91,13 @@ pub enum Job {
         /// The text of the request file.
         text: String,
     },
+    /// Write the video output file of a Raspberry Pi 4 on the boot
+    /// partition ([`crate::pi_output::write`]). Its result comes back
+    /// through [`Outbox::output_result`], not as a failure message.
+    PiOutput {
+        /// The output the file gives.
+        output: crate::pi_output::PiOutput,
+    },
     /// Write the file of the one-time notices shown already, whole.
     Notices {
         /// The text of the file.
@@ -116,6 +126,7 @@ pub struct Outbox {
     jobs: Option<SyncSender<Job>>,
     failures: Receiver<String>,
     requests: Receiver<Result<(), String>>,
+    outputs: Receiver<Result<(), String>>,
     backlog: VecDeque<Job>,
     thread: Option<JoinHandle<()>>,
 }
@@ -140,6 +151,8 @@ pub struct Places {
     pub pad_notes: PathBuf,
     /// The file of the controller layouts of the player.
     pub pad_maps: PathBuf,
+    /// The boot partition.
+    pub boot: PathBuf,
 }
 
 /// The suffix of the backup of a file of the controller layouts.
@@ -155,9 +168,11 @@ impl Outbox {
         let (jobs, rx) = mpsc::sync_channel::<Job>(CHANNEL_JOBS);
         let (tx_fail, failures) = mpsc::sync_channel::<String>(FAILURE_MESSAGES);
         let (tx_request, requests) = mpsc::sync_channel(REQUEST_RESULTS);
+        let (tx_output, outputs) = mpsc::sync_channel(OUTPUT_RESULTS);
         let replies = Replies {
             failures: tx_fail,
             requests: tx_request,
+            outputs: tx_output,
         };
         let thread = std::thread::Builder::new()
             .name("neptron-writer".to_owned())
@@ -166,6 +181,7 @@ impl Outbox {
             jobs: Some(jobs),
             failures,
             requests,
+            outputs,
             backlog: VecDeque::new(),
             thread: Some(thread),
         })
@@ -224,6 +240,16 @@ impl Outbox {
         }
     }
 
+    /// The result of the last [`Job::PiOutput`], as
+    /// [`Self::request_result`] gives that of a format request.
+    pub fn output_result(&mut self) -> Option<Result<(), String>> {
+        match self.outputs.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err("the writer thread stopped".to_owned())),
+        }
+    }
+
     /// Writes the backlog, stops the thread and waits for every write.
     /// For the end of a run, off the frame loop.
     pub fn finish(mut self) -> Vec<String> {
@@ -259,6 +285,7 @@ impl Drop for Outbox {
 struct Replies {
     failures: SyncSender<String>,
     requests: SyncSender<Result<(), String>>,
+    outputs: SyncSender<Result<(), String>>,
 }
 
 fn write_jobs(places: &Places, jobs: &Receiver<Job>, replies: &Replies) {
@@ -316,6 +343,22 @@ fn write_jobs(places: &Places, jobs: &Receiver<Job>, replies: &Replies) {
                 // The run sends one request and waits for this result, so
                 // the channel has room; a run that has ended reads nothing.
                 let _ = replies.requests.try_send(result);
+                continue;
+            }
+            Job::PiOutput { output } => {
+                let mut mount = crate::pi_output::SystemMount;
+                let result = crate::pi_output::write(&places.boot, *output, &mut mount)
+                    .map(|(_, notes)| {
+                        for note in notes {
+                            // The file is written, so the result is Ok; the
+                            // log gets the note. A full channel drops the
+                            // line, as for every failure.
+                            let _ = replies.failures.try_send(note);
+                        }
+                    })
+                    .map_err(|e| e.to_string());
+                // As for the format request: one write, then a wait.
+                let _ = replies.outputs.try_send(result);
                 continue;
             }
             Job::Notices { text } => crate::atomic::write(&places.notices, text.as_bytes())
@@ -435,7 +478,44 @@ mod tests {
             notices: dir.join("config").join("notices.toml"),
             pad_notes: dir.join("run").join("pad-notes.toml"),
             pad_maps: dir.join("config").join("input").join("pads.toml"),
+            boot: dir.join("boot"),
         }
+    }
+
+    /// The result of the last [`Job::PiOutput`], with a blocking receive:
+    /// a writer that gives no result in the limit fails the test.
+    fn output_result(outbox: &mut Outbox) -> Result<(), String> {
+        outbox
+            .outputs
+            .recv_timeout(std::time::Duration::from_secs(OUTPUT_RESULT_LIMIT_S))
+            .expect("the writer thread gives a result")
+    }
+
+    /// The longest wait for a result of the writer thread, in seconds.
+    const OUTPUT_RESULT_LIMIT_S: u64 = 10;
+
+    #[test]
+    fn the_pi_output_file_comes_back_as_its_result() {
+        use crate::pi_output::{FIRMWARE_CONFIG, OUTPUT_FILE, PiOutput};
+        let places = places("pi-output");
+        let mut outbox = Outbox::start(places.clone()).expect("start");
+        outbox.send(Job::PiOutput {
+            output: PiOutput::Composite,
+        });
+        let refused = output_result(&mut outbox).expect_err("no boot partition");
+        assert!(refused.contains(FIRMWARE_CONFIG), "{refused}");
+        std::fs::create_dir_all(&places.boot).expect("boot");
+        std::fs::write(places.boot.join(FIRMWARE_CONFIG), "").expect("config.txt");
+        outbox.send(Job::PiOutput {
+            output: PiOutput::Composite,
+        });
+        assert_eq!(output_result(&mut outbox), Ok(()));
+        assert!(outbox.finish().is_empty());
+        assert_eq!(
+            crate::pi_output::file_output(&places.boot),
+            PiOutput::Composite
+        );
+        assert!(places.boot.join(OUTPUT_FILE).is_file());
     }
 
     #[test]
