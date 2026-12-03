@@ -38,19 +38,26 @@ BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_NEPTRON_PATH)/board/rpi/s
 BR2_LINUX_KERNEL_NEEDS_HOST_OPENSSL=y
 # The device trees and the overlays come from this kernel, not from the
 # firmware tarball, so the base trees and the overlays match. The firmware
-# picks the tree by model: Pi 3 B, Pi 3 B+, and the Zero 2 W (untested).
+# picks the tree by model: Pi 3 B, Pi 3 B+, the Zero 2 W (untested), the
+# Pi 4 B, and the Pi 5 B in its three revisions (C1, D0 and the later D
+# tree; which one a D0 board loads is not known, so all three are here).
+# config.txt names the display overlay of each model, so the image needs
+# no overlay_map.dtb.
 BR2_LINUX_KERNEL_DTS_SUPPORT=y
-BR2_LINUX_KERNEL_INTREE_DTS_NAME="broadcom/bcm2710-rpi-3-b broadcom/bcm2710-rpi-3-b-plus broadcom/bcm2710-rpi-zero-2-w"
-BR2_LINUX_KERNEL_INTREE_DTSO_NAMES="overlays/vc4-kms-v3d overlays/disable-bt"
+BR2_LINUX_KERNEL_INTREE_DTS_NAME="broadcom/bcm2710-rpi-3-b broadcom/bcm2710-rpi-3-b-plus broadcom/bcm2710-rpi-zero-2-w broadcom/bcm2711-rpi-4-b broadcom/bcm2712-rpi-5-b broadcom/bcm2712d0-rpi-5-b broadcom/bcm2712-d-rpi-5-b"
+BR2_LINUX_KERNEL_INTREE_DTSO_NAMES="overlays/vc4-kms-v3d overlays/vc4-kms-v3d-pi4 overlays/vc4-kms-v3d-pi5 overlays/disable-bt"
 BR2_LINUX_KERNEL_DTB_OVERLAY_SUPPORT=y
 BR2_TARGET_ROOTFS_EROFS=y
 # BR2_TARGET_ROOTFS_TAR is not set
-# The firmware of the Pi 0, 1, 2 and 3. Only the boot files: no device
-# tree and no overlay of the firmware tarball, and no config.txt or
-# cmdline.txt of Buildroot. post-image.sh writes the boot partition.
+# The firmware of the Pi 3 (bootcode.bin, start.elf, fixup.dat) and of
+# the Pi 4 (start4.elf, fixup4.dat). The Pi 5 has its firmware in its
+# EEPROM. Only the boot files: no device tree and no overlay of the
+# firmware tarball, and no config.txt or cmdline.txt of Buildroot.
+# post-image.sh writes the boot partition.
 BR2_PACKAGE_RPI_FIRMWARE=y
 BR2_PACKAGE_RPI_FIRMWARE_BOOTCODE_BIN=y
 BR2_PACKAGE_RPI_FIRMWARE_VARIANT_PI=y
+BR2_PACKAGE_RPI_FIRMWARE_VARIANT_PI4=y
 BR2_PACKAGE_RPI_FIRMWARE_CMDLINE_FILE=""
 # BR2_PACKAGE_RPI_FIRMWARE_INSTALL_DTB_OVERLAYS is not set
 BR2_PACKAGE_HOST_GENIMAGE=y

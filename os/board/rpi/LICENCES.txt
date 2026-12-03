@@ -90,6 +90,8 @@ from github.com/raspberrypi/firmware, commit
 - `bootcode.bin`
 - `start.elf`
 - `fixup.dat`
+- `start4.elf`
+- `fixup4.dat`
 
 They are not open source. Their licence is `legal/LICENCE.broadcom`.
 Buildroot labels the package `BSD-3-Clause` in `legal/manifest.csv`.
@@ -137,7 +139,7 @@ The kernel and the device trees
 The kernel is the Raspberry Pi fork of Linux (github.com/raspberrypi/linux,
 branch rpi-6.18.y, commit ea17ae02ca28483e508b05c7c44190c01a1ef8eb, Linux
 6.18.62), under the GNU General Public License 2.0 only. `Image`, the
-device trees (`bcm2710-*.dtb`) and the overlays (`overlays/*.dtbo`) on
+device trees (`bcm271*.dtb`) and the overlays (`overlays/*.dtbo`) on
 this partition are built from that source. The kernel has no patch: in
 particular, not the 15 kHz patch set of the PC image, which changes PC
 graphics drivers that this kernel does not use.

@@ -206,29 +206,42 @@ fn the_device_trees_and_overlays_come_from_the_kernel_not_the_firmware() {
     assert_eq!(pi["BR2_LINUX_KERNEL_DTB_OVERLAY_SUPPORT"], "y");
     assert_eq!(
         pi["BR2_LINUX_KERNEL_INTREE_DTS_NAME"],
-        "broadcom/bcm2710-rpi-3-b broadcom/bcm2710-rpi-3-b-plus broadcom/bcm2710-rpi-zero-2-w"
+        "broadcom/bcm2710-rpi-3-b broadcom/bcm2710-rpi-3-b-plus broadcom/bcm2710-rpi-zero-2-w \
+         broadcom/bcm2711-rpi-4-b broadcom/bcm2712-rpi-5-b broadcom/bcm2712d0-rpi-5-b \
+         broadcom/bcm2712-d-rpi-5-b"
     );
     assert_eq!(
         pi["BR2_LINUX_KERNEL_INTREE_DTSO_NAMES"],
-        "overlays/vc4-kms-v3d overlays/disable-bt"
+        "overlays/vc4-kms-v3d overlays/vc4-kms-v3d-pi4 overlays/vc4-kms-v3d-pi5 \
+         overlays/disable-bt"
     );
     assert_eq!(pi["BR2_PACKAGE_RPI_FIRMWARE"], "y");
     assert_eq!(pi["BR2_PACKAGE_RPI_FIRMWARE_BOOTCODE_BIN"], "y");
     assert_eq!(pi["BR2_PACKAGE_RPI_FIRMWARE_VARIANT_PI"], "y");
+    assert_eq!(pi["BR2_PACKAGE_RPI_FIRMWARE_VARIANT_PI4"], "y");
     assert_eq!(pi["BR2_PACKAGE_RPI_FIRMWARE_INSTALL_DTB_OVERLAYS"], "n");
     assert_eq!(pi["BR2_PACKAGE_RPI_FIRMWARE_CMDLINE_FILE"], "");
     assert!(!pi.contains_key("BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE"));
     let post_image = read("board/rpi/post-image.sh");
+    let genimage = read("board/rpi/genimage.cfg");
     for name in pi["BR2_LINUX_KERNEL_INTREE_DTS_NAME"].split_whitespace() {
         let dtb = name.rsplit('/').next().unwrap();
         assert!(post_image.contains(dtb), "post-image.sh misses {dtb}");
-    }
-    for overlay in ["vc4-kms-v3d.dtbo", "disable-bt.dtbo"] {
         assert!(
-            post_image.contains(&format!("\"$part/overlays/{overlay}\"")),
-            "post-image.sh misses {overlay}"
+            genimage.contains(&format!("file {dtb}.dtb {{")),
+            "genimage.cfg misses {dtb}"
         );
     }
+    for file in ["start.elf", "fixup.dat", "start4.elf", "fixup4.dat"] {
+        assert!(post_image.contains(file), "post-image.sh misses {file}");
+        assert!(
+            genimage.contains(&format!("file {file} {{")),
+            "genimage.cfg misses {file}"
+        );
+    }
+    assert!(post_image.contains("for overlay in vc4-kms-v3d vc4-kms-v3d-pi4 vc4-kms-v3d-pi5; do"));
+    assert!(post_image.contains("\"$part/overlays/$overlay.dtbo\""));
+    assert!(post_image.contains("\"$part/overlays/disable-bt.dtbo\""));
 }
 
 #[test]
@@ -889,12 +902,18 @@ fn the_sd_card_has_the_pc_layout_and_leaves_room_for_the_share() {
         "bootcode.bin",
         "start.elf",
         "fixup.dat",
+        "start4.elf",
+        "fixup4.dat",
         "config.txt",
         "cmdline.txt",
         "Image",
         "bcm2710-rpi-3-b.dtb",
         "bcm2710-rpi-3-b-plus.dtb",
         "bcm2710-rpi-zero-2-w.dtb",
+        "bcm2711-rpi-4-b.dtb",
+        "bcm2712-rpi-5-b.dtb",
+        "bcm2712d0-rpi-5-b.dtb",
+        "bcm2712-d-rpi-5-b.dtb",
         "overlays",
         "LICENCES.txt",
         "legal",
@@ -1023,6 +1042,9 @@ fn the_licence_notes_correct_the_firmware_label_and_say_what_may_be_shared() {
         "`bootcode.bin`",
         "`start.elf`",
         "`fixup.dat`",
+        "`start4.elf`",
+        "`fixup4.dat`",
+        "(`bcm271*.dtb`)",
         "They are not open source. Their licence is `legal/LICENCE.broadcom`.",
         "Buildroot labels the package `BSD-3-Clause` in `legal/manifest.csv`.",
         "That label is wrong for these terms",

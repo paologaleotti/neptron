@@ -23,14 +23,17 @@ echo "post-image: disk signature $signature, root PARTUUID $signature-02"
 part=$images/boot-part
 rm -rf "$part"
 mkdir -p "$part/overlays" "$part/legal"
-for file in bootcode.bin start.elf fixup.dat; do
+for file in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat; do
 	cp "$images/rpi-firmware/$file" "$part/$file"
 done
 cp "$images/Image" "$part/Image"
-for dtb in bcm2710-rpi-3-b bcm2710-rpi-3-b-plus bcm2710-rpi-zero-2-w; do
+for dtb in bcm2710-rpi-3-b bcm2710-rpi-3-b-plus bcm2710-rpi-zero-2-w \
+	bcm2711-rpi-4-b bcm2712-rpi-5-b bcm2712d0-rpi-5-b bcm2712-d-rpi-5-b; do
 	cp "$images/$dtb.dtb" "$part/$dtb.dtb"
 done
-cp "$images/vc4-kms-v3d.dtbo" "$part/overlays/vc4-kms-v3d.dtbo"
+for overlay in vc4-kms-v3d vc4-kms-v3d-pi4 vc4-kms-v3d-pi5; do
+	cp "$images/$overlay.dtbo" "$part/overlays/$overlay.dtbo"
+done
 cp "$board/config.txt" "$part/config.txt"
 if [ "$dev" = yes ]; then
 	cp "$images/disable-bt.dtbo" "$part/overlays/disable-bt.dtbo"
