@@ -10,6 +10,10 @@ publish.workspace = true
 [dependencies]
 # The arcade index format, for arcade-index.
 neptron-library = { path = "../crates/neptron-library" }
+# The rule after a load (AFTER_LOAD_HIDDEN_FRAMES, AFTER_LOAD_SILENT_FRAMES)
+# that core-trace checks each core against: one source for the game and
+# the check.
+neptron-session = { path = "../crates/neptron-session" }
 # The scene registry and the golden format, for shot, gallery and golden.
 neptron-ui = { path = "../crates/neptron-ui" }
 # Reads the JSON of cargo metadata and cargo build, and writes the verify report.

@@ -129,9 +129,10 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
     build_program(&repo.root, &cache, args.arch, &share)?;
     let script = work.join("run.sh");
     let mut text = trace::guest_script(&cases, &args.dumps);
-    text.push_str(&trace::state_script(&cases, |case| {
-        trace::STATE_AT + declared(case).sound_frames
-    }));
+    text.push_str(&trace::state_script(
+        &cases,
+        trace::STATE_AT + after_load_rule().silent_frames,
+    ));
     super::write_file(&script, &text)?;
     let timeout = args.timeout;
     let qemu = QemuArgs {
@@ -185,28 +186,16 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
     Ok(super::exit_code(failures == 0))
 }
 
-/// The declaration of the core of `case` in `data/cores`: exact when its
-/// file has no `states_after_load` table, or when no file names its
-/// library.
-fn declared(case: &Case) -> trace::Declared {
-    neptron_library::Catalog::builtin()
-        .ok()
-        .and_then(|catalog| {
-            catalog
-                .cores()
-                .iter()
-                .find(|c| c.library == case.library)
-                .map(|c| c.states_after_load)
-        })
-        .map_or_else(trace::Declared::default, |d| trace::Declared {
-            picture_frames: d.picture_frames,
-            sound_frames: d.sound_frames,
-            sound_phase: d.sound == neptron_library::AfterLoadSound::Phase,
-        })
+/// The rule of the session after a load, the same for every core.
+fn after_load_rule() -> trace::AfterLoadRule {
+    trace::AfterLoadRule {
+        hidden_frames: neptron_session::AFTER_LOAD_HIDDEN_FRAMES,
+        silent_frames: neptron_session::AFTER_LOAD_SILENT_FRAMES,
+    }
 }
 
-/// Checks the save state round trip of `case` against its declaration,
-/// exactly, and compares the differences before the settle points with
+/// Checks the save state round trip of `case` against the rule after a
+/// load, and compares the differences inside the rule with
 /// `tests/traces/<case>.state`; `bless` writes that file instead.
 fn check_states(
     case: &Case,
@@ -230,11 +219,10 @@ fn check_states(
             &trace::trace_text(&lines(suffix)),
         )?;
     }
-    let declared = declared(case);
     let check = trace::state_check(
         &lines(trace::STATE_SAVE_SUFFIX),
         &lines(trace::STATE_FRESH_SUFFIX),
-        declared,
+        after_load_rule(),
     );
     let size = |v: Option<u64>| v.map_or_else(|| "?".to_owned(), |n| n.to_string());
     eprintln!(
@@ -262,7 +250,7 @@ fn check_states(
         let expected = std::fs::read_to_string(&path).unwrap_or_default();
         if expected != text {
             eprintln!(
-                "xtask: state {}: the differences before the settle points differ from {}",
+                "xtask: state {}: the differences inside the rule after a load differ from {}",
                 case.name,
                 path.display()
             );
@@ -271,7 +259,7 @@ fn check_states(
     }
     if !passed {
         eprintln!(
-            "xtask: FAIL {}: the save state round trip does not match its declaration",
+            "xtask: FAIL {}: the save state round trip does not keep the rule after a load",
             case.name
         );
     }

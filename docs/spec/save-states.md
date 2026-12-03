@@ -296,20 +296,18 @@ Measured with `core-trace` on aarch64 (state at frame 450):
 | FinalBurn Neo | The fresh run only: frame 450 is `video_cb(NULL, 352, 240, pitch)`, a repeated frame, and no earlier frame exists. | `retro_get_system_av_info` sets `bVidImageNeedRealloc` (`src/burner/libretro/libretro.cpp:1574`); the next `retro_run` then sends `NULL` (`1525-1533`). |
 | Beetle PSX HW | Frame 450 in both runs, interlaced 640x472: the 236 lines of the field of the frame are right; the 236 lines of the other field come from before the load (the same process) or are black (a fresh process). | Each field writes only its own lines (`mednafen/psx/gpu.c:2761-2766`) into the surface `surf` (`libretro.c:435`, made at `4309`), which the state does not hold. |
 
-### 11.2 The declaration of each core
+### 11.2 Each core against the rule
 
-A core file of `data/cores` declares what its states do after a load, in the table `states_after_load`: `picture_frames` (core frames after a load until the picture is exact), `sound_frames` (the same for the sound), and `sound` (`exact`, the default, or `phase`). With `phase`, the sound from frame `sound_frames` on is not the sound of the reference but a fixed stream of its own. A file with no table declares an exact core (0, 0, `exact`). The values come from the measures of section 11.1, never wider:
+Every core gets the one rule of section 6.7: the picture of the first `AFTER_LOAD_HIDDEN_FRAMES` (1) core frames after a load is not shown, and the sound of the first `AFTER_LOAD_SILENT_FRAMES` (6) is silent, then ramps up over `AFTER_LOAD_RAMP_NS` (20 ms). The constants are in `neptron-session`; no core file declares its own values. The measures of section 11.1 fit inside the rule:
 
-| Core | `picture_frames` | `sound_frames` | `sound` |
+| Core | Frames whose picture differs | Frames whose sound differs | Sound after them |
 |---|---|---|---|
-| FCEUmm, Snes9x, PCSX ReARMed | 0 | 0 | exact |
-| Genesis Plus GX | 0 | 6 | phase |
-| FinalBurn Neo | 1 | 0 | exact |
-| Beetle PSX HW | 1 | 0 | exact |
+| FCEUmm, Snes9x, PCSX ReARMed | none | none | the reference |
+| Genesis Plus GX | none | 6 | a fixed stream of its own |
+| FinalBurn Neo | 1 | none | the reference |
+| Beetle PSX HW | 1 | none | the reference |
 
-Genesis Plus GX is `phase`: its load clears the blip buffers and the low-pass history (`core/system.c:165-176`), so the sound synthesis starts at another phase. The same sound then comes with other sample values and with one stereo frame more over 174 frames (128,055 against 128,054); in the window of `core-trace` the 5 blocks of its one sound (frames 513 to 519, peaks 4186 and 2722 against 4192 and 2705) differ from the reference. The stream after a load is the same in the same process and in a fresh core, block for block, and the same from run to run.
-
-The rule of section 6.7 covers each declaration: the first frame is not shown, and the sound is silent for 6 frames.
+The sound of Genesis Plus GX after the silent frames is not the sound of the reference: its load clears the blip buffers and the low-pass history (`core/system.c:165-176`), so the sound synthesis starts at another phase. The same sound then comes with other sample values and with one stereo frame more over 174 frames (128,055 against 128,054); in the window of `core-trace` the 5 blocks of its one sound (frames 513 to 519, peaks 4186 and 2722 against 4192 and 2705) differ from the reference. The stream after a load is the same in the same process and in a fresh core, block for block, and the same from run to run. The ramp after the silent frames hides the step into that stream.
 
 The host answers:
 
@@ -325,14 +323,12 @@ The host answers:
 
 `cargo xtask core-trace` runs, after the trace cases, a state round trip for each plain case, in the same guest with the same content and input:
 
-1. Process 1 runs the case to frame `A` (450), makes a state and writes it to the work folder, runs to frame `B` (750) and prints the hash of the picture and of the sound of each frame (`first`). It gives the core the state, runs from `A` to `B` again and prints the hashes (`again`).
+1. Process 1 runs the case to frame `A` (450), makes a state and writes it to the work folder, runs to frame `B` (630) and prints the hash of the picture and of the sound of each frame (`first`). It gives the core the state, runs from `A` to `B` again and prints the hashes (`again`).
 2. Process 2 opens the core again with the same content, gives it the state of process 1 before the first frame, runs from `A` to `B` with the input of those frames, and prints the hashes (`fresh`).
-3. `xtask` reads the declaration of the core (section 11.2) and checks both runs against it, exactly:
-   - The picture hash of every frame from `A + picture_frames` on equals the first run.
-   - The sound of an `exact` core: the sound hash of every frame from `A + sound_frames` on equals the first run.
-   - The sound of a `phase` core: the program hashes the samples from frame `A + sound_frames` to the end as one stream, in blocks of 1024 stereo frames. The stream of the same-process run and the stream of the fresh run are equal to the stream that `tests/traces/<case>.state` stores, block for block. The file also stores the blocks that differ from the reference and the stereo frames of both streams. A `phase` core whose stream equals the reference fails: it is `exact`.
-   - A core that does better than its declaration fails too: with `picture_frames` above 0, frame `A + picture_frames - 1` differs in at least one run, and the same for the sound.
-   - The frames that differ before the settle point, with the sound peak of each, go to `tests/traces/<case>.state`, which the run compares as a trace; `--bless` writes it. A core update that changes them fails.
+3. `xtask` checks both runs against the rule of the session (section 11.2), with the constants of `neptron-session`:
+   - The picture hash of every frame from `A + AFTER_LOAD_HIDDEN_FRAMES` on equals the first run.
+   - The sound hash of every frame from `A + AFTER_LOAD_SILENT_FRAMES` on equals the first run, or the sound is a fixed stream of its own. The program hashes the samples from that frame to the end as one stream, in blocks of 1024 stereo frames. When a sound hash after the silent frames differs, the stream of the same-process run and the stream of the fresh run must be equal block for block, and must differ from the reference; `tests/traces/<case>.state` stores them, with the blocks that differ from the reference and the stereo frames of both streams.
+   - The frames that differ inside the rule, with the sound peak of each, go to `tests/traces/<case>.state`, which the run compares as a trace; `--bless` writes it. A core update that changes them fails, also when the core becomes better.
 4. It prints the size of the state, raw and compressed.
 
 The trace program draws with no GL context, so Beetle PSX HW runs its software renderer there. The state path of its GL renderer is a hardware check (`docs/hardware-checklist.md`).

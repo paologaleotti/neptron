@@ -240,9 +240,9 @@ pub fn guest_script(cases: &[Case], dumps: &[u32]) -> String {
 }
 
 /// The guest script of the save state round trips: two processes for each
-/// plain case of `cases`. The sound of a run from frame `stream_from` of
-/// its case on is also hashed as one stream.
-pub fn state_script(cases: &[Case], stream_from: impl Fn(&Case) -> u32) -> String {
+/// plain case of `cases`. The sound of a run from frame `stream_from` on
+/// is also hashed as one stream.
+pub fn state_script(cases: &[Case], stream_from: u32) -> String {
     let mut s = String::new();
     for case in cases.iter().filter(|c| !c.zip) {
         let file = format!("/tmp/core-trace/{}-state/state.bin", case.name);
@@ -270,7 +270,7 @@ pub fn state_script(cases: &[Case], stream_from: impl Fn(&Case) -> u32) -> Strin
                 "--state-at".to_owned(),
                 STATE_AT.to_string(),
                 "--state-stream-from".to_owned(),
-                stream_from(case).to_string(),
+                stream_from.to_string(),
                 mode.to_owned(),
                 file.clone(),
             ];
@@ -285,17 +285,14 @@ pub fn state_script(cases: &[Case], stream_from: impl Fn(&Case) -> u32) -> Strin
     s
 }
 
-/// What a core declares that its states do after a load (the table
-/// `states_after_load` of its file in `data/cores`).
+/// The rule of the session after a load, which hides what a core does in
+/// its first frames: core-trace takes it from `neptron-session`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Declared {
-    /// Core frames after a load until the picture is exact.
-    pub picture_frames: u32,
-    /// Core frames after a load until the sound is exact.
-    pub sound_frames: u32,
-    /// The sound from `sound_frames` on is a fixed stream of its own
-    /// (`sound = "phase"`), not the sound of the reference.
-    pub sound_phase: bool,
+pub struct AfterLoadRule {
+    /// Core frames after a load whose picture is not shown.
+    pub hidden_frames: u32,
+    /// Core frames after a load whose sound is silent.
+    pub silent_frames: u32,
 }
 
 /// One frame of a run: picture hash, sound hash, stereo frames, peak.
@@ -306,8 +303,8 @@ struct RunFrame {
     peak: u32,
 }
 
-/// What the save state round trip of one core gave against its
-/// declaration (`docs/spec/save-states.md`, section 12).
+/// What the save state round trip of one core gave against the rule
+/// after a load (`docs/spec/save-states.md`, section 12).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct StateCheck {
     /// The size of the state, raw and deflated at level 1.
@@ -315,7 +312,7 @@ pub struct StateCheck {
     pub deflate: Option<u64>,
     /// The frames of the first run.
     pub frames: usize,
-    /// Why the run does not match the declaration; empty when it does.
+    /// Why the run does not keep the rule; empty when it does.
     pub faults: Vec<String>,
     /// The differences before the settle points, for
     /// `tests/traces/<case>.state`.
@@ -323,7 +320,7 @@ pub struct StateCheck {
 }
 
 impl StateCheck {
-    /// The runs match the declaration exactly.
+    /// The runs keep the rule.
     pub fn exact(&self) -> bool {
         self.faults.is_empty() && self.frames > 0
     }
@@ -366,10 +363,12 @@ fn stream_frames(lines: &[String], what: &str) -> Option<u64> {
         .find_map(|l| l.strip_prefix(&key)?.parse().ok())
 }
 
-/// The sound stream of a `phase` core after a load: the same-process
-/// stream and the fresh stream are equal block for block, and the
-/// summary keeps them with their difference from the reference, so the
-/// stored file holds them exactly.
+/// The sound stream of a core whose sound after the silent frames is not
+/// the sound of the reference: a fixed stream of its own, the same sound
+/// at another phase of the synthesis. The same-process stream and the
+/// fresh stream are equal block for block, and the summary keeps them
+/// with their difference from the reference, so the stored file holds
+/// them exactly.
 fn phase_check(save: &[String], fresh: &[String], check: &mut StateCheck) {
     let first = stream(save, "first");
     let again = stream(save, "again");
@@ -391,7 +390,7 @@ fn phase_check(save: &[String], fresh: &[String], check: &mut StateCheck) {
     if differ == 0 && reference == after {
         check
             .faults
-            .push("the sound after a load equals the reference: it is exact, not phase".to_owned());
+            .push("the sound differs per frame, but its stream equals the reference".to_owned());
     }
     let show = |n: Option<u64>| n.map_or_else(|| "?".to_owned(), |n| n.to_string());
     check.summary.push(format!(
@@ -408,8 +407,11 @@ fn phase_check(save: &[String], fresh: &[String], check: &mut StateCheck) {
 }
 
 /// Checks the `first`, `again` and `fresh` lines of the save run and the
-/// fresh run of one core against `declared`, exactly.
-pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> StateCheck {
+/// fresh run of one core against `rule`. The pictures that the rule
+/// hides and the sounds that it silences may differ, and the summary
+/// lists them. A sound that differs after the silent frames must be a
+/// fixed stream of its own ([`phase_check`]).
+pub fn state_check(save: &[String], fresh: &[String], rule: AfterLoadRule) -> StateCheck {
     let mut check = StateCheck::default();
     for line in save.iter().chain(fresh) {
         if let Some(rest) = line.strip_prefix("state size=") {
@@ -434,20 +436,13 @@ pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> Sta
         check.faults.push("no frames".to_owned());
         return check;
     }
-    let picture_from = STATE_AT + declared.picture_frames;
-    let sound_from = STATE_AT + declared.sound_frames;
+    let picture_from = STATE_AT + rule.hidden_frames;
+    let sound_from = STATE_AT + rule.silent_frames;
     check.summary.push(format!(
-        "declared picture_frames={} sound_frames={} sound={}",
-        declared.picture_frames,
-        declared.sound_frames,
-        if declared.sound_phase {
-            "phase"
-        } else {
-            "exact"
-        }
+        "rule hidden_frames={} silent_frames={}",
+        rule.hidden_frames, rule.silent_frames
     ));
-    let mut picture_last_needed = declared.picture_frames == 0;
-    let mut sound_last_needed = declared.sound_frames == 0;
+    let mut late_sounds = Vec::new();
     for (lines, what) in [(save, "again"), (fresh, "fresh")] {
         let after = run_frames(lines, what);
         let mut pictures = Vec::new();
@@ -459,7 +454,6 @@ pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> Sta
             if *frame < picture_from {
                 if picture_differs {
                     pictures.push(frame.to_string());
-                    picture_last_needed |= *frame + 1 == picture_from;
                 }
             } else if picture_differs {
                 check
@@ -470,12 +464,9 @@ pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> Sta
                 if sound_differs {
                     let peak = got.map_or(0, |g| g.peak);
                     sounds.push(format!("{frame}:peak={peak}"));
-                    sound_last_needed |= *frame + 1 == sound_from;
                 }
-            } else if sound_differs && !declared.sound_phase {
-                check
-                    .faults
-                    .push(format!("{what}: the sound of frame {frame} differs"));
+            } else if sound_differs {
+                late_sounds.push(format!("{what}: the sound of frame {frame} differs"));
             }
         }
         check.summary.push(
@@ -489,18 +480,12 @@ pub fn state_check(save: &[String], fresh: &[String], declared: Declared) -> Sta
                 .to_owned(),
         );
     }
-    if declared.sound_phase {
+    if !late_sounds.is_empty() {
+        let before = check.faults.len();
         phase_check(save, fresh, &mut check);
-    }
-    if !picture_last_needed {
-        check.faults.push(format!(
-            "the picture is exact before frame {picture_from}: the declaration is wider than the core"
-        ));
-    }
-    if !sound_last_needed {
-        check.faults.push(format!(
-            "the sound is exact before frame {sound_from}: the declaration is wider than the core"
-        ));
+        if check.faults.len() > before {
+            check.faults.extend(late_sounds);
+        }
     }
     check
 }
@@ -1102,7 +1087,7 @@ mod tests {
         save.extend(run("again", &frames));
         let save = with_exit(save, &["state size=1000 deflate=200"]);
         let fresh = with_exit(run("fresh", &frames), &[]);
-        let check = state_check(&save, &fresh, Declared::default());
+        let check = state_check(&save, &fresh, AfterLoadRule::default());
         assert!(check.exact(), "{check:?}");
         assert_eq!(
             (check.size, check.deflate, check.frames),
@@ -1111,7 +1096,7 @@ mod tests {
         assert_eq!(
             check.summary,
             [
-                "declared picture_frames=0 sound_frames=0 sound=exact",
+                "rule hidden_frames=0 silent_frames=0",
                 "again picture",
                 "again sound",
                 "fresh picture",
@@ -1121,33 +1106,58 @@ mod tests {
     }
 
     #[test]
-    fn a_difference_after_the_settle_point_fails_and_one_before_is_stored() {
+    fn a_sound_difference_after_the_silent_frames_fails_and_one_before_is_stored() {
         let mut save = run("first", &[("a", 0), ("b", 0), ("c", 0)]);
         save.extend(run("again", &[("x", 770), ("y", 185), ("c", 0)]));
         let save = with_exit(save, &[]);
         let fresh = with_exit(run("fresh", &[("x", 770), ("y", 185), ("c", 0)]), &[]);
-        let two = Declared {
-            sound_frames: 2,
-            ..Declared::default()
+        let two = AfterLoadRule {
+            silent_frames: 2,
+            ..AfterLoadRule::default()
         };
         let check = state_check(&save, &fresh, two);
         assert!(check.exact(), "{check:?}");
         assert_eq!(check.summary[2], "again sound 450:peak=770 451:peak=185");
-        let one = Declared {
-            sound_frames: 1,
-            ..Declared::default()
+        let one = AfterLoadRule {
+            silent_frames: 1,
+            ..AfterLoadRule::default()
+        };
+        let short = state_check(&save, &fresh, one);
+        assert!(!short.exact(), "the core needs more than the rule");
+        assert!(
+            short
+                .faults
+                .contains(&"again: the sound of frame 451 differs".to_owned()),
+            "{short:?}"
+        );
+        let three = AfterLoadRule {
+            silent_frames: 3,
+            ..AfterLoadRule::default()
         };
         assert!(
-            !state_check(&save, &fresh, one).exact(),
-            "narrower than the core"
+            state_check(&save, &fresh, three).exact(),
+            "a core that settles inside the rule keeps it"
         );
-        let three = Declared {
-            sound_frames: 3,
-            ..Declared::default()
+    }
+
+    #[test]
+    fn a_picture_difference_after_the_hidden_frames_fails() {
+        let mut save = owned(&["first 450 a s 800 0", "first 451 b s 800 0"]);
+        save.extend(owned(&["again 450 x s 800 0", "again 451 y s 800 0"]));
+        let save = with_exit(save, &[]);
+        let fresh = with_exit(owned(&["fresh 450 x s 800 0", "fresh 451 b s 800 0"]), &[]);
+        let one = AfterLoadRule {
+            hidden_frames: 1,
+            ..AfterLoadRule::default()
         };
-        let wide = state_check(&save, &fresh, three);
-        assert!(!wide.exact(), "wider than the core");
-        assert!(wide.faults[0].contains("wider"), "{wide:?}");
+        let check = state_check(&save, &fresh, one);
+        assert_eq!(check.faults, ["again: the picture of frame 451 differs"]);
+        assert_eq!(check.summary[1], "again picture 450");
+        let two = AfterLoadRule {
+            hidden_frames: 2,
+            ..AfterLoadRule::default()
+        };
+        assert!(state_check(&save, &fresh, two).exact());
     }
 
     fn swap(lines: &[String], from: &str, to: &str) -> Vec<String> {
@@ -1174,19 +1184,18 @@ mod tests {
             "fresh_stream_frames 2101",
         ]));
         let fresh = with_exit(fresh, &[]);
-        let declared = Declared {
-            sound_frames: 1,
-            sound_phase: true,
-            ..Declared::default()
+        let rule = AfterLoadRule {
+            silent_frames: 1,
+            ..AfterLoadRule::default()
         };
-        let check = state_check(&save, &fresh, declared);
+        let check = state_check(&save, &fresh, rule);
         assert!(check.exact(), "{check:?}");
         let line = "phase blocks=2 differ_from_reference=1 reference_frames=2100 after_frames=2101";
         assert!(check.summary.contains(&line.to_owned()), "{check:?}");
         assert!(check.summary.contains(&"phase stream 0 s0 t1".to_owned()));
         let other = swap(&fresh, "fresh_stream 1 t1", "fresh_stream 1 u1");
         assert!(
-            !state_check(&save, &other, declared).exact(),
+            !state_check(&save, &other, rule).exact(),
             "the fresh stream differs"
         );
         let exact_save = swap(
@@ -1200,16 +1209,18 @@ mod tests {
             "fresh_stream_frames 2100",
         );
         assert!(
-            !state_check(&exact_save, &exact_fresh, declared).exact(),
-            "a phase core equal to the reference is exact"
+            !state_check(&exact_save, &exact_fresh, rule).exact(),
+            "a sound that differs per frame has a stream that differs"
         );
-        let exact = Declared {
-            sound_phase: false,
-            ..declared
+        let exact = AfterLoadRule {
+            silent_frames: 3,
+            ..rule
         };
+        let inside = state_check(&save, &fresh, exact);
+        assert!(inside.exact(), "{inside:?}");
         assert!(
-            !state_check(&save, &fresh, exact).exact(),
-            "per frame, the phase shows"
+            !inside.summary.iter().any(|l| l.starts_with("phase")),
+            "a sound that settles inside the rule has no stream"
         );
     }
 
@@ -1217,13 +1228,13 @@ mod tests {
     fn a_retry_an_error_or_no_frames_fail() {
         let save = with_exit(run("first", &[("a", 0)]), &[]);
         let fresh = with_exit(run("fresh", &[("a", 0)]), &["state_load_retry 0 refused"]);
-        assert!(!state_check(&save, &fresh, Declared::default()).exact());
-        assert!(!state_check(&[], &[], Declared::default()).exact());
+        assert!(!state_check(&save, &fresh, AfterLoadRule::default()).exact());
+        assert!(!state_check(&[], &[], AfterLoadRule::default()).exact());
     }
 
     #[test]
     fn the_guest_script_runs_a_round_trip_for_each_plain_case() {
-        let script = state_script(&CASES, |c| if c.name == "fbneo" { 451 } else { 450 });
+        let script = state_script(&CASES, 451);
         for case in CASES.iter().filter(|c| !c.zip) {
             assert!(
                 script.contains(&format!("--case {}.state ", case.name)),

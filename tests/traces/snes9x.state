@@ -1,4 +1,4 @@
-declared picture_frames=0 sound_frames=0 sound=exact
+rule hidden_frames=1 silent_frames=6
 again picture
 again sound
 fresh picture

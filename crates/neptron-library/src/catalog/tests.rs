@@ -1044,69 +1044,12 @@ fn a_core_names_the_bios_file_it_opens_for_each_region() {
 }
 
 #[test]
-fn the_shipped_cores_declare_what_their_states_do_after_a_load() {
-    let catalog = Catalog::builtin().unwrap();
-    let after = |id: &str| {
-        catalog
-            .cores()
-            .iter()
-            .find(|c| c.id == id)
-            .unwrap()
-            .states_after_load
-    };
-    let exact = StatesAfterLoad::default();
-    for id in ["fceumm", "snes9x", "pcsx_rearmed"] {
-        assert_eq!(after(id), exact, "{id}");
-    }
-    assert_eq!(
-        after("genesis_plus_gx"),
-        StatesAfterLoad {
-            picture_frames: 0,
-            sound_frames: 6,
-            sound: AfterLoadSound::Phase
-        }
-    );
-    for id in ["fbneo", "beetle_psx_hw"] {
-        assert_eq!(
-            after(id),
-            StatesAfterLoad {
-                picture_frames: 1,
-                sound_frames: 0,
-                sound: AfterLoadSound::Exact
-            },
-            "{id}"
-        );
-    }
-}
-
-#[test]
-fn a_states_after_load_table_is_checked() {
+fn a_core_file_has_no_table_for_the_frames_after_a_load() {
     let [_, core] = ok_cores();
-    let with = |table: &str| format!("{}\n[states_after_load]\n{table}\n", core.text);
     let systems = ok_systems();
-    let parse = |text: &str| catalog(&systems, &[ok_cores()[0], src(core.name, text)]);
-    let partial = parse(&with("sound_frames = 2")).unwrap();
-    let declared = partial.cores()[1].states_after_load;
-    assert_eq!(
-        declared,
-        StatesAfterLoad {
-            picture_frames: 0,
-            sound_frames: 2,
-            sound: AfterLoadSound::Exact
-        }
-    );
-    assert!(parse(&with("picture_frames = 61")).is_err());
-    assert!(parse(&with("sound_frames = 61")).is_err());
-    assert!(parse(&with("frames = 1")).is_err(), "an unknown key");
-    assert!(parse(&with("sound = \"shift\"")).is_err());
-    assert_eq!(
-        parse(&with("sound = \"phase\"")).unwrap().cores()[1]
-            .states_after_load
-            .sound,
-        AfterLoadSound::Phase
-    );
-    assert_eq!(
-        parse(core.text).unwrap().cores()[1].states_after_load,
-        StatesAfterLoad::default()
+    let text = format!("{}\n[states_after_load]\npicture_frames = 1\n", core.text);
+    assert!(
+        catalog(&systems, &[ok_cores()[0], src(core.name, &text)]).is_err(),
+        "the rule after a load is the one of neptron-session"
     );
 }
