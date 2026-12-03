@@ -100,12 +100,6 @@ pub enum ScanError {
     /// The scan stopped because it was cancelled.
     #[error("the scan was cancelled")]
     Cancelled,
-    /// The scan thread could not start.
-    #[error("cannot start the scan thread: {0}")]
-    Spawn(#[source] io::Error),
-    /// The scan thread panicked.
-    #[error("the scan thread panicked")]
-    Panicked,
 }
 
 /// Scans `roms_root` (the `share/roms/` folder) for the games of every
@@ -114,7 +108,8 @@ pub enum ScanError {
 ///
 /// The scan checks `cancel` before each directory entry and returns
 /// [`ScanError::Cancelled`] when it is set. It calls `progress` after each
-/// folder; `progress` must not block (see [`crate::ScanWorker`]).
+/// folder; `progress` must not block, because a cancel waits for the
+/// next directory entry.
 ///
 /// Rules:
 /// - A folder directly under `roms_root` is a system folder when its name

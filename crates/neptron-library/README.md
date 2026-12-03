@@ -18,7 +18,6 @@ ROM scan, index cache, core and system metadata. The crate reads the Batocera an
 - `scan(roms_root, catalog, arcade, cancel, progress)` builds an `Index` and a `ScanReport`. `arcade` holds at most one arcade index per core. It checks `cancel` before each directory entry and calls `progress` after each folder.
 - `refresh(roms_root, catalog, arcade, previous, now, cancel, progress)` gives the same result as `scan`, but reads only the folders whose stamp changed ("Change detection").
 - `changes(old, new)`: the games added, removed and changed (a rename is one removed and one added), for the notice after a scan.
-- `ScanWorker` runs `scan` (`spawn`) or `refresh` (`spawn_refresh`) on a thread it owns. `progress()` and `cancel()` use atomics and never wait. `is_finished()` tells when `join()` returns at once. Drop cancels and joins.
 - `ensure_system_folders(roms_root, catalog)` makes the empty system folders of the first boot.
 - `Index`, `SystemGames`, `Game`, `Marks`: the query side. `Index::folders()` and `folder(path)` give the folder stamps. `Game::size()` is the size when the scan read the folder. An arcade game has `parent()`, `details()` and `marks()` (vertical, not working, unknown set). `SystemGames::games()` leaves out folded clones and hidden disc files, `versions(stem)` gives the clones of a set, `all()` every game file (not the entry of a group of discs), `hidden()` the hidden disc files. `Game::discs` and `Game::is_group` for disc games. `systems()`, `system(id)`, `count(id)`, `page(id, start, len)`.
 - `arcade`: `ArcadeIndex` (`find(stem)` ignores ASCII case and allocates nothing, `bios_of(set)` follows `romof`), `encode`, `decode`, `read`, `split_description`, `check_set`, `wanted`, `wanted_version`, `disk_paths`.
@@ -26,10 +25,6 @@ ROM scan, index cache, core and system metadata. The crate reads the Batocera an
 - `SystemDef::discs` (`DiscFormat`: `chd`, `cue`, `m3u`) and `SystemDef::bios` (`BiosFile`): the disc formats and the BIOS files of a system, from the keys `discs` and `bios` of `data/systems`. `has_discs`, `disc_format(extension)`.
 - `disc`: the pure rules of `docs/spec/disc-games.md` for names and list files. `disc_tag(stem)` (`DiscTag`: the number and the group name of `(Disc N)` or `(Disc N of M)`), `save_name(stem)`, `region_of(name)` (`Region`), `m3u_lines`, `m3u_disc_path`, `cue_files`. `plan_discs(content, format)` is the check of the disc files before launch: every file that a cue or an m3u file names, and the other discs of a group from the folder of the first. It gives a `DiscPlan` (the discs to add after the load, the number of each disc) or a `DiscProblem` (the missing file and the file that names it, or an m3u file with no disc).
 - `bios`: `survey(bios_root, catalog, cancel)` reads `share/bios` and its subfolders down to `BIOS_MAX_DEPTH` (3), at most `BIOS_MAX_ENTRIES` (4096) entries, links and hidden names skipped, and reads only the files whose size is a BIOS size. `survey_systems(bios_root, systems, cancel)` does the same for some systems only, for the launch of one game. `BiosSurvey::entries(system)` gives each `BiosEntry` with its `BiosStatus` (found, wrong, missing). `check(entries, region)` decides whether a game can start, and names the file of the notice (`BiosProblem`). `crc32`.
-
-## Owning a ScanWorker
-
-Drop of a `ScanWorker` cancels the scan and joins its thread. An entry read on a dead or slow disk can block for a long time, and the join waits for it. So the frame thread never drops a running worker. It calls `cancel()` and hands the worker to a thread that may block (for example the owner of the background work). The frame thread only calls `progress()`, `is_finished()`, and `join()` after `is_finished()` is true.
 
 ## Change detection
 
