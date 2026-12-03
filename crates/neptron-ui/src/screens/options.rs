@@ -1,6 +1,8 @@
 //! The options of one choice row, each with its detail, before one
 //! applies. An option the player cannot choose is dim, with its reason.
-//! The help line shows the help of the focused option, or its detail.
+//! The help line shows the help of the focused option, or its detail. An
+//! option with a confirm question asks it before it applies, in the dialog
+//! of an action row that asks one.
 
 use core::fmt::Write;
 
@@ -10,15 +12,19 @@ use crate::input::UiAction;
 use crate::intent::{Intent, Value};
 use crate::metrics::Metrics;
 use crate::snapshot::{
-    ChoiceOption, IN_WORK, Level, MenuItem, PageId, SettingKey, SettingValue, Snapshot,
+    ChoiceOption, Confirmation, IN_WORK, Level, MenuItem, NoticeId, PageId, SettingKey,
+    SettingValue, Snapshot,
 };
 use crate::text::StackText;
 use crate::theme::Theme;
 use crate::tree::{RowKind, TreeRow, WidgetKind};
-use crate::widgets::{LabelRule, List, ListEvent, ListItem};
+use crate::widgets::{
+    Dialog, DialogContent, DialogEvent, DialogTone, LabelRule, List, ListEvent, ListItem,
+};
 
 use super::chrome::{self, Layout};
-use super::page::Crumb;
+use super::overlays::draw_dialog;
+use super::page::{CANCEL, CONFIRM_ACTION_SCREEN, Crumb, GO, WORKING_SCREEN};
 use super::router::Nav;
 
 /// The row text of an option the player cannot choose when its reason does
@@ -46,6 +52,20 @@ pub(super) struct Options {
     help: Rect,
     /// True once the cursor was put on the option in use.
     placed: bool,
+    /// The confirm question of an option while it shows.
+    asking: Option<Asking>,
+}
+
+/// An open confirm question: the dialog, and the option it applies.
+struct Asking {
+    dialog: Dialog,
+    option: usize,
+    /// The option was sent: the box with the text of what happens shows in
+    /// place of the question.
+    sent: bool,
+    /// The notices on show when the option was sent. A new notice is the
+    /// answer of a change that failed, and the box closes: the run goes on.
+    notices: Vec<NoticeId>,
 }
 
 impl Options {
@@ -84,6 +104,7 @@ impl Options {
             help_box,
             help,
             placed: false,
+            asking: None,
         }
     }
 
@@ -97,9 +118,20 @@ impl Options {
     }
 
     /// Puts the cursor on the option in use the first time the snapshot
-    /// holds the row.
+    /// holds the row. Closes the confirm question when its option is gone,
+    /// disabled, in use or has no question in `snap`, so an option that
+    /// comes back later does not show an old question.
     pub(super) fn sync(&mut self, snap: &Snapshot) {
-        if let Some((_, index, options)) = self.choice(snap) {
+        let choice = self.choice(snap);
+        if self.asking.as_ref().is_some_and(|a| {
+            choice
+                .and_then(|(_, index, options)| asked(options, index, a.option))
+                .is_none()
+                || (a.sent && snap.notices.iter().any(|n| !a.notices.contains(&n.id)))
+        }) {
+            self.asking = None;
+        }
+        if let Some((_, index, options)) = choice {
             let cursor = if self.placed {
                 self.list.cursor()
             } else {
@@ -116,6 +148,9 @@ impl Options {
         snap: &Snapshot,
         out: &mut Vec<Intent>,
     ) -> Nav {
+        if self.asking.is_some() {
+            return self.answer(action, snap, out);
+        }
         if action == UiAction::Back {
             return Nav::Back;
         }
@@ -129,13 +164,61 @@ impl Options {
             return Nav::Stay;
         }
         if i != index && item.scopes.allows(self.level) {
-            out.push(Intent::SetValue {
-                key: self.key,
-                level: self.level,
-                value: Value::Choice(i),
-            });
+            if asked(options, index, i).is_some() {
+                self.asking = Some(Asking {
+                    dialog: Dialog::new(CANCEL),
+                    option: i,
+                    sent: false,
+                    notices: Vec::new(),
+                });
+                return Nav::Stay;
+            }
+            out.push(self.set(i));
         }
         Nav::Back
+    }
+
+    /// Applies one action to the open confirm question. Only the second
+    /// button sends the option; the box after it takes only back, which
+    /// closes it, so a run that does not end leaves no box the player
+    /// cannot close. An option that is gone, disabled, in use or has no
+    /// question any more closes the question and sends nothing.
+    fn answer(&mut self, action: UiAction, snap: &Snapshot, out: &mut Vec<Intent>) -> Nav {
+        let choice = self.choice(snap);
+        let Some(asking) = &mut self.asking else {
+            return Nav::Stay;
+        };
+        let option = asking.option;
+        let open = choice.and_then(|(_, index, options)| asked(options, index, option));
+        if open.is_none() || (asking.sent && action == UiAction::Back) {
+            self.asking = None;
+            return Nav::Stay;
+        }
+        if asking.sent {
+            return Nav::Stay;
+        }
+        match asking.dialog.handle(action, GO + 1) {
+            DialogEvent::Chosen(GO) => {
+                asking.sent = true;
+                asking.notices = snap.notices.iter().map(|n| n.id).collect();
+                out.push(self.set(option));
+                Nav::Stay
+            }
+            DialogEvent::Chosen(_) | DialogEvent::Cancelled => {
+                self.asking = None;
+                Nav::Stay
+            }
+            DialogEvent::None | DialogEvent::Moved => Nav::Stay,
+        }
+    }
+
+    /// The change of the row to option `i`.
+    fn set(&self, i: usize) -> Intent {
+        Intent::SetValue {
+            key: self.key,
+            level: self.level,
+            value: Value::Choice(i),
+        }
     }
 
     /// The part of this screen in the breadcrumb: the label of the row
@@ -192,6 +275,14 @@ impl Options {
             }
         });
         self.draw_mark(frame, theme, index, options);
+        self.draw_help(frame, theme, options);
+        if let Some(asking) = &self.asking {
+            draw_question(asking, index, options, theme, metrics, frame);
+        }
+    }
+
+    /// The help line of the focused option.
+    fn draw_help(&self, frame: &mut UiFrame, theme: &Theme, options: &[ChoiceOption]) {
         let Some(option) = options.get(self.list.cursor()) else {
             return;
         };
@@ -272,4 +363,56 @@ impl Options {
             _ => None,
         }
     }
+}
+
+/// The confirm question of option `i` of `options`, whose option in use is
+/// `index`: `None` when the option is gone, disabled, in use or asks
+/// nothing.
+fn asked(options: &[ChoiceOption], index: usize, i: usize) -> Option<&Confirmation> {
+    options
+        .get(i)
+        .filter(|o| i != index && o.is_enabled())
+        .and_then(|o| o.confirm.as_ref())
+}
+
+/// The open confirm question over the option list: the question with
+/// `Cancel` and the label of the option, or the box with the text of what
+/// happens once the option was sent.
+fn draw_question(
+    asking: &Asking,
+    index: usize,
+    options: &[ChoiceOption],
+    theme: &Theme,
+    metrics: &Metrics,
+    frame: &mut UiFrame,
+) {
+    let Some((option, confirmation)) =
+        options
+            .get(asking.option)
+            .zip(asked(options, index, asking.option))
+    else {
+        return;
+    };
+    frame.tree.clear();
+    if asking.sent {
+        frame.tree.set_screen(WORKING_SCREEN);
+        let content = DialogContent {
+            title: &option.label,
+            message: &confirmation.working,
+            buttons: &[],
+            tone: DialogTone::Normal,
+        };
+        draw_dialog(&asking.dialog, &content, &[], theme, metrics, frame);
+        chrome::hints(frame, theme, metrics, "", "");
+        return;
+    }
+    frame.tree.set_screen(CONFIRM_ACTION_SCREEN);
+    let content = DialogContent {
+        title: &confirmation.question,
+        message: &confirmation.message,
+        buttons: &["Cancel", &option.label],
+        tone: DialogTone::Normal,
+    };
+    draw_dialog(&asking.dialog, &content, &[], theme, metrics, frame);
+    chrome::hints(frame, theme, metrics, "Accept: choose", "Back: cancel");
 }

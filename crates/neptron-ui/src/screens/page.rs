@@ -51,9 +51,9 @@ const HELP_GAP_PX: u32 = 4;
 
 /// The first button of a confirm question. It has the focus when the
 /// question opens, so a blind press of accept sends nothing.
-const CANCEL: usize = 0;
+pub(super) const CANCEL: usize = 0;
 /// The button that sends the action: the label of the row.
-const GO: usize = 1;
+pub(super) const GO: usize = 1;
 
 /// What one action did to a [`Page`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -3644,3 +3644,150 @@ mod states {
         assert!(crate::snapshot::RowPicture::new(2, 2, vec![0; 3]).is_none());
     }
 }
+
+/// The Display panel whose Output options ask a confirm, but for the
+/// option in use, `VGA-1`.
+fn with_asked_output() -> Snapshot {
+    let mut snap = with_display();
+    for row in &mut snap.settings.rows {
+        if let SettingValue::Choice { index, options } = &mut row.value
+            && row.key == super::scenes::OUTPUT
+        {
+            for (i, option) in options.iter_mut().enumerate() {
+                if i != *index {
+                    *option = option.clone().with_confirm(
+                        "Change the output?",
+                        "The machine restarts.",
+                        "Restarting...",
+                    );
+                }
+            }
+        }
+    }
+    snap
+}
+
+#[test]
+fn an_option_with_a_question_asks_it_with_the_focus_on_cancel() {
+    let mut run = Run::new();
+    let snap = with_asked_output();
+    run.step(&snap, &TO_DISPLAY);
+    run.step(&snap, &[Accept, Down, Accept]);
+    assert_eq!(run.intents(), []);
+    assert_eq!(run.screen(), "confirm-action");
+    assert_eq!(run.focused(), Some("Cancel"));
+    assert_eq!(
+        run.labels()[..4],
+        [
+            "Change the output?",
+            "The machine restarts.",
+            "Cancel",
+            "HDMI-A-1"
+        ]
+    );
+    assert_eq!(hints(&run), ["Accept: choose", "Back: cancel"]);
+    run.step(&snap, &[Accept]);
+    assert_eq!(run.intents(), []);
+    assert_eq!((run.screen(), run.focused()), ("options", Some("HDMI-A-1")));
+    run.step(&snap, &[Accept]);
+    assert_eq!(run.screen(), "confirm-action");
+    run.step(&snap, &[Back]);
+    assert_eq!(run.intents(), []);
+    assert_eq!((run.screen(), run.focused()), ("options", Some("HDMI-A-1")));
+}
+
+#[test]
+fn only_the_second_button_applies_the_option_once() {
+    let mut run = Run::new();
+    let snap = with_asked_output();
+    run.step(&snap, &TO_DISPLAY);
+    run.step(&snap, &[Accept, Up, Accept, Right]);
+    assert_eq!(run.focused(), Some("Auto"));
+    assert_eq!(run.intents(), []);
+    run.step(&snap, &[Accept, Accept]);
+    assert_eq!(
+        run.intents(),
+        [Intent::SetValue {
+            key: super::scenes::OUTPUT,
+            level: Level::Global,
+            value: Value::Choice(0),
+        }],
+        "the second accept reaches the box after the confirm, which takes only back"
+    );
+    assert_eq!(run.screen(), "confirm-action/working");
+    assert_eq!(run.labels()[..2], ["Auto", "Restarting..."]);
+    assert!(hints(&run).is_empty());
+    // A run that does not end leaves no box the player cannot close.
+    run.step(&snap, &[Back]);
+    assert_eq!(run.intents(), []);
+    assert_eq!(run.screen(), "options");
+}
+
+#[test]
+fn a_new_notice_after_the_option_was_sent_closes_the_box() {
+    let mut run = Run::new();
+    let mut snap = with_asked_output();
+    run.step(&snap, &TO_DISPLAY);
+    run.step(&snap, &[Accept, Up, Accept, Right, Accept]);
+    assert_eq!(run.intents().len(), 1);
+    run.step(&snap, &[]);
+    assert_eq!(run.screen(), "confirm-action/working", "the run ends soon");
+    snap.notices = vec![notice(1, "The change failed.")];
+    run.step(&snap, &[]);
+    assert_eq!(run.screen(), "notice");
+    snap.notices.clear();
+    run.step(&snap, &[]);
+    assert_eq!(run.screen(), "options", "the failed change closed the box");
+    assert_eq!(run.intents(), []);
+}
+
+#[test]
+fn the_option_in_use_and_an_option_with_no_question_ask_nothing() {
+    let mut run = Run::new();
+    let snap = with_asked_output();
+    run.step(&snap, &TO_DISPLAY);
+    run.step(&snap, &[Accept, Accept]);
+    assert_eq!(run.intents(), [], "the option in use changes nothing");
+    assert_eq!(run.screen(), "display");
+    let plain = with_display();
+    run.step(&plain, &[Accept, Down, Accept]);
+    assert_eq!(
+        run.intents(),
+        [Intent::SetValue {
+            key: super::scenes::OUTPUT,
+            level: Level::Global,
+            value: Value::Choice(2),
+        }]
+    );
+    assert_eq!(run.screen(), "display");
+}
+
+#[test]
+fn an_option_that_loses_its_question_or_goes_away_closes_it() {
+    let mut run = Run::new();
+    let snap = with_asked_output();
+    run.step(&snap, &TO_DISPLAY);
+    run.step(&snap, &[Accept, Down, Accept]);
+    assert_eq!(run.screen(), "confirm-action");
+    run.step(&with_display(), &[]);
+    assert_eq!(run.screen(), "options", "no question with no confirm");
+    run.step(&snap, &[Accept]);
+    assert_eq!(run.screen(), "confirm-action");
+    let mut disabled = with_asked_output();
+    for row in &mut disabled.settings.rows {
+        if let SettingValue::Choice { options, .. } = &mut row.value
+            && row.key == super::scenes::OUTPUT
+        {
+            options[2] = options[2].clone().unavailable("Not now");
+        }
+    }
+    run.step(&disabled, &[]);
+    assert_eq!(
+        run.screen(),
+        "options",
+        "no question over a disabled option"
+    );
+    run.step(&disabled, &[Accept]);
+    assert_eq!(run.intents(), []);
+    assert_eq!(run.screen(), "options");
+}

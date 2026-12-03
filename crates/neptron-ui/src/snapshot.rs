@@ -372,6 +372,10 @@ pub struct ChoiceOption {
     /// for example the compromises of a picture mode. Empty shows the
     /// detail there.
     pub help: String,
+    /// A question that the option list asks before it applies the option,
+    /// for an option whose change ends the run, such as a restart. `None`
+    /// applies the option at once.
+    pub confirm: Option<Confirmation>,
 }
 
 /// One monitor profile.
@@ -728,7 +732,24 @@ impl ChoiceOption {
             unavailable: None,
             short: None,
             help: String::new(),
+            confirm: None,
         }
+    }
+
+    /// The same option, with a confirm question before it applies, and the
+    /// text of the box that shows after the confirm.
+    pub fn with_confirm(
+        mut self,
+        question: impl Into<String>,
+        message: impl Into<String>,
+        working: impl Into<String>,
+    ) -> Self {
+        self.confirm = Some(Confirmation {
+            question: question.into(),
+            message: message.into(),
+            working: working.into(),
+        });
+        self
     }
 
     /// The same option with a help text: the help line of the option list
