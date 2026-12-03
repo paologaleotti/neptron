@@ -1,6 +1,6 @@
 # neptron-update
 
-Thin glue around RAUC. Milestone M4: this app stays a stub in the MVP.
+A placeholder with no code. It is reserved for the A/B updates through RAUC (milestone M4). Today `main` does nothing, the images do not install the binary, and they have no RAUC: an image has one root partition.
 
 ## Must never depend on
 
@@ -8,7 +8,7 @@ Thin glue around RAUC. Milestone M4: this app stays a stub in the MVP.
 
 ## Public API sketch
 
-- `main`, which does nothing yet
+- `main`, which does nothing
 
 ## Rules
 

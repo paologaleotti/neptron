@@ -1,6 +1,6 @@
 [package]
 name = "neptron-update"
-description = "Thin glue around RAUC"
+description = "Placeholder with no code, reserved for the A/B updates through RAUC"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
