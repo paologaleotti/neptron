@@ -945,11 +945,13 @@ fn offer_on_the_panels() {
 
 #[test]
 fn offer_on_the_tv_standards_of_the_composite_output() {
-    let screens: Vec<Screen> = TvStandard::ALL
+    let screens: Vec<Screen> = [composite(), caps_of("pi5_rp1_composite")]
         .into_iter()
-        .map(|standard| Screen {
-            profile: standard.profile(),
-            caps: composite(),
+        .flat_map(|caps| {
+            TvStandard::ALL.into_iter().map(move |standard| Screen {
+                profile: standard.profile(),
+                caps,
+            })
         })
         .collect();
     let run = run(&sources(), &screens, FULL, None);
@@ -961,8 +963,8 @@ fn offer_on_the_tv_standards_of_the_composite_output() {
 /// The GPU entries of the matrix that drive a CRT, by their limits: the
 /// entries with the same limits give the same decisions, so one run covers
 /// them all (`every_gpu_of_the_matrix_has_its_run` holds the groups). Each
-/// run has three parts, which run side by side. `pi_vc4_composite` drives
-/// only a TV: the TV test takes it.
+/// run has three parts, which run side by side. `pi_vc4_composite` and
+/// `pi5_rp1_composite` drive only a TV: the TV test takes them.
 const GPU_GROUPS: [(&str, &[&str]); 3] = [
     (
         "intel_gen9",
@@ -973,6 +975,8 @@ const GPU_GROUPS: [(&str, &[&str]); 3] = [
             "amd_amdgpu",
             "amd_radeon",
             "nvidia_nouveau",
+            "pi4_vc4_hdmi",
+            "pi5_vc4_hdmi",
             "unknown",
         ],
     ),
@@ -1004,13 +1008,13 @@ every_gpu_group! {
 }
 
 /// Every GPU entry of the matrix is in one group, and has the limits of
-/// the entry that the group runs; `pi_vc4_composite` is the TV run.
+/// the entry that the group runs; the composite entries are the TV run.
 #[test]
 fn every_gpu_of_the_matrix_has_its_run() {
     let mut covered: Vec<&str> = GPU_GROUPS
         .iter()
         .flat_map(|(_, ids)| ids.iter().copied())
-        .chain(["pi_vc4_composite"])
+        .chain(["pi_vc4_composite", "pi5_rp1_composite"])
         .collect();
     covered.sort_unstable();
     let mut all: Vec<String> = gpu_table().into_iter().map(|(id, _)| id).collect();

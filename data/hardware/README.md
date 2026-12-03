@@ -35,7 +35,7 @@ Each `[[gpu]]` table is one entry:
 
 - Values come from the hardware support matrix of the Definition.
 - Where the matrix says a capability is not proven, the entry leaves it off and names it in a quirk. The parser refuses an entry with `interlace_unproven` or `interlace_needs_kernel_patch` and interlace on, and an entry with `low_pixel_clock_unproven` and a lowest pixel clock below 25 MHz.
-- `flip_per_field` is false everywhere: no entry has a proof that the driver signals a flip per field.
+- `flip_per_field` is true only for `pi5_rp1_composite`: its driver flips the buffers once per field from its interrupt (`rp1vec_hw_update` in `rp1_vec_hw.c`). The source says so; a board has not shown it yet. Every other entry has no proof and keeps it false.
 - The highest pixel clock (165 MHz) and the largest mode (1920 by 1200) are the unknown-GPU values everywhere except composite. The matrix gives no value for them. They are a conservative default, not a measured limit. They stay the limits of the CRT path on every connector.
 - Digital limits are given only where a source states them. A GPU with none gives a digital output its entry's values, so a 1440p or 4K panel there runs in its largest listed mode that fits.
 
@@ -52,6 +52,8 @@ Each `[[gpu]]` table is one entry:
 | `pi_vc4_dpi` | Matrix: GPIO DPI with any timing, interlace needs a vc4 DPI patch |
 | `pi_vc4_composite` | Matrix: 240p, 288p, 480i and 576i at a fixed pixel clock. The 13.5 MHz clock and the 720 by 576 size are the modes of the Linux `vc4_vec.c` driver. `tv_encoder`: the encoder has fixed broadcast standards, set with the connector property `TV mode` (`docs/spec/raspberry-pi.md`). `shared_pixel_valve`: on the Pi 3 and the Zero 2 W, HDMI and the encoder share pixel valve 2 (`bcm2835_pv2_data` in `vc4_crtc.c`), so only one of them is driven at a time; on the Pi 4 the firmware turns HDMI off when composite is on. `progressive_listed_only_by_pi_kernel`: the Raspberry Pi kernel lists `720x240` and `720x288`; mainline accepts progressive modes from Linux 6.3 (commit `71c541ebe82b`) but lists only 480i and 576i |
 | `pi5_rp1_dpi` | Matrix: GPIO DPI with any timing, interlace through the RP1 PIO block |
+| `pi4_vc4_hdmi`, `pi5_vc4_hdmi` | `docs/spec/raspberry-pi.md`, section 10.3. The analog values are the unknown-GPU values, for an HDMI-to-VGA adapter. Digital limits: 1920 by 1080 on a panel, the owner's decision Q7 (OP-134) until the bench measures the GPU cost of a 4K frame; 340 MHz, the HDMI 1.4 TMDS limit of `vc4_hdmi.c` with no `hdmi_enable_4kp60`. Compatible strings: `brcm,bcm2711-vc5` and `brcm,bcm2712-vc6` from `bcm2711.dtsi` and `bcm2712.dtsi` |
+| `pi5_rp1_composite` | `docs/spec/raspberry-pi.md`, section 10.4: the RP1 VEC on its own DRM device, driver `drm-rp1-vec`, compatible `raspberrypi,rp1vec`. The driver builds the signal from fixed tables at 108 MHz; 13.5 MHz is NEPTRON's choice, the clock of the four modes of the Pi 3, and gives an oversampling of 8. 720 by 576 and interlace from `rp1vec_mode_valid`. No `shared_pixel_valve`: HDMI runs beside it |
 
 The driver names and compatible strings of the Raspberry Pi entries are not yet checked on a board. A wrong one makes the GPU unknown, which gives the conservative values.
 

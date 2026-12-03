@@ -120,6 +120,52 @@ fn pi_entries_depend_on_the_connector() {
 }
 
 #[test]
+fn the_hdmi_of_a_pi_4_and_5_gives_a_panel_at_most_1080_lines() {
+    let matrix = Matrix::builtin().unwrap();
+    for (compatible, id) in [
+        ("brcm,bcm2711-vc5", "pi4_vc4_hdmi"),
+        ("brcm,bcm2712-vc6", "pi5_vc4_hdmi"),
+    ] {
+        let gpu = of_gpu("vc4-drm", compatible);
+        let entry = matrix.lookup(&gpu, "HDMI-A").unwrap();
+        assert_eq!(entry.id, id);
+        let panel = matrix.caps_for_output(&gpu, "HDMI-A", OutputKind::Digital);
+        assert_eq!((panel.max_width, panel.max_height), (1920, 1080), "{id}");
+        assert!(panel.pclock_max_hz >= 148_500_000, "1080p60 fits on {id}");
+        assert_eq!(
+            matrix.caps_for_output(&gpu, "HDMI-A", OutputKind::Analog),
+            UNKNOWN_GPU_CAPS,
+            "an HDMI-to-VGA adapter gets the unknown-GPU values on {id}"
+        );
+    }
+    let pi3 = of_gpu("vc4-drm", "brcm,bcm2835-vc4");
+    assert_eq!(matrix.lookup(&pi3, "HDMI-A"), None, "the Pi 3 is unchanged");
+    let pi4 = of_gpu("vc4-drm", "brcm,bcm2711-vc5");
+    assert_eq!(
+        matrix.lookup(&pi4, "Composite").unwrap().id,
+        "pi_vc4_composite"
+    );
+}
+
+#[test]
+fn the_composite_of_a_pi_5_is_a_tv_encoder_of_its_own_card() {
+    let matrix = Matrix::builtin().unwrap();
+    let vec = of_gpu("drm-rp1-vec", "raspberrypi,rp1vec");
+    let entry = matrix.lookup(&vec, "Composite").unwrap();
+    assert_eq!(entry.id, "pi5_rp1_composite");
+    assert!(entry.has(Quirk::TvEncoder));
+    assert!(entry.has(Quirk::FixedPixelClock));
+    assert!(!entry.has(Quirk::SharedPixelValve), "HDMI runs beside it");
+    assert_eq!(entry.caps.pclock_min_hz, 13_500_000);
+    assert_eq!(entry.caps.pclock_max_hz, 13_500_000);
+    assert!(entry.caps.interlace);
+    assert!(entry.caps.flip_per_field);
+    assert_eq!((entry.caps.max_width, entry.caps.max_height), (720, 576));
+    let pi5_hdmi = of_gpu("vc4-drm", "brcm,bcm2712-vc6");
+    assert_eq!(matrix.lookup(&pi5_hdmi, "Composite"), None);
+}
+
+#[test]
 fn detection_and_lookup_together_on_fixture_trees() {
     let matrix = Matrix::builtin().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sysfs");

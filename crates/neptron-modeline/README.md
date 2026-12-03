@@ -160,7 +160,7 @@ The Neo Geo draws 320 pixels at 6.000 MHz, 720 samples. Its core gives 4:3 at 22
 ### Known limits
 
 - A monitor aspect other than 4:3 in the Switchres settings makes Switchres widen every mode by the ratio of the aspects (256 becomes 341 at 16:9). Every exact rung then drops with `WidthChanged`, and the fit wins. The policy could pass 4:3 to Switchres and keep the aspect for the border width only; that is an open question for the owner.
-- A CRT profile on a GPU with a fixed pixel clock (`pi_vc4_composite`, 13.5 MHz) gets no mode: Switchres does not calculate for a fixed clock. That output takes a TV profile.
+- A CRT profile on a GPU with a fixed pixel clock (`pi_vc4_composite` and `pi5_rp1_composite`, 13.5 MHz) gets no mode: Switchres does not calculate for a fixed clock. That output takes a TV profile.
 - At the crop bound, an overscan crop can hide real game content: arcade boards draw to the edge, and a vertical game shown unrotated loses columns of its upright picture (Donkey Kong on `arcade_15` loses 5 columns at each side). The bound is not checked against real game pictures.
 - Some `auto` results stay small after the crop, because no whole multiple fits within 8 lines per edge, and the fit is the last resort. Fill is the game's share of the picture lines:
   - Vertical arcade games, not turned upright on a horizontal screen: Pac-Man on `pc_31_120` 288 of 501 (57.4 %), on `arcade_31` 288 of 474 (60.7 %); Donkey Kong on `arcade_31` 256 of 474 (54.0 %); both on `generic_15` and `arcade_15`, interlaced 1:1, 144 or 128 lines per field of 238 (60.5 % and 53.7 %).

@@ -252,6 +252,41 @@ fn every_system_on_a_tv_gives_its_golden_decision() {
     compare("policy_tv.toml", actual);
 }
 
+/// The composite encoder of the Raspberry Pi 5 (RP1) takes the same four
+/// modes as the one of the Pi 3 and 4 (vc4): every TV decision is the
+/// same on both entries of the table.
+#[test]
+fn the_rp1_encoder_gives_the_tv_decisions_of_the_vc4_encoder() {
+    let caps_of = |entry: &str| {
+        gpu_table()
+            .into_iter()
+            .find(|(id, _)| id == entry)
+            .map(|(_, caps)| caps)
+            .unwrap()
+    };
+    let (vc4, rp1) = (caps_of("pi_vc4_composite"), caps_of("pi5_rp1_composite"));
+    let mut compared = 0;
+    for (name, source) in systems() {
+        for standard in [TvStandard::Ntsc, TvStandard::Pal] {
+            let profile = standard.profile();
+            for tv_width in TvWidth::ALL {
+                let settings = PolicySettings {
+                    tv_width,
+                    ..PolicySettings::default()
+                };
+                assert_eq!(
+                    outcome_with(&source, &settings, &profile, &rp1),
+                    outcome_with(&source, &settings, &profile, &vc4),
+                    "{name} {} {tv_width}",
+                    profile.id
+                );
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 0);
+}
+
 /// The arcade boards of `arcade_table` on every display of its table: each
 /// cell whose winner follows the arcade rule of docs/spec/arcade.md is a
 /// golden in tests/golden/policy_arcade.toml, and the file holds no other

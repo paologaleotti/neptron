@@ -181,3 +181,74 @@ flip_per_field = false
 max_width = 1920
 max_height = 1200
 quirks = ["interlace_uses_pio"]
+
+# HDMI of the Raspberry Pi 4. The analog values are the unknown-GPU
+# values, for an HDMI-to-VGA adapter. A flat panel gets at most 1920x1080
+# until the bench measures the GPU cost of a 4K frame (OP-134, Q7), so a
+# 4K TV gets 1080p60 and scales it.
+# 340 MHz: the HDMI 1.4 TMDS limit that vc4_hdmi.c sets with no
+# hdmi_enable_4kp60, which the image never sets.
+[[gpu]]
+id = "pi4_vc4_hdmi"
+name = "Raspberry Pi 4, HDMI"
+tier = 2
+driver = "vc4-drm"
+of_compatible = ["brcm,bcm2711-vc5"]
+connectors = ["HDMI-A"]
+pclock_min_hz = 25_000_000
+pclock_max_hz = 165_000_000
+interlace = false
+flip_per_field = false
+max_width = 1920
+max_height = 1200
+quirks = ["low_pixel_clock_unproven", "interlace_unproven"]
+
+[[gpu.digital]]
+connectors = ["HDMI-A"]
+pclock_max_hz = 340_000_000
+max_width = 1_920
+max_height = 1_080
+
+# HDMI of the Raspberry Pi 5: as the Pi 4. Its ports take 600 MHz, but
+# the largest panel mode stays 1920x1080 (Q7), so 340 MHz is no limit
+# there.
+[[gpu]]
+id = "pi5_vc4_hdmi"
+name = "Raspberry Pi 5, HDMI"
+tier = 2
+driver = "vc4-drm"
+of_compatible = ["brcm,bcm2712-vc6"]
+connectors = ["HDMI-A"]
+pclock_min_hz = 25_000_000
+pclock_max_hz = 165_000_000
+interlace = false
+flip_per_field = false
+max_width = 1920
+max_height = 1200
+quirks = ["low_pixel_clock_unproven", "interlace_unproven"]
+
+[[gpu.digital]]
+connectors = ["HDMI-A"]
+pclock_max_hz = 340_000_000
+max_width = 1_920
+max_height = 1_080
+
+# The composite output of the Raspberry Pi 5 on the J7 pads: the RP1 VEC,
+# a DRM device of its own beside HDMI. The driver builds the signal from
+# fixed tables at 108 MHz, and the DRM clock only selects the
+# oversampling; 13.5 MHz is NEPTRON's choice, the clock of the Pi 3 modes.
+# The driver flips buffers once per field from its interrupt.
+[[gpu]]
+id = "pi5_rp1_composite"
+name = "Raspberry Pi 5, composite"
+tier = 2
+driver = "drm-rp1-vec"
+of_compatible = ["raspberrypi,rp1vec"]
+connectors = ["Composite"]
+pclock_min_hz = 13_500_000
+pclock_max_hz = 13_500_000
+interlace = true
+flip_per_field = true
+max_width = 720
+max_height = 576
+quirks = ["fixed_pixel_clock", "tv_encoder"]
