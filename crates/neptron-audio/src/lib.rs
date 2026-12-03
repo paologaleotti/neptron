@@ -25,7 +25,8 @@ pub use gain::{GAIN_UNITY_Q24, VOLUME_MAX_PERCENT, VOLUME_RAMP_MS, gain_q24, sca
 pub use meter::{FLIP_METER_INTERVALS, FLIP_METER_MIN_INTERVALS, FlipRateMeter};
 pub use outputs::{
     ALSA_DRIVER, AUTO_OUTPUT, AudioOutputs, AutoChoice, Monitor, OpenedDevice, OpenedOutput,
-    OutputDevice, OutputError, OutputKind, OutputNotice, auto_choice, open_output, output_label,
+    OutputDevice, OutputError, OutputKind, OutputNotice, auto_choice, auto_choice_on, open_output,
+    open_output_on, output_label,
 };
 pub use pipeline::{
     AudioPipeline, AudioStats, FADE_MS, MAX_INPUT_PER_FRAME_MS, MUTE_COVER_MS, Resampling,

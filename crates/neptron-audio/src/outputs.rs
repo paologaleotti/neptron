@@ -107,6 +107,9 @@ pub struct OutputDevice {
     pub monitor: Monitor,
     /// What kind of output it is.
     pub kind: OutputKind,
+    /// The name of its sound card, such as `vc4-hdmi-0`; empty for a
+    /// device of another driver.
+    pub card_name: String,
 }
 
 /// The device that opened.
@@ -261,6 +264,29 @@ pub fn auto_choice(devices: &[OutputDevice]) -> AutoChoice {
     }
 }
 
+/// The rule of `auto` with the card of the display in use: the HDMI
+/// device of the card `display_card` when the list has one, else
+/// [`auto_choice`]. The display answered with its EDID, so a monitor is on
+/// that port, which the ELD files of the card cannot show: the HDMI card
+/// of a Raspberry Pi has none.
+pub fn auto_choice_on(devices: &[OutputDevice], display_card: Option<&str>) -> AutoChoice {
+    let on_display = display_card.and_then(|card| {
+        devices
+            .iter()
+            .find(|d| d.kind == OutputKind::Hdmi && d.card_name == card)
+    });
+    match on_display {
+        Some(device) => AutoChoice {
+            device: Some(device.name.clone()),
+            reason: format!(
+                "the HDMI output of the display in use, \"{}\"",
+                device.label
+            ),
+        },
+        None => auto_choice(devices),
+    }
+}
+
 /// The first analog device of the list: not HDMI, not S/PDIF, and not a
 /// device of another driver.
 fn first_analog(devices: &[OutputDevice]) -> Option<&OutputDevice> {
@@ -275,6 +301,15 @@ fn first_analog(devices: &[OutputDevice]) -> Option<&OutputDevice> {
 /// setting is never changed, so the next start tries the named device
 /// again.
 pub fn open_output<O: AudioOutputs>(outputs: &mut O, setting: &str) -> OpenedOutput<O::Sink> {
+    open_output_on(outputs, setting, None)
+}
+
+/// [`open_output`], with [`auto_choice_on`] for the choice of `auto`.
+pub fn open_output_on<O: AudioOutputs>(
+    outputs: &mut O,
+    setting: &str,
+    display_card: Option<&str>,
+) -> OpenedOutput<O::Sink> {
     let (devices, list_error) = match outputs.devices() {
         Ok(devices) => (devices, None),
         Err(e) => (Vec::new(), Some(e)),
@@ -285,7 +320,7 @@ pub fn open_output<O: AudioOutputs>(outputs: &mut O, setting: &str) -> OpenedOut
     let mut auto = None;
     let mut candidates: Vec<String> = Vec::new();
     if setting == AUTO_OUTPUT {
-        let choice = auto_choice(&devices);
+        let choice = auto_choice_on(&devices, display_card);
         candidates.extend(choice.device.clone());
         auto = Some(choice);
     } else if devices.iter().any(|d| d.name == setting) {
@@ -302,7 +337,7 @@ pub fn open_output<O: AudioOutputs>(outputs: &mut O, setting: &str) -> OpenedOut
             // The named device is done: add auto's choice, then the first
             // analog device, once each.
             if auto.is_none() {
-                let choice = auto_choice(&devices);
+                let choice = auto_choice_on(&devices, display_card);
                 candidates.extend(choice.device.clone());
                 auto = Some(choice);
             }
@@ -444,6 +479,7 @@ mod tests {
             detail: String::new(),
             monitor,
             kind,
+            card_name: "HDA Intel PCH".to_owned(),
         }
     }
 
@@ -493,6 +529,24 @@ mod tests {
             "the default output, because no HDMI/DP output has a monitor that takes audio"
         );
         assert_eq!(auto_choice(&[]).device, None);
+    }
+
+    #[test]
+    fn the_open_of_auto_follows_the_display_card_and_falls_back_on_the_rule() {
+        let mut devices = card(Monitor::Unknown, Monitor::Unknown);
+        devices[2].card_name = "vc4-hdmi-1".to_owned();
+        let mut outputs = FakeOutputs::new(devices.clone());
+        let opened = open_output_on(&mut outputs, AUTO_OUTPUT, Some("vc4-hdmi-1"));
+        assert_eq!(opened.opened, Some(OpenedDevice::Named(DP2.to_owned())));
+        let reason = opened.auto.expect("auto").reason;
+        assert!(reason.contains("display in use"), "{reason}");
+        let mut outputs = FakeOutputs::new(devices);
+        let named = open_output_on(&mut outputs, ANALOG, Some("vc4-hdmi-1"));
+        assert_eq!(
+            named.opened,
+            Some(OpenedDevice::Named(ANALOG.to_owned())),
+            "a named device wins over the display card"
+        );
     }
 
     #[test]

@@ -340,6 +340,7 @@ impl AudioOutputs for Sdl3Outputs {
                 detail: String::new(),
                 monitor: Monitor::NotDigital,
                 kind: OutputKind::Other,
+                card_name: String::new(),
             })
             .collect())
     }

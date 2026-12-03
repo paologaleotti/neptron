@@ -247,6 +247,7 @@ pub fn alsa_outputs(text: &AlsaText) -> Vec<OutputDevice> {
                     detail,
                     monitor,
                     kind,
+                    card_name: card.name.clone(),
                 },
             };
             if !digital_on(card, pcm) {
@@ -747,6 +748,51 @@ mod tests {
         assert_eq!(devices[1].monitor, Monitor::Unknown);
         let choice = crate::auto_choice(&devices);
         assert_eq!(choice.device.as_deref(), Some("hw:CARD=Headphones,DEV=0"));
+    }
+
+    /// The text of a Pi 4 on HDMI: the jack card, and one `vc4-hdmi` card
+    /// for each port, each with no ELD file.
+    fn pi4() -> AlsaText {
+        AlsaText {
+            cards: " 0 [Headphones     ]: bcm2835_headpho - bcm2835 Headphones\n                      bcm2835 Headphones\n 1 [vc4hdmi0       ]: vc4-hdmi - vc4-hdmi-0\n                      vc4-hdmi-0\n 2 [vc4hdmi1       ]: vc4-hdmi - vc4-hdmi-1\n                      vc4-hdmi-1\n".to_owned(),
+            pcm: "00-00: bcm2835 Headphones : bcm2835 Headphones : playback 8\n01-00: MAI PCM i2s-hifi-0 : MAI PCM i2s-hifi-0 : playback 1\n02-00: MAI PCM i2s-hifi-0 : MAI PCM i2s-hifi-0 : playback 1\n".to_owned(),
+            elds: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn auto_takes_the_hdmi_card_of_the_port_in_use_on_a_pi() {
+        let devices = alsa_outputs(&pi4());
+        assert_eq!(
+            devices
+                .iter()
+                .map(|d| d.card_name.as_str())
+                .collect::<Vec<_>>(),
+            ["bcm2835 Headphones", "vc4-hdmi-0", "vc4-hdmi-1"]
+        );
+        let on = |card| crate::auto_choice_on(&devices, card).device;
+        assert_eq!(
+            on(Some("vc4-hdmi-0")).as_deref(),
+            Some("hw:CARD=vc4hdmi0,DEV=0")
+        );
+        assert_eq!(
+            on(Some("vc4-hdmi-1")).as_deref(),
+            Some("hw:CARD=vc4hdmi1,DEV=0")
+        );
+        assert_eq!(
+            on(None).as_deref(),
+            Some("hw:CARD=Headphones,DEV=0"),
+            "with no display card, the rule of every machine"
+        );
+        assert_eq!(
+            on(Some("bcm2835 Headphones")).as_deref(),
+            Some("hw:CARD=Headphones,DEV=0"),
+            "only an HDMI device of the card counts"
+        );
+        assert_eq!(
+            on(Some("vc4-hdmi-2")).as_deref(),
+            Some("hw:CARD=Headphones,DEV=0")
+        );
     }
 
     #[test]
