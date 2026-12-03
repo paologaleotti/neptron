@@ -42,6 +42,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.notice(NoticeKind::Error, message);
         }
         self.poll_format_request();
+        self.poll_video_output();
         self.poll_library();
         self.poll_set_check();
         self.poll_bios();

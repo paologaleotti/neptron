@@ -31,6 +31,7 @@ mod output;
 mod pads;
 mod panel;
 mod pause;
+mod pi4_output;
 mod picture_pair;
 mod picture_position;
 mod picture_walk;

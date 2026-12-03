@@ -474,6 +474,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
         };
         let theme = load_theme(&paths.skin(), &mut found);
+        let pi4 = crate::pi_output::run_state(machine, &runtime.output);
         let screensaver =
             super::screensaver::Screensaver::new(now_ns, config.screensaver_timeout_ns());
         let mut shell = Shell {
@@ -542,6 +543,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             screensaver,
             game_mhz,
             sixty_hz_asking: false,
+            pi4,
+            first_run_ns: next.is_none().then_some(now_ns),
+            video_change: None,
             outcome: None,
         };
         shell.first_snapshot();

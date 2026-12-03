@@ -6,8 +6,9 @@
 //! for HDMI, or [`COMPOSITE_TEXT`] for the jack. A missing, empty or
 //! damaged file gives HDMI.
 //!
-//! The rules are pure: [`boot_state`], [`boot_switch`] and
-//! [`power_on_recovery`]. [`write`] writes the file.
+//! The rules are pure: [`boot_state`], [`boot_switch`],
+//! [`power_on_recovery`], and for the Output row [`listed_outputs`] and
+//! [`output_change`]. [`write`] writes the file.
 //!
 //! The boot partition is FAT. A rename over a file on FAT is not one step
 //! on the disk: Linux writes the new cluster into the entry of the file,
@@ -78,6 +79,16 @@ pub const CHANGE_QUESTION: &str = "Change the video output?";
 
 /// The confirm text of a change of the video output.
 pub const CHANGE_MESSAGE: &str = "The Pi restarts to change the video output.";
+
+/// The notice when the boot file was not written: nothing changed.
+pub const NOT_CHANGED_NOTICE: &str =
+    "The video output was not changed: the boot partition could not be written.";
+
+/// The notice when the file is written but the run takes no reboot now.
+pub const NEXT_START_NOTICE: &str = "The video output changes at the next start.";
+
+/// The text on the confirm while the Pi restarts.
+pub const RESTARTING: &str = "Restarting...";
 
 /// The connectors of the two HDMI ports of a Pi 4.
 pub const PI4_HDMI_PORTS: [&str; 2] = ["HDMI-A-1", "HDMI-A-2"];
@@ -186,6 +197,46 @@ pub fn boot_state(platform: &Platform, machine: MachineClass) -> Option<PiOutput
     } else {
         PiOutput::Hdmi
     })
+}
+
+/// The state of a run of a Pi 4 from the connector it drives: composite
+/// on a composite connector, else HDMI. `None` on every other machine.
+pub fn run_state(machine: MachineClass, output: &str) -> Option<PiOutput> {
+    (machine == MachineClass::Pi4).then(|| {
+        if PiOutput::of_connector(output) == Some(PiOutput::Composite) {
+            PiOutput::Composite
+        } else {
+            PiOutput::Hdmi
+        }
+    })
+}
+
+/// The connectors that the Output row lists after `auto`. A Pi 4 (`state`
+/// is `Some`) lists its three connectors always: the firmware shows only
+/// the connectors of one state, and the row must offer the other one.
+/// Every other machine lists the connected outputs that the run found.
+pub fn listed_outputs(state: Option<PiOutput>, detected: &[String]) -> Vec<String> {
+    match state {
+        Some(_) => VideoChoice::ALL
+            .iter()
+            .filter(|c| **c != VideoChoice::Auto)
+            .map(|c| c.setting().to_owned())
+            .collect(),
+        None => detected.to_vec(),
+    }
+}
+
+/// The value that a pick of `chosen` on the Output row writes, with a
+/// restart, when `display.output` holds `current`. Every change restarts
+/// a Pi 4, also one on the side in use: the connector opens only at a
+/// start. `None` changes nothing: no Pi 4 (`state` is `None`), the value
+/// already set, or a name that is no value of a Pi 4.
+pub fn output_change(state: Option<PiOutput>, current: &str, chosen: &str) -> Option<VideoChoice> {
+    state?;
+    if chosen == current {
+        return None;
+    }
+    VideoChoice::of_setting(chosen)
 }
 
 /// The output the first run of a boot switches to, with one reboot, or

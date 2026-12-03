@@ -122,6 +122,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// signal, the guard tries the settings under a prompt instead: the
     /// tone and the notice of the recovery come with it.
     pub(super) fn recover(&mut self, now_ns: u64) {
+        if self.power_on_recovery(now_ns) {
+            return;
+        }
         self.detect_again();
         if let Some(step) = self.with_engine(|guard, engine| guard.recover(engine)) {
             let prompt = matches!(step.event, Some(GuardEvent::PromptOpened(_)));
@@ -324,7 +327,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
 
     /// The audio cue of the blind recovery. In the game list the app owns
     /// the sink; in a game the session writes the cue to its sink.
-    fn play_cue(&mut self) {
+    pub(super) fn play_cue(&mut self) {
         let rate = match &self.stage {
             Stage::List(list) => list.audio.rate_hz(),
             Stage::Game(game) => match game.session.audio_sink() {

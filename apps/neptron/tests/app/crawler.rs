@@ -172,6 +172,69 @@ fn on_a_turned_flat_panel_every_screen_and_every_setting_is_reachable_in_portrai
     });
 }
 
+/// The crawl never accepts an entry of an option list, so it lists the
+/// Output entries of a Pi 4 and changes nothing. The test then opens the
+/// question of one entry and leaves it with Back.
+#[test]
+#[ignore = "tier 2"]
+fn on_a_pi_4_the_output_entries_and_their_question_are_found_and_never_accepted() {
+    let name = test_name(
+        module_path!(),
+        "on_a_pi_4_the_output_entries_and_their_question_are_found_and_never_accepted",
+    );
+    in_child(&name, |dir| {
+        let mut rig = Rig::new(dir);
+        rig.machine = Some(neptron_library::MachineClass::Pi4);
+        rig.output = "HDMI-A-1".to_owned();
+        std::fs::create_dir_all(&rig.paths.boot).expect("boot");
+        std::fs::write(rig.paths.boot.join(neptron::pi_output::FIRMWARE_CONFIG), "")
+            .expect("config.txt");
+        rig.boot(None);
+        rig.frames(2);
+        rig.until(600, "the scan", |r| {
+            !r.shell().snapshot().systems.is_empty()
+        });
+        let mut found = Found {
+            class: DisplayClass::Crt,
+            screens: BTreeSet::new(),
+            labels: BTreeSet::new(),
+            disabled: BTreeSet::new(),
+            forms: BTreeSet::new(),
+        };
+        // The frames of the crawl panic when the run ends.
+        crawl(&mut rig, &mut found, 0);
+        for label in ["Output", "auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"] {
+            assert!(
+                found.labels.contains(label),
+                "the row {label} is on no screen: {:?}",
+                found.labels
+            );
+        }
+        assert_eq!(rig.screen(), "home", "the crawl ends at home");
+        rig.focus("Settings");
+        rig.tap(&[Control::A]);
+        rig.focus("Display");
+        rig.tap(&[Control::A]);
+        rig.focus("Output");
+        rig.tap(&[Control::A]);
+        assert_eq!(rig.screen(), "options");
+        rig.focus("Composite-1");
+        rig.tap(&[Control::A]);
+        assert_eq!(rig.screen(), "confirm-action");
+        assert_eq!(rig.focused().as_deref(), Some("Cancel"));
+        rig.tap(&[Control::B]);
+        assert_eq!(rig.screen(), "options");
+        rig.frames(60);
+        rig.finish();
+        assert!(
+            !rig.paths
+                .boot
+                .join(neptron::pi_output::OUTPUT_FILE)
+                .exists()
+        );
+    });
+}
+
 #[test]
 #[ignore = "tier 2"]
 fn with_a_format_offer_the_row_is_found_and_never_accepted() {

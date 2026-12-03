@@ -22,6 +22,7 @@ mod replug;
 mod screensaver;
 mod sixty_hz;
 mod states;
+mod video_output;
 mod view;
 
 use std::cell::{Cell, RefCell};
@@ -289,6 +290,15 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// True while the keep prompt of the first 60 Hz picture on a PAL TV
     /// is open.
     sixty_hz_asking: bool,
+    /// The output of this run of a Raspberry Pi 4; `None` on every other
+    /// machine.
+    pi4: Option<crate::pi_output::PiOutput>,
+    /// The start of the run on the clock, in nanoseconds, when it is the
+    /// first run of a boot; `None` for a relaunch.
+    first_run_ns: Option<u64>,
+    /// The pick of the Output row of a Pi 4 whose boot file the writer
+    /// thread writes; the reboot waits for its result.
+    video_change: Option<crate::pi_output::VideoChoice>,
     outcome: Option<Outcome>,
 }
 

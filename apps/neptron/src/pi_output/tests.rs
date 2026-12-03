@@ -219,6 +219,90 @@ fn the_choices_map_to_the_setting_and_the_file() {
     assert_eq!(VideoChoice::of_setting(""), None);
 }
 
+/// The state of a run on each machine class: only a Pi 4 has one.
+fn states(output: &str) -> [(MachineClass, Option<PiOutput>); 4] {
+    [
+        MachineClass::Pc,
+        MachineClass::Pi3,
+        MachineClass::Pi4,
+        MachineClass::Pi5,
+    ]
+    .map(|m| (m, run_state(m, output)))
+}
+
+#[test]
+fn a_pi_4_lists_its_three_outputs_in_both_states_and_others_list_what_they_find() {
+    let found = ["VGA-1".to_owned(), "HDMI-A-1".to_owned()];
+    let pi4 = ["HDMI-A-1", "HDMI-A-2", "Composite-1"];
+    for output in ["auto", "HDMI-A-2", "Composite-1"] {
+        for (machine, state) in states(output) {
+            let listed = listed_outputs(state, &found);
+            if machine == MachineClass::Pi4 {
+                assert_eq!(listed, pi4, "{output}");
+            } else {
+                assert_eq!(listed, found, "{machine:?} {output}");
+            }
+        }
+    }
+    assert_eq!(
+        run_state(MachineClass::Pi4, "Composite-1"),
+        Some(PiOutput::Composite)
+    );
+    assert_eq!(listed_outputs(Some(PiOutput::Composite), &[]), pi4);
+    assert_eq!(listed_outputs(Some(PiOutput::Hdmi), &[]), pi4);
+    assert!(listed_outputs(None, &[]).is_empty());
+}
+
+#[test]
+fn every_change_of_the_value_on_a_pi_4_restarts_in_both_states() {
+    for state in [PiOutput::Hdmi, PiOutput::Composite] {
+        for current in VideoChoice::ALL {
+            for chosen in VideoChoice::ALL {
+                let change = output_change(Some(state), current.setting(), chosen.setting());
+                let want = (chosen != current).then_some(chosen);
+                assert_eq!(change, want, "{state:?} {current:?} to {chosen:?}");
+            }
+        }
+    }
+    assert_eq!(
+        output_change(Some(PiOutput::Hdmi), "auto", "HDMI-A-1"),
+        Some(VideoChoice::Hdmi0),
+        "same side"
+    );
+    assert_eq!(
+        output_change(Some(PiOutput::Composite), "Composite-1", "auto"),
+        Some(VideoChoice::Auto),
+        "auto from composite"
+    );
+    assert_eq!(output_change(Some(PiOutput::Hdmi), "auto", "auto"), None);
+}
+
+#[test]
+fn a_name_that_is_no_pi_4_output_or_a_machine_that_is_no_pi_4_changes_nothing() {
+    for name in ["VGA-1", "HDMI-A-3", "DSI-1", ""] {
+        assert_eq!(
+            output_change(Some(PiOutput::Hdmi), "auto", name),
+            None,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        output_change(Some(PiOutput::Hdmi), "VGA-1", "Composite-1"),
+        Some(VideoChoice::Composite),
+        "an old value of another machine"
+    );
+    for (machine, state) in states("HDMI-A-1") {
+        if machine != MachineClass::Pi4 {
+            assert_eq!(state, None, "{machine:?}");
+            assert_eq!(
+                output_change(state, "auto", "Composite-1"),
+                None,
+                "{machine:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_write_on_a_writable_partition_mounts_nothing() {
     let dir = boot("writable");
@@ -473,4 +557,18 @@ fn the_switch_at_boot_writes_nothing_with_no_power_control_or_a_failed_write() {
         "{lines:?}"
     );
     fs::remove_dir_all(&dir).expect("clean");
+}
+
+#[test]
+fn the_state_of_a_run_follows_its_connector_on_a_pi_4_only() {
+    assert_eq!(
+        run_state(MachineClass::Pi4, "Composite-1"),
+        Some(PiOutput::Composite)
+    );
+    assert_eq!(
+        run_state(MachineClass::Pi4, "HDMI-A-2"),
+        Some(PiOutput::Hdmi)
+    );
+    assert_eq!(run_state(MachineClass::Pi5, "Composite-1"), None);
+    assert_eq!(run_state(MachineClass::Pc, "HDMI-A-1"), None);
 }

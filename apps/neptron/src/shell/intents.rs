@@ -66,6 +66,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     scope: pages::Scope::of_level(Level::Game),
                     class: self.display_class(),
                     outputs: &self.runtime.audio_outputs,
+                    pi4: self.pi4_menu(),
                 };
                 let keep = self.keep_batch.moves(key, level);
                 let found = pages::entry(&self.config, key)
@@ -73,6 +74,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 let Some(((key, value), level)) = found.zip(pages::settings_level(level)) else {
                     return;
                 };
+                if key == DISPLAY_OUTPUT {
+                    if let Value::Text(name) = &value {
+                        self.choose_output(name);
+                    }
+                    return;
+                }
                 match pages::other_row(key) {
                     Some(_) if keep => self.keep_pair(level, now_ns),
                     Some(_) => {
@@ -417,7 +424,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     }
 
     /// What the run is doing, for a power request.
-    fn run_state(&self) -> power::RunState {
+    pub(super) fn run_state(&self) -> power::RunState {
         power::RunState {
             in_list: matches!(self.stage, Stage::List(_)),
             control: self.runtime.power,
