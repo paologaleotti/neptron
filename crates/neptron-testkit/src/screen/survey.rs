@@ -45,9 +45,9 @@ pub const ASPECT_ERROR_MAX_PERMILLE: i64 = 30;
 /// The largest distance of the centre of the picture from the centre of
 /// the mode that is not flagged, in mode pixels.
 pub const OFF_CENTRE_MAX_PX: i64 = 1;
-/// A picture of another row is larger than Fill when its area on the
-/// glass is above the area of Fill by more than this, in per mille of the
-/// area of Fill.
+/// A picture of another row is larger than Fit when its area on the
+/// glass is above the area of Fit by more than this, in per mille of the
+/// area of Fit.
 pub const LARGER_MARGIN_PERMILLE: u64 = 5;
 
 /// How much a flag asks of a person.
@@ -90,7 +90,7 @@ pub enum Flag {
     /// The placement gives the picture a shape more than
     /// [`ASPECT_ERROR_MAX_PERMILLE`] off its aspect. Look.
     Aspect,
-    /// Fill gives a picture no larger than Native, where another picture
+    /// Fit gives a picture no larger than Native, where another picture
     /// mode at the game's own rate gives a larger one, by the area the
     /// placement covers in the mode. Look.
     FillNotLarger,
@@ -247,7 +247,7 @@ fn off_centre(p: &Picture) -> bool {
     off(p.dest.x, p.dest.w, p.mode.hactive) || off(p.dest.y, p.dest.h, p.mode.vactive)
 }
 
-/// Adds the flags that compare rows of the same display and source: Fill
+/// Adds the flags that compare rows of the same display and source: Fit
 /// against Native and every other row, and two offered picture modes with
 /// the same picture.
 pub fn compare_rows(rows: &mut [Row]) {
