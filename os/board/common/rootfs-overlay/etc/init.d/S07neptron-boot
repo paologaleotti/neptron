@@ -11,6 +11,19 @@
 # remounts it read-write only to write neptron-output.txt, and read-only
 # again at once.
 #
+# A power cut in that write can leave neptron-output.txt.tmp. On FAT that
+# file can share its clusters with neptron-output.txt after a cut in the
+# rename, so the frontend never removes it. Only when that leftover is
+# there does this script check the partition: it unmounts it, repairs it
+# with fsck.fat -a, and checks it again with fsck.fat -n. A repair runs
+# only with no mount, because the kernel keeps its own copy of the FAT and
+# the folders, and a repair under a mount, also a read-only one, makes
+# that copy wrong. Exit 1 of fsck.fat can also be an error of fsck.fat
+# itself, so only exit 0 of the second check lets the script remove the
+# leftover, with a short read-write mount. On any other result, or with
+# no fsck.fat (the PC image), the leftover stays, and the frontend refuses
+# the next write of the file while it is there.
+#
 # Every line goes to the console and to syslog with the tag neptron-boot.
 # A failure never stops the boot: the frontend starts with its settings.
 #
@@ -50,9 +63,44 @@ if [ -z "$boot" ]; then
 	exit 0
 fi
 mkdir -p "$BOOT" 2>/dev/null
-if mount -t vfat -o ro,noatime,nodev,nosuid,noexec,fmask=0133,dmask=0022 "$boot" "$BOOT"; then
-	log "$boot mounted read-only at /boot"
-else
+OPTIONS=noatime,nodev,nosuid,noexec,fmask=0133,dmask=0022
+if ! mount -t vfat -o "ro,$OPTIONS" "$boot" "$BOOT"; then
 	log "$boot does not mount at /boot; the settings stand"
+	exit 0
+fi
+log "$boot mounted read-only at /boot"
+LEFTOVER=$BOOT/neptron-output.txt.tmp
+[ -e "$LEFTOVER" ] || exit 0
+if ! command -v fsck.fat >/dev/null 2>&1; then
+	log "$LEFTOVER is a leftover of a power cut; no fsck.fat checks the partition, so it stays"
+	exit 0
+fi
+if ! umount "$BOOT"; then
+	log "cannot unmount /boot to check it; $LEFTOVER stays"
+	exit 0
+fi
+fsck.fat -a "$boot" >/dev/null 2>&1
+repair=$?
+fsck.fat -n "$boot" >/dev/null 2>&1
+check=$?
+if ! mount -t vfat -o "ro,$OPTIONS" "$boot" "$BOOT"; then
+	log "$boot does not mount at /boot after its check; the settings stand"
+	exit 0
+fi
+if [ "$check" -ne 0 ]; then
+	log "fsck.fat -a $boot ended with exit $repair and fsck.fat -n with exit $check; $LEFTOVER stays"
+	exit 0
+fi
+log "fsck.fat -a $boot ended with exit $repair, and fsck.fat -n finds no error"
+[ -e "$LEFTOVER" ] || exit 0
+if mount -o "remount,rw,$OPTIONS" "$BOOT"; then
+	if rm -f "$LEFTOVER"; then
+		log "removed $LEFTOVER, a leftover of a power cut"
+	else
+		log "cannot remove $LEFTOVER"
+	fi
+	mount -o "remount,ro,$OPTIONS" "$BOOT" || log "cannot mount /boot read-only again"
+else
+	log "cannot mount /boot read-write to remove $LEFTOVER"
 fi
 exit 0

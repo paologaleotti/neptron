@@ -149,6 +149,44 @@ fn the_pi_image_makes_the_os_decisions_of_the_pc_image() {
     }
 }
 
+/// A power cut in a write of the output file of a Pi 4 can leave its
+/// temporary file on the clusters of the file. Only a check of the boot
+/// partition makes the removal of that leftover safe.
+#[test]
+fn the_pi_image_checks_its_boot_partition_before_it_removes_a_leftover() {
+    let pi = defconfig();
+    assert_eq!(pi["BR2_PACKAGE_DOSFSTOOLS"], "y");
+    assert_eq!(pi["BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT"], "y");
+    let script = read("board/common/rootfs-overlay/etc/init.d/S07neptron-boot");
+    let at = |text: &str| {
+        script
+            .find(text)
+            .unwrap_or_else(|| panic!("the script has {text:?}"))
+    };
+    // Only a leftover starts a check, the repair runs with no mount, and
+    // only a clean second check lets the removal run.
+    let steps = [
+        "mount -t vfat -o \"ro,$OPTIONS\" \"$boot\" \"$BOOT\"; then\n\tlog \"$boot does not mount at /boot; the settings stand\"",
+        "[ -e \"$LEFTOVER\" ] || exit 0",
+        "umount \"$BOOT\"",
+        "fsck.fat -a \"$boot\"",
+        "fsck.fat -n \"$boot\"",
+        "does not mount at /boot after its check",
+        "if [ \"$check\" -ne 0 ]; then",
+        "mount -o \"remount,rw,$OPTIONS\" \"$BOOT\"",
+        "rm -f \"$LEFTOVER\"",
+    ];
+    for pair in steps.windows(2) {
+        assert!(
+            at(pair[0]) < at(pair[1]),
+            "{:?} before {:?}",
+            pair[0],
+            pair[1]
+        );
+    }
+    assert!(script.contains("LEFTOVER=$BOOT/neptron-output.txt.tmp"));
+}
+
 #[test]
 fn mesa_gives_gles_on_vc4_and_v3d_without_llvm() {
     let pi = defconfig();
