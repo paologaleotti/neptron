@@ -8,6 +8,7 @@ mod args;
 mod backoff;
 mod device;
 mod power;
+mod power_button;
 mod stopping;
 mod supervise;
 mod watchdog;
@@ -26,6 +27,7 @@ use args::Devices;
 use backoff::Backoff;
 use device::{DRI_DIR, DRM_CLASS, DRM_FD_ENV, DeviceError, Held};
 use power::{POWER_ENV, POWER_ENV_ON, POWER_FAILED_ENV, Power};
+use power_button::{BUTTON_NAME, INPUT_CLASS, INPUT_DIR, PowerButton};
 use stopping::{STOP_WAIT_NS, StopAction, Stopping};
 use supervise::{Ended, Frontend, Time, supervise};
 use watchdog::{
@@ -70,6 +72,11 @@ fn main() -> ExitCode {
                 None
             }
         };
+    let button = if options.power {
+        open_power_button(Path::new(INPUT_CLASS), Path::new(INPUT_DIR))
+    } else {
+        None
+    };
     let mut frontend = Process {
         program: options.program,
         args: options.args,
@@ -84,6 +91,8 @@ fn main() -> ExitCode {
         hung: false,
         prompt_grace: Duration::from_nanos(PROMPT_GRACE_NS),
         prompt_hung: false,
+        button,
+        button_pressed: false,
     };
     // The devices stay open until the launcher exits, also during a power
     // request: the last validated mode stays on the wire until init stops
@@ -234,6 +243,29 @@ fn open_device(
     })
 }
 
+/// Opens the power button of a Pi 5 under the input class folder `class`
+/// and the node folder `dev`. With none, or one that does not open, the
+/// launcher runs with no button: a log line says why.
+fn open_power_button(class: &Path, dev: &Path) -> Option<PowerButton> {
+    let path = power_button::find(class, dev)?;
+    match PowerButton::open(path.clone()) {
+        Ok(button) => {
+            say!(
+                "neptron-launch: the power button {BUTTON_NAME} is {}",
+                path.display()
+            );
+            Some(button)
+        }
+        Err(e) => {
+            say!(
+                "neptron-launch: cannot open the power button {}: {e}",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
 /// The frontend as a child process with the cards and their descriptor
 /// numbers in its environment.
 struct Process {
@@ -268,6 +300,10 @@ struct Process {
     /// The prompt watch killed the last run: the next start only gets
     /// [`PROMPT_HUNG_ENV`].
     prompt_hung: bool,
+    /// The power button of a Pi 5, read only with power control.
+    button: Option<PowerButton>,
+    /// The power button stopped the run: the launcher powers off after it.
+    button_pressed: bool,
 }
 
 impl Frontend for Process {
@@ -280,7 +316,15 @@ impl Frontend for Process {
     /// SIGKILL too, with no SIGTERM, for the same reason; the next start
     /// learns of it. So does a frontend that sent the time left of a
     /// display change and no new time past its deadline and the grace.
+    ///
+    /// A press of the power button while no frontend runs (in the wait of
+    /// the backoff) waits in the device: no run starts, and the supervisor
+    /// powers off.
     fn run(&mut self) -> io::Result<Option<i32>> {
+        self.read_button();
+        if self.button_pressed {
+            return Ok(None);
+        }
         if let Some(held) = &mut self.held {
             for line in held.scan_again() {
                 say!("neptron-launch: {line}");
@@ -356,7 +400,8 @@ impl Frontend for Process {
                     self.prompt_grace.as_millis()
                 );
             }
-            match stopping.next(self.stopping(), now_ns) {
+            self.read_button();
+            match stopping.next(self.stopping() || self.button_pressed, now_ns) {
                 StopAction::Wait => {}
                 StopAction::Term => kill_process(Pid::from_child(&child), Signal::TERM)?,
                 StopAction::Kill => {
@@ -375,6 +420,40 @@ impl Frontend for Process {
 
     fn stopping(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
+    }
+
+    fn take_power_press(&mut self) -> bool {
+        std::mem::take(&mut self.button_pressed)
+    }
+}
+
+impl Process {
+    /// Looks at the power button once. A press stops the frontend as a stop
+    /// signal does; the power-off follows its end. A device that cannot be
+    /// read is closed for the rest of the boot.
+    fn read_button(&mut self) {
+        if self.button_pressed {
+            return;
+        }
+        let Some(button) = &mut self.button else {
+            return;
+        };
+        match button.pressed() {
+            Ok(false) => {}
+            Ok(true) => {
+                self.button_pressed = true;
+                say!(
+                    "neptron-launch: the power button: the frontend stops, then the machine powers off"
+                );
+            }
+            Err(e) => {
+                say!(
+                    "neptron-launch: cannot read the power button {}: {e}; it does nothing in this boot",
+                    button.path().display()
+                );
+                self.button = None;
+            }
+        }
     }
 }
 
@@ -418,6 +497,8 @@ mod tests {
             hung: false,
             prompt_grace: Duration::from_nanos(PROMPT_GRACE_NS),
             prompt_hung: false,
+            button: None,
+            button_pressed: false,
         }
     }
 
@@ -680,6 +761,57 @@ mod tests {
             start.elapsed()
         );
         assert!(child.stopping());
+    }
+
+    /// The bytes of one press of `KEY_POWER` as evdev gives it.
+    fn power_press() -> Vec<u8> {
+        let mut press = vec![0u8; 2 * std::mem::size_of::<usize>()];
+        press.extend(1u16.to_ne_bytes());
+        press.extend(116u16.to_ne_bytes());
+        press.extend(1i32.to_ne_bytes());
+        press
+    }
+
+    #[test]
+    fn a_press_of_the_power_button_stops_the_child_and_asks_for_the_power_off() {
+        let node =
+            std::env::temp_dir().join(format!("neptron-launch-button-{}", std::process::id()));
+        std::fs::write(&node, b"").expect("node");
+        // The child itself presses the button, so the press comes while it
+        // runs.
+        let octal: String = power_press().iter().map(|b| format!("\\{b:03o}")).collect();
+        let mut child = shell(
+            &format!("printf '{octal}' >> '{}'; sleep 30", node.display()),
+            None,
+        );
+        child.button = Some(PowerButton::open(node.clone()).expect("open"));
+        let start = std::time::Instant::now();
+        assert_eq!(child.run().expect("run"), None, "the child ends by SIGTERM");
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(!child.stopping(), "no stop signal");
+        assert!(child.take_power_press());
+        assert!(!child.take_power_press(), "once");
+        std::fs::remove_file(&node).expect("clean");
+    }
+
+    /// A press while no frontend runs (in the wait of the backoff) powers off
+    /// with no new run: the frontend does not start only to stop.
+    #[test]
+    fn a_press_before_a_run_powers_off_with_no_run() {
+        let node =
+            std::env::temp_dir().join(format!("neptron-launch-early-press-{}", std::process::id()));
+        std::fs::write(&node, power_press()).expect("node");
+        // A program that does not exist: a start of it is an error.
+        let mut child = shell("", None);
+        child.program = "/nonexistent/neptron".into();
+        child.button = Some(PowerButton::open(node.clone()).expect("open"));
+        assert_eq!(child.run().expect("no frontend starts"), None);
+        assert!(child.take_power_press());
+        std::fs::remove_file(&node).expect("clean");
     }
 
     #[test]

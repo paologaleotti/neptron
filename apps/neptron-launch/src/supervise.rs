@@ -17,6 +17,12 @@ pub trait Frontend {
 
     /// A stop signal came: the supervisor starts no new run.
     fn stopping(&self) -> bool;
+
+    /// The power button stopped the last run: true once, and the
+    /// supervisor then powers the machine off.
+    fn take_power_press(&mut self) -> bool {
+        false
+    }
 }
 
 /// The time of the supervisor: a monotonic clock and a wait.
@@ -79,6 +85,9 @@ pub fn supervise<F: Frontend, T: Time>(
         if frontend.stopping() {
             return ended(None);
         }
+        if frontend.take_power_press() {
+            return ended(Some(Power::PowerOff));
+        }
         let exit = Exit::of_code(code);
         match backoff.after(exit, ran_ns, now_ns) {
             Next::Stop => return ended(None),
@@ -127,6 +136,8 @@ mod tests {
         clock: &'a std::cell::Cell<u64>,
         /// The run after which a stop signal comes.
         stop_after: Option<usize>,
+        /// The run that the power button stops.
+        press_after: Option<usize>,
         runs: usize,
     }
 
@@ -141,6 +152,10 @@ mod tests {
 
         fn stopping(&self) -> bool {
             self.stop_after.is_some_and(|n| self.runs >= n)
+        }
+
+        fn take_power_press(&mut self) -> bool {
+            self.press_after.take_if(|n| self.runs >= *n).is_some()
         }
     }
 
@@ -175,6 +190,7 @@ mod tests {
             script,
             clock: &clock,
             stop_after,
+            press_after: None,
             runs: 0,
         };
         let mut time = FakeTime {
@@ -318,5 +334,39 @@ mod tests {
         };
         assert_eq!(runs, 1);
         assert_eq!(source.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn the_power_button_ends_the_run_with_a_power_off_and_a_stop_signal_wins() {
+        let clock = std::cell::Cell::new(0);
+        let mut time = FakeTime {
+            clock: &clock,
+            waits: Vec::new(),
+        };
+        let quit_after_term = || (1_000, Ok(Some(0)));
+        let mut frontend = FakeFrontend {
+            script: vec![(1_000, Ok(Some(RELAUNCH_EXIT_CODE))), quit_after_term()],
+            clock: &clock,
+            stop_after: None,
+            press_after: Some(2),
+            runs: 0,
+        };
+        let ended = supervise(&mut frontend, &mut time, &mut Backoff::new()).expect("ended");
+        assert_eq!(
+            ended,
+            Ended {
+                runs: 2,
+                power: Some(Power::PowerOff)
+            }
+        );
+        let mut frontend = FakeFrontend {
+            script: vec![quit_after_term()],
+            clock: &clock,
+            stop_after: Some(1),
+            press_after: Some(1),
+            runs: 0,
+        };
+        let ended = supervise(&mut frontend, &mut time, &mut Backoff::new()).expect("ended");
+        assert_eq!(ended.power, None, "init stops the machine already");
     }
 }
