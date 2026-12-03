@@ -421,6 +421,35 @@ fn a_connector_name_on_two_cards_uses_the_edid_of_its_own_card() {
 }
 
 #[test]
+fn only_the_composite_output_of_the_rp1_is_marked() {
+    let gpu = |card: &str, driver: &str| Gpu {
+        card: card.to_owned(),
+        driver: Some(driver.to_owned()),
+        pci_id: None,
+        of_compatible: Vec::new(),
+    };
+    let on = |card: &str, name: &str, kind: &str| Connector {
+        card: card.to_owned(),
+        status: ConnectorStatus::Unknown,
+        ..connector(name, kind, None)
+    };
+    let pi5 = Platform {
+        gpus: vec![gpu("card1", "vc4-drm"), gpu("card2", RP1_COMPOSITE_DRIVER)],
+        connectors: vec![
+            on("card1", "HDMI-A-1", "HDMI-A"),
+            on("card2", "Composite-1", "Composite"),
+        ],
+    };
+    assert!(Detected::of_on(&pi5, Some("card2"), "Composite-1", None).rp1_composite);
+    assert!(!Detected::of_on(&pi5, Some("card1"), "HDMI-A-1", None).rp1_composite);
+    let pi4 = Platform {
+        gpus: vec![gpu("card1", "vc4-drm")],
+        connectors: vec![on("card1", "Composite-1", "Composite")],
+    };
+    assert!(!Detected::of_on(&pi4, Some("card1"), "Composite-1", None).rp1_composite);
+}
+
+#[test]
 fn a_1080p_panel_starts_in_its_native_mode() {
     let p = platform(vec![connector("HDMI-A-1", "HDMI-A", Some(PANEL_1080P))]);
     let mut detected = Detected::of(&p, "HDMI-A-1", None);

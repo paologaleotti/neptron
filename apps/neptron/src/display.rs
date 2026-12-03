@@ -103,7 +103,13 @@ pub struct Detected {
     /// property takes only the modes of a TV profile, so every monitor of
     /// the run is a TV profile of one of these standards.
     pub tv: Option<Vec<TvStandard>>,
+    /// The output is the composite output of the RP1 of a Raspberry Pi 5,
+    /// whose encoder has no SECAM.
+    pub rp1_composite: bool,
 }
+
+/// The driver of the composite output of the RP1 of a Raspberry Pi 5.
+pub const RP1_COMPOSITE_DRIVER: &str = "drm-rp1-vec";
 
 /// The monitor a setting names cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -197,6 +203,9 @@ impl Detected {
             .and_then(|c| c.edid.as_deref())
             .filter(|e| !e.is_empty())
             .map(fnv1a_64);
+        let rp1_composite = named
+            .and_then(|c| platform.gpu_of(c))
+            .is_some_and(|g| g.driver.as_deref() == Some(RP1_COMPOSITE_DRIVER));
         Self {
             outputs: connected.iter().map(|c| c.name.clone()).collect(),
             edid,
@@ -207,6 +216,7 @@ impl Detected {
             notices,
             edid_hash,
             tv: None,
+            rp1_composite,
         }
     }
 

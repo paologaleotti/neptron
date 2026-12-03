@@ -182,6 +182,10 @@ pub const TV_AUTO_STANDARD: TvStandard = crate::display::TV_SAFE_STANDARD;
 /// chosen.
 pub const NOT_OFFERED: &str = "Not offered by this output";
 
+/// The reason that SECAM cannot be chosen on the composite output of a
+/// Raspberry Pi 5: its RP1 encoder has no SECAM (OP-134, Q9).
+pub const NOT_ON_BOARD: &str = "Not on this board";
+
 /// The label of the address row with no port: no address, or none known.
 pub const ADDRESS_LABEL: &str = "Address";
 
@@ -1731,10 +1735,12 @@ fn tv_option(choice: &str, detected: &Detected) -> ChoiceOption {
             TV_AUTO_STANDARD,
         ),
     };
-    if detected.is_tv() && !detected.offers(standard) {
-        option.unavailable(NOT_OFFERED)
-    } else {
+    if !detected.is_tv() || detected.offers(standard) {
         option
+    } else if detected.rp1_composite && standard == TvStandard::Secam {
+        option.unavailable(NOT_ON_BOARD)
+    } else {
+        option.unavailable(NOT_OFFERED)
     }
 }
 
@@ -3489,6 +3495,45 @@ mod tests {
             .map(|o| o.label.as_str())
             .collect();
         assert_eq!(enabled, ["auto", "NTSC (60 Hz)", "PAL (50 Hz)"]);
+        let reasons: Vec<_> = options
+            .iter()
+            .filter_map(|o| o.unavailable.as_deref())
+            .collect();
+        assert!(
+            reasons.iter().all(|r| *r == "Not offered by this output"),
+            "{reasons:?}"
+        );
+
+        // The RP1 encoder of a Pi 5 lists every standard but SECAM. Only
+        // SECAM on that encoder says that the board has none.
+        let pi5: Vec<_> = TvStandard::ALL
+            .into_iter()
+            .filter(|s| *s != TvStandard::Secam)
+            .collect();
+        for (rp1_composite, reason) in [
+            (true, "Not on this board"),
+            (false, "Not offered by this output"),
+        ] {
+            let detected = Detected {
+                rp1_composite,
+                ..Detected::default()
+            }
+            .with_tv(Some(pi5.clone()));
+            let names = Names {
+                detected: &detected,
+                ..names
+            };
+            let page = display_page(&config, names, false);
+            let SettingValue::Choice { options, .. } = &page.rows[2].value else {
+                panic!("a choice");
+            };
+            let disabled: Vec<_> = options
+                .iter()
+                .filter(|o| !o.is_enabled())
+                .map(|o| (o.label.as_str(), o.unavailable.as_deref()))
+                .collect();
+            assert_eq!(disabled, [("SECAM (50 Hz)", Some(reason))]);
+        }
     }
 
     fn network(addresses: &[(&str, [u8; 4])], share_on: bool) -> NetworkInfo {
