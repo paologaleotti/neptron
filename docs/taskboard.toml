@@ -1306,3 +1306,23 @@ needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
 status = "pending"
 priority = 4
+
+[[task]]
+id = "T118"
+wave = 17
+release = "later"
+name = "A PC with an Nvidia card shows a picture: first on a flat panel, then a CRT on the analog output of the cards that have one (the owner has a GTX 950 with DVI-I); research first: the open driver for each card generation and its firmware, the lowest pixel clock it gives, what Batocera and its CRT script do, the licence of the proprietary driver in an image"
+owns = ["os", "crates/neptron-kms", "crates/neptron-platform", "data/hardware", "docs/spec", "docs/adr"]
+needs = []
+gate = "T2; image builds; the lines of the hardware checklist"
+status = "pending"
+
+[[task]]
+id = "T119"
+wave = 17
+release = "later"
+name = "A TV on the S-Video or composite output of an old graphics card: research first (which Intel, AMD and Nvidia chips the kernel drives as a TV output, whether they give 240p or only 480i and 576i, their scaling), then the questions for the owner"
+owns = ["os", "crates/neptron-kms", "crates/neptron-platform", "data/hardware", "docs/spec"]
+needs = []
+gate = "T2; image builds; the lines of the hardware checklist"
+status = "pending"
