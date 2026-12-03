@@ -1302,3 +1302,17 @@ The state column is one line. The full entry below is the reference.
 - Default taken: when the record cannot be written, the save goes inside.
 - Not verified: a real stick, a real power cut during a save, a stick that ignores the cache flush (`docs/hardware-checklist.md`). The exFAT facts come from the kernel source, not from a test.
 
+### OP-133: The display guard follow-ups (task N04), and the boards of S09.
+
+- Raised by: the owner's answers (2026-12-03)
+- Status: decided for points 1 and 2; point 3 waits for the research
+- Default: the answers below.
+- Where: `docs/spec/display-guard.md`, `apps/neptron`, `crates/neptron-launch`, `crates/neptron-safety`, `os/`
+- How to change: the spec of the display guard; a new ADR for point 3.
+- Decision: Owner, 2026-12-03.
+  1. **Another monitor during a run.** NEPTRON reads the monitor again at once, as at a new start. A known or trusted monitor gets the settings. Any other monitor gets its safe picture, with the notice "Another display: safe picture in use." A game keeps running, with the picture for the new monitor.
+  2. **The frontend hangs with the keep prompt open.** The launcher sees no heartbeat past the deadline and starts the frontend again on the old picture, with the notice "Display change undone: NEPTRON did not answer." It does not count as a failed boot.
+  3. **The last resort for a named 25 or 31 kHz preset with no usable EDID.** Research first: a design step collects the facts on a fixed-frequency chassis that gets a lower line rate, and writes the ADR with the options. No product code for this point before the owner answers.
+  4. **The sync polarity** of a CRT mode is checked against the profile. This is internal: the orchestrator's choice.
+  5. **S09.** The images of the Raspberry Pi 4 and 5 are built together. The owner has a Pi 4. Composite and HDMI both need a complete setup. The GPIO boards for RGB are not in the images today; they are task T117 of release 0.2.
+
