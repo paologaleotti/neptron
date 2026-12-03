@@ -691,7 +691,7 @@ This section is the design step of task S09. It holds no product code. The owner
 
 The marks are those of "How to read the marks", read on 2026-12-03. Section 10.17 lists the sources and their versions. In short: "the kernel" is the source tree of the pinned commit `ea17ae02ca28` (Linux 6.18.62) in the Buildroot output `rpi-arm64-dev`; "Mesa" is the Mesa 26.1.8 source in the same output; "Buildroot" is Buildroot 2026.08.1 in `/opt/buildroot` of the `neptron-dev` container; "the docs" are the Raspberry Pi documentation at commit `dca9d9ce`.
 
-### 10.1 The recommendations
+### 10.1 The recommendations and decisions
 
 | Point | Recommendation |
 | --- | --- |
@@ -726,7 +726,7 @@ The marks are those of "How to read the marks", read on 2026-12-03. Section 10.1
 | B. A, plus a 16K-page kernel for the Pi 5 | The same, and maybe a faster Pi 5. Software that assumes 4K pages can fail on 16K (UNVERIFIED for each core) | A second kernel build from a package of our own: about +15 to 25 min cold (UNVERIFIED), about +27 MiB on the boot partition (the size of `Image` today) |
 | C. One image per board | Three files; the user must pick the right one, and a card does not move between boards. Each image can tune the userland for its CPU | Three Buildroot outputs: three CI jobs of about 85 min cold, three bases of about 17 GB, three uploads and three source archives |
 
-**Recommendation: A.** The gain of B and C is not measured, and the cost is certain. B can come later as a measured step: the first measurements of the Pi 5 decide it. This is owner question Q1, because it changes what the user downloads.
+**Recommendation: A.** The gain of B and C is not measured, and the cost is certain. B can come later as a measured step: the first measurements of the Pi 5 decide it. The owner took A (Q1, section 10.14).
 
 ### 10.3 HDMI
 
@@ -742,8 +742,8 @@ The marks are those of "How to read the marks", read on 2026-12-03. Section 10.1
 
 **Design.**
 
-- **The port.** `choose` takes the first connected digital connector in the order of the kernel. So one display on either port works, and with two displays HDMI0 wins (owner question Q10). The other port stays off: NEPTRON drives one output.
-- **4K.** The game picture uses at most 1920x1080 at 60 Hz on both boards until the bench measures the GPU cost of a 4K frame (owner question Q7). Reasons: a Pi 4 with no `hdmi_enable_4kp60` has no 4K mode at 60 Hz, and `hdmi_enable_4kp60` conflicts with composite (raspi-config comments it out when it turns composite on, VERIFIED: `do_composite` in `raspi-config` at `aabbd962`). A 60 Hz game on a 30 Hz mode would lose every other frame. The limit is the `max_width` and `max_height` of new matrix entries `pi4_vc4_hdmi` and `pi5_vc4_hdmi` (the entries of today have no Pi HDMI GPU; OP-114). The panel policy lists modes in the order "whole factor, preferred size, rate" (`crates/neptron-modeline/src/policy/panel.rs`). With 4K modes removed, a 4K TV gets 1080p60, and the TV scales it. The build task adds a policy test: a 4K30 preferred mode with a 1080p60 mode listed gives 1080p60 (UNVERIFIED: what the policy does today with a 30 Hz preferred mode).
+- **The port.** `choose` takes the first connected digital connector in the order of the kernel. So one display on either port works, and with two displays HDMI0 wins (Q10). The other port stays off: NEPTRON drives one output.
+- **4K.** The game picture uses at most 1920x1080 at 60 Hz on both boards until the bench measures the GPU cost of a 4K frame (Q7). Reasons: a Pi 4 with no `hdmi_enable_4kp60` has no 4K mode at 60 Hz, and `hdmi_enable_4kp60` conflicts with composite (raspi-config comments it out when it turns composite on, VERIFIED: `do_composite` in `raspi-config` at `aabbd962`). A 60 Hz game on a 30 Hz mode would lose every other frame. The limit is the `max_width` and `max_height` of new matrix entries `pi4_vc4_hdmi` and `pi5_vc4_hdmi` (the entries of today have no Pi HDMI GPU; OP-114). The panel policy lists modes in the order "whole factor, preferred size, rate" (`crates/neptron-modeline/src/policy/panel.rs`). With 4K modes removed, a 4K TV gets 1080p60, and the TV scales it. The build task adds a policy test: a 4K30 preferred mode with a 1080p60 mode listed gives 1080p60 (UNVERIFIED: what the policy does today with a 30 Hz preferred mode).
 - **The EDID path.** `I2C_BRCMSTB=y`, so the EDID is there when the frontend starts.
 - **Audio over HDMI.** Section 10.5.
 
@@ -766,7 +766,7 @@ The marks are those of "How to read the marks", read on 2026-12-03. Section 10.1
 
 - `config.txt`, section `[pi4]`: `dtoverlay=vc4-kms-v3d-pi4`, then `include neptron-output.txt`. The image ships `neptron-output.txt` empty: HDMI. NEPTRON writes it with two lines for composite: `enable_tvout=1` and `dtparam=composite`. A missing, empty or damaged file gives HDMI, which is the safe state.
 - The write: `/boot` is mounted read-only (section 5). NEPTRON remounts it read-write, writes a temp file, syncs it, renames it, syncs the folder, and remounts read-only. FAT has no atomic rename that survives a power cut, so a cut can leave the old file, the new file, or no file; each of the three boots (UNVERIFIED: the FAT behaviour of the kernel at a cut). Then the launcher reboots through the power path it already has (`--power`).
-- **The rule** (owner questions Q2 and Q3; this is the recommendation):
+- **The rule** (the owner's decisions Q2 and Q3, section 10.14):
   1. `display.output = "auto"`, a boot in HDMI state, and no HDMI display answers within `DISPLAY_WAIT_MAX_NS` (15 s, not the 3 s composite wait of the Pi 3, because a wrong guess costs a reboot): NEPTRON writes the composite file and reboots once. The TV shows the menu after the second boot.
   2. A boot in composite state: the Pi 3 TV path, unchanged. No HDMI display can be seen.
   3. On a Pi 4 the Output row of the Display panel offers `Auto`, `HDMI`, `Composite`. A change asks for a confirm ("The Pi restarts to change the video output."), writes the file and `display.output`, and reboots. `HDMI` is the name `HDMI-A-1` in `display.output`, so rule 1 never sends a named HDMI back to composite, and there is no reboot loop.
@@ -820,8 +820,8 @@ The marks are those of "How to read the marks", read on 2026-12-03. Section 10.1
 
 **Design.**
 
-- On a Pi, when the driven connector is `HDMI-A-n` of `vc4`, `auto` takes the card `vc4-hdmi-(n-1)`. The monitor is known in this case: it is the display that answered with its EDID. This is owner question Q5 for the Pi 4; on the Pi 5 it is the only working choice.
-- Pi 5 on composite with no USB audio: no sound device. NEPTRON shows a notice (owner question Q6).
+- On a Pi, when the driven connector is `HDMI-A-n` of `vc4`, `auto` takes the card `vc4-hdmi-(n-1)`. The monitor is known in this case: it is the display that answered with its EDID. The owner's decision Q5.
+- Pi 5 on composite with no USB audio: no sound device. NEPTRON shows a notice (Q6).
 - `audremap-pi5` is not in S09. T117 may need it for the audio of an RGB board.
 
 ### 10.6 GPU
@@ -854,7 +854,7 @@ The marks are those of "How to read the marks", read on 2026-12-03. Section 10.1
 - No EEPROM update in the image, and no `rpi-eeprom`. The user updates the boot loader with Raspberry Pi Imager when needed. The diagnostics page shows the boot loader date later (UNVERIFIED: where the device tree gives it).
 - No `usb_max_current_enable`: it allows more USB current than the supply may give. The documentation of the image says: use the official 5 A supply on a Pi 5 for USB boot.
 - Built in: `KEYBOARD_GPIO` (the button), `SENSORS_PWM_FAN` (the fan must run before any module loads under load), `DRM_RP1_VEC`, `I2C_BRCMSTB`.
-- The power button: owner question Q8.
+- The power button: a press shuts down cleanly (Q8).
 - The RTC: nothing to do in S09. A later network time task sets it.
 
 ### 10.8 The display card
@@ -913,8 +913,8 @@ Commits, in order. Each builds and passes T0; the image builds after each `os` c
 9. `feat(app)`: the Pi 4 output: the file writer, the reboot, the Output row of a Pi 4, the recovery at power-on; tier 2 tests.
 10. `feat(app)`: the Pi 5 rule over two cards; tier 2 tests.
 11. `feat(audio)`: `auto` takes the HDMI card of the driven port on a Pi; tests.
-12. `feat(app)`: the power button (after Q8); tests.
-13. `feat(app)`: SECAM disabled on a connector that has no such value (after Q9); the crawler.
+12. `feat(app)`: the power button (Q8); tests.
+13. `feat(app)`: SECAM disabled on a connector that has no such value (Q9); the crawler.
 14. `build(deps)` and `ci`: the `dtmerge` host package and the device tree check, if the orchestrator takes it; the boot partition check in `.github/check-pi-image.sh`; the description of the target in `.github/image-targets.json`.
 15. `feat(xtask)`: `os pi-boot` on `raspi4b`, if the first try reaches the launcher.
 16. `docs`: `os/README.md`, `xtask/README.md`, `docs/ci.md`, and the lines of section 10.13 in `docs/hardware-checklist.md`.
@@ -932,7 +932,7 @@ All `needs-hardware`. The Pi 4 lines run on the owner's bench. The Pi 5 lines wa
 1. First boot with an HDMI display: the menu on HDMI; record the card number of `vc4` and of `v3d`, the EDID, and the time to the first frame.
 2. First boot on a 4K TV: 1920x1080 at 60 Hz.
 3. A display on HDMI1 only: the menu on HDMI1. Displays on both ports: HDMI0.
-4. HDMI sound: the TV plays it with `auto` (after Q5); the card names and ids.
+4. HDMI sound: the TV plays it with `auto` (Q5); the card names and ids.
 5. First boot with no HDMI display, a TV on the jack: one reboot after about 15 s, then the menu in NTSC 240p; record the total time.
 6. The checks of section 6 for the Pi 3 on composite, on the Pi 4: standards, 240p and 480i timing, the 240p test suite, PAL-60, the jack sound.
 7. The Output row of a Pi 4 from composite to HDMI and back: one reboot each, the right output after it.
@@ -952,24 +952,24 @@ All `needs-hardware`. The Pi 4 lines run on the owner's bench. The Pi 5 lines wa
 18. The composite timing: 240p field period about 16.652 ms, 288p about 19.968 ms, 480i flips once per field.
 19. Each standard; `secam` shown disabled.
 20. Composite with no USB audio: the notice of Q6.
-21. The power button (after Q8). The fan runs under load.
+21. The power button: a press shuts down, a press starts it (Q8). The fan runs under load.
 22. GLES 3.1 through `kmsro` on the `vc4` card and on the `drm-rp1-vec` card.
 23. USB boot with a 5 A supply.
 
-### 10.14 Questions for the owner
+### 10.14 The owner's decisions
 
-Product behaviour only. Each has options and a recommendation (in bold).
+Owner, 2026-12-03 (OP-134): option (a) for each of the ten questions of the design step. "Q1" to "Q10" elsewhere in this section name these decisions.
 
-1. **Q1. The download.** **(a) One image for the Pi 3, 4 and 5.** (b) One image per board, tuned for its CPU.
-2. **Q2. A Pi 4 with no HDMI display at boot.** **(a) At each boot with `output = auto`, after 15 s with no HDMI display, the Pi switches to composite with one reboot.** (b) The same, only at the first boot of a new card. (c) Never automatic: composite only from the menu or `neptron.toml`.
-3. **Q3. A Pi 4 on composite, back to HDMI.** **(a) The Output row of the Display panel on a Pi 4 (Auto, HDMI, Composite), with a confirm and a reboot, and the recovery combination held from power-on resets to Auto.** (b) The row only. (c) `neptron.toml` only.
-4. **Q4. The Pi 5 output rule.** **(a) As on the Pi 3: HDMI when a display answers, else composite, no reboot.** (b) Composite only when named in the menu or `neptron.toml`.
-5. **Q5. The sound of a Pi 4 on HDMI.** **(a) The TV on HDMI plays it (`auto` takes the HDMI port in use).** (b) The jack, as today. The Pi 5 has no jack, so it gets (a) in both cases.
-6. **Q6. A Pi 5 on composite has no sound output on the board.** **(a) A notice when no sound device exists: "No sound output on this board. Connect a USB audio adapter."** (b) Also offer GPIO PWM audio later (it needs a small circuit). (c) Nothing.
-7. **Q7. A 4K panel.** **(a) At most 1920x1080 at 60 Hz on both boards until the bench measures 4K; the TV scales it.** (b) 4K at 60 Hz on the Pi 5 now. (c) The preferred mode of the panel, which is 4K at 30 Hz on a Pi 4.
-8. **Q8. The Pi 5 power button.** **(a) A press shuts down cleanly (the game's save RAM is written), and a press starts the board again.** (b) A press opens the power dialog of the Machine panel. (c) Nothing.
-9. **Q9. SECAM on the Pi 5 composite.** **(a) Shown disabled with the reason "Not on this board".** (b) Hidden.
-10. **Q10. Two HDMI ports.** **(a) Either port works; with displays on both, HDMI0.** (b) HDMI0 only.
+1. **Q1. The download.** One image for the Pi 3, 4 and 5. (Not taken: one image per board.)
+2. **Q2. A Pi 4 with no HDMI display at boot.** At each boot with `output = auto`, after 15 s with no HDMI display, the Pi switches to composite with one reboot. (Not taken: only at the first boot of a new card; never automatic.) Experiment E1 on the owner's Pi 4 comes first: if the firmware itself chooses composite when no HDMI display answers, the build uses that and needs no reboot.
+3. **Q3. A Pi 4 on composite, back to HDMI.** The Output row of the Display panel on a Pi 4 (`auto`, `HDMI-A-1`, `HDMI-A-2`, `Composite-1`), with a confirm and a reboot. The recovery combination held from power-on sets Auto again. (Not taken: the row only; `neptron.toml` only.)
+4. **Q4. The Pi 5 output rule.** As on the Pi 3: HDMI when a display answers, else composite, no reboot. (Not taken: composite only when named.)
+5. **Q5. The sound of a Pi 4 on HDMI.** The TV on HDMI plays it: `auto` takes the HDMI port in use. The Pi 5 gets the same. (Not taken: the jack.)
+6. **Q6. A Pi 5 on composite with no sound output on the board.** A notice when no sound device exists: "No sound output on this board. Connect a USB audio adapter." (Not taken: GPIO PWM audio; nothing.)
+7. **Q7. A 4K panel.** At most 1920x1080 at 60 Hz on both boards until the bench measures 4K; the TV scales it. (Not taken: 4K at 60 Hz on the Pi 5 now; the preferred mode of the panel.)
+8. **Q8. The Pi 5 power button.** A press shuts down cleanly (the game's save RAM is written), and a press starts the board again. (Not taken: the power dialog; nothing.)
+9. **Q9. SECAM on the Pi 5 composite.** Shown disabled with the reason "Not on this board". (Not taken: hidden.)
+10. **Q10. Two HDMI ports.** Either port works; with displays on both, HDMI0. (Not taken: HDMI0 only.)
 
 ### 10.15 Internal choices
 
