@@ -4,8 +4,8 @@
 # with the SMB service over mDNS, and the listing in the Network view of
 # Windows with wsdd2 (WS-Discovery and LLMNR). The name is the host name,
 # which S39neptron-name set (docs/spec/machine-name.md). It is on unless
-# the file OFF_SWITCH is on the state partition. A settings row turns it off or on
-# by writing or removing that file, then running this script with restart.
+# the file OFF_SWITCH is on the state partition. No settings row changes
+# it: make or remove that file, then run this script with restart.
 #
 # Start must never delay the boot to the game list, so the daemons start
 # in a background job. The job first loads the packet filter that limits
