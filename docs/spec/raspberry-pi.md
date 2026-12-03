@@ -31,7 +31,7 @@ The file `drivers/gpu/drm/vc4/vc4_vec.c` is the same in the Pi fork 6.12 and the
 
 ## Summary
 
-1. One 64-bit image, `rpi-arm64`, for the Pi 3 B and 3 B+. It holds the Zero 2 W files too, untested. The Pi 4 is the next step and the Pi 5 the step after it.
+1. One 64-bit image, `rpi-arm64`, for the Pi 3 B and 3 B+. It holds the Zero 2 W files too, untested. Section 10 is the design of the Pi 4 and Pi 5 in the same image (task S09).
 2. The kernel is the Raspberry Pi fork, branch `rpi-6.18.y`, at the pinned commit `ea17ae02ca28`. The definition already decides this tree (`15-decisions-and-open-points.md`). No 15 kHz patch is in the Pi kernel.
 3. Composite is a new kind of monitor profile: a TV standard. `MonitorKind::Tv { standard }` holds one of ten standards. Each standard has a fixed table of two modes: 240p and 480i for the 525-line standards, 288p and 576i for the 625-line standards. Switchres is not used for it.
 4. The validator accepts a mode on a TV profile only when it is one of the two modes of the table, field for field, and when it also passes the 15 kHz hard rails. `ValidatedMode` carries the standard. The KMS backend sets the connector property `TV mode` in the same atomic commit as the mode.
@@ -52,11 +52,11 @@ The file `drivers/gpu/drm/vc4/vc4_vec.c` is the same in the Pi fork 6.12 and the
 | Pi 3 B, 3 B+ | BCM2837, Cortex-A53, VideoCore IV | Yes, `bcm2711_defconfig` and `kernel8.img` (VERIFIED: [Pi kernel docs](https://www.raspberrypi.com/documentation/computers/linux_kernel.html)) | `vc4` (HVS, pixel valves, VEC) | 3.5 mm 4-pole AV jack (VERIFIED: [`config_txt/video.adoc`](https://github.com/raspberrypi/documentation/blob/master/documentation/asciidoc/computers/config_txt/video.adoc), "All other models") | `dtoverlay=vc4-kms-v3d,composite` (VERIFIED: same file, and the overlay README of the Pi fork 6.12). `enable_tvout` defaults to 1 on these boards (VERIFIED: same file) | No. Both connectors exist, but HDMI and the VEC share pixel valve 2 (VERIFIED: `bcm2835_pv2_data` in `vc4_crtc.c`, Pi fork 6.12). One of the two is driven at a time |
 | Zero 2 W | BCM2710A1, Cortex-A53, VideoCore IV | Yes, the same kernel | `vc4` | Test pads on the underside (VERIFIED: `config_txt/video.adoc`) | `enable_tvout=1`, which turns HDMI off (VERIFIED: same file, "Zero models") | No |
 | Pi 4 B | BCM2711, Cortex-A72, VideoCore VI | Yes, `kernel8.img` | `vc4` for display, `v3d` for 3D | 3.5 mm AV jack | `enable_tvout=1`, which turns HDMI off (VERIFIED: same file). The overlay parameter `composite` "Disables all other outputs on a Pi 4" (VERIFIED: overlay README, Pi fork 6.12) | No |
-| Pi 5 | BCM2712 with RP1, Cortex-A76, VideoCore VII | Yes; the firmware loads `kernel_2712.img` and falls back to `kernel8.img` (VERIFIED: Pi kernel docs) | `vc4` for HDMI, `v3d` for 3D, `drm-rp1-vec` for composite | `J7` pad next to the HDMI socket (VERIFIED: `config_txt/video.adoc`) | The RP1 VEC overlay (UNVERIFIED: the exact overlay line) | Yes: the Pi docs say that composite turns HDMI off "for all models except Raspberry Pi 5" (VERIFIED: [`configuration/audio-display.adoc`](https://github.com/raspberrypi/documentation/blob/master/documentation/asciidoc/computers/configuration/audio-display.adoc)) |
+| Pi 5 | BCM2712 with RP1, Cortex-A76, VideoCore VII | Yes; the firmware loads `kernel_2712.img` and falls back to `kernel8.img` (VERIFIED: Pi kernel docs) | `vc4` for HDMI, `v3d` for 3D, `drm-rp1-vec` for composite | `J7` pad next to the HDMI socket (VERIFIED: `config_txt/video.adoc`) | `dtoverlay=vc4-kms-v3d-pi5,composite`, which only sets the RP1 VEC node to `okay` (VERIFIED: section 10.4) | Yes: the Pi docs say that composite turns HDMI off "for all models except Raspberry Pi 5" (VERIFIED: [`configuration/audio-display.adoc`](https://github.com/raspberrypi/documentation/blob/master/documentation/asciidoc/computers/configuration/audio-display.adoc)) |
 
 **The jack.** The Pi 3 jack is a 4-pole (TRRS) jack. The common pinout is: tip left audio, first ring right audio, second ring ground, sleeve composite video (UNVERIFIED: two vendor pages, [pinouts.ru](https://pinouts.ru/HeadsetsHeadphones/Raspberry_pi_composite_vi.shtml) and the [Pi Hut cable](https://thepihut.com/products/adafruit-a-v-and-rca-composite-video-audio-cable-for-raspberry-pi); the Pi documentation does not give the pinout). Camcorder and other TRRS-to-RCA cables put ground or video on other rings, so the yellow plug of such a cable often carries no video. Use a cable sold for the Raspberry Pi, or check the sleeve with a meter.
 
-**The kernel driver of the VEC.** The VEC is a part of `vc4` on the Pi 3, Zero 2 W and Pi 4 (VERIFIED: `vc4_vec.c` has a BCM2835 and a BCM2711 variant, mainline 6.18). The Pi 5 has a different encoder in RP1, with its own driver `drivers/gpu/drm/rp1/rp1-vec` that exists only in the Pi fork (VERIFIED: Pi fork 6.18). That driver accepts pixel clocks from 6.75 MHz to 21.6 MHz and any mode whose frame time fits the 525-line or 625-line system (VERIFIED: `rp1vec_mode_valid` in `rp1_vec.c`, Pi fork 6.18). So the Pi 5 composite path is close to the CRT path of the PC (Switchres with a narrow range), not to the fixed table below. That is a reason to treat the Pi 5 as its own later step.
+**The kernel driver of the VEC.** The VEC is a part of `vc4` on the Pi 3, Zero 2 W and Pi 4 (VERIFIED: `vc4_vec.c` has a BCM2835 and a BCM2711 variant, mainline 6.18). The Pi 5 has a different encoder in RP1, with its own driver `drivers/gpu/drm/rp1/rp1-vec` that exists only in the Pi fork (VERIFIED: Pi fork 6.18). That driver accepts pixel clocks from 6.75 MHz to 21.6 MHz and any mode whose frame time fits the 525-line or 625-line system (VERIFIED: `rp1vec_mode_valid` in `rp1_vec.c`, Pi fork 6.18). But the line and field timing on the wire come from fixed hardware tables in the driver: the pixel clock only selects the sample rate, 108 MHz divided by a whole number. So the Pi 5 encoder is a fixed-table encoder too, and the four modes below pass it (section 10.4).
 
 ### Recommendation
 
@@ -664,7 +664,7 @@ The bench session (P09) runs these checks, each `needs-hardware`, and writes the
 
 **The first composite picture** (2026-11-14, a Pi 3 B on a Samsung tube, the development image of P04 with the frontend of P06 and later through `os push`): the picture locks in NTSC 240p, the menu is sharp, and the grid of the 240p test suite fills the tube with correct geometry; the game picture reaches the edges of the visible area. NES, SNES and Mega Drive games hold the field rate after P10 and P11. OP-102 and OP-103 hold the open points of these tests. P09 runs the rest of the checklist.
 
-Later steps, not in this plan: the pre-filter shader; picture position; a second standard for 50 Hz games; the Pi 4 (`enable_tvout` and the one reboot, `start4.elf`, `v3d`); the Pi 5 RP1 VEC with its variable clock; the GPIO DACs with `include` in `config.txt`; Wi-Fi.
+Later steps, not in this plan: the pre-filter shader; picture position; a second standard for 50 Hz games; the GPIO DACs with `include` in `config.txt`; Wi-Fi. The Pi 4 and the Pi 5 are section 10.
 
 ## 8. Open questions for the owner
 
@@ -684,6 +684,329 @@ Each has a default that the build tasks took. The owner decided 1 (the default),
 - The definition's output rule for a Pi needs the app: `choose` in `neptron-kms` never takes composite under `auto`, so the app falls back to the composite connector of a TV encoder (section 3, "The output rule").
 - `data/hardware/matrix.toml` gives `pi_vc4_composite` `flip_per_field = false`, which the session reads to count missed fields; the flip cadence of 480i on `vc4` is unknown (OP-030).
 - Buildroot 2026.08.1 labels `rpi-firmware` as `BSD-3-Clause`. `LICENCE.broadcom` limits use to Raspberry Pi devices and forbids modification. `os/board/rpi/LICENCES.txt` gives the real terms.
+
+## 10. The Raspberry Pi 4 and 5 (S09)
+
+This section is the design step of task S09. It holds no product code. The owner's words: both boards must get a perfect setup for composite and for HD video. The owner has a Pi 4 for the bench and no Pi 5. The mission: as plug and play as possible, and an accurate, sharp picture on a CRT. OP-133 point 5: the two images are built together, and the GPIO RGB boards are task T117.
+
+The marks are those of "How to read the marks", read on 2026-12-03. Section 10.17 lists the sources and their versions. In short: "the kernel" is the source tree of the pinned commit `ea17ae02ca28` (Linux 6.18.62) in the Buildroot output `rpi-arm64-dev`; "Mesa" is the Mesa 26.1.8 source in the same output; "Buildroot" is Buildroot 2026.08.1 in `/opt/buildroot` of the `neptron-dev` container; "the docs" are the Raspberry Pi documentation at commit `dca9d9ce`.
+
+### 10.1 The recommendations
+
+| Point | Recommendation |
+| --- | --- |
+| Images | One image, `neptron-rpi-arm64.img`, for the Pi 3, 4 and 5: one 4K-page kernel (`bcm2711_defconfig`), the Cortex-A53 userland, every device tree, a `config.txt` with one section per model |
+| HDMI | Both ports work. NEPTRON drives one: the first connected port, so HDMI0 when both have a display. A 4K panel gets at most 1920x1080 at 60 Hz until the cost is measured (Q7) |
+| Composite, Pi 4 | The jack, with the vc4 VEC and the four modes of the Pi 3. Composite and HDMI exclude each other at boot, so a change is one reboot. NEPTRON writes one small included file on the boot partition and reboots: automatically when no HDMI display answers at boot, or from a menu row (Q2, Q3) |
+| Composite, Pi 5 | The `J7` pads, with the RP1 VEC. It runs beside HDMI, so the Pi 3 rule applies with no reboot (Q4). The same four modes pass the RP1 driver. No SECAM |
+| Audio | Pi 4: the jack on composite; HDMI audio of the driven port on HDMI (Q5). Pi 5: HDMI audio of the driven port, or a USB audio adapter; nothing on the board for composite (Q6) |
+| GPU | Add the Mesa `v3d` driver. GLES 3.1 through `kmsro` on the display card. No desktop GL and no Vulkan in 0.2 |
+| Boot | SD card and USB, through the EEPROM boot loader, with no change to the EEPROM. The Pi 5 power button shuts down cleanly (Q8). The Pi 5 RTC driver is in; it has no effect with no time source |
+| Display card | The launcher stops assuming `card0`. On a Pi 4 and 5 `v3d` is a DRM card with no connector, and on a Pi 5 composite is on its own card. A small ADR changes the launcher contract (10.8) |
+| Checks | Static checks of the image (files, `config.txt`, the device trees with the overlays applied, the kernel options); a QEMU `raspi4b` boot to the launcher, if the first try works; the rest on the bench |
+| Cores | The per-machine core lists of today stay. The image carries every core; the frontend hides a system with no core on its class |
+
+### 10.2 One image or one per board
+
+**Facts.**
+
+- One kernel runs on all three. `bcm2711_defconfig` builds `kernel8.img`, which runs on the BCM2712 boards with 4K pages. On a Pi 5 the firmware loads `kernel_2712.img` when it exists, else `kernel8.img`. An explicit `kernel=` line wins (VERIFIED: the docs, `linux_kernel/building.adoc` and `config_txt/boot.adoc`). The image already sets `kernel=Image`.
+- `bcm2712_defconfig` differs from `bcm2711_defconfig` in five lines only: the version suffix `-v8-16k`, `CONFIG_ARM64_16K_PAGES`, 47-bit virtual addresses, two mmap randomisation values, and no `SERIAL_RPI_FW` (VERIFIED: `diff` of the two files in the kernel). Every RP1 driver of the Pi 5 is in `bcm2711_defconfig` too (VERIFIED: `MFD_RP1`, `DRM_RP1_VEC`, `PWM_RP1`, `PINCTRL_BCM2712`, `BCM2712_IOMMU`, `MMC_SDHCI_BRCMSTB` in the `.config` of the current Pi build).
+- Buildroot's own `raspberrypi5_defconfig` builds `bcm2712_defconfig` with the fragment `linux-4k-page-size.fragment`, which sets `CONFIG_ARM64_4K_PAGES=y` (VERIFIED: Buildroot). So Buildroot also runs the Pi 5 on 4K pages.
+- The Buildroot `linux` package builds one kernel per output (VERIFIED in principle: one `BR2_LINUX_KERNEL_DEFCONFIG`). A second kernel in one image needs a package of our own.
+- The firmware picks the device tree by model, and `config.txt` has the model filters `[pi3]`, `[pi02]`, `[pi4]` and `[pi5]` (VERIFIED: `config_txt/conditional.adoc`). The Pi 5 has its firmware in the EEPROM and ignores `start*.elf` (VERIFIED: `config_txt/boot.adoc`). The Pi 4 needs `start4.elf` and `fixup4.dat` (VERIFIED: Buildroot `rpi-firmware/Config.in`, option `VARIANT_PI4`; the files are in the firmware tarball at `063bcab6`).
+- The userland targets the Cortex-A53 (`BR2_cortex_a53`). That is ARMv8.0 and runs on the A72 and the A76 (VERIFIED in principle: the architecture levels). The A76 extensions (ARMv8.2) are then unused.
+- The root partition is 384 MiB and the root file system of today is 73.8 MiB; the boot partition is 128 MiB and holds 34 MiB (VERIFIED: the files of the last local build). So space is not a constraint.
+
+**The cost of each choice.**
+
+| Choice | For the user | For the build and CI |
+| --- | --- | --- |
+| A. One image, one 4K-page kernel (recommended) | One file to download for every Pi. A card moves from one board to another and keeps its saves | One Buildroot output and one CI job, as today. Added: the Mesa `v3d` driver, the Pi 4 firmware files, five device trees, two overlays. Cold build about 90 to 100 min against 83 to 90 min today (UNVERIFIED: an estimate); warm builds unchanged |
+| B. A, plus a 16K-page kernel for the Pi 5 | The same, and maybe a faster Pi 5. Software that assumes 4K pages can fail on 16K (UNVERIFIED for each core) | A second kernel build from a package of our own: about +15 to 25 min cold (UNVERIFIED), about +27 MiB on the boot partition (the size of `Image` today) |
+| C. One image per board | Three files; the user must pick the right one, and a card does not move between boards. Each image can tune the userland for its CPU | Three Buildroot outputs: three CI jobs of about 85 min cold, three bases of about 17 GB, three uploads and three source archives |
+
+**Recommendation: A.** The gain of B and C is not measured, and the cost is certain. B can come later as a measured step: the first measurements of the Pi 5 decide it. This is owner question Q1, because it changes what the user downloads.
+
+### 10.3 HDMI
+
+**Facts.**
+
+- The Pi 4 and the Pi 5 each have two micro HDMI ports. `HDMI-A-1` is the port marked HDMI0, and `HDMI-A-2` is HDMI1 (VERIFIED: `configuration/audio-display.adoc`).
+- Pi 4: HDMI0 has a pixel clock limit of 600 MHz and HDMI1 340 MHz in `vc4_hdmi.c`, but over 340 MHz only with `hdmi_enable_4kp60=1` (VERIFIED: the kernel, `bcm2711_hdmi0_variant`, `bcm2711_hdmi1_variant`, and the check against `HDMI_14_MAX_TMDS_CLK`). So with no such line a 4K panel gets 3840x2160 at 30 Hz at most (COMPUTED: 4K at 60 Hz needs 594 MHz). The docs say the same (VERIFIED: `audio-display.adoc`).
+- Pi 5: both ports have the 600 MHz limit, so 4K at 60 Hz on both with no configuration (VERIFIED: the kernel, `bcm2712_hdmi0_variant`, `bcm2712_hdmi1_variant`; the docs).
+- The HDMI DDC bus (the EDID path) uses the driver `i2c-brcmstb` on both boards: compatible `brcm,bcm2711-hdmi-i2c` on the Pi 4 and `brcm,brcmstb-i2c` on the Pi 5 (VERIFIED: `bcm2711.dtsi`, `bcm2712.dtsi`, `i2c-brcmstb.c`). The current Pi kernel has `CONFIG_I2C_BRCMSTB=m` (VERIFIED: `.config`). The Pi 3 DDC driver is built in for the reason that applies here: `vc4` reads the EDID at boot with no module to load first.
+- The overlays `vc4-kms-v3d-pi4` and `vc4-kms-v3d-pi5` turn on both ports, the HVS, the pixel valves and `v3d` (VERIFIED: the two overlay sources). `vc4-kms-v3d` is mapped to them by `overlay_map.dtb` (VERIFIED: `overlay_map.dts`). The image names the overlay of each model directly, so it needs no map.
+- The Pi 4 has a writeback connector (`txp`, fragment 13 of the Pi 4 overlay, VERIFIED). `choose` never takes a writeback connector (VERIFIED: `crates/neptron-kms/src/connector.rs`).
+- On a Pi 5 the firmware passes no `video=` mode by default (`disable_fw_kms_setup` defaults to 1 on the Pi 5, VERIFIED: `config_txt/video.adoc`).
+
+**Design.**
+
+- **The port.** `choose` takes the first connected digital connector in the order of the kernel. So one display on either port works, and with two displays HDMI0 wins (owner question Q10). The other port stays off: NEPTRON drives one output.
+- **4K.** The game picture uses at most 1920x1080 at 60 Hz on both boards until the bench measures the GPU cost of a 4K frame (owner question Q7). Reasons: a Pi 4 with no `hdmi_enable_4kp60` has no 4K mode at 60 Hz, and `hdmi_enable_4kp60` conflicts with composite (raspi-config comments it out when it turns composite on, VERIFIED: `do_composite` in `raspi-config` at `aabbd962`). A 60 Hz game on a 30 Hz mode would lose every other frame. The limit is the `max_width` and `max_height` of new matrix entries `pi4_vc4_hdmi` and `pi5_vc4_hdmi` (the entries of today have no Pi HDMI GPU; OP-114). The panel policy lists modes in the order "whole factor, preferred size, rate" (`crates/neptron-modeline/src/policy/panel.rs`). With 4K modes removed, a 4K TV gets 1080p60, and the TV scales it. The build task adds a policy test: a 4K30 preferred mode with a 1080p60 mode listed gives 1080p60 (UNVERIFIED: what the policy does today with a 30 Hz preferred mode).
+- **The EDID path.** `I2C_BRCMSTB=y`, so the EDID is there when the frontend starts.
+- **Audio over HDMI.** Section 10.5.
+
+### 10.4 Composite
+
+#### The Pi 4
+
+**Facts.**
+
+- The connector is the 3.5 mm AV jack, as on the Pi 3 (VERIFIED: `config_txt/video.adoc`, "All other models"). The pinout of the Pi 3 jack is UNVERIFIED (section 1), and the Pi 4 pinout too.
+- The encoder is the `vc4` VEC, BCM2711 variant (`brcm,bcm2711-vec`, VERIFIED: `bcm2711.dtsi`), with the code and the mode rules of section 2. So the four modes, the ten standards, `TV mode`, the 13.5 MHz clock, PAL-60 and the margins are the same as on the Pi 3 (VERIFIED: one driver file with a BCM2711 variant).
+- The firmware: `enable_tvout` defaults to 0 on the Pi 4, and composite is "only available if you set this to 1, which also disables HDMI output" (VERIFIED: `config_txt/video.adoc`). The same page also says: "HDMI output is disabled when no HDMI display is detected. Set `enable_tvout=0` to prevent composite being enabled when HDMI is disabled." What the firmware does with `enable_tvout=1` and an HDMI display connected is UNVERIFIED (bench experiment E1, section 10.13).
+- The overlay: the `composite` parameter of `vc4-kms-v3d-pi4` sets the VEC and pixel valve 3 to `okay` and disables both DDC buses, both HDMI ports and pixel valves 0, 1, 2 and 4 (VERIFIED: the `composite` override in `vc4-kms-v3d-pi4-overlay.dts`; the README says "Disables all other outputs on a Pi 4"). So on a Pi 4 Linux sees `Composite-1` or the HDMI ports, never both.
+- raspi-config turns composite on with three edits: `dtoverlay=vc4-kms-v3d,composite`, `enable_tvout=1`, and `hdmi_enable_4kp60` commented out; then it asks for a reboot (VERIFIED: `do_composite`, raspi-config `aabbd962`). The docs give no reason why composite turns HDMI off on the Pi 4. A clock conflict between the VEC and HDMI is a likely reason (UNVERIFIED).
+- A `dtparam=` line after a `dtoverlay=` line sets a parameter of that overlay (VERIFIED: the overlay README, and seen on a Pi 3 B for `audio`, section 5). An `include` file can hold such lines (VERIFIED: `include` in `config.txt`; only boot loader settings must stay in `config.txt` itself). That an included `dtparam=composite` reaches the overlay is UNVERIFIED (checklist).
+
+**What enabling composite costs on a Pi 4.** HDMI is off in the firmware and in Linux; both HDMI audio cards go away; `hdmi_enable_4kp60` cannot be used; and each change between HDMI and composite is one reboot. The firmware decides it before Linux starts, so no code in NEPTRON can switch it in a running boot.
+
+**Design: the output of a Pi 4.**
+
+- `config.txt`, section `[pi4]`: `dtoverlay=vc4-kms-v3d-pi4`, then `include neptron-output.txt`. The image ships `neptron-output.txt` empty: HDMI. NEPTRON writes it with two lines for composite: `enable_tvout=1` and `dtparam=composite`. A missing, empty or damaged file gives HDMI, which is the safe state.
+- The write: `/boot` is mounted read-only (section 5). NEPTRON remounts it read-write, writes a temp file, syncs it, renames it, syncs the folder, and remounts read-only. FAT has no atomic rename that survives a power cut, so a cut can leave the old file, the new file, or no file; each of the three boots (UNVERIFIED: the FAT behaviour of the kernel at a cut). Then the launcher reboots through the power path it already has (`--power`).
+- **The rule** (owner questions Q2 and Q3; this is the recommendation):
+  1. `display.output = "auto"`, a boot in HDMI state, and no HDMI display answers within `DISPLAY_WAIT_MAX_NS` (15 s, not the 3 s composite wait of the Pi 3, because a wrong guess costs a reboot): NEPTRON writes the composite file and reboots once. The TV shows the menu after the second boot.
+  2. A boot in composite state: the Pi 3 TV path, unchanged. No HDMI display can be seen.
+  3. On a Pi 4 the Output row of the Display panel offers `Auto`, `HDMI`, `Composite`. A change asks for a confirm ("The Pi restarts to change the video output."), writes the file and `display.output`, and reboots. `HDMI` is the name `HDMI-A-1` in `display.output`, so rule 1 never sends a named HDMI back to composite, and there is no reboot loop.
+  4. The recovery combination held from power-on, on a Pi 4 in composite state, sets `display.output = "auto"`, writes the HDMI file and reboots. With an HDMI display connected the Pi comes up on HDMI. With none, rule 1 brings composite back. The blind recovery during a run keeps its meaning (NTSC).
+  5. `neptron.toml` with `output = "Composite-1"` or `"HDMI-A-1"` works as on the Pi 3, with the one reboot when the state must change.
+- The display guard needs no change: the composite modes are trusted, and a reboot is a new boot.
+
+#### The Pi 5
+
+**Facts.**
+
+- The connector is the pad `J7` next to the HDMI sockets. There is no jack; the user solders a wire (VERIFIED: `config_txt/video.adoc`; the pad layout is UNVERIFIED).
+- The encoder is the RP1 VEC, driver `drm-rp1-vec`, a DRM device of its own (VERIFIED: `rp1_vec.c`, `drm_dev_register` on its own `drm_device`). `vec` is a label for `rp1_vec` in `bcm2712-rpi-5-b.dts`, and the `composite` parameter of `vc4-kms-v3d-pi5` only sets that node to `okay` (VERIFIED: the overlay, `__overrides__`). The parameter touches no HDMI node, so HDMI and composite run together (VERIFIED: the overlay; the docs say the same, `audio-display.adoc`).
+- The docs disagree on `enable_tvout` for the Pi 5: `video.adoc` puts the Pi 5 with the boards where composite needs it, and `audio-display.adoc` says composite does not turn HDMI off on the Pi 5. The RP1 VEC is a Linux driver with its own clock (VERIFIED: `devm_clk_get` in `rp1_vec.c`), so the image sets no `enable_tvout` on the Pi 5 (UNVERIFIED: that this is enough; a checklist line, with `enable_tvout=1` as the fallback).
+- The driver is a module today (`CONFIG_DRM_RP1_VEC=m`, VERIFIED: `.config`).
+- **Modes.** `rp1vec_mode_valid` accepts a clock of 6.75 to 21.6 MHz and a mode whose two-field time is 32 to 34 ms with 524 to 526 lines (525-line system), or 39 to 41 ms with 624 to 626 lines (625-line system), with at most 486 or 576 active lines (VERIFIED). The four NEPTRON modes pass: 240p gives 858 x 524 = 449 592 against 432 000 to 459 000, and 288p gives 864 x 624 = 539 136 against 526 500 to 553 500 (COMPUTED).
+- **The timing on the wire.** The driver builds the signal from fixed hardware tables at 108 MHz, one per family (NTSC, PAL, PAL-M), progressive or interlaced (VERIFIED: `rp1vec_hwmodes` in `rp1_vec_hw.c`). The DRM clock only selects the oversampling factor `rate`, from 4 to 16: 108 MHz / 13.5 MHz gives 8 (VERIFIED: the code; COMPUTED: the value). The active window is (`de_end` - `de_bgn`) / `rate` = 5824 / 8 = 728 samples on both line systems, and NEPTRON's 720 samples fit (COMPUTED from the table). A progressive NTSC field is 262 lines, or 263 when the mode has 263 lines; a progressive PAL field is 312 lines (VERIFIED: `half_lines_per_field` and the `+2` case). So the 525-line 240p of NEPTRON runs at the same 262 lines as on the Pi 3 (VERIFIED), and its rate is 60.054 Hz if the hardware line is 858 samples at 13.5 MHz (UNVERIFIED: the timing registers are not decoded; a checklist line).
+- **Standards.** `NTSC`, `NTSC-443`, `NTSC-J`, `PAL`, `PAL-M`, `PAL-N` and `Mono`. No `SECAM` (VERIFIED: `RP1VEC_SUPPORTED_TV_MODES`). `PAL` on a 525-line mode is PAL-60: PAL-M timing with the 4.43 MHz carrier, as on the Pi 3 (VERIFIED: the code in `rp1vec_hw_setup`). `Mono` on 525 lines uses the NTSC family, with the 7.5 IRE pedestal, where the Pi 3 uses PAL-M timing with none (VERIFIED: the code). NTSC-J lowers the pedestal (VERIFIED).
+- **Properties.** The connector has `TV mode` and no margin properties (VERIFIED: only `tv_mode_property` is attached). The KMS backend sets only the margins that a connector has (VERIFIED: `crates/neptron-kms/src/request.rs`, test `only_the_margins_the_connector_has_are_set`).
+- **Interlace.** The driver sends each field alone and flips buffers per field from its interrupt, "to support 60fps update in interlaced modes" (VERIFIED: the comments and `rp1vec_hw_update`). So its vblank events come once per field (UNVERIFIED on hardware).
+- **The plane.** One primary plane through `drm_simple_display_pipe`, formats XRGB8888, XBGR8888, ARGB8888, ABGR8888, RGB888, BGR888 and RGB565, no scaler (VERIFIED).
+
+**How the TV path of the Pi 3 maps.**
+
+| Part | Pi 4 | Pi 5 |
+| --- | --- | --- |
+| `TvStandard`, the four modes, the validator | Unchanged | Unchanged: the modes pass the driver (COMPUTED) |
+| `TV mode` in the commit | Unchanged | Unchanged. `secam` is refused by the backend (no value of that name), so the menu shows it disabled (Q9) |
+| The margins | Set to 0 | Not present, nothing to set |
+| PAL-60 for 60 Hz games | Unchanged | Unchanged: `PAL` on a 525-line mode (VERIFIED) |
+| The matrix entry | `pi_vc4_composite`, unchanged | New entry `pi5_rp1_composite`: driver `drm-rp1-vec`, compatible `raspberrypi,rp1vec`, connector `Composite`, 13 500 000 Hz fixed (NEPTRON's choice), interlace, `flip_per_field = true`, 720x576, quirks `tv_encoder` and `fixed_pixel_clock` |
+| Picture position on a TV | Unchanged: it moves the placement in software (`docs/spec/picture-position.md`) | The same |
+| The output rule | Section "The Pi 4" above: one reboot | The Pi 3 rule with the 3 s wait, no reboot, across two DRM cards (10.8) |
+
+**Later, not in S09.** The RP1 VEC can give a 263-line NTSC 240p (59.826 Hz, the PC Engine rate) and other sample rates of 108 MHz / n, for example 6.75 MHz, close to the 6.712 MHz dot clock of a 320-wide Mega Drive game (COMPUTED). Both need a change of the mode table and of ADR 0012. They are not in S09.
+
+**How the user selects composite.**
+
+- Pi 3: with no file edited (section 3).
+- Pi 4: with no file edited. With no HDMI display at the first boot, the Pi switches to composite with one reboot. From HDMI, the menu row switches. What stops a switch with no reboot is the firmware and the overlay: they turn HDMI off before Linux starts.
+- Pi 5: with no file edited, as on the Pi 3. What the user must do is solder a wire to `J7` and ground.
+
+### 10.5 Audio
+
+**Facts.**
+
+- Pi 4: a 3.5 mm jack with analog audio, the `snd_bcm2835` driver through the firmware (`dtparam=audio=on`), as on the Pi 3. The Pi 4 overlay sets `snd_bcm2835.enable_hdmi=0`, so HDMI audio comes from `vc4` (VERIFIED: fragment 19 of `vc4-kms-v3d-pi4-overlay.dts`). On composite the jack carries video and sound (VERIFIED in principle: the AV jack).
+- Pi 5: no analog audio on the board. The RP1 has a PWM audio output that `audremap-pi5` routes to GPIO 12 and 13 (VERIFIED: overlay README); it needs a filter circuit (UNVERIFIED: the circuit).
+- HDMI audio: one ALSA card per port, named `vc4-hdmi-0` and `vc4-hdmi-1` on both boards (VERIFIED: `card_name` of the BCM2711 and BCM2712 variants in `vc4_hdmi.c`). The card ids are UNVERIFIED. On a Pi 4 in composite state the HDMI nodes are disabled, so these cards do not exist (VERIFIED in principle: the overlay disables them).
+- NEPTRON's `auto` of today never takes a `vc4-hdmi` card: the card has no ELD file, so its monitor is unknown (`docs/spec/audio-settings.md`, OP-102 point 2). On a Pi 4 on HDMI, `auto` takes the jack, so the TV is silent. On a Pi 5 on HDMI, `auto` takes the system default device, which can be the card of the other port (UNVERIFIED: the card order).
+
+**Design.**
+
+- On a Pi, when the driven connector is `HDMI-A-n` of `vc4`, `auto` takes the card `vc4-hdmi-(n-1)`. The monitor is known in this case: it is the display that answered with its EDID. This is owner question Q5 for the Pi 4; on the Pi 5 it is the only working choice.
+- Pi 5 on composite with no USB audio: no sound device. NEPTRON shows a notice (owner question Q6).
+- `audremap-pi5` is not in S09. T117 may need it for the audio of an RGB board.
+
+### 10.6 GPU
+
+**Facts.**
+
+- `v3d` gives OpenGL ES 3.1 on both boards: `essl_feature_level = 310`, `glsl_feature_level = 330` (VERIFIED: `v3d_screen.c` in Mesa). Mesa builds the V3D versions 4.2 (Pi 4) and 7.1 (Pi 5) (VERIFIED: `v3d_versions = ['42', '71']`).
+- Buildroot's option `BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_V3D` selects `vc4` at run time and EGL, and needs no LLVM (VERIFIED: Buildroot `mesa3d/Config.in`). The image has `vc4` and `softpipe` today.
+- `kmsro`: on a Pi 4 and 5 the `vc4` card has no 3D engine. Mesa's `vc4_drm_screen_create` asks the card for V3D, gets no answer, and calls `kmsro_drm_screen_create`, which finds a render node on the platform bus and makes a `v3d` screen that allocates its scanout buffers as dumb buffers of the display card (VERIFIED: `vc4_drm_winsys.c`, `kmsro_drm_winsys.c`, `pipe_loader_drm.c` in Mesa). A display card with no Mesa driver of its name, such as `drm-rp1-vec`, gets `kmsro` as the fallback (VERIFIED: `pipe_loader_drm.c`, "kmsro supports lots of drivers, try as a fallback"). `kmsro` is built whenever a Gallium DRM driver is (VERIFIED: `with_gallium_kmsro` in Mesa's `meson.build`). That the RP1 device counts as a platform device for this search is UNVERIFIED.
+- The GL cores of 0.2: Flycast needs GLES 3 (S11, `docs/spec/hw-render.md` section 9). PCSX ReARMed draws in software. Beetle PSX HW is for the PC only. So GLES 3.1 covers every core of 0.2 on these boards. Desktop GL stays out of 0.2 on the Pi (`hw-render.md` section 1.2).
+- `hw-render.md` already has the checklist line for the context types of `v3d` through `kmsro`.
+
+**Design.** Add `BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_V3D=y`. Keep `vc4` (the Pi 3 and the display side of the Pi 4 and 5) and `softpipe`. No `v3dv` (Vulkan) in 0.2. The renderer is the GLES 2 path of the Pi 3. The `vc4` texture limit of 2048 does not apply on `v3d`; the renderer reads the limit from the caps. `gles_compare` on the Pi 4 is a checklist line.
+
+### 10.7 Boot
+
+**Facts.**
+
+- The Pi 4 and the Pi 5 boot from an EEPROM boot loader. With an empty `BOOT_ORDER` the order is `0xf41`: SD card, then USB mass storage, then again (VERIFIED: `eeprom-bootloader.adoc`). The order that a new board ships with is UNVERIFIED. An early Pi 4 can need a boot loader update to boot from USB (VERIFIED: `boot-msd.adoc`).
+- The Pi 5 boots USB only with a 5 A supply or with `usb_max_current_enable=1` in `config.txt`; a press of the power button on a failed USB boot allows it once (VERIFIED: `bootflow-eeprom.adoc`).
+- The image finds its root by `PARTUUID`, and the storage script finds the disk of `/` in sysfs (section 5). So an image written to a USB stick boots with no change (UNVERIFIED on a Pi 4 or 5). `USB_STORAGE`, `USB_UAS`, `PCIE_BRCMSTB`, `USB_XHCI_HCD` and `RESET_RASPBERRYPI` are built in (VERIFIED: `.config`).
+- The Pi 5 power button is a `gpio-keys` device named `pwr_button` that sends `KEY_POWER` (116) (VERIFIED: `bcm2712-rpi-5-b.dts`). `CONFIG_KEYBOARD_GPIO=m` today (VERIFIED). NEPTRON's input stack does not take a power button as a keyboard (VERIFIED: `looks_like_keyboard` and its test in `crates/neptron-input/src/key_map.rs`), so today the button does nothing in NEPTRON. A press on a board that is off, but connected to power, starts it (VERIFIED: `power-button.adoc`).
+- The Pi 5 RTC: driver `rtc-rpi`, built in (`CONFIG_RTC_DRV_RPI=y`), with `RTC_HCTOSYS` and `RTC_SYSTOHC` (VERIFIED: `.config`). It keeps time with a battery on `J5`, or while the board has power (VERIFIED: `rtc.adoc`). The image has no network time client, so nothing sets the RTC (VERIFIED: no NTP in the init scripts or the BusyBox options).
+- The Pi 5 fan is `pwm-fan` with cooling levels in the device tree (VERIFIED: `bcm2712-rpi-5-b.dts`). `CONFIG_SENSORS_PWM_FAN=m` today (VERIFIED). Modules load at boot through the coldplug of `S10mdev` (VERIFIED: the init script and the `$MODALIAS` line of `mdev.conf` in the target).
+- The device trees of the Pi 5: `bcm2712-rpi-5-b`, `bcm2712d0-rpi-5-b` and `bcm2712-d-rpi-5-b` exist in the kernel and in the firmware tarball (VERIFIED). Which one the firmware loads on a D0 board is UNVERIFIED, so the image carries all three.
+- The Pi 5 serial console of the development variant: the boot loader UART of the Pi 5 is `UART10` on the debug connector by default (VERIFIED: `eeprom-bootloader.adoc`). `disable-bt` is the overlay of the older boards (VERIFIED: README); the Pi 5 setting is UNVERIFIED.
+
+**Design.**
+
+- No EEPROM update in the image, and no `rpi-eeprom`. The user updates the boot loader with Raspberry Pi Imager when needed. The diagnostics page shows the boot loader date later (UNVERIFIED: where the device tree gives it).
+- No `usb_max_current_enable`: it allows more USB current than the supply may give. The documentation of the image says: use the official 5 A supply on a Pi 5 for USB boot.
+- Built in: `KEYBOARD_GPIO` (the button), `SENSORS_PWM_FAN` (the fan must run before any module loads under load), `DRM_RP1_VEC`, `I2C_BRCMSTB`.
+- The power button: owner question Q8.
+- The RTC: nothing to do in S09. A later network time task sets it.
+
+### 10.8 The display card
+
+**Facts.**
+
+- The launcher opens `/dev/dri/card0` unless the command line names a device, and the launch script names none (VERIFIED: `DEFAULT_DEVICE` in `apps/neptron-launch/src/device.rs`, `os/board/common/rootfs-overlay/usr/libexec/neptron/launch`).
+- On a Pi 4 and 5, `v3d` (`brcm,2711-v3d`, and the `v3d` node of the Pi 5) is a DRM device of its own with no connector, and `vc4` (`brcm,bcm2711-vc5`, `brcm,bcm2712-vc6`) is the display device (VERIFIED: the device trees). The Pi docs show HDMI on `card1` in an example (VERIFIED: `/sys/class/drm/card1-HDMI-A-1` in `conditional.adoc`). The order of the cards on the NEPTRON kernel is UNVERIFIED. So `card0` can be a card with no connector, and the frontend would find no output.
+- On a Pi 5, HDMI is on the `vc4` card and composite on the `drm-rp1-vec` card. The output rule must see the connectors of both.
+
+**Design (an ADR in the build, because it changes the contract between the launcher and the frontend).** The launcher opens every DRM card that has at least one connector, keeps each one open for its life, and passes all of them to the frontend. The frontend runs the output rule over the connectors of all cards and uses the card of the chosen connector for KMS and for GBM. `run/output` names the card driver with the connector. A Pi 3 and a PC have one such card, so nothing changes for them. T117 needs the same for `drm-rp1-dpi` on the Pi 5.
+
+### 10.9 Checks with no hardware
+
+**What QEMU can do.** QEMU 11.1.3 on this Mac has `raspi4b` and no Pi 5 machine (VERIFIED: `qemu-system-aarch64 -M help`). `raspi4b` has the CPU, the interrupt controller, DMA, the clocks, timers, GPIO, the UARTs, a frame buffer, SD/MMC, USB 2 (DWC2), the mailbox and the firmware properties, and lacks PCIe and the GENET Ethernet (VERIFIED: `docs/system/arm/raspi.rst` at `v11.1.3`). It has no `vc4` display, no HVS, no VEC and no `v3d` (VERIFIED: not in the list). QEMU starts the kernel directly, so the firmware, `config.txt` and the overlays play no part.
+
+**Proposed checks.**
+
+| Check | What it proves | Where |
+| --- | --- | --- |
+| The boot partition (extends `.github/check-pi-image.sh`) | `start4.elf`, `fixup4.dat`, the five new device trees, the two overlays, `neptron-output.txt` (empty), and the model sections of `config.txt` | CI and local, every build |
+| The device trees with the overlays applied | For each model and state, the overlay of `config.txt` applied to the base tree with its parameters: Pi 4 HDMI (HDMI and DDC `okay`, VEC `disabled`), Pi 4 composite (VEC and pixel valve 3 `okay`, HDMI `disabled`), Pi 5 (HDMI and `rp1_vec` `okay`), Pi 3 unchanged. Needs a host tool that applies parameters: `dtmerge` of `raspberrypi/utils` (BSD-3-Clause; UNVERIFIED: the licence file), as a host package. That is a new external dependency, so it is the orchestrator's call | CI and local |
+| The kernel options | `check-kernel-config.sh` also requires `I2C_BRCMSTB=y`, `DRM_RP1_VEC=y`, `KEYBOARD_GPIO=y`, `SENSORS_PWM_FAN=y`, `DRM_V3D=y` | Every build |
+| Mesa | The target has the `v3d` driver | Every build |
+| QEMU `raspi4b` boot | The kernel boots on BCM2711, finds its root on the SD card, runs the init scripts, makes the share partition, and the launcher starts and reports no display. The first try in the build task decides if it stays; UNVERIFIED: that the SD controller of the model works with the Pi 4 device tree | Local, `cargo xtask os pi-boot`, one guest, 2 GiB (the fixed memory of `raspi4b`); not in CI at first (TCG on the arm runner) |
+| Tier 1 and 2 | The matrix entries, the machine class (exists), the output rule of the Pi 4 with its reboot and its file, the rule over two cards on a Pi 5, the audio rule, the power button, with the fake display and a fake boot partition | `cargo xtask verify` |
+
+**What only hardware can check.** The firmware with each `config.txt`, the HDMI and composite pictures, the EDID, the audio, `kmsro` and GLES 3.1, the card order, USB boot, the power button, the fan. Section 10.13.
+
+### 10.10 Cores on each board
+
+- `data/cores` today: `fceumm`, `snes9x`, `genesis_plus_gx` and `fbneo` have no `machines` key, so they run on every class; `pcsx_rearmed` has `["pi3", "pi4", "pi5"]`; `beetle_psx_hw` has `["pc"]` (VERIFIED: the files). S11 adds Flycast for `pi4`, `pi5` and `pc` (`hw-render.md`, OP-118: Dreamcast and Naomi hidden on a Pi 3).
+- The machine class comes from the GPU compatible string: `brcm,bcm2711-vc5` is a Pi 4, `brcm,bcm2712-vc6` or a `drm-rp1-*` driver is a Pi 5 (VERIFIED: `apps/neptron/src/machine.rs`; the strings match `bcm2711.dtsi` and `bcm2712.dtsi`).
+- What changes: nothing in the lists. One image carries every core of the Pi; the Pi 3 hides what it cannot run. The Flycast library is on a Pi 3 card but never loads there.
+
+### 10.11 What S09 leaves ready for T117
+
+- The launcher with several cards (10.8): the Pi 5 DPI is on the `drm-rp1-dpi` card.
+- The model sections of `config.txt` and the remount-write-reboot path of `neptron-output.txt`: T117 adds its DPI overlay line in a file of the same kind.
+- On a Pi 5, DPI and the VEC share clock resources (definition, `07-hardware-support-matrix.md`). The DPI file of T117 must turn the VEC off (`dtparam=composite=off` or no `composite`), and the output rule must not offer `Composite-1` then.
+- The audio of an RGB board: `audremap` and `audremap-pi5` are T117's.
+- The matrix entries of the Pi 4 and 5, and `pi5_rp1_dpi`, which exists.
+
+### 10.12 The build plan
+
+Commits, in order. Each builds and passes T0; the image builds after each `os` commit.
+
+1. `docs(spec)`: this section (this commit).
+2. `docs(adr)`: the launcher passes every display card (10.8).
+3. `feat(launch)`: open every card that has a connector; the frontend takes the card of the chosen connector; `run/output` with the driver; tests with fake device nodes.
+4. `feat(platform)`: the matrix entries `pi4_vc4_hdmi`, `pi5_vc4_hdmi` (1920x1080 at most, Q7) and `pi5_rp1_composite`; tests of detection and limits.
+5. `build(os)`: the kernel options of 10.3 and 10.7 in the fragments by concern (`video.config`, `input.config`, `system.config`), and `check-kernel-config.sh`.
+6. `build(os)`: the device trees `bcm2711-rpi-4-b`, `bcm2712-rpi-5-b`, `bcm2712d0-rpi-5-b`, `bcm2712-d-rpi-5-b`; the overlays `vc4-kms-v3d-pi4`, `vc4-kms-v3d-pi5`; `BR2_PACKAGE_RPI_FIRMWARE_VARIANT_PI4`; `genimage.cfg` and `post-image.sh`.
+7. `build(os)`: `config.txt` with the model sections and `include neptron-output.txt`; the empty file; the development lines per model.
+8. `build(os)`: Mesa `v3d`.
+9. `feat(app)`: the Pi 4 output: the file writer, the reboot, the Output row of a Pi 4, the recovery at power-on; tier 2 tests.
+10. `feat(app)`: the Pi 5 rule over two cards; tier 2 tests.
+11. `feat(audio)`: `auto` takes the HDMI card of the driven port on a Pi; tests.
+12. `feat(app)`: the power button (after Q8); tests.
+13. `feat(app)`: SECAM disabled on a connector that has no such value (after Q9); the crawler.
+14. `build(deps)` and `ci`: the `dtmerge` host package and the device tree check, if the orchestrator takes it; the boot partition check in `.github/check-pi-image.sh`; the description of the target in `.github/image-targets.json`.
+15. `feat(xtask)`: `os pi-boot` on `raspi4b`, if the first try reaches the launcher.
+16. `docs`: `os/README.md`, `xtask/README.md`, `docs/ci.md`, and the lines of section 10.13 in `docs/hardware-checklist.md`.
+
+**Paths beyond `os`:** `apps/neptron-launch`, `apps/neptron`, `crates/neptron-kms` (open by card), `crates/neptron-platform` and `data/hardware/matrix.toml`, `crates/neptron-audio`, `crates/neptron-settings` (the row), `crates/neptron-ui` (the confirm dialog, if it needs a new text), `xtask`, `.github/check-pi-image.sh`, `.github/image-targets.json`, `docs/adr`, `docs/ci.md`, `xtask/README.md`, `docs/hardware-checklist.md`. The task's "Owns" column has `os`, `docs/spec` and the checklist only, so the orchestrator widens it or splits the app work into a task of its own.
+
+**Build time.** CI: the defconfig changes, so the first run builds cold, about 90 to 100 minutes against 83 to 90 today (UNVERIFIED: an estimate; the new parts are one Mesa driver, the kernel with a few options, and the files of the boot partition). Warm builds stay at about 2 to 3 minutes for the build step (`docs/ci.md`). Locally: one kernel and Mesa rebuild after the defconfig change (UNVERIFIED: the time on this Mac). The 16K kernel (choice B) would add a second kernel build.
+
+### 10.13 Lines for the hardware checklist
+
+All `needs-hardware`. The Pi 4 lines run on the owner's bench. The Pi 5 lines wait for a board.
+
+**Pi 4 B**
+
+1. First boot with an HDMI display: the menu on HDMI; record the card number of `vc4` and of `v3d`, the EDID, and the time to the first frame.
+2. First boot on a 4K TV: 1920x1080 at 60 Hz.
+3. A display on HDMI1 only: the menu on HDMI1. Displays on both ports: HDMI0.
+4. HDMI sound: the TV plays it with `auto` (after Q5); the card names and ids.
+5. First boot with no HDMI display, a TV on the jack: one reboot after about 15 s, then the menu in NTSC 240p; record the total time.
+6. The checks of section 6 for the Pi 3 on composite, on the Pi 4: standards, 240p and 480i timing, the 240p test suite, PAL-60, the jack sound.
+7. The Output row of a Pi 4 from composite to HDMI and back: one reboot each, the right output after it.
+8. The recovery combination held from power-on in composite state: back to HDMI with a display, back to composite with none.
+9. `neptron-output.txt` deleted by hand, and a power cut during its write: the Pi boots on HDMI.
+10. That the included `dtparam=composite` reaches the overlay (the VEC is `okay` in `/proc/device-tree`).
+11. Experiment E1, no product path until it works: `enable_tvout=1` with an HDMI display connected, and with none; record what the firmware does.
+12. GLES 3.1 through `kmsro` on the `vc4` card (the line of S02); `gles_compare` passes.
+13. USB boot from a stick, with no SD card.
+14. 30 minutes of a game: no throttling in `dmesg`, no under-voltage.
+
+**Pi 5 (no board on the bench)**
+
+15. Boot on HDMI; record the boot loader date, the device tree that the firmware loaded, the card numbers.
+16. 4K TV: 1920x1080 at 60 Hz. HDMI sound of the driven port.
+17. Composite on `J7` with no `enable_tvout`: the menu on the TV, HDMI still works. If no picture, `enable_tvout=1`.
+18. The composite timing: 240p field period about 16.652 ms, 288p about 19.968 ms, 480i flips once per field.
+19. Each standard; `secam` shown disabled.
+20. Composite with no USB audio: the notice of Q6.
+21. The power button (after Q8). The fan runs under load.
+22. GLES 3.1 through `kmsro` on the `vc4` card and on the `drm-rp1-vec` card.
+23. USB boot with a 5 A supply.
+
+### 10.14 Questions for the owner
+
+Product behaviour only. Each has options and a recommendation (in bold).
+
+1. **Q1. The download.** **(a) One image for the Pi 3, 4 and 5.** (b) One image per board, tuned for its CPU.
+2. **Q2. A Pi 4 with no HDMI display at boot.** **(a) At each boot with `output = auto`, after 15 s with no HDMI display, the Pi switches to composite with one reboot.** (b) The same, only at the first boot of a new card. (c) Never automatic: composite only from the menu or `neptron.toml`.
+3. **Q3. A Pi 4 on composite, back to HDMI.** **(a) The Output row of the Display panel on a Pi 4 (Auto, HDMI, Composite), with a confirm and a reboot, and the recovery combination held from power-on resets to Auto.** (b) The row only. (c) `neptron.toml` only.
+4. **Q4. The Pi 5 output rule.** **(a) As on the Pi 3: HDMI when a display answers, else composite, no reboot.** (b) Composite only when named in the menu or `neptron.toml`.
+5. **Q5. The sound of a Pi 4 on HDMI.** **(a) The TV on HDMI plays it (`auto` takes the HDMI port in use).** (b) The jack, as today. The Pi 5 has no jack, so it gets (a) in both cases.
+6. **Q6. A Pi 5 on composite has no sound output on the board.** **(a) A notice when no sound device exists: "No sound output on this board. Connect a USB audio adapter."** (b) Also offer GPIO PWM audio later (it needs a small circuit). (c) Nothing.
+7. **Q7. A 4K panel.** **(a) At most 1920x1080 at 60 Hz on both boards until the bench measures 4K; the TV scales it.** (b) 4K at 60 Hz on the Pi 5 now. (c) The preferred mode of the panel, which is 4K at 30 Hz on a Pi 4.
+8. **Q8. The Pi 5 power button.** **(a) A press shuts down cleanly (the game's save RAM is written), and a press starts the board again.** (b) A press opens the power dialog of the Machine panel. (c) Nothing.
+9. **Q9. SECAM on the Pi 5 composite.** **(a) Shown disabled with the reason "Not on this board".** (b) Hidden.
+10. **Q10. Two HDMI ports.** **(a) Either port works; with displays on both, HDMI0.** (b) HDMI0 only.
+
+### 10.15 Internal choices
+
+The orchestrator's, recorded here and in the commit bodies:
+
+- One kernel, `bcm2711_defconfig`, 4K pages, and the Cortex-A53 userland for all boards (10.2).
+- Explicit overlay names per model section (`vc4-kms-v3d-pi4`, `vc4-kms-v3d-pi5`); no `overlay_map.dtb`. The Pi 3 and Zero 2 W keep `vc4-kms-v3d,composite` in their own sections, because the same line in `[all]` would turn HDMI off on a Pi 4.
+- `dtparam=audio=on` only in the sections of the boards with a jack.
+- The Pi 4 composite state in an included file, empty for HDMI (10.4).
+- Built-in drivers: `i2c-brcmstb`, `drm-rp1-vec`, `gpio-keys`, `pwm-fan`.
+- The launcher passes every display card, with an ADR (10.8).
+- The new matrix entries, and 13.5 MHz fixed on the RP1 VEC.
+- No device trees for the Pi 400, Pi 500, CM4 or CM5: they are not targets. They can come as untested files later, as the Zero 2 W did.
+- No EEPROM update, no `usb_max_current_enable`, no `hdmi_enable_4kp60`.
+- No Vulkan (`v3dv`), no desktop GL, no 16K kernel in 0.2.
+- The `dtmerge` host package for the device tree check, if the orchestrator takes the new dependency; else the check covers only the file list and `config.txt`.
+- The QEMU `raspi4b` check, kept only if the first try reaches the launcher.
+
+### 10.16 Errors and gaps in other documents
+
+- `docs/definition/07-hardware-support-matrix.md`: "the Pi 5 composite output is the RP1 encoder: it takes pixel clocks from 6.75 to 21.6 MHz". True, but the line and field timing come from fixed tables, and the clock selects only the sample rate (10.4). Section 1 of this spec had the same reading and is corrected.
+- `docs/spec/audio-settings.md` names one HDMI card id, `vc4hdmi`, which is the Pi 3 case. A Pi 4 or 5 has two cards, `vc4-hdmi-0` and `vc4-hdmi-1` (VERIFIED: the names; the ids are UNVERIFIED).
+- The task brief names `~/.cache/neptron/buildroot` as the Buildroot tree. It holds only the images; the Buildroot tree is in `/opt/buildroot` of the `neptron-dev` container, and the kernel and Mesa sources are in the output volume.
+- `data/hardware/matrix.toml` has no Pi HDMI entry (OP-114); 10.3 adds the Pi 4 and 5 ones.
+
+### 10.17 Sources of this section
+
+Read on 2026-12-03.
+
+- The kernel: `raspberrypi/linux` commit `ea17ae02ca28483e508b05c7c44190c01a1ef8eb` (Linux 6.18.62), the source tree in `build/linux-custom` of the Docker volume `neptron-br-out-rpi-arm64-dev`: `arch/arm/boot/dts/overlays/README`, `vc4-kms-v3d-pi4-overlay.dts`, `vc4-kms-v3d-pi5-overlay.dts`, `overlay_map.dts`, `vec-gpio-pi5-overlay.dts`; `arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts`, `bcm2712d0-rpi-5-b.dts`, `bcm2712-d-rpi-5-b.dts`, `bcm2712.dtsi`, `bcm2712-rpi.dtsi`, `rp1.dtsi`; `arch/arm/boot/dts/broadcom/bcm2711.dtsi`, `bcm2711-rpi-ds.dtsi`; `drivers/gpu/drm/rp1/rp1-vec/rp1_vec.c`, `rp1_vec_hw.c`, `rp1_vec.h`; `drivers/gpu/drm/vc4/vc4_hdmi.c`; `drivers/i2c/busses/i2c-brcmstb.c`; `drivers/rtc/rtc-rpi.c` and `Kconfig`; `arch/arm64/configs/bcm2711_defconfig`, `bcm2712_defconfig`; and `.config` of that build. The target folder of that output: `etc/init.d/S10mdev`, `etc/mdev.conf`, `lib/modules`.
+- Mesa 26.1.8, `build/mesa3d-26.1.8` of the same volume: `meson.build`, `src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c`, `src/gallium/winsys/kmsro/drm/kmsro_drm_winsys.c`, `src/gallium/winsys/vc4/drm/vc4_drm_winsys.c`, `src/gallium/drivers/v3d/v3d_screen.c`, `src/gallium/drivers/v3d/meson.build`.
+- The firmware: `raspberrypi/firmware` commit `063bcab6c8a90efb0d19f69d88cbbc7ec79cab68`, the list of `boot/` in `build/rpi-firmware-063bcab6...` of the same volume.
+- Buildroot 2026.08.1 in `/opt/buildroot` of `neptron-dev:17352d2811a96473`: `configs/raspberrypi4_64_defconfig`, `configs/raspberrypi5_defconfig`, `board/raspberrypi/linux-4k-page-size.fragment`, `config_4_64bit.txt`, `config_5.txt`, `package/rpi-firmware/Config.in` and `.mk`, `package/mesa3d/Config.in` and `.mk`.
+- The Raspberry Pi documentation, `raspberrypi/documentation` commit `dca9d9cedacc285d6376b89a3079dfea04a304d2` (2026-12-02), under `documentation/asciidoc/computers/`: `config_txt/video.adoc`, `config_txt/audio.adoc`, `config_txt/boot.adoc`, `config_txt/conditional.adoc`, `configuration/audio-display.adoc`, `linux_kernel/building.adoc`, `raspberry-pi/eeprom-bootloader.adoc`, `raspberry-pi/boot-eeprom.adoc`, `raspberry-pi/bootflow-eeprom.adoc`, `raspberry-pi/boot-usb.adoc`, `raspberry-pi/boot-msd.adoc`, `raspberry-pi/power-button.adoc`, `raspberry-pi/rtc.adoc`.
+- `RPi-Distro/raspi-config` commit `aabbd96212484856e324eff82d519a5ff243cd9b`, `raspi-config`: `do_composite` and `do_display_menu`.
+- QEMU: `qemu/qemu` tag `v11.1.3`, `docs/system/arm/raspi.rst`; `qemu-system-aarch64 -M help` of QEMU 11.1.3 (Homebrew) on the development Mac.
+- This repository: `apps/neptron-launch/src/device.rs`, `apps/neptron/src/machine.rs`, `crates/neptron-kms/src/connector.rs` and `request.rs`, `crates/neptron-input/src/key_map.rs`, `crates/neptron-modeline/src/policy/panel.rs`, `data/cores/*.toml`, `data/hardware/matrix.toml`, `docs/spec/audio-settings.md`, `docs/spec/hw-render.md`, `docs/spec/picture-position.md`, `docs/ci.md`, `.github/image-targets.json`, `os/configs/neptron_rpi_arm64_defconfig`, `os/board/rpi/*`.
 
 ## Sources
 
