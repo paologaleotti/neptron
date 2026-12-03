@@ -70,9 +70,10 @@ fn write_global(rig: &Rig, text: &str) {
     std::fs::write(config.join("global.toml"), text).expect("the settings");
 }
 
-/// A PC CRT with an analog EDID and the preset `pc_31_120`, kept. A 15 kHz
-/// CRT with no EDID then takes its place on the connector: the run gets
-/// the 15 kHz safe start with the notice, and never a 31 kHz mode again.
+/// A PC CRT with an analog EDID and the preset `pc_31_120`, kept. A CRT
+/// with no EDID then takes its place on the connector: the run gets the
+/// safe default of the preset with the notice. `pc_31_120` has no range
+/// under 19 kHz, so that is no signal, with the tone, and never 15 kHz.
 #[test]
 #[ignore = "tier 2"]
 fn a_hot_plug_in_the_list_gives_the_safe_picture_of_the_new_monitor() {
@@ -103,28 +104,72 @@ fn a_hot_plug_in_the_list_gives_the_safe_picture_of_the_new_monitor() {
             // The kernel shows an empty EDID file for a monitor with no EDID.
             sysfs_with_vga(&rig.paths.sysfs, &[]);
             let calls = rig.display.mode_calls().len();
+            let tone = rig.audio.written_frames();
             until_watch(&mut rig, "the safe picture", |r| {
                 r.shell().guard().phase() == Phase::Safe(SafeReason::OtherDisplay)
             });
             rig.frames(10);
             assert_eq!(
                 rig.shell().guard().safe().monitor.profile().id,
-                "generic_15"
+                "pc_31_120@no_signal"
             );
             assert_eq!(other_display_notices(&mut rig), 1);
-            let after = &rig.display.mode_calls()[calls..];
-            assert!(!after.is_empty(), "the new monitor gets a mode");
-            for call in after {
-                assert!(
-                    call.requested.line_rate_mhz() <= 15_750_000,
-                    "call {} is above generic_15: {:?}",
-                    call.call,
-                    call.requested
-                );
-            }
+            assert_eq!(rig.display.active_mode(), None, "no signal");
+            assert_eq!(rig.display.mode_calls().len(), calls, "no mode");
+            assert!(rig.audio.written_frames() > tone, "the tone");
             rig.finish();
             let record = rig.state_file("video/guard.toml");
             assert!(record.contains("safe_mode = false"), "{record}");
+        },
+    );
+}
+
+/// The place (VGA-1, no EDID) had `generic_15` kept. A PC CRT with an
+/// analog EDID runs the preset `pc_31_120`, kept; a CRT with no EDID then
+/// takes its place. The preset is named, so the 15 kHz last known good of
+/// that place is not used: the run gets no signal, and never 15 kHz.
+#[test]
+#[ignore = "tier 2"]
+fn a_hot_plug_with_a_fixed_preset_never_takes_a_15_khz_last_known_good() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_hot_plug_with_a_fixed_preset_never_takes_a_15_khz_last_known_good",
+        ),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "VGA-1".to_owned();
+            sysfs_with_vga(&rig.paths.sysfs, CRT_ANALOG);
+            write_global(
+                &rig,
+                "schema_version = 1\n\n[display]\nmonitor = \"pc_31_120\"\n",
+            );
+            let video = rig.paths.state.join("video");
+            std::fs::create_dir_all(&video).expect("the state folder");
+            std::fs::write(
+                video.join("guard.toml"),
+                "version = 1\nfailed_boots = 0\nsafe_mode = false\noutput = \"VGA-1\"\nmonitor = \"none\"\n\n[last_known_good]\nkind = \"profile\"\nid = \"generic_15\"\n",
+            )
+            .expect("the record");
+            rig.boot(None);
+            rig.frames(2);
+            rig.keep();
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+
+            unplug_vga(&rig);
+            until_logged(&mut rig, "VGA-1 reads disconnected");
+            sysfs_with_vga(&rig.paths.sysfs, &[]);
+            let calls = rig.display.mode_calls().len();
+            until_watch(&mut rig, "the safe picture", |r| {
+                r.shell().guard().phase() == Phase::Safe(SafeReason::OtherDisplay)
+            });
+            rig.frames(10);
+            assert_eq!(rig.display.active_mode(), None, "no signal");
+            assert_eq!(rig.display.mode_calls().len(), calls, "no mode");
+            rig.finish();
+            let global =
+                std::fs::read_to_string(rig.paths.config().join("global.toml")).unwrap_or_default();
+            assert!(global.contains("pc_31_120"), "{global}");
         },
     );
 }

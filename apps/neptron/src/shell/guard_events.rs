@@ -98,6 +98,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 if let Some(text) = reverted_text(reason).filter(|_| changed && !replaced) {
                     self.notice(NoticeKind::Info, text.to_owned());
                 }
+                self.cue_if_no_signal();
             }
             GuardEvent::SafeMode(reason) => {
                 self.roll_back();
@@ -105,6 +106,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 self.snap.confirm = None;
                 if reason == SafeReason::Recovery {
                     self.play_cue();
+                } else {
+                    self.cue_if_no_signal();
                 }
                 self.notice(NoticeKind::Warning, safe_text(reason).to_owned());
             }
@@ -115,11 +118,30 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     }
 
     /// The blind recovery hotkey: the safe default, in every screen and
-    /// state, also with a dialog open.
+    /// state, also with a dialog open. With a safe default that gives no
+    /// signal, the guard tries the settings under a prompt instead: the
+    /// tone and the notice of the recovery come with it.
     pub(super) fn recover(&mut self, now_ns: u64) {
         self.detect_again();
         if let Some(step) = self.with_engine(|guard, engine| guard.recover(engine)) {
+            let prompt = matches!(step.event, Some(GuardEvent::PromptOpened(_)));
             self.on_guard(step, now_ns);
+            if prompt {
+                self.play_cue();
+                self.notice(
+                    NoticeKind::Warning,
+                    safe_text(SafeReason::Recovery).to_owned(),
+                );
+            }
+        }
+    }
+
+    /// The tone of the blind recovery when the guard has put no signal on
+    /// the engine: the user sees nothing, so the tone tells that the
+    /// output is off on purpose.
+    fn cue_if_no_signal(&mut self) {
+        if self.guard.active().monitor.gives_no_signal() {
+            self.play_cue();
         }
     }
 

@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use neptron::NextRun;
 use neptron_testkit::{Golden, RgbImage};
 use neptron_types::Rotation;
+use neptron_video::Phase;
 
 use crate::panel::{PANEL_1080P, sysfs_with_panel};
 use crate::rig::{Rig, in_children_with, test_name};
@@ -33,6 +34,14 @@ enum Class {
 }
 
 impl Class {
+    /// Whether a new boot on this class opens the boot prompt: a named
+    /// preset that is not the safe default does, until the user keeps it.
+    /// `generic_15` is the safe start, and the panel and the TV are trusted
+    /// by their class.
+    fn prompts(self) -> bool {
+        matches!(self, Class::Crt("arcade_31"))
+    }
+
     fn name(self) -> &'static str {
         match self {
             Class::Crt(id) => id,
@@ -116,14 +125,28 @@ fn screen(rig: &Rig) -> RgbImage {
     rig.display.screen().expect("a picture on the screen")
 }
 
-/// The game list after the scan, with the boot prompt kept and the
-/// notices dismissed.
-fn game_list(rig: &mut Rig) -> RgbImage {
+/// A new boot of the game list on `class`, with its boot prompt kept when
+/// it opens one. Every picture of the tests is of a kept or known monitor,
+/// never of an open prompt.
+fn keep_the_boot_prompt(rig: &mut Rig, class: Class) {
     rig.boot(None);
     rig.frames(2);
-    if rig.shell().guard().pending().is_some() {
+    assert_eq!(
+        rig.shell().guard().pending().is_some(),
+        class.prompts(),
+        "{}: the boot prompt",
+        class.name()
+    );
+    if class.prompts() {
         rig.keep();
     }
+    assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+}
+
+/// The game list after the scan, with the boot prompt kept and the
+/// notices dismissed.
+fn game_list(rig: &mut Rig, class: Class) -> RgbImage {
+    keep_the_boot_prompt(rig, class);
     rig.scanned();
     rig.frames(2);
     dismiss_notices(rig);
@@ -134,9 +157,12 @@ fn game_list(rig: &mut Rig) -> RgbImage {
 }
 
 /// The quick menu over the game of the board, with the notices dismissed.
+/// The game list before it kept the boot prompt, so the game run starts
+/// on a confirmed monitor.
 fn quick_menu(rig: &mut Rig) -> RgbImage {
     rig.boot(Some(game()));
     rig.frames(30);
+    assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
     rig.open_menu();
     rig.frames(1);
     dismiss_notices(rig);
@@ -147,10 +173,15 @@ fn quick_menu(rig: &mut Rig) -> RgbImage {
     image
 }
 
-/// The game of the board running, with no UI over it.
-fn running(rig: &mut Rig) -> RgbImage {
+/// The game of the board running, with no UI over it. The game list runs
+/// first and keeps the boot prompt, as a player does: a named preset that
+/// nobody kept has no picture to show when it has no range under 19 kHz.
+fn running(rig: &mut Rig, class: Class) -> RgbImage {
+    keep_the_boot_prompt(rig, class);
+    rig.finish();
     rig.boot(Some(game()));
     rig.frames(30);
+    assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
     let last = rig.display.frames().last().expect("a frame").scene;
     assert_eq!(last.ui, None, "nothing over the running game");
     let image = screen(rig);
@@ -214,7 +245,7 @@ fn the_game_list_and_a_vertical_game_under_the_quick_menu_match_their_goldens() 
         &board(1),
         |dir, class, screen| {
             let mut rig = rig_on(dir, class, screen);
-            let image = game_list(&mut rig);
+            let image = game_list(&mut rig, class);
             check(dir, class, screen, "list", &image);
             let image = quick_menu(&mut rig);
             check(dir, class, screen, "vertical-quick-menu", &image);
@@ -229,7 +260,7 @@ fn a_horizontal_game_matches_its_golden() {
         "a_horizontal_game_matches_its_golden",
         &board(0),
         |dir, class, screen| {
-            let image = running(&mut rig_on(dir, class, screen));
+            let image = running(&mut rig_on(dir, class, screen), class);
             check(dir, class, screen, "horizontal", &image);
         },
     );

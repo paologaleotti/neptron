@@ -207,8 +207,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             output: runtime.output.clone(),
             monitor: detected.identity(),
         };
-        let (record, places) = load_record(&paths, &detected, &presets, &here, &mut found);
+        let (mut record, places) = load_record(&paths, &detected, &presets, &here, &mut found);
         let setting = config.monitor();
+        record.last_known_good =
+            detected.usable_last_known_good(&presets, &setting, record.last_known_good.take());
         let safe = detected.safe(&presets, &setting)?;
         let trusted = detected.trusts(&setting);
         // A relaunch is a run of the same boot: the first run said it.

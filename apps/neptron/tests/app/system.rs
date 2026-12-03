@@ -381,11 +381,24 @@ fn crashes_before_a_good_picture_reach_safe_mode() {
                     rig.state_file("video/guard.toml")
                 );
             }
+            // `arcade_31` with no EDID has no signal as its safe default,
+            // so safe mode asks for the preset first, then goes to it.
             rig.boot(None);
+            assert!(
+                matches!(rig.shell().guard().phase(), Phase::Pending(_)),
+                "{:?}",
+                rig.shell().guard().phase()
+            );
+            assert!(rig.shell().guard().record().safe_mode);
+            rig.until(4 * 960, "the revert", |r| {
+                !matches!(r.shell().guard().phase(), Phase::Pending(_))
+            });
             assert_eq!(
                 rig.shell().guard().phase(),
                 Phase::Safe(SafeReason::FailedBoots)
             );
+            rig.frames(2);
+            assert_eq!(rig.display.active_mode(), None, "no signal");
             rig.finish();
         },
     );

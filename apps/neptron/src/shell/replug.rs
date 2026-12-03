@@ -77,6 +77,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         let last_known_good = record::last_known_good(&self.places, &self.here, |r| {
             self.detected.rebuild(&self.presets, r)
         });
+        let last_known_good = self.detected.usable_last_known_good(
+            &self.presets,
+            &self.config.monitor(),
+            last_known_good,
+        );
         let wanted = self.display_config().unwrap_or_else(|| DisplayConfig {
             monitor: self.safe.monitor.clone(),
             settings: self.safe.settings,

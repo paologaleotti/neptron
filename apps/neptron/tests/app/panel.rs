@@ -257,7 +257,7 @@ fn panel_rig(name: &str) -> Rig {
 
 /// A named CRT preset on a display with a panel EDID is not trusted: a
 /// CRT can be behind an adapter. The boot prompt opens, and with no answer
-/// the 15 kHz safe start comes back.
+/// the output goes off: `pc_31_120` has no range under 19 kHz.
 #[test]
 #[ignore = "tier 2"]
 fn a_panel_edid_with_a_named_crt_preset_prompts() {
@@ -278,16 +278,16 @@ fn a_panel_edid_with_a_named_crt_preset_prompts() {
     );
     assert_eq!(
         rig.shell().guard().safe().monitor.profile().id,
-        "generic_15",
-        "the safe start, not the panel"
+        "pc_31_120@no_signal",
+        "no signal: no range of the preset is under 19 kHz"
     );
     rig.frames(CONFIRM_WINDOW_FRAMES);
     assert_eq!(
         rig.shell().guard().phase(),
         Phase::Safe(SafeReason::NothingConfirmed)
     );
-    let safe = rig.display.active_mode().expect("a mode");
-    assert!(safe.line_rate_mhz() < 20_000_000, "15 kHz: {safe:?}");
+    rig.frames(2);
+    assert_eq!(rig.display.active_mode(), None, "no signal, never 15 kHz");
     rig.finish();
 }
 

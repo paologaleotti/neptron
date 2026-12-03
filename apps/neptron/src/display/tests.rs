@@ -121,7 +121,7 @@ fn auto_and_the_safe_start_of_each_display() {
         let auto = detected.monitor(AUTO, &presets()).expect("auto");
         assert_eq!(auto.profile().id, id, "{what}");
         // A panel on a digital link is trusted with `auto`; a named
-        // preset on it gives the 15 kHz safe start.
+        // preset on it is not trusted.
         let panel = id.starts_with("panel_");
         assert_eq!(detected.trusts(AUTO), panel, "{what}");
         assert_eq!(detected.trusts(FLAT), panel, "{what}");
@@ -131,14 +131,14 @@ fn auto_and_the_safe_start_of_each_display() {
         // A named preset bounds its safe default. `pc_31_120` lies inside
         // the 30 to 71 kHz analog EDID, so the safe default has its
         // ranges with the pixel clock limit of the EDID; with a panel EDID
-        // or none, the 15 kHz safe start.
+        // or none, no signal, because it has no range under 19 kHz.
         let named = detected
             .safe(&shipped_presets(), "pc_31_120")
             .expect("safe");
         let expected = if id.starts_with("edid_") {
             format!("pc_31_120@{id}")
         } else {
-            SAFE_START_PROFILE.to_owned()
+            "pc_31_120@no_signal".to_owned()
         };
         assert_eq!(named.monitor.profile().id, expected, "{what} with a preset");
         assert_eq!(
@@ -1144,8 +1144,6 @@ fn with_nothing_in_common_the_safe_default_is_15_khz() {
         let (safe, written) = safe_of(detected, "arcade_15");
         assert_eq!(safe.profile().id, SAFE_START_PROFILE, "arcade_15, {what}");
         assert_eq!(written, SAFE_START_PROFILE);
-        let (safe, _) = safe_of(detected, "arcade_25");
-        assert_eq!(safe.profile().id, SAFE_START_PROFILE, "arcade_25, {what}");
     }
     // `pstar` does not hold the safe start: its own ranges under 19 kHz.
     for (what, detected) in &displays[1..] {
@@ -1165,9 +1163,8 @@ fn with_nothing_in_common_the_safe_default_is_15_khz() {
 }
 
 /// For every shipped preset on every kind of display, the safe default
-/// lies inside the preset, unless the preset has no 15 kHz range and the
-/// safe start is not inside it: then the safe start. A revert to it never
-/// writes `auto`.
+/// lies inside the preset, or it is no signal for a preset with no 15 kHz
+/// range. A revert to it never writes `auto`.
 #[test]
 fn every_shipped_preset_bounds_its_safe_default() {
     let presets = shipped_presets();
@@ -1208,9 +1205,15 @@ fn every_shipped_preset_bounds_its_safe_default() {
                 preset.id,
                 detected.edid.as_ref().map(|e| &e.profile.id)
             );
-            if safe.profile() == start && !inside(start, preset) {
+            if safe.gives_no_signal() {
                 assert!(!has_15_khz, "{what}");
+                assert_eq!(safe.profile().id, format!("{}@no_signal", preset.id));
+                assert_eq!(written, preset.id, "{what}");
             } else {
+                assert!(
+                    safe.profile() != start || inside(start, preset),
+                    "{what}: never 15 kHz outside the preset"
+                );
                 assert!(inside(safe.profile(), preset), "{what}: {safe:?}");
             }
             if let Monitor::Edid(got) = &safe {
@@ -1335,4 +1338,108 @@ fn with_no_safe_default_to_make_the_safe_default_is_no_signal() {
     let (safe, error) = detected.safe_or_no_signal(&presets(), AUTO);
     assert_eq!(safe.monitor.profile().id, SAFE_START_PROFILE);
     assert_eq!(error, None);
+}
+
+/// The presets with no range under 19 kHz.
+fn fixed_presets() -> Vec<MonitorProfile> {
+    shipped_presets()
+        .profiles()
+        .iter()
+        .filter(|p| ranges(p).iter().all(|r| r.h_max_mhz >= 19_000_000))
+        .cloned()
+        .collect()
+}
+
+/// A named preset with no range under 19 kHz and no usable EDID (no EDID,
+/// a panel EDID, an analog EDID with nothing in common) gives no signal,
+/// never 15 kHz. A revert to it keeps the preset named.
+#[test]
+fn a_fixed_preset_with_no_usable_edid_gives_no_signal() {
+    let fixed = fixed_presets();
+    let ids: Vec<&str> = fixed.iter().map(|p| p.id.as_str()).collect();
+    for id in ["pc_31_120", "pc_70_120", "arcade_25", "arcade_31"] {
+        assert!(ids.contains(&id), "{id} in {ids:?}");
+    }
+    let panel = platform(vec![connector("HDMI-A-1", "HDMI-A", Some(PANEL_1080P))]);
+    let displays = [
+        ("no EDID", Detected::default()),
+        ("panel EDID", Detected::of(&panel, "HDMI-A-1", None)),
+        ("15 kHz EDID", analog(edid_khz(15, 16))),
+    ];
+    for preset in &fixed {
+        for (what, detected) in &displays {
+            let (safe, written) = safe_of(detected, &preset.id);
+            assert!(safe.gives_no_signal(), "{} on {what}: {safe:?}", preset.id);
+            assert_eq!(safe.profile().id, format!("{}@no_signal", preset.id));
+            assert_eq!(written, preset.id, "{what}");
+        }
+    }
+    // `arcade_25` has nothing in common with a PC EDID of 30 to 71 kHz.
+    let (safe, _) = safe_of(&analog(pc_edid()), "arcade_25");
+    assert!(safe.gives_no_signal(), "{safe:?}");
+    // A preset with a range under 19 kHz keeps that range.
+    let (safe, _) = safe_of(&Detected::default(), "arcade_15_31");
+    assert_eq!(safe.profile().id, SAFE_START_PROFILE);
+}
+
+/// An analog EDID inside the preset, or one that holds it, always gives a
+/// picture: the owner's 31 kHz monitor has an EDID, so no signal must
+/// never start there.
+#[test]
+fn an_edid_inside_the_preset_never_gives_no_signal() {
+    for preset in fixed_presets() {
+        let own = edid_with(preset.kind.clone(), "edid_npt_0031");
+        for (what, edid) in [("inside", own), ("around", edid_khz(15, 200))] {
+            let (safe, written) = safe_of(&analog(edid), &preset.id);
+            assert!(!safe.gives_no_signal(), "{} {what}: {safe:?}", preset.id);
+            assert!(!ranges(safe.profile()).is_empty(), "{} {what}", preset.id);
+            assert_eq!(written, preset.id);
+        }
+    }
+    for id in ["pc_31_120", "pc_70_120"] {
+        let (safe, _) = safe_of(&analog(pc_edid()), id);
+        assert!(!safe.gives_no_signal(), "{id} on the PC EDID");
+    }
+}
+
+/// A named CRT preset uses only a last known good inside its ranges: the
+/// preset itself, or a safe default made from it. A 15 kHz monitor kept
+/// before is no fallback of a 31 kHz preset. `auto`, a preset with a range
+/// under 19 kHz that holds it, and a TV output keep it.
+#[test]
+fn a_named_preset_uses_no_last_known_good_outside_its_ranges() {
+    let presets = shipped_presets();
+    let monitor = |id: &str| Monitor::Profile(presets.get(id).expect(id).clone());
+    let none = Detected::default();
+    let usable = |detected: &Detected, setting: &str, kept: Monitor| {
+        detected.usable_last_known_good(&presets, setting, Some(kept))
+    };
+    assert_eq!(usable(&none, "pc_31_120", monitor("generic_15")), None);
+    assert_eq!(usable(&none, "arcade_31", monitor("generic_15")), None);
+    assert_eq!(usable(&none, "arcade_31", monitor("pc_31_120")), None);
+    let preset = monitor("pc_31_120");
+    assert_eq!(usable(&none, "pc_31_120", preset.clone()), Some(preset));
+    let (bounded, _) = safe_of(&analog(pc_edid()), "pc_31_120");
+    assert_eq!(
+        usable(&analog(pc_edid()), "pc_31_120", bounded.clone()),
+        Some(bounded),
+        "a safe default made from the preset"
+    );
+    assert_eq!(
+        usable(&none, AUTO, monitor("generic_15")),
+        Some(monitor("generic_15"))
+    );
+    assert_eq!(
+        usable(&none, "arcade_15_31", monitor("generic_15")),
+        Some(monitor("generic_15"))
+    );
+    let no_signal = Monitor::no_signal("pc_31_120@no_signal".to_owned());
+    assert_eq!(usable(&none, "pc_31_120", no_signal), None);
+    let tv = none.clone().with_tv(Some(vec![TvStandard::Ntsc]));
+    let ntsc = Monitor::Profile(TvStandard::Ntsc.profile());
+    assert_eq!(usable(&tv, "pc_31_120", ntsc.clone()), Some(ntsc));
+    assert_eq!(
+        none.usable_last_known_good(&presets, "pc_31_120", None),
+        None
+    );
 }

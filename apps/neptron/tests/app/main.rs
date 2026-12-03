@@ -26,6 +26,7 @@ mod hung_prompt;
 mod machines;
 mod named_crt;
 mod network;
+mod no_signal;
 mod output;
 mod pads;
 mod panel;

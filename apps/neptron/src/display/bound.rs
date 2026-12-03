@@ -5,6 +5,8 @@ use neptron_platform::EdidProfile;
 use neptron_types::{CrtRange, MonitorKind, MonitorProfile};
 use neptron_video::Monitor;
 
+use super::NO_SIGNAL_ID;
+
 /// The mark between the id of the named preset and the rest of the id of
 /// a profile made from it. No preset id holds it (`PresetError::Reserved`),
 /// so the setting of such a profile is the part before it.
@@ -26,7 +28,10 @@ pub const DERIVED_ID_MARK: char = '@';
 ///   `preset`.
 ///
 /// No part in common, or no analog EDID: `start` when it is inside
-/// `preset`; else the ranges of `preset` under 19 kHz; else `start`.
+/// `preset`; else the ranges of `preset` under 19 kHz; else, for a preset
+/// with no range under 19 kHz, no signal ([`Monitor::no_signal`], id
+/// `<preset>@no_signal`): a lower line rate can overload the line stage of
+/// a fixed-frequency chassis, so such a preset never falls back to 15 kHz.
 ///
 /// A preset with no CRT range (a custom panel or TV profile) bounds no
 /// line rate, so it gets `start`.
@@ -69,13 +74,25 @@ pub fn safe_for_preset(
     if low.len() == named.len() {
         Monitor::Profile(preset.clone())
     } else if low.is_empty() {
-        start
+        Monitor::no_signal(derived_id(&preset.id, NO_SIGNAL_ID))
     } else {
         Monitor::Profile(MonitorProfile {
             id: derived_id(&preset.id, LOW_RANGES_ID),
             kind: MonitorKind::Crt { ranges: low },
         })
     }
+}
+
+/// Whether every mode of `monitor` is a mode of the named preset `preset`:
+/// its CRT ranges lie inside the ranges of `preset`, with the "inside" of
+/// [`safe_for_preset`]. A preset with no CRT range bounds no line rate, so
+/// every monitor is within it. A monitor with no CRT range (a panel, a TV,
+/// no signal) is within no CRT preset.
+pub fn within_preset(monitor: &Monitor, preset: &MonitorProfile) -> bool {
+    let Some(named) = crt_ranges(preset) else {
+        return true;
+    };
+    crt_ranges(monitor.profile()).is_some_and(|ranges| inside(ranges, named))
 }
 
 /// The named preset id of a profile id: the part before

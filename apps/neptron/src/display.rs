@@ -53,7 +53,8 @@ pub const CRT_BUFFER_HEIGHT_PX: u16 = 1_200;
 pub const TV_SAFE_STANDARD: TvStandard = TvStandard::Ntsc;
 
 /// The id of the safe default with no signal when no safe default can be
-/// made ([`Detected::safe_or_no_signal`]).
+/// made ([`Detected::safe_or_no_signal`]), and the id part of the one of a
+/// named fixed-frequency preset (`<preset>@no_signal`).
 pub const NO_SIGNAL_ID: &str = "no_signal";
 
 /// The monitor identity of a connector that reports no EDID.
@@ -346,6 +347,32 @@ impl Detected {
                 },
                 Some(e),
             ),
+        }
+    }
+
+    /// The last known good that the guard may use under `setting`, the
+    /// value of `display.monitor`. A named CRT preset says which monitor is
+    /// on the wire, so a last known good outside it
+    /// (`bound::within_preset`) is not used: a revert to it would drive that
+    /// monitor out of its ranges and write the other monitor to the
+    /// settings. The guard then falls back to the safe default of the
+    /// preset. The record keeps the entry of the place. A TV output ignores
+    /// `display.monitor`.
+    pub fn usable_last_known_good(
+        &self,
+        presets: &Presets,
+        setting: &str,
+        last_known_good: Option<Monitor>,
+    ) -> Option<Monitor> {
+        let named = match setting {
+            AUTO | FLAT => None,
+            id => presets.get(id),
+        };
+        match named {
+            Some(preset) if !self.is_tv() => {
+                last_known_good.filter(|monitor| bound::within_preset(monitor, preset))
+            }
+            _ => last_known_good,
         }
     }
 
