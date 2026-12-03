@@ -132,7 +132,7 @@ pub enum SoftReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NoticeReason {
     /// The picture mode of the settings, and Auto, have no picture here:
-    /// the picture is the one of Fill.
+    /// the picture is the one of Fit.
     FillFallback {
         /// The picture mode of the settings: Auto, or a mode that has no
         /// picture either.
@@ -164,7 +164,7 @@ pub enum NoticeReason {
 }
 
 impl Notice {
-    /// The reasons that the quick menu shows, in this order: the Fill
+    /// The reasons that the quick menu shows, in this order: the Fit
     /// picture of the fallback, soft, small,
     /// speed, double refresh, whole steps. No allocation: the notice is read on the
     /// frame thread.

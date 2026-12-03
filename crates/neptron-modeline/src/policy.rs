@@ -172,7 +172,7 @@ pub struct Shown<V, E> {
 
 impl<V, E> Shown<V, E> {
     /// The notice of the winner (step 8). The picture of the fallback to
-    /// `fit` says so in place of the soft reason of the Fill mode, which
+    /// `fit` says so in place of the soft reason of the Fit mode, which
     /// the player did not choose.
     pub fn notice(&self) -> Option<Notice> {
         let (index, _) = self.winner.as_ref()?;
@@ -206,8 +206,8 @@ impl<V, E> Shown<V, E> {
 }
 
 /// Steps 5 and 6 with the one fallback of a picture mode that has no
-/// picture (owner, 2026-11-19: when no mode finds a picture, Fill is the
-/// default). The plan of the mode of `settings` comes first; where the
+/// picture (owner, 2026-11-19: when no mode finds a picture, Fit is the
+/// last fallback). The plan of the mode of `settings` comes first; where the
 /// validator accepts none of its proposals, the plan of `auto`, then the
 /// plan of `fit`, with the same refresh choice and keys. A mode that has a
 /// picture never changes. Where no plan has a winner, the plan of the mode
