@@ -244,15 +244,19 @@ fn each_kernel_fragment_holds_its_concern() {
             "y",
         ),
         ("system.config", "CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND", "n"),
+        ("system.config", "CONFIG_SENSORS_PWM_FAN", "y"),
         ("video.config", "CONFIG_DRM_VC4", "y"),
         ("video.config", "CONFIG_DRM_V3D", "y"),
+        ("video.config", "CONFIG_DRM_RP1_VEC", "y"),
         ("video.config", "CONFIG_I2C_BCM2835", "y"),
+        ("video.config", "CONFIG_I2C_BRCMSTB", "y"),
         ("video.config", "CONFIG_MEDIA_SUPPORT", "n"),
         ("console.config", "CONFIG_EXPERT", "y"),
         ("console.config", "CONFIG_VT", "n"),
         ("input.config", "CONFIG_INPUT_EVDEV", "y"),
         ("input.config", "CONFIG_USB_HID", "y"),
         ("input.config", "CONFIG_INPUT_UINPUT", "y"),
+        ("input.config", "CONFIG_KEYBOARD_GPIO", "y"),
         ("sound.config", "CONFIG_SND", "y"),
         ("sound.config", "CONFIG_SND_SOC", "y"),
         ("sound.config", "CONFIG_SND_BCM2835", "y"),
@@ -310,8 +314,13 @@ fn each_kernel_fragment_holds_its_concern() {
         "both kernels refuse the same mode options"
     );
     assert!(pi_check.contains("POWER_ON=\"BCM2835_WDT\""));
-    assert!(pi_check.contains("DISPLAY_ON=\"DRM_VC4 I2C_BCM2835\""));
-    assert!(pi_check.contains("ROOT_ON=\"MMC_BLOCK MMC_BCM2835 EROFS_FS EROFS_FS_ZIP\""));
+    assert!(pi_check.contains("BOARD_ON=\"KEYBOARD_GPIO SENSORS_PWM_FAN\""));
+    assert!(
+        pi_check.contains("DISPLAY_ON=\"DRM_VC4 DRM_V3D DRM_RP1_VEC I2C_BCM2835 I2C_BRCMSTB\"")
+    );
+    assert!(pi_check.contains(
+        "ROOT_ON=\"MMC_BLOCK MMC_BCM2835 MMC_SDHCI_IPROC MMC_SDHCI_BRCMSTB EROFS_FS EROFS_FS_ZIP\""
+    ));
 }
 
 /// Runs the kernel check of the Pi on a fake output: a Buildroot config
@@ -354,6 +363,13 @@ fn check_kernel_config_with(
     }
 }
 
+/// The display, card host, power button and fan options of the Pi 3, 4
+/// and 5.
+const BOARD_CONFIG: &str = "CONFIG_DRM_VC4=y\nCONFIG_DRM_V3D=y\nCONFIG_DRM_RP1_VEC=y\n\
+    CONFIG_I2C_BCM2835=y\nCONFIG_I2C_BRCMSTB=y\nCONFIG_MMC_BCM2835=y\n\
+    CONFIG_MMC_SDHCI_IPROC=y\nCONFIG_MMC_SDHCI_BRCMSTB=y\n\
+    CONFIG_KEYBOARD_GPIO=y\nCONFIG_SENSORS_PWM_FAN=y\n";
+
 /// The kernel options of the packet filter of the network share.
 const FILTER_CONFIG: &str = "CONFIG_NETFILTER=y\nCONFIG_NETFILTER_XTABLES=y\n\
     CONFIG_NETFILTER_XTABLES_LEGACY=y\nCONFIG_IP_NF_IPTABLES=y\n\
@@ -363,10 +379,9 @@ const FILTER_CONFIG: &str = "CONFIG_NETFILTER=y\nCONFIG_NETFILTER_XTABLES=y\n\
 /// `bcm2711_defconfig` unless the command line turns IPv6 off.
 #[test]
 fn the_kernel_check_refuses_ipv6_unless_it_is_off() {
-    let base = "CONFIG_DRM_VC4=y\nCONFIG_I2C_BCM2835=y\nCONFIG_SMB_SERVER=y\n\
-                CONFIG_BCM2835_WDT=y\nCONFIG_MMC_BLOCK=y\nCONFIG_MMC_BCM2835=y\n\
+    let base = "CONFIG_SMB_SERVER=y\nCONFIG_BCM2835_WDT=y\nCONFIG_MMC_BLOCK=y\n\
                 CONFIG_EROFS_FS=y\nCONFIG_EROFS_FS_ZIP=y\n";
-    let with = |ipv6: &str| format!("{base}{FILTER_CONFIG}{ipv6}");
+    let with = |ipv6: &str| format!("{base}{BOARD_CONFIG}{FILTER_CONFIG}{ipv6}");
     let off = check_kernel_config("ipv6off", true, Some(&with("# CONFIG_IPV6 is not set\n")));
     assert!(off.status.success(), "{off:?}");
     let builtin = check_kernel_config_with(
@@ -404,10 +419,10 @@ fn the_kernel_check_refuses_ipv6_unless_it_is_off() {
 #[test]
 fn the_kernel_check_refuses_a_mode_option_and_needs_the_watchdog() {
     let good = &format!(
-        "# CONFIG_VT is not set\n# CONFIG_FB is not set\nCONFIG_DRM_VC4=y\n\
-         CONFIG_I2C_BCM2835=y\nCONFIG_SMB_SERVER=y\nCONFIG_BCM2835_WDT=y\n\
-         CONFIG_MMC_BLOCK=y\nCONFIG_MMC_BCM2835=y\nCONFIG_MMC_BCM2835_MMC=y\n\
-         CONFIG_EROFS_FS=y\nCONFIG_EROFS_FS_ZIP=y\n{FILTER_CONFIG}"
+        "# CONFIG_VT is not set\n# CONFIG_FB is not set\n\
+         CONFIG_SMB_SERVER=y\nCONFIG_BCM2835_WDT=y\n\
+         CONFIG_MMC_BLOCK=y\nCONFIG_MMC_BCM2835_MMC=y\n\
+         CONFIG_EROFS_FS=y\nCONFIG_EROFS_FS_ZIP=y\n{BOARD_CONFIG}{FILTER_CONFIG}"
     );
     let ok = check_kernel_config("ok", true, Some(good));
     assert!(ok.status.success(), "{ok:?}");
@@ -450,6 +465,41 @@ fn the_kernel_check_refuses_a_mode_option_and_needs_the_watchdog() {
             "i2cmodule",
             "CONFIG_I2C_BCM2835=m\n",
             "CONFIG_I2C_BCM2835 is not built in",
+        ),
+        (
+            "v3d",
+            "CONFIG_DRM_V3D=m\n",
+            "CONFIG_DRM_V3D is not built in",
+        ),
+        (
+            "rp1vec",
+            "CONFIG_DRM_RP1_VEC=m\n",
+            "CONFIG_DRM_RP1_VEC is not built in",
+        ),
+        (
+            "brcmstbi2c",
+            "CONFIG_I2C_BRCMSTB=m\n",
+            "CONFIG_I2C_BRCMSTB is not built in",
+        ),
+        (
+            "iproc",
+            "# CONFIG_MMC_SDHCI_IPROC is not set\n",
+            "CONFIG_MMC_SDHCI_IPROC is not built in",
+        ),
+        (
+            "brcmstbmmc",
+            "CONFIG_MMC_SDHCI_BRCMSTB=m\n",
+            "CONFIG_MMC_SDHCI_BRCMSTB is not built in",
+        ),
+        (
+            "button",
+            "CONFIG_KEYBOARD_GPIO=m\n",
+            "CONFIG_KEYBOARD_GPIO is not built in",
+        ),
+        (
+            "fan",
+            "# CONFIG_SENSORS_PWM_FAN is not set\n",
+            "CONFIG_SENSORS_PWM_FAN is not built in",
         ),
         (
             "mmcblock",

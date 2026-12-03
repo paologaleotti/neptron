@@ -3,10 +3,12 @@
 # must set no mode of its own (the CRT safety model, layer 8), the SMB
 # server of the network share must be built in, with no SMB1, no RDMA
 # transport and no Kerberos, the watchdog driver must be built in (the
-# power-off and the reboot of a Pi go through it), and vc4 must be built
-# in with the I2C controller of the HDMI DDC bus. The drivers of the root
-# filesystem on the SD card must be built in, the packet filter of the
-# network share must be built in, and IPv6 must be off. The fragments set
+# power-off and the reboot of a Pi go through it), and vc4, v3d and the
+# RP1 VEC must be built in with the I2C controllers of the HDMI DDC bus.
+# The power button and the fan of a Pi 5 must work before any module
+# loads. The drivers of the root filesystem on the SD card must be built
+# in, the packet filter of the network share must be built in, and IPv6
+# must be off. The fragments set
 # these options, but another option can select one again. Exits with 0
 # when all hold, else with 1 and one line for each fault. A missing or
 # unreadable file is a fault.
@@ -25,11 +27,13 @@ DRM_PANIC DRM_EFIDRM DRM_VESADRM DRM_CLIENT_LOG"
 SHARE_OFF="SMB_INSECURE_SERVER SMB_SERVER_SMBDIRECT SMB_SERVER_KERBEROS5"
 SHARE_ON="SMB_SERVER"
 POWER_ON="BCM2835_WDT"
-DISPLAY_ON="DRM_VC4 I2C_BCM2835"
+BOARD_ON="KEYBOARD_GPIO SENSORS_PWM_FAN"
+DISPLAY_ON="DRM_VC4 DRM_V3D DRM_RP1_VEC I2C_BCM2835 I2C_BRCMSTB"
 # The image has no initramfs: the kernel mounts the EROFS root from the SD
 # card itself. The Pi 3 reads its card through the sdhost controller
-# (MMC_BCM2835); sdhci-iproc is the card host of the Pi 4, not needed here.
-ROOT_ON="MMC_BLOCK MMC_BCM2835 EROFS_FS EROFS_FS_ZIP"
+# (MMC_BCM2835), the Pi 4 through sdhci-iproc (emmc2), and the Pi 5
+# through sdhci-brcmstb.
+ROOT_ON="MMC_BLOCK MMC_BCM2835 MMC_SDHCI_IPROC MMC_SDHCI_BRCMSTB EROFS_FS EROFS_FS_ZIP"
 # The packet filter that limits the network share to the local network.
 FILTER_ON="NETFILTER NETFILTER_XTABLES NETFILTER_XTABLES_LEGACY IP_NF_IPTABLES IP_NF_IPTABLES_LEGACY IP_NF_FILTER"
 
@@ -85,6 +89,12 @@ done
 for option in $POWER_ON; do
 	if ! has "$option" y; then
 		echo "check-kernel-config: CONFIG_$option is not built in in $config; the power-off and the reboot of a Pi need it" >&2
+		status=1
+	fi
+done
+for option in $BOARD_ON; do
+	if ! has "$option" y; then
+		echo "check-kernel-config: CONFIG_$option is not built in in $config; the power button and the fan of a Pi 5 need it" >&2
 		status=1
 	fi
 done
