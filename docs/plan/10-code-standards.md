@@ -35,7 +35,7 @@ These rules are binding for every task. The code is written without human review
 
 - No async runtime. The frame thread does no file I/O, takes no lock that a different thread can hold for a long time, and never blocks on a channel.
 - Threads communicate through bounded, one-direction channels. A full channel does not stop the frame thread: the sender drops or merges the message.
-- The audio callback is real-time code: no lock, no allocation, no I/O. It reads from a lock-free ring buffer.
+- Sound uses the SDL push model: the frame thread puts samples into an SDL audio stream, and no NEPTRON code runs on the audio thread. The push does not block, takes no lock and makes no allocation in a steady frame.
 - No lock guard stays held across a channel receive, a call into a core, or a DRM commit.
 - No allocation in the steady-state frame loop. Buffers are made one time, at launch or at a mode change.
 - Long work (ROM scan, cache build) checks for cancellation between work units.
