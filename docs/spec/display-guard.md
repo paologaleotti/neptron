@@ -39,8 +39,9 @@ This spec settles OP-105 and OP-076. It describes when the guard opens the keep 
 12. Another monitor during a run: the run reads the display again at once and continues as at a start that never prompts (rule 6). See "Another display during a run" (OP-133, point 1).
 13. A frontend that hangs while a change waits for a Keep: the launcher stops it after the deadline and starts it again on the revert target. It is not a failed boot. See "A frontend that hangs with the dialog open" (OP-133, point 2).
 14. The validator accepts a CRT mode only when its sync polarities are those of a range of the profile that accepts the mode. See "Sync polarity" (OP-133, point 4).
+15. A named preset with no range under 19 kHz on a display with no usable EDID has no signal as its safe default, with the recovery tone. Its boot prompt opens at every boot until the user keeps it, also in safe mode, and the blind recovery opens it again. See "No signal for a fixed-frequency preset" (OP-133, point 3, ADR 0027).
 
-Rule 12 of the analysis (the import of `neptron.toml`) is out of scope (D9). The last resort for a named 25 or 31 kHz preset with no usable EDID (OP-133, point 3) stays `generic_15` until the owner decides on ADR 0027, which is a proposal.
+Rule 12 of the analysis (the import of `neptron.toml`) is out of scope (D9).
 
 ## Trust
 
@@ -59,7 +60,7 @@ A trusted flat panel is also the safe default of the run, in its native mode as 
 - At another display during the run (see "Another display during a run"), from the detection that the display watch read.
 - At the blind recovery, before the safe default goes to the engine. The display watch can miss another monitor (see "What the watch cannot see"), so another monitor can be on the connector. The recovery reads the display on the driven connector again from sysfs, on the frame thread: one small read, only in this rare action that the user holds for 5 s. A read that fails drops the EDID of the detection: the monitor can have changed, so the safe default is that of a display with no EDID (`generic_15`, or the bound of a named preset). The identity of the place stays, and the log says that the read failed.
 
-A named preset on a panel tells the frontend that a CRT can be behind an adapter, so its safe default stays the 15 kHz safe start. On every other display the safe default does not change: the CRT EDID profile, or `generic_15`, or the TV profile of NTSC (or of the first standard the output offers).
+A named preset on a panel tells the frontend that a CRT can be behind an adapter, so its safe default stays the 15 kHz safe start, or no signal for a preset with no range under 19 kHz (rule 15). On every other display the safe default does not change: the CRT EDID profile, or `generic_15`, or the TV profile of NTSC (or of the first standard the output offers).
 
 ## A named preset bounds the safe default
 
@@ -72,7 +73,7 @@ The rule: every mode of the safe default is a mode of the named CRT preset. `Det
 | E inside P | the ranges of E, each with the sync polarities of the range of P that holds it, and the pixel clock limit of E. Its id is `<P>@<E id>` | yes; its revert writes P's id, never `auto` |
 | P inside E | the ranges of P, with the pixel clock limit of E. Its id is `<P>@<E id>` | yes; its revert writes P's id |
 | P and E have a part in common | P cut to E: the common line rates, field rates and line counts of each pair of ranges, the porches, sync and polarities of P, the pixel clock limit of E. Its id is `<P>@<E id>` | yes; its revert writes P's id |
-| No part in common, a panel EDID, or no EDID | `generic_15` when it lies inside P; else the ranges of P under 19 kHz (the 15 kHz class of the hard rails), with the id `<P>@15khz`, or P itself when all its ranges are under 19 kHz; else `generic_15` | yes, unless the safe default is P itself |
+| No part in common, a panel EDID, or no EDID | `generic_15` when it lies inside P; else the ranges of P under 19 kHz (the 15 kHz class of the hard rails), with the id `<P>@15khz`, or P itself when all its ranges are under 19 kHz; else no signal, with the id `<P>@no_signal` (P has no range under 19 kHz) | yes, unless the safe default is P itself; with no signal, at every boot until kept, also in safe mode |
 
 The mark `@` is reserved: no preset file may hold it in its id (`PresetError::Reserved`). A revert to a safe default made from P writes P's id to `display.monitor` (`Detected::monitor_setting`), never `auto` and never an id that no preset has. So while a preset is named, a new EDID (a KVM, a dongle, another monitor) gives a new safe default inside the preset, never the unbounded EDID profile. The guard record keeps such a profile by its id, and `Detected::rebuild` makes it again only from the EDID detected now: another EDID drops the entry, and it never comes back wider than the preset and that EDID.
 
@@ -80,9 +81,10 @@ Examples with the shipped presets:
 
 | Named preset | EDID 30 to 71 kHz, 50 to 160 Hz | No EDID |
 | --- | --- | --- |
-| `arcade_15`, `generic_15`, `arcade_25` | `generic_15` | `generic_15` |
-| `pc_31_120`, `pc_70_120` | the ranges of the preset (inside the EDID), with the pixel clock limit of the EDID | `generic_15` |
-| `arcade_31` | its 31 kHz range with field rates from 50 Hz | `generic_15` |
+| `arcade_15`, `generic_15` | `generic_15` | `generic_15` |
+| `arcade_25` | no signal (no part in common) | no signal |
+| `pc_31_120`, `pc_70_120` | the ranges of the preset (inside the EDID), with the pixel clock limit of the EDID | no signal |
+| `arcade_31` | its 31 kHz range with field rates from 50 Hz | no signal |
 | `arcade_15_31` | its 31 kHz range | `generic_15` |
 | `pstar` | its 31.5 to 31.6 kHz range | its two ranges under 19 kHz |
 | `ntsc`, `pal` | the preset itself | the preset itself |
@@ -93,16 +95,62 @@ With `auto` or `flat` the rules of "Trust" apply as before: the CRT EDID profile
 So the revert target of a boot prompt, safe mode, the blind recovery and the next boots stay inside the named preset:
 
 - An unanswered boot prompt for `arcade_15` on a display with a PC-range analog EDID reverts to `generic_15`, and the global settings name `generic_15`, never `auto`. The next boot starts on `generic_15` with no prompt, because it is the safe default.
+- An unanswered boot prompt for `arcade_31` or `pc_31_120` with no EDID reverts to no signal, and the global settings keep the preset. The next boot opens the boot prompt again.
 - `generic_15` named on such a display is its own safe default, so it opens no boot prompt. `pc_31_120` on a PC CRT whose EDID holds it opens the boot prompt, and its revert keeps its ranges with the pixel clock limit of the EDID.
 - `Safe(FailedBoots)`, `Safe(Recovery)` and the blind recovery give the same safe default.
+- While a preset is named, the guard uses a last known good of the place only when it lies inside the preset, with the same "inside" (`Detected::usable_last_known_good`): the preset itself or a safe default made from it. A monitor kept there before under another setting (for example `generic_15` before `pc_31_120` was named) is not used: not as the revert target of the boot prompt, not at a relaunch or at the start after a hung prompt, and not for another monitor during a run. The safe default of the preset takes its place, and a revert to no signal writes no setting. The record keeps the entry of the place.
 
 The validator does not change. The rule only chooses which monitor profile the validator gets for a fallback.
+
+## No signal for a fixed-frequency preset
+
+Owner decision of 2026-12-03 (OP-133, point 3, ADR 0027): a lower line rate can overload the line stage of a fixed-frequency chassis, so a named preset with no range under 19 kHz never falls back to 15 kHz. With no usable EDID its safe default is no signal.
+
+### When
+
+- `display.monitor` names a preset whose every range is at 19 kHz or more (the PC presets `pc_31_120` and `pc_70_120`, the arcade presets `arcade_25` and `arcade_31`, and every other such preset), and
+- the display gives no usable EDID: no EDID, a panel EDID, or an analog EDID with no part in common with the preset.
+
+A preset with a range under 19 kHz keeps the rule of the table above. `auto` and `flat` with no EDID keep `generic_15`. An analog EDID with a part in common with the preset always gives a picture: the owner's 31 kHz monitor has an EDID inside `pc_31_120`, so its safe default is the ranges of its EDID, never no signal. A TV output keeps its TV profile.
+
+### What the wire carries
+
+The safe default is a CRT profile with no range (`Monitor::no_signal`), with the id `<P>@no_signal`. It goes to the engine through `Guard` and `DisplayConfig::apply_to`, as every other configuration, so there is one display path:
+
+- The validator accepts no mode for a profile with no range (`Rejection::LineRate` with the limits 0 and 0), so no `ValidatedMode` exists, and no mode reaches the hard rails or the backend.
+- With no valid mode the engine turns the output off with `Display::blank` (ADR 0007). A mode on the wire that the new profile refuses leaves the wire at the next present. With a monitor that takes no mode and no mode of the engine on the wire (the start of a run, when the console mode of the kernel can still be on it), the engine blanks too, once. The KMS backend detaches the connector and turns the CRTC off: no sync, no picture. A fixed chassis free-runs near its own rate.
+- A failed blank is tried again, up to `MODESET_ATTEMPTS`, as before.
+
+### What the user hears and sees
+
+- Each time an event of the guard puts no signal on the engine (a revert to it, a safe state on it, the end of the blind recovery prompt), the app plays the tone of the blind recovery (880 Hz, 200 ms). The blind recovery hold plays it too, when its prompt opens. A relaunch that starts on no signal has no event and plays no tone. The notice of the state is in the snapshot as usual; nobody can see it.
+- The monitor shows its own no-signal state: a black screen, a power-save light, or "no signal".
+
+### How the run works with no picture
+
+- The frame loop runs as with a picture. A present with no mode fails, so the frame waits `UNPACED_FRAME_NS` on the clock instead of a flip. The input, the hotkeys and the blind recovery work. The settings files and the record are written as usual.
+- Keep needs a settled picture (`ConfirmError::NoPicture`), so nothing can be kept while there is no signal. "Keep this picture" is refused too.
+- A relaunch (rule 6) and another monitor during the run never prompt: in this state they give no signal.
+
+### The way back: the boot prompt at every boot
+
+- Every new boot opens the boot prompt for the preset while the preset is not the last known good of the place, as for any monitor that is not known. Its revert target is the last known good of the place when it lies inside the preset, or else no signal. It writes no setting: the settings keep the preset, so the next boot asks again.
+- In safe mode (`FailedBoots` or `Recovery`) a new boot with this safe default opens the boot prompt for the preset too, also when the preset is the last known good. Its revert target is the safe state of the record, on no signal. The record stays in safe mode until a Keep.
+- The blind recovery in this state opens the prompt for the preset of the settings, not the safe default: the record goes to safe mode (as for any recovery), the tone plays, and the preset waits for a Keep for 15 s from its first settled frame. With no Keep it reverts to `Safe(Recovery)` on no signal, with the tone again.
+- A Keep in the prompt makes the preset the last known good of the place, ends safe mode and clears the failed boots (`Guard::confirm`). The next boots know the preset and open no prompt.
+
+So a right preset gets its picture for at least 15 s at each boot and at each recovery, and the user can keep it. A wrong preset (for example `arcade_31` on a 15 kHz tube) gets at most 30 s per boot, as any boot prompt, and no signal after.
+
+### Advice for a fixed-frequency monitor
+
+The owner of a fixed-frequency monitor (a 25 or 31 kHz arcade monitor, or an old fixed-frequency VGA monitor) names its preset in `neptron.toml` (`display.monitor`), for example `arcade_31` or `pc_31_120`, and keeps it at the first boot. A monitor with no EDID and no named preset gets `generic_15`, which can harm a fixed 25 or 31 kHz chassis. A sync-protecting adapter is still advised, as the safety model says for the PC boot screen.
 
 ## States
 
 | State | Event | Next | Notice |
 | --- | --- | --- | --- |
 | Boot | the record is in safe mode, or 2 failed boots | `Safe(FailedBoots)` or `Safe(Recovery)` | once per power cycle |
+| Boot | the record is in safe mode, or 2 failed boots, and the safe default is no signal | `Pending` (boot prompt for the preset); its revert target is the safe state on no signal | dialog |
 | Boot | wanted monitor is the safe default, trusted, or the last known good here | `Confirmed` | none |
 | Boot | otherwise | `Pending` (boot prompt) | dialog |
 | Relaunch | any | as Boot, but never `Pending`: the last known good with the wanted settings, or the safe default | none |
@@ -120,6 +168,8 @@ The validator does not change. The rule only chooses which monitor profile the v
 | any | another monitor, its wanted monitor is known (safe default, trusted, or the last known good of the new place) | `Confirmed` with the wanted configuration | none |
 | any | another monitor, not known, the new place has a last known good | `Confirmed` with that monitor and the wanted settings | none |
 | any | another monitor, not known, no last known good | `Safe(OtherDisplay)` | "Another display: safe picture in use." |
+| any | blind recovery, the safe default is no signal | `Pending` (the preset of the settings); its revert target is `Safe(Recovery)` on no signal. The record is in safe mode | tone; dialog |
+| any | the guard puts no signal on the engine | the same | tone |
 | `Pending` | the frontend hangs past the deadline | the launcher starts the frontend again; it starts as a relaunch (rule 6) | "Display change undone: NEPTRON did not answer." |
 
 A clean exit is every end of the frame loop: a relaunch (exit 75), a quit by SIGTERM, SIGINT or a closed window (exit 0), a reboot (80) and a power-off (81). The app calls `Guard::close_run` in `Shell::finish`. A crash, a SIGKILL, a power cut and a start that fails after the record write are not clean.
@@ -275,7 +325,8 @@ OP-116 point 2 and OP-133 point 4: the validator did not check the sync polarity
 | --- | --- |
 | `Safe(FailedBoots)` at a start | Warning "Safe mode: the last starts gave no picture. Keep a picture in Settings, Display to leave it." Once per power cycle. |
 | `Safe(Recovery)` at a start | Warning "Safe mode: the picture was reset. Keep a picture in Settings, Display to leave it." Once per power cycle. No tone. |
-| The blind recovery hold | The same Recovery text, with the tone. Always. |
+| The blind recovery hold | The same Recovery text, with the tone. Always. With a no-signal safe default: the tone and the dialog for the preset. |
+| No signal on the engine | The tone. |
 
 The run folder (`/run/neptron`) is a RAM folder. The marker `run/safe-notice-shown` says that this power cycle has shown the notice of a start.
 
@@ -302,6 +353,9 @@ The tests of the rules:
 - `another_identity_counts_when_two_reads_agree`, `a_lost_edid_counts_only_after_a_disconnected_read`, `the_monitor_of_the_run_back_needs_a_new_disconnect`, `an_edid_that_comes_needs_no_disconnect`, `a_missing_connector_tells_nothing`, `a_replugged_monitor_whose_first_ddc_reads_fail_keeps_its_edid`, `a_lost_edid_is_said_once`, `the_thread_sends_a_read_until_the_longest_count_and_again_after_a_drop`, `another_connector_does_not_reset_the_count`, `the_watch_loop_resends_after_a_full_channel_and_joins_on_drop` and `with_no_safe_default_to_make_the_safe_default_is_no_signal` (app unit tests), and `a_hot_plug_in_the_list_gives_the_safe_picture_of_the_new_monitor`, `a_lost_edid_with_no_disconnect_keeps_the_monitor`, `another_monitor_with_the_keep_dialog_open_takes_the_change_back`, `a_hot_plug_to_a_trusted_panel_gives_the_settings` and `a_game_keeps_running_after_a_hot_plug` (app, tier 2)
 - `a_prompt_beats_while_its_frames_advance`, `a_change_shows_before_the_first_present_of_its_mode` and `a_keep_disarms_with_no_loop_end` (app heartbeat), `the_prompt_watch_fires_after_the_deadline_and_the_grace` and `a_long_frame_at_the_deadline_is_not_killed` (launcher), `a_frontend_that_hangs_with_the_dialog_open_is_killed_and_the_next_start_learns_of_it` (launcher, real processes), and `the_pulse_shows_the_boot_prompt_before_its_first_present` and `a_start_after_a_hung_prompt_continues_the_boot_with_the_notice` (app, tier 2)
 - `a_wrong_sync_polarity_is_refused` and `a_range_with_the_polarity_of_the_mode_accepts_it` (safety), and `an_edid_inside_the_preset_takes_the_sync_polarity_of_the_preset` (app unit test)
+
+- `a_fixed_preset_with_no_usable_edid_gives_no_signal`, `an_edid_inside_the_preset_never_gives_no_signal` (app unit tests), `the_safe_default_with_no_signal_takes_no_mode` (safety), `a_monitor_with_no_signal_blanks_at_launch_and_after_a_mode` (video), `safe_mode_with_no_signal_opens_the_prompt_of_the_preset`, `a_kept_preset_ends_safe_mode_and_the_next_boot_needs_no_prompt`, `the_recovery_with_no_signal_opens_the_prompt_of_the_preset` and `a_revert_to_no_signal_writes_no_setting` (guard), and `an_unanswered_fixed_preset_gives_no_signal_and_asks_again`, `a_kept_fixed_preset_needs_no_prompt` and `the_recovery_with_a_fixed_preset_tries_it_again` (app, tier 2)
+- `a_named_preset_uses_no_last_known_good_outside_its_ranges` (app unit test), and `the_boot_prompt_of_a_fixed_preset_never_reverts_to_a_15_khz_last_known_good`, `a_game_run_of_a_fixed_preset_never_takes_a_15_khz_last_known_good`, `the_start_after_a_hung_prompt_of_a_fixed_preset_never_takes_a_15_khz_last_known_good` and `a_hot_plug_with_a_fixed_preset_never_takes_a_15_khz_last_known_good` (app, tier 2)
 
 These stay green:
 
