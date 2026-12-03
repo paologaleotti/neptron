@@ -96,6 +96,7 @@ Rules:
 - When the next decision gives no mode to set, the frame gets `Directive::Blank`. `blank` carries no mode: it is the one display change without a `ValidatedMode`.
 - A blank that succeeds forgets the mode, records `Blanked`, turns `current_refused()` off and `blanked()` on. `present` returns `NoMode` until a later valid decision sets a mode with a normal modeset (a real commit on every backend).
 - `current_refused()` stays on until a valid mode is on screen or the output is off, also after `MODESET_ATTEMPTS` failed blanks. Then a refused mode is still on the wire.
+- A monitor with no signal (`Monitor::no_signal`: a CRT profile with no range) takes no mode. With no mode of the engine on the display (the start of a run, when the console mode of the kernel can still be on the wire), its first decision blanks too, once.
 
 Callers: the guard counts either flag as no picture (see "The guard"). The session shows no game picture as confirmed while either is on, keeps the audio muted, and passes the state to the guard and to the control protocol.
 
@@ -104,6 +105,8 @@ Callers: the guard counts either flag as no picture (see "The guard"). The sessi
 `Guard` decides and does no I/O. It changes the display only through the engine inputs `retry`, `set_monitor` and `set_settings`, so every mode it causes is a winner that the validator accepted for the current monitor. A revert target that the current inputs refuse is never set: the engine blanks or picks another valid mode. It reads the engine through `Health::of` and never calls the display. It owns a `DisplayConfig`: the monitor and the policy settings.
 
 `docs/spec/display-guard.md` holds the rules, the trust classes, the record file and the notices. ADR 0013 holds the changes to the safety model.
+
+When the safe default gives no signal (`Guard::gives_no_signal`, ADR 0027), the user cannot keep a picture of it. So a new boot in safe mode and `recover` open a prompt for the configuration of the settings instead, with the safe state on no signal as the revert target, and a revert to no signal asks for no rewrite of the settings.
 
 | Constant | Value | Meaning |
 | --- | --- | --- |
