@@ -237,6 +237,30 @@ mod tests {
         );
     }
 
+    /// The safe default with no signal of a named fixed-frequency preset is
+    /// a CRT profile with no range: it takes no mode, so no mode reaches
+    /// the hard rails or the display.
+    #[test]
+    fn the_safe_default_with_no_signal_takes_no_mode() {
+        let no_signal = MonitorProfile {
+            id: "pc_31_120@no_signal".to_owned(),
+            kind: MonitorKind::Crt { ranges: Vec::new() },
+        };
+        let mode = mode_240p();
+        assert_eq!(
+            validate(&mode, &generic_15(), &LOW_CLOCK).map(|_| ()),
+            Ok(())
+        );
+        assert!(matches!(
+            validate(&mode, &no_signal, &LOW_CLOCK),
+            Err(Rejection::LineRate {
+                min_mhz: 0,
+                max_mhz: 0,
+                ..
+            })
+        ));
+    }
+
     #[test]
     fn a_wrong_sync_polarity_is_refused() {
         let positive_h = Modeline {
