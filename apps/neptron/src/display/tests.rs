@@ -1316,3 +1316,23 @@ fn a_60_hz_game_on_pal_gets_the_pal_60_profile_when_the_output_offers_it() {
         );
     }
 }
+
+/// With no safe default to make (here no EDID and no 15 kHz safe start),
+/// the safe default is no signal, never one of the display before.
+#[test]
+fn with_no_safe_default_to_make_the_safe_default_is_no_signal() {
+    let none = Presets::from_profiles(Vec::new());
+    let detected = Detected::default();
+    assert!(detected.safe(&none, AUTO).is_err());
+    let (safe, error) = detected.safe_or_no_signal(&none, AUTO);
+    assert!(safe.monitor.gives_no_signal(), "{safe:?}");
+    assert_eq!(safe.monitor.profile().id, NO_SIGNAL_ID);
+    assert!(
+        matches!(error, Some(MonitorError::NoSafeProfile)),
+        "{error:?}"
+    );
+
+    let (safe, error) = detected.safe_or_no_signal(&presets(), AUTO);
+    assert_eq!(safe.monitor.profile().id, SAFE_START_PROFILE);
+    assert_eq!(error, None);
+}

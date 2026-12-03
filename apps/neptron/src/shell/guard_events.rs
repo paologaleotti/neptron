@@ -113,10 +113,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     }
 
     /// Reads the display on the driven connector again, then decides the
-    /// safe default again ([`Self::follow_stored_monitor`]). The run
-    /// handles no hot plug, so the monitor on the connector can differ from
-    /// the one of the boot, and the safe default of the boot can be unsafe
-    /// for it.
+    /// safe default again ([`Self::follow_stored_monitor`]). The display
+    /// watch reads once per second and cannot see every monitor (a CRT
+    /// with no EDID), so the monitor on the connector can differ from the
+    /// one the run knows, and the safe default it knows can be unsafe for
+    /// it.
     ///
     /// This is an exception to the rule that the frame thread does no file
     /// I/O. Its bound: one read of the small sysfs files of the DRM
@@ -171,21 +172,24 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
 
     /// Decides the safe default again from the detection and the stored
     /// `display.monitor`, and gives it to the guard: after a kept change of
-    /// the monitor, and at the blind recovery. It reads no file.
+    /// the monitor, at the blind recovery, and for another monitor during
+    /// the run. When no safe default can be made, it is no signal: the one
+    /// before can belong to another monitor. It reads no file.
     pub(super) fn follow_stored_monitor(&mut self) {
-        match self.detected.safe(&self.presets, &self.config.monitor()) {
-            Ok(safe) => {
-                if safe != self.safe {
-                    self.log(format!(
-                        "display: the safe default is now {}",
-                        safe.monitor.profile().id
-                    ));
-                }
-                self.safe = safe.clone();
-                self.guard.set_safe(safe);
-            }
-            Err(e) => self.log(format!("display: {e}; the safe default stays")),
+        let (safe, error) = self
+            .detected
+            .safe_or_no_signal(&self.presets, &self.config.monitor());
+        if let Some(e) = error {
+            self.log(format!("display: {e}; the safe default is no signal"));
         }
+        if safe != self.safe {
+            self.log(format!(
+                "display: the safe default is now {}",
+                safe.monitor.profile().id
+            ));
+        }
+        self.safe = safe.clone();
+        self.guard.set_safe(safe);
     }
 
     /// Puts the safe default on the engine for this run, with `notice`.
@@ -207,7 +211,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
 
     /// Takes back every display change that waited for a confirmation, the
     /// newest first.
-    fn roll_back(&mut self) {
+    pub(super) fn roll_back(&mut self) {
         while let Some(change) = self.pending.pop() {
             self.config.restore(change.level, change.key, change.old);
         }
@@ -248,7 +252,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             ),
         ];
         for (key, value) in values {
-            if key == DISPLAY_MONITOR && tv.is_some() {
+            // A TV names its monitor in `display.tv`, and a configuration
+            // with no signal names no monitor: the stored one stays.
+            if key == DISPLAY_MONITOR && (tv.is_some() || config.monitor.gives_no_signal()) {
                 continue;
             }
             let value = Value::Text(value);

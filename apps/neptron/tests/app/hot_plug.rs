@@ -1,0 +1,317 @@
+//! Another monitor during a run: the display watch reads the connectors
+//! on its own thread, and the guard decides again for the new monitor, as
+//! at a start that never prompts.
+
+use std::time::{Duration, Instant};
+
+use neptron::NextRun;
+use neptron_video::{Phase, SafeReason};
+
+use neptron_types::Control;
+
+use crate::output::{CRT_ANALOG, sysfs_with_vga};
+use crate::panel::{PANEL_1080P, sysfs_with_panel};
+use crate::rig::{Rig, in_child, test_name};
+
+/// The longest wait for the watch to see the new monitor. The watch reads
+/// in real time, so the bound is real time, not a count of frames; a read
+/// takes far less.
+const WATCH_WAIT_MAX: Duration = Duration::from_secs(60);
+
+/// The screen of the keep dialog in the game list.
+const CONFIRM_SCREEN: &str = "confirm";
+
+/// The notice of another monitor that gets the safe picture.
+const OTHER_DISPLAY: &str = "Another display: safe picture in use.";
+
+/// Runs frames until `done` holds, for at most [`WATCH_WAIT_MAX`].
+fn until_watch(rig: &mut Rig, what: &str, done: impl Fn(&mut Rig) -> bool) {
+    let deadline = Instant::now() + WATCH_WAIT_MAX;
+    while !done(rig) {
+        assert!(
+            Instant::now() < deadline,
+            "{what} did not happen in {WATCH_WAIT_MAX:?}"
+        );
+        rig.frames(1);
+    }
+}
+
+fn other_display_notices(rig: &mut Rig) -> usize {
+    rig.shell()
+        .snapshot()
+        .notices
+        .iter()
+        .filter(|n| n.text == OTHER_DISPLAY)
+        .count()
+}
+
+/// Runs frames until the log of the run holds `line`.
+fn until_logged(rig: &mut Rig, line: &str) {
+    until_watch(rig, line, |r| {
+        r.shell()
+            .log_lines(usize::MAX)
+            .iter()
+            .any(|l| l.contains(line))
+    });
+}
+
+/// The VGA connector of `sysfs_with_vga` reads `disconnected`.
+fn unplug_vga(rig: &Rig) {
+    std::fs::write(
+        rig.paths.sysfs.join("class/drm/card0-VGA-1/status"),
+        "disconnected\n",
+    )
+    .expect("the status");
+}
+
+fn write_global(rig: &Rig, text: &str) {
+    let config = rig.paths.config();
+    std::fs::create_dir_all(&config).expect("the config folder");
+    std::fs::write(config.join("global.toml"), text).expect("the settings");
+}
+
+/// A PC CRT with an analog EDID and the preset `pc_31_120`, kept. A 15 kHz
+/// CRT with no EDID then takes its place on the connector: the run gets
+/// the 15 kHz safe start with the notice, and never a 31 kHz mode again.
+#[test]
+#[ignore = "tier 2"]
+fn a_hot_plug_in_the_list_gives_the_safe_picture_of_the_new_monitor() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_hot_plug_in_the_list_gives_the_safe_picture_of_the_new_monitor",
+        ),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "VGA-1".to_owned();
+            sysfs_with_vga(&rig.paths.sysfs, CRT_ANALOG);
+            write_global(
+                &rig,
+                "schema_version = 1\n\n[display]\nmonitor = \"pc_31_120\"\n",
+            );
+            rig.boot(None);
+            rig.frames(2);
+            rig.keep();
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            let kept = rig.display.active_mode().expect("a mode");
+            assert!(kept.line_rate_mhz() > 28_000_000, "{kept:?}");
+
+            // A monitor with an EDID that reads none is the same monitor
+            // until the connector reads disconnected in between.
+            unplug_vga(&rig);
+            until_logged(&mut rig, "VGA-1 reads disconnected");
+            // The kernel shows an empty EDID file for a monitor with no EDID.
+            sysfs_with_vga(&rig.paths.sysfs, &[]);
+            let calls = rig.display.mode_calls().len();
+            until_watch(&mut rig, "the safe picture", |r| {
+                r.shell().guard().phase() == Phase::Safe(SafeReason::OtherDisplay)
+            });
+            rig.frames(10);
+            assert_eq!(
+                rig.shell().guard().safe().monitor.profile().id,
+                "generic_15"
+            );
+            assert_eq!(other_display_notices(&mut rig), 1);
+            let after = &rig.display.mode_calls()[calls..];
+            assert!(!after.is_empty(), "the new monitor gets a mode");
+            for call in after {
+                assert!(
+                    call.requested.line_rate_mhz() <= 15_750_000,
+                    "call {} is above generic_15: {:?}",
+                    call.call,
+                    call.requested
+                );
+            }
+            rig.finish();
+            let record = rig.state_file("video/guard.toml");
+            assert!(record.contains("safe_mode = false"), "{record}");
+        },
+    );
+}
+
+/// A PC CRT with an analog EDID and the preset `pc_31_120`, kept. Its DDC
+/// reads then fail with no disconnect: the run keeps the monitor and its
+/// picture, and never drops to 15 kHz.
+#[test]
+#[ignore = "tier 2"]
+fn a_lost_edid_with_no_disconnect_keeps_the_monitor() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_lost_edid_with_no_disconnect_keeps_the_monitor",
+        ),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "VGA-1".to_owned();
+            sysfs_with_vga(&rig.paths.sysfs, CRT_ANALOG);
+            write_global(
+                &rig,
+                "schema_version = 1\n\n[display]\nmonitor = \"pc_31_120\"\n",
+            );
+            rig.boot(None);
+            rig.frames(2);
+            rig.keep();
+            let kept = rig.display.active_mode().expect("a mode");
+            let calls = rig.display.mode_calls().len();
+
+            sysfs_with_vga(&rig.paths.sysfs, &[]);
+            until_logged(&mut rig, "VGA-1 gives no EDID");
+            rig.frames(10);
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            assert_eq!(other_display_notices(&mut rig), 0);
+            assert_eq!(rig.display.active_mode(), Some(kept));
+            assert_eq!(rig.display.mode_calls().len(), calls, "no modeset");
+
+            // The EDID reads again: the same monitor, nothing to do.
+            sysfs_with_vga(&rig.paths.sysfs, CRT_ANALOG);
+            rig.frames(10);
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            rig.finish();
+        },
+    );
+}
+
+/// A flat panel runs `auto`, and the user picks `pc_31_120`: the keep
+/// dialog opens. The panel is swapped for a display with no EDID while
+/// the dialog is open. The change goes back with no revert notice, the
+/// dialog closes, and the settings keep `auto`: the change is never
+/// written.
+#[test]
+#[ignore = "tier 2"]
+fn another_monitor_with_the_keep_dialog_open_takes_the_change_back() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "another_monitor_with_the_keep_dialog_open_takes_the_change_back",
+        ),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "HDMI-A-1".to_owned();
+            sysfs_with_panel(&rig.paths.sysfs, PANEL_1080P);
+            rig.boot(None);
+            rig.frames(2);
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            rig.until(600, "the scan", |r| {
+                !r.shell().snapshot().systems.is_empty()
+            });
+            rig.focus("Settings");
+            rig.tap(&[Control::A]);
+            rig.focus("Display");
+            rig.tap(&[Control::A]);
+            rig.focus("Monitor profile");
+            rig.tap(&[Control::A]);
+            rig.focus("pc_31_120");
+            rig.tap(&[Control::A]);
+            assert!(matches!(rig.shell().guard().phase(), Phase::Pending(_)));
+            assert_eq!(rig.screen(), CONFIRM_SCREEN);
+            assert_eq!(rig.shell().config().text("display.monitor"), "pc_31_120");
+
+            std::fs::write(
+                rig.paths.sysfs.join("class/drm/card0-HDMI-A-1/status"),
+                "disconnected\n",
+            )
+            .expect("the status");
+            until_logged(&mut rig, "HDMI-A-1 reads disconnected");
+            sysfs_with_panel(&rig.paths.sysfs, &[]);
+            until_watch(&mut rig, "the new monitor", |r| {
+                r.shell().guard().pending().is_none()
+            });
+            rig.frames(4);
+            assert_ne!(rig.screen(), CONFIRM_SCREEN, "the dialog closed");
+            assert_eq!(rig.shell().config().text("display.monitor"), "auto");
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            assert_eq!(
+                rig.shell().guard().active().monitor.profile().id,
+                "generic_15"
+            );
+            let notices: Vec<String> = rig
+                .shell()
+                .snapshot()
+                .notices
+                .iter()
+                .map(|n| n.text.clone())
+                .collect();
+            assert!(
+                notices.iter().all(|n| !n.contains("undone")),
+                "no revert notice: {notices:?}"
+            );
+            rig.finish();
+            let global =
+                std::fs::read_to_string(rig.paths.config().join("global.toml")).unwrap_or_default();
+            assert!(!global.contains("pc_31_120"), "{global}");
+        },
+    );
+}
+
+/// An HDMI output with no EDID runs the 15 kHz safe start. A flat panel
+/// that reports its EDID is then plugged in: it is trusted with `auto`,
+/// so it gets the settings, its native mode, with no notice.
+#[test]
+#[ignore = "tier 2"]
+fn a_hot_plug_to_a_trusted_panel_gives_the_settings() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_hot_plug_to_a_trusted_panel_gives_the_settings",
+        ),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "HDMI-A-1".to_owned();
+            sysfs_with_panel(&rig.paths.sysfs, &[]);
+            rig.boot(None);
+            rig.frames(2);
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            let before = rig.display.active_mode().expect("a mode");
+            assert!(before.line_rate_mhz() <= 15_750_000, "{before:?}");
+
+            sysfs_with_panel(&rig.paths.sysfs, PANEL_1080P);
+            until_watch(&mut rig, "the panel mode", |r| {
+                r.display
+                    .active_mode()
+                    .is_some_and(|m| (m.hactive, m.vactive) == (1920, 1080))
+            });
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            assert_eq!(other_display_notices(&mut rig), 0);
+            rig.finish();
+        },
+    );
+}
+
+/// A game runs on an HDMI output with no EDID. A flat panel is plugged
+/// in: the game keeps running, in a mode of the panel.
+#[test]
+#[ignore = "tier 2"]
+fn a_game_keeps_running_after_a_hot_plug() {
+    in_child(
+        &test_name(module_path!(), "a_game_keeps_running_after_a_hot_plug"),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "HDMI-A-1".to_owned();
+            sysfs_with_panel(&rig.paths.sysfs, &[]);
+            rig.boot(None);
+            rig.scanned();
+            rig.finish();
+            let next = NextRun {
+                pads: Vec::new(),
+                game: Some(neptron::relaunch::GameRef {
+                    system: "nes".to_owned(),
+                    path: "nes/Test Game.nes".to_owned(),
+                }),
+                notice: None,
+            };
+            rig.boot(Some(next));
+            rig.frames(30);
+            assert!(rig.shell().in_game());
+
+            sysfs_with_panel(&rig.paths.sysfs, PANEL_1080P);
+            until_watch(&mut rig, "a panel mode", |r| {
+                r.display.active_mode().is_some_and(|m| m.vactive >= 480)
+            });
+            rig.frames(30);
+            assert!(rig.shell().in_game(), "the game keeps running");
+            assert!(!rig.shell().paused());
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            rig.finish();
+        },
+    );
+}

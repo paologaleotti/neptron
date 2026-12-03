@@ -52,6 +52,10 @@ pub const CRT_BUFFER_HEIGHT_PX: u16 = 1_200;
 /// output: the owner's choice, and the standard of every 60 Hz console.
 pub const TV_SAFE_STANDARD: TvStandard = TvStandard::Ntsc;
 
+/// The id of the safe default with no signal when no safe default can be
+/// made ([`Detected::safe_or_no_signal`]).
+pub const NO_SIGNAL_ID: &str = "no_signal";
+
 /// The monitor identity of a connector that reports no EDID.
 pub const NO_EDID_IDENTITY: &str = "none";
 
@@ -323,6 +327,26 @@ impl Detected {
             monitor,
             settings: safe_settings(),
         })
+    }
+
+    /// [`Detected::safe`], or no signal ([`Monitor::no_signal`]) when it
+    /// fails: during a run the safe default before belongs to the monitor
+    /// before, so it never stays. The error comes back for the log.
+    pub fn safe_or_no_signal(
+        &self,
+        presets: &Presets,
+        setting: &str,
+    ) -> (DisplayConfig, Option<MonitorError>) {
+        match self.safe(presets, setting) {
+            Ok(safe) => (safe, None),
+            Err(e) => (
+                DisplayConfig {
+                    monitor: Monitor::no_signal(NO_SIGNAL_ID.to_owned()),
+                    settings: safe_settings(),
+                },
+                Some(e),
+            ),
+        }
     }
 
     /// Whether the display on the driven connector is trusted by its class

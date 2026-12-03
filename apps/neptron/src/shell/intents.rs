@@ -704,7 +704,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// global monitor (on a TV, the profile of the global standard, or in
     /// a game the standard of the game), and the policy of the game, or
     /// the global policy in the game list.
-    fn display_config(&self) -> Option<DisplayConfig> {
+    pub(super) fn display_config(&self) -> Option<DisplayConfig> {
         let wanted = self
             .detected
             .wanted(&self.config.monitor(), &self.config.tv(), &self.presets)

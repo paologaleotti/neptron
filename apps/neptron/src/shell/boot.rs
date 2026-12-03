@@ -28,6 +28,7 @@ use neptron_video::{
 use super::{ControlInput, Devices, GameStage, ListStage, Runtime, Shell, Stage};
 use crate::config::{Config, GameContext};
 use crate::display::{Detected, MonitorError};
+use crate::display_watch::DisplayWatch;
 use crate::game_files::{self, GameFiles};
 use crate::library::{ARCADE_CORE, Library, ScanKind, console_timing, runs_arcade_boards};
 use crate::nav::Navigator;
@@ -446,6 +447,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     }),
                 ),
             };
+        let display_watch = match DisplayWatch::start(paths.sysfs.clone(), runtime.output.clone()) {
+            Ok(watch) => Some(watch),
+            Err(e) => {
+                found.warn(format!(
+                    "Another monitor is not seen during the run: the watch did not start ({e})."
+                ));
+                None
+            }
+        };
         let theme = load_theme(&paths.skin(), &mut found);
         let screensaver =
             super::screensaver::Screensaver::new(now_ns, config.screensaver_timeout_ns());
@@ -508,6 +518,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             network_shown: false,
             network_requests: 0,
             network_builds: 0,
+            display_watch,
+            replug: crate::display_watch::ReplugFilter::default(),
+            display_next_ns: 0,
             pad_changes: 0,
             screensaver,
             game_mhz,

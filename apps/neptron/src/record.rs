@@ -224,13 +224,22 @@ pub fn for_place(
     rebuild: impl Fn(&MonitorRef) -> Option<Monitor>,
 ) -> GuardRecord {
     GuardRecord {
-        last_known_good: stored
-            .places
-            .iter()
-            .find(|p| p.is_at(place))
-            .and_then(|p| rebuild(&p.last_known_good)),
+        last_known_good: last_known_good(&stored.places, place, rebuild),
         ..stored.record.clone()
     }
+}
+
+/// The last known good of `place` in `places`, built again by `rebuild`:
+/// `None` when the place has none, or when it cannot be built again.
+pub fn last_known_good(
+    places: &[PlaceEntry],
+    place: &Place,
+    rebuild: impl Fn(&MonitorRef) -> Option<Monitor>,
+) -> Option<Monitor> {
+    places
+        .iter()
+        .find(|p| p.is_at(place))
+        .and_then(|p| rebuild(&p.last_known_good))
 }
 
 /// `places` with `last_known_good` as the entry of `place`, moved to the

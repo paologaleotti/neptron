@@ -18,6 +18,7 @@ pub use view::CONFIRM_TEXT;
 mod picture;
 mod position;
 mod protocol;
+mod replug;
 mod screensaver;
 mod sixty_hz;
 mod states;
@@ -262,6 +263,14 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     network_requests: u64,
     /// The builds of the Network page since the start.
     network_builds: u64,
+    /// The reader of the connectors for another monitor, `None` when its
+    /// thread did not start.
+    display_watch: Option<crate::display_watch::DisplayWatch>,
+    /// The decision on the reads of the display watch.
+    replug: crate::display_watch::ReplugFilter,
+    /// The time of the next read of the connectors, in nanoseconds of the
+    /// clock.
+    display_next_ns: u64,
     /// The roster counter of the input source at the last check.
     pad_changes: u64,
     screensaver: screensaver::Screensaver,
