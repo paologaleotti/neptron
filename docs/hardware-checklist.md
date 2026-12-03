@@ -1403,3 +1403,28 @@ Results recorded: none.
   - Do: copy it to `saves/<system>/<name>.srm` on the share (for a disc game, the name that NEPTRON shows), start the game.
   - Expect: the game finds its save.
   - Record: each system and core, and the result.
+
+### The display guard follow-ups (N04)
+
+Spec: `docs/spec/display-guard.md`, sections "Another display during a run", "A frontend that hangs with the dialog open" and "Sync polarity".
+
+- [ ] `needs-hardware` **Another monitor on HDMI during a run.** PC i3-6100T or Pi 3, a flat panel and a second panel or a TV on HDMI, `display.monitor = auto`.
+  - Do: start on the first panel; in the game list, unplug it and plug in the second display; do it again during a game.
+  - Expect: within about 2 s the picture of the new display, in its native mode, with no notice; the game keeps running. The log has `display: another monitor on HDMI-A-1: edid-... to edid-...`.
+  - Record: the time from the plug to the new picture, the log line, and whether the sysfs file `edid` of the connector changed without any other program (`cat /sys/class/drm/card*-HDMI-A-1/edid | md5sum` before and after).
+- [ ] `needs-hardware` **Another monitor on VGA during a run.** PC i3-6100T with the SyncMaster 750s through the DisplayPort to VGA adapter, and a second VGA monitor or a VGA to SCART cable with no EDID; `display.monitor = pc_31_120`.
+  - Do: keep the picture on the 750s; then swap the cable to the second monitor during the game list.
+  - Expect: when the kernel reads the change and the connector read `disconnected` in between (the log line `display: ... reads disconnected`), "Another display: safe picture in use." and the 15 kHz safe start. With no `disconnected` read, the log says `gives no EDID; the monitor stays` and the run keeps the picture of the 750s: write it down, and use Select + Start for 5 s. If the sysfs `edid` file keeps the EDID of the 750s, nothing happens: write it down too.
+  - Record: whether the run saw the swap, after how long, the log lines, and the sysfs `status` and `edid` of the connector before, during and after the swap.
+- [ ] `needs-hardware` **A failed DDC read keeps a CRT with an EDID.** PC i3-6100T with the SyncMaster 750s, `display.monitor = pc_31_120`, the picture kept.
+  - Do: during the game list, take out only the DDC lines of the VGA cable (pins 12 and 15), or use a VGA extension with no DDC, for 5 s; then put them back.
+  - Expect: the 31 kHz picture stays with no notice; the log says `display: VGA-1 gives no EDID; the monitor stays until the connector reads disconnected` at most once.
+  - Record: the sysfs `status` and `edid` of the connector while the DDC lines are out, and the log lines.
+- [ ] `needs-hardware` **A frontend that hangs with the keep dialog open.** Any machine with the image, a debug build or a development image.
+  - Do: open the keep dialog with a change of the monitor; stop the frontend with `kill -STOP <pid of neptron>`; wait.
+  - Expect: about 10 s after the deadline of the dialog the launcher logs `sent no heartbeat ... SIGKILL`; the frontend starts again on the picture before the change, with "Display change undone: NEPTRON did not answer."; no safe mode at the next boots.
+  - Record: the time from the stop to the old picture, and the log lines of the launcher.
+- [ ] `needs-hardware` **The sync polarity of the read back.** PC i3-6100T on the SyncMaster 750s with `display.monitor = pc_31_120`, and the PC on a 15 kHz display with `generic_15`. Do not use a preset with 24 or 31 kHz ranges on the 15 kHz display.
+  - Do: start the frontend, keep the picture, and start a game.
+  - Expect: a picture each time. The engine refuses no read back for its polarity.
+  - Record: any log line with `sync is` and `the monitor profile wants it`, and the polarity flags that `kms-check` reports for the mode on the wire.
