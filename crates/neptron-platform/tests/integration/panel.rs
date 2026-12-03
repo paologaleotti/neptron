@@ -2,8 +2,8 @@
 //! profile, on blobs built from the specification.
 
 use neptron_platform::{
-    DisplayClass, EdidError, ProfileError, UNKNOWN_GPU_CAPS, display_class, listed_modes,
-    panel_profile_from_edid, profile_for_display,
+    DisplayClass, EdidError, Gpu, Matrix, ProfileError, UNKNOWN_GPU_CAPS, display_class,
+    listed_modes, panel_profile_from_edid, profile_for_display,
 };
 use neptron_types::{GpuCaps, Modeline, MonitorKind, OutputKind};
 
@@ -275,6 +275,54 @@ fn a_mode_above_the_limits_leaves_the_largest_mode_that_fits_first() {
         ..UNKNOWN_GPU_CAPS
     };
     assert!(uhd.fit_panel(&narrow, 3840, 2160).is_none(), "no mode fits");
+}
+
+/// A 4K TV whose preferred mode is 3840x2160 at 30 Hz, on the HDMI of a
+/// Raspberry Pi 4 or 5: the Pi sends at most 1920x1080 to a panel (OP-134,
+/// Q7), so 1080p60 comes first and the policy takes it as the preferred
+/// size. A 60 Hz game never runs on a 30 Hz mode there.
+#[test]
+fn a_4k30_preferred_mode_gives_1080p60_on_the_hdmi_of_a_pi() {
+    let preferred = blobs::dtd(
+        297_000,
+        [3840, 176, 88, 4400],
+        [2160, 8, 10, 2250],
+        true,
+        true,
+    );
+    let tv = panel_profile_from_edid(&blobs::with_cta(
+        blobs::digital_base(0x4030, preferred, "NPT UHD 30", true),
+        &[95, 16, 4],
+        &[],
+    ))
+    .unwrap();
+    let MonitorKind::FlatPanel { modes } = &tv.profile.kind else {
+        panic!("a panel");
+    };
+    assert_eq!(modes[0].field_rate_mhz(), 30_000, "the preferred mode");
+    let matrix = Matrix::builtin().unwrap();
+    for compatible in ["brcm,bcm2711-vc5", "brcm,bcm2712-vc6"] {
+        let gpu = Gpu {
+            card: "card1".into(),
+            driver: Some("vc4-drm".into()),
+            pci_id: None,
+            of_compatible: vec![compatible.into()],
+        };
+        let caps = matrix.caps_for_output(&gpu, "HDMI-A", OutputKind::Digital);
+        let fit = tv.fit_panel(&caps, 3840, 2160).unwrap();
+        assert_eq!(
+            fit.native_left_out,
+            tv.panel_mode().copied(),
+            "{compatible}"
+        );
+        assert_eq!(
+            fit.profile
+                .panel_mode()
+                .map(|m| (m.hactive, m.vactive, m.field_rate_mhz())),
+            Some((1920, 1080, 60_000)),
+            "{compatible}"
+        );
+    }
 }
 
 #[test]
