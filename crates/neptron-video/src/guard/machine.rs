@@ -4,7 +4,7 @@ use super::{
     CONFIRM_WINDOW_NS, DisplayConfig, GOOD_BOOT_PICTURE_NS, GuardRecord, Health,
     NO_PICTURE_LIMIT_NS, PENDING_LIMIT_NS, SAFE_MODE_FAILED_BOOTS,
 };
-use crate::{PolicySettings, VideoEngine};
+use crate::{Monitor, PolicySettings, VideoEngine};
 
 /// Confirm-or-revert, last known good, safe mode and blind recovery.
 ///
@@ -72,6 +72,9 @@ pub enum SafeReason {
     NoValidMode,
     /// Nothing was ever confirmed, and the first change reverted.
     NothingConfirmed,
+    /// Another monitor came on the connector during the run, and the
+    /// settings name no monitor that is known for it.
+    OtherDisplay,
 }
 
 /// Why a pending change went back.
@@ -460,6 +463,79 @@ impl Guard {
             return self.revert(RevertReason::Superseded, engine);
         }
         GuardStep::event(self.open_prompt(config, fallback, chain, now_ns, engine))
+    }
+
+    /// Another monitor is on the connector during the run. The guard
+    /// decides again as [`Guard::continue_boot`] does for the new place,
+    /// and never prompts. `last_known_good` is the one of the new place,
+    /// `wanted` the configuration of the settings, `safe` the safe default
+    /// of the new monitor, and `trusted` says that the app trusts the
+    /// monitor of `wanted` by the class of the new display.
+    ///
+    /// A pending change ends with no revert event: the app takes back its
+    /// waiting changes. The record keeps its counts and its run marker;
+    /// the step saves it only when safe mode starts in it.
+    ///
+    /// - The record is in safe mode: the safe default, in
+    ///   `Safe(FailedBoots)` or `Safe(Recovery)` as at a start.
+    /// - The monitor of `wanted` is known: `wanted`, confirmed, with no
+    ///   event.
+    /// - Else the last known good monitor with the wanted settings,
+    ///   confirmed, with no event.
+    /// - Else the safe default, `Safe(OtherDisplay)`.
+    ///
+    /// Each case that ends on the safe default gives the event
+    /// `SafeMode(OtherDisplay)`, also when the phase keeps the safe reason
+    /// of the record: the app tells the user that the safe picture is on
+    /// because of the new display.
+    pub fn replug<D: Display>(
+        &mut self,
+        last_known_good: Option<Monitor>,
+        wanted: DisplayConfig,
+        safe: DisplayConfig,
+        trusted: bool,
+        engine: &mut VideoEngine<D>,
+    ) -> GuardStep {
+        let known = trusted
+            || wanted.monitor == safe.monitor
+            || last_known_good.as_ref() == Some(&wanted.monitor);
+        self.safe = safe;
+        self.record.last_known_good = last_known_good;
+        // The time with no picture belonged to the monitor before.
+        self.no_picture_since_ns = None;
+        let safe_reason = if self.record.failed_boots >= SAFE_MODE_FAILED_BOOTS {
+            Some(SafeReason::FailedBoots)
+        } else if self.record.safe_mode {
+            Some(SafeReason::Recovery)
+        } else if known {
+            None
+        } else if let Some(monitor) = self.record.last_known_good.clone() {
+            self.state = State::Confirmed;
+            self.active = DisplayConfig {
+                monitor,
+                settings: wanted.settings,
+            };
+            self.apply(engine);
+            return GuardStep::default();
+        } else {
+            Some(SafeReason::OtherDisplay)
+        };
+        match safe_reason {
+            Some(reason) => {
+                let safe_mode = self.record.safe_mode;
+                self.enter_safe(reason, engine);
+                GuardStep {
+                    event: Some(GuardEvent::SafeMode(SafeReason::OtherDisplay)),
+                    save: (self.record.safe_mode != safe_mode).then(|| self.record.clone()),
+                }
+            }
+            None => {
+                self.state = State::Confirmed;
+                self.active = wanted;
+                self.apply(engine);
+                GuardStep::default()
+            }
+        }
     }
 
     /// The user keeps the pending change `id`. Its monitor becomes the last

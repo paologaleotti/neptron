@@ -23,6 +23,9 @@ const CUE_HZ: u32 = 880;
 /// The amplitude of the cue: a quarter of full scale.
 const CUE_LEVEL: i16 = 8_192;
 
+/// The notice when another monitor during the run gets the safe picture.
+pub const OTHER_DISPLAY_TEXT: &str = "Another display: safe picture in use.";
+
 impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Shell<D, S, I, C> {
     /// Calls `f` with the guard and the engine of the stage. `None` after
     /// the game ended.
@@ -335,6 +338,7 @@ pub(super) fn safe_text(reason: SafeReason) -> &'static str {
         }
         SafeReason::NoValidMode => "Safe mode: the display settings gave no picture.",
         SafeReason::NothingConfirmed => "Safe mode: no display setting was kept.",
+        SafeReason::OtherDisplay => OTHER_DISPLAY_TEXT,
     }
 }
 

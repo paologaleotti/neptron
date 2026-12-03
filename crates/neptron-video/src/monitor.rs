@@ -1,5 +1,5 @@
 use neptron_platform::EdidProfile;
-use neptron_types::{GpuCaps, MonitorProfile};
+use neptron_types::{GpuCaps, MonitorKind, MonitorProfile};
 
 /// The monitor the engine drives: a profile, and where it comes from.
 ///
@@ -17,6 +17,26 @@ pub enum Monitor {
 }
 
 impl Monitor {
+    /// A monitor that takes no mode: a CRT profile with no range, named
+    /// `id`. The validator refuses every mode for it, so the engine sets
+    /// none and turns the output off: no sync for any display.
+    pub fn no_signal(id: String) -> Self {
+        Self::Profile(MonitorProfile {
+            id,
+            kind: MonitorKind::Crt { ranges: Vec::new() },
+        })
+    }
+
+    /// The monitor takes no mode: a CRT profile with no range
+    /// ([`Monitor::no_signal`]) or a flat panel with no mode.
+    pub fn gives_no_signal(&self) -> bool {
+        match &self.profile().kind {
+            MonitorKind::Crt { ranges } => ranges.is_empty(),
+            MonitorKind::FlatPanel { modes } => modes.is_empty(),
+            MonitorKind::Tv { .. } => false,
+        }
+    }
+
     /// The monitor profile.
     pub fn profile(&self) -> &MonitorProfile {
         match self {
@@ -38,7 +58,6 @@ impl Monitor {
 #[cfg(test)]
 mod tests {
     use neptron_platform::TimingFormula;
-    use neptron_types::MonitorKind;
 
     use super::*;
 
@@ -81,6 +100,20 @@ mod tests {
             name: None,
         });
         assert_eq!(monitor.caps_for(&GPU), GPU);
+    }
+
+    #[test]
+    fn a_monitor_with_no_signal_has_no_range() {
+        let monitor = Monitor::no_signal("arcade_31@no_signal".to_owned());
+        assert!(monitor.gives_no_signal());
+        assert_eq!(monitor.profile().id, "arcade_31@no_signal");
+        let tv = MonitorProfile {
+            id: "tv".to_owned(),
+            kind: MonitorKind::Tv {
+                standard: neptron_types::TvStandard::Ntsc,
+            },
+        };
+        assert!(!Monitor::Profile(tv).gives_no_signal());
     }
 
     #[test]
