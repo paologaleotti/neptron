@@ -1,8 +1,11 @@
 //! The start after a load (`docs/spec/save-states.md`, section 6.7): the
-//! first frame of the core after a load is not shown, and its sound is
+//! first frames of the core after a load are not shown, and its sound is
 //! silent for some frames and then ramps up. Pure: the session feeds it
 //! the samples of each core frame.
 
+/// Core frames after a load whose picture is not shown, the first of
+/// them at the load.
+pub const AFTER_LOAD_HIDDEN_FRAMES: u32 = 1;
 /// Core frames after a load whose sound is silent.
 pub const AFTER_LOAD_SILENT_FRAMES: u32 = 6;
 /// The time of the linear ramp to full level after the silent frames, in
@@ -15,7 +18,7 @@ pub const AFTER_LOAD_CHUNK_SAMPLES: usize = 2048;
 /// The state of the rule after the last load.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct AfterLoad {
-    hide_picture: bool,
+    hidden_frames: u32,
     silent_frames: u32,
     /// Stereo frames of the ramp done, and in all.
     ramp_done: u64,
@@ -28,17 +31,19 @@ impl AfterLoad {
     pub(crate) fn start(&mut self, sample_rate_mhz: u64) {
         let total = sample_rate_mhz.saturating_mul(AFTER_LOAD_RAMP_NS) / 1_000_000_000_000;
         *self = Self {
-            hide_picture: true,
+            hidden_frames: AFTER_LOAD_HIDDEN_FRAMES,
             silent_frames: AFTER_LOAD_SILENT_FRAMES,
             ramp_done: 0,
             ramp_total: total.max(1),
         };
     }
 
-    /// True once, for the first core frame after a load: its picture is
-    /// not shown.
+    /// True for each of the first [`AFTER_LOAD_HIDDEN_FRAMES`] core frames
+    /// after a load: its picture is not shown.
     pub(crate) fn take_hide_picture(&mut self) -> bool {
-        std::mem::take(&mut self.hide_picture)
+        let hide = self.hidden_frames > 0;
+        self.hidden_frames = self.hidden_frames.saturating_sub(1);
+        hide
     }
 
     /// True while the rule changes the sound.
@@ -155,7 +160,9 @@ mod tests {
         assert!(!rule.take_hide_picture());
         assert!(!rule.shapes_sound());
         rule.start(RATE_MHZ);
-        assert!(rule.take_hide_picture());
+        for _ in 0..AFTER_LOAD_HIDDEN_FRAMES {
+            assert!(rule.take_hide_picture());
+        }
         assert!(!rule.take_hide_picture());
         let input = frame(100, 5);
         run(&mut rule, &input, 128);
