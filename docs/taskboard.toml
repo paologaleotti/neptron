@@ -953,12 +953,12 @@ status = "merged"
 id = "N10"
 wave = 15
 release = "0.2"
-name = "Tidy-up after release 0.1.1: one place for the version number (the crates, the Buildroot package, the licence file paths) and a release check that the tag matches it; smaller files for the 36 turned goldens; the time limits of the load-sensitive xtask tests; remove the draft and the tag of v0.1.0-rc1 on the owner's word; from S03: the tests of `neptron-input` do not compile with the `sdl3` feature (`hotkeys.rs`), and no gate builds that combination: repair them and add the check; from T110: the boot check fails with 'picture damaged' when the Mac is under load, because sound driver lines get into the captured console: make the capture ignore them and prove the cause; a check in the fast gate that `docs/taskboard.toml` parses and keeps its rules (one current release, priorities from 1 with no gaps, no open task in a released version); the export copy of a guest check that fails now and then on Docker Desktop with 'File exists' (seen in T112); the move of the saves to the share leaves empty folders in the internal saves folder (seen on the bench PC); the table `states_after_load` of `data/cores` is read only by the trace check; `neptron_library::ScanWorker` has no caller; `docs/spec/hw-render.md` says nothing kills a hung core; the comment of the share start script names a settings row that does not exist; a doc line of the picture policy says Fill where the code uses Fit; the descriptions of the stub crates `neptron-shader` and `neptron-update` name features they do not have; a comment of the storage script says Settings > System; leftovers of N04: an xtask test that pins the heartbeat bytes P and N and the variable NEPTRON_PROMPT_HUNG between the launcher and the frontend, a forced connector probe after a hot plug in neptron-kms, the line of docs/definition/05-crt-safety-model.md that ADR 0027 changes (question 6), and the size of neptron-safety against the rule of about 500 lines; leftovers of T120, texts that still differ from the code in files a task does not edit: docs/open-points.md (no watchdog for a hung core, states_after_load checked in both directions, the removal of ScanWorker as a later step, Fill for the picture mode Fit), docs/definition/11-monorepo-layout.md (neptron-update and neptron-shader read as working), docs/plan/08-work-packages.md (a copied ROM appears with no rescan), docs/hardware-checklist.md and the assert text in apps/neptron/src/pages.rs (Fill for Fit)"
+name = "Tidy-up after release 0.1.1: one place for the version number (the crates, the Buildroot package, the licence file paths) and a release check that the tag matches it; smaller files for the 36 turned goldens; the time limits of the load-sensitive xtask tests; remove the draft and the tag of v0.1.0-rc1 on the owner's word; from S03: the tests of `neptron-input` do not compile with the `sdl3` feature (`hotkeys.rs`), and no gate builds that combination: repair them and add the check; from T110: the boot check fails with 'picture damaged' when the Mac is under load, because sound driver lines get into the captured console: make the capture ignore them and prove the cause; a check in the fast gate that `docs/taskboard.toml` parses and keeps its rules (one current release, priorities from 1 with no gaps, no open task in a released version); the export copy of a guest check that fails now and then on Docker Desktop with 'File exists' (seen in T112); the move of the saves to the share leaves empty folders in the internal saves folder (seen on the bench PC); the table `states_after_load` of `data/cores` is read only by the trace check; `neptron_library::ScanWorker` has no caller; `docs/spec/hw-render.md` says nothing kills a hung core; the comment of the share start script names a settings row that does not exist; a doc line of the picture policy says Fill where the code uses Fit; the descriptions of the stub crates `neptron-shader` and `neptron-update` name features they do not have; a comment of the storage script says Settings > System; leftovers of N04: an xtask test that pins the heartbeat bytes P and N and the variable NEPTRON_PROMPT_HUNG between the launcher and the frontend, a forced connector probe after a hot plug in neptron-kms, the line of docs/definition/05-crt-safety-model.md that ADR 0027 changes (question 6), and the size of neptron-safety against the rule of about 500 lines; leftovers of T120, texts that still differ from the code in files a task does not edit: docs/open-points.md (no watchdog for a hung core, states_after_load checked in both directions, the removal of ScanWorker as a later step, Fill for the picture mode Fit), docs/definition/11-monorepo-layout.md (neptron-update and neptron-shader read as working), docs/plan/08-work-packages.md (a copied ROM appears with no rescan), docs/hardware-checklist.md and the assert text in apps/neptron/src/pages.rs (Fill for Fit); leftovers of S09: docs/flows/01-power-on.md and docs/flows/09-control-and-bench.md describe NEPTRON_DRM_FD as one number where it is now a list of cards, tier 1 runs about 400 s against its budget of 120 s, the PC image has no fsck.fat for its boot partition, the kms-check of the aarch64 guest fails now and then before the boot with File exists on its export copy, and the test a_worker_past_the_hard_limit_is_killed of kms-spike failed one time under load"
 owns = ["xtask", "os", "apps/neptron", ".github"]
 needs = []
 gate = "T1; image builds"
 status = "pending"
-priority = 5
+priority = 4
 
 [[task]]
 id = "S01"
@@ -1044,12 +1044,11 @@ status = "merged"
 id = "S09"
 wave = 16
 release = "0.2"
-name = "Images for the Raspberry Pi 4 and 5: 64-bit, KMS, HDMI and composite where the board has it, boot checks; one image for the Pi 3, 4 and 5; the launcher gives the frontend every display card that has an output (an ADR), because the GPU of a Pi 4 and 5 is a card with no output; the answers of the owner are in OP-134; the launcher and app commits start after N04 merges"
+name = "Images for the Raspberry Pi 4 and 5: 64-bit, KMS, HDMI and composite where the board has it, boot checks; one image for the Pi 3, 4 and 5; the launcher gives the frontend every display card that has an output (an ADR), because the GPU of a Pi 4 and 5 is a card with no output; the answers of the owner are in OP-134; the launcher and app commits start after N04 merges; on a Pi 4 the one row Output of the Display page changes the output, with a confirm and a restart for each change"
 owns = ["os", "xtask", ".github", "apps/neptron-launch", "apps/neptron", "crates/neptron-kms", "crates/neptron-platform", "crates/neptron-audio", "crates/neptron-settings", "crates/neptron-ui", "data/hardware", "docs/spec", "docs/adr", "docs/ci.md", "docs/hardware-checklist.md"]
 needs = []
 gate = "image builds; boot checks"
-status = "in_progress"
-priority = 2
+status = "merged"
 
 [[task]]
 id = "S10"
@@ -1070,7 +1069,7 @@ owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 4
+priority = 3
 
 [[task]]
 id = "S12"
@@ -1081,7 +1080,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 6
+priority = 5
 
 [[task]]
 id = "R01"
@@ -1181,7 +1180,7 @@ owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
 status = "pending"
-priority = 7
+priority = 6
 
 [[task]]
 id = "T106"
@@ -1222,7 +1221,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "T110"
@@ -1273,7 +1272,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 9
+priority = 8
 
 [[task]]
 id = "T115"
@@ -1304,7 +1303,7 @@ owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "docs/spec"
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
 status = "pending"
-priority = 3
+priority = 2
 
 [[task]]
 id = "T118"
@@ -1355,4 +1354,26 @@ owns = ["crates/neptron-safety", "crates/neptron-types", "crates/neptron-video",
 needs = []
 gate = "T2; kms-check; a second review"
 status = "pending"
+priority = 9
+
+[[task]]
+id = "T123"
+wave = 17
+release = "0.2"
+name = "Choose the output from the menu on every machine: the row Output of the Display page is read-only on a PC, a Pi 3 and a Pi 5, and only the settings file changes it (a Pi 4 changes it with a restart since S09). The owner answers first: a restart of NEPTRON or a live change with keep or revert, and how a choice with no display recovers. Two reviews: monitor safety"
+owns = ["apps/neptron", "apps/neptron-launch", "crates/neptron-ui", "crates/neptron-kms", "docs/spec", "docs/adr"]
+needs = ["S09"]
+gate = "T2; kms-check; a second review"
+status = "pending"
 priority = 10
+
+[[task]]
+id = "T124"
+wave = 17
+release = "0.2"
+name = "Clear names in the settings: one pass over the name of each row and each value of the settings pages (for example auto in lower case, Monitor profile, Picture mode, TV picture width, Panel scale, the three orientation rows), so that no two rows read as the same thing. The owner approves a table of each name, what it does and its new name before any code changes"
+owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/spec", "docs/flows"]
+needs = ["S09"]
+gate = "T2"
+status = "pending"
+priority = 11

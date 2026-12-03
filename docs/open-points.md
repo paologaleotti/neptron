@@ -1326,7 +1326,7 @@ The state column is one line. The full entry below is the reference.
 - Decision: Owner, 2026-12-03, yes to all ten.
   1. One image for the Pi 3, 4 and 5.
   2. A Pi 4 with no HDMI display at boot switches to composite after 15 s, with one reboot, at each boot while the output is Auto.
-  3. A Pi 4 goes back to HDMI with the row "Video output" (Auto, HDMI, Composite), with a confirm and a reboot. The recovery combination held from power-on sets Auto again.
+  3. A Pi 4 goes back to HDMI with the row "Output" of the Display page (`auto`, `HDMI-A-1`, `HDMI-A-2`, `Composite-1`), with a confirm and a reboot for each change. The owner chose one row over a separate row "Video output" (2026-12-03). The recovery combination held from power-on sets Auto again.
   4. The Pi 5 follows the rule of the Pi 3: HDMI when a display answers, else composite, with no reboot.
   5. On HDMI the sound of a Pi 4 plays on the TV.
   6. A Pi 5 on composite shows a notice to connect a USB audio adapter, because the board has no analog sound.
@@ -1341,7 +1341,7 @@ The state column is one line. The full entry below is the reference.
 - Raised by: the owner, in the second review of S09 (2026-12-03)
 - Status: open, waits for a test on the owner's Pi 4
 - Question: with `display.output` at `auto`, a Pi 4 that switched to composite stays on composite at later boots and never tries HDMI again. Can a Pi 4 in the composite state see that an HDMI display is connected? The firmware turns the HDMI outputs off in that state, and the overlay disables the HDMI nodes.
-- Default: the Pi 4 stays on composite. A move to an HDMI display needs the recovery hold at power-on or the row "Video output".
+- Default: the Pi 4 stays on composite. A move to an HDMI display needs the recovery hold at power-on or the row "Output".
 - Planned rule, if the plug is visible: the composite picture asks "An HDMI display is connected. Stay on this screen?" with a countdown. An answer keeps composite and does not ask again at this boot. No answer writes HDMI and restarts one time.
 - If the plug is not visible: the owner chooses between "try HDMI first at each boot" (15 s and one restart at each boot on a CRT) and the default.
 - Where: the `auto` arm of the composite state in `pi_output::boot_switch` (`apps/neptron/src/pi_output.rs`), section 10.4 of `docs/spec/raspberry-pi.md`.
