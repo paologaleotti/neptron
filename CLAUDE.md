@@ -40,7 +40,7 @@ On macOS, xtask runs every command under `taskpolicy -c utility` and holds one o
 4. A needed change to a contract, a brief or earlier code goes on a separate small branch: the change, every caller fixed, and an ADR.
 5. Conventional Commits, one logical change each with its tests. Each commit builds and passes T0 alone, and the head of the branch passes T1. No `wip` or fixup commits. Rebase, never merge. No emojis. No mention of AI, Claude or any assistant, and no `Co-Authored-By` trailer, anywhere.
 6. A "spec first" task commits its file in `docs/spec/` before any code.
-7. A task is done when its gate passes, the definition of done holds, and a fresh review approves the diff and the commits.
+7. A task is done when its gate passes, the definition of done holds, and a fresh review approves the diff and the commits. Sensitive work gets two reviews, by two reviewers that do not see each other's report: monitor safety, user data, security and `unsafe`. The second review runs after the fixes of the first. No task gets more than two.
 8. A question without an answer becomes an open point: take a safe default, record it (question, default, where, how to change), continue.
 9. Stop the task and report for: a new crate, a change to a dependency rule, a licence question, anything that weakens a safety rule, a change to the scope.
 10. A step that needs hardware never stops the run. Add it to `docs/hardware-checklist.md` and claim no hardware result.
