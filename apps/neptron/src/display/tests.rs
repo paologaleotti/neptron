@@ -601,6 +601,57 @@ fn a_4k_hdmi_panel_falls_to_1080p60_not_2160p30() {
     assert_eq!(detected.notices.len(), 1, "{:?}", detected.notices);
 }
 
+/// A 4K TV whose preferred mode is 2160p30: the 2160p60 detailed timing
+/// of `PANEL_2160P` at half its pixel clock, with the checksum made again.
+fn tv_2160p30() -> Vec<u8> {
+    let mut edid = PANEL_2160P.to_vec();
+    let clock_10khz: u16 = 29_700;
+    edid[0x36..0x38].copy_from_slice(&clock_10khz.to_le_bytes());
+    let sum = edid[..127].iter().fold(0u8, |s, b| s.wrapping_add(*b));
+    edid[127] = 0u8.wrapping_sub(sum);
+    edid
+}
+
+/// The Pi sends at most 1920x1080 to a panel (OP-134, Q7). From the EDID
+/// to the cut of the detection, 1080p60 is the mode of a 4K TV with a
+/// 30 Hz preferred mode, never 2160p30, which drops every other frame of
+/// a 60 Hz game.
+#[test]
+fn a_4k30_preferred_mode_gives_1080p60_on_the_hdmi_of_a_pi() {
+    let edid = tv_2160p30();
+    for compatible in ["brcm,bcm2711-vc5", "brcm,bcm2712-vc6"] {
+        let p = Platform {
+            gpus: vec![Gpu {
+                card: "card0".to_owned(),
+                driver: Some("vc4-drm".to_owned()),
+                pci_id: None,
+                of_compatible: vec![compatible.to_owned()],
+            }],
+            connectors: vec![connector("HDMI-A-1", "HDMI-A", Some(&edid))],
+        };
+        let mut detected = Detected::of(&p, "HDMI-A-1", None);
+        let preferred = detected
+            .edid
+            .as_ref()
+            .and_then(|e| e.panel_mode())
+            .map(|m| (m.hactive, m.field_rate_mhz()));
+        assert_eq!(preferred, Some((3840, 30_000)), "{compatible}");
+        let caps = detected.backend_caps(AUTO);
+        assert_eq!(
+            (caps.max_width, caps.max_height),
+            (1920, 1080),
+            "{compatible}"
+        );
+        detected.fit_to(&caps);
+        assert!(
+            detected.auto_text().ends_with("1920x1080 60 Hz"),
+            "{compatible}: {}",
+            detected.auto_text()
+        );
+        assert_eq!(detected.notices.len(), 1, "{:?}", detected.notices);
+    }
+}
+
 #[test]
 fn the_crt_path_keeps_its_caps_and_buffers() {
     let analog = |kind: &str, sub| {
