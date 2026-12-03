@@ -187,6 +187,8 @@ On the bench the list is: `Analog (HDA Intel PCH)` (`hw:CARD=PCH,DEV=0`), `HDMI/
 - Two or more `Present`: the first analog PCM.
 - `Unknown` (the bench): the first analog PCM. The player chooses the HDMI/DP output in the menu.
 
+On a Raspberry Pi 4 or 5 the frontend knows the port in use: the display answered with its EDID. So `auto` takes the HDMI PCM of the card of that port when the list has it (`auto_choice_on`): `HDMI-A-1` is the card named `vc4-hdmi-0`, and `HDMI-A-2` is `vc4-hdmi-1` (`docs/spec/raspberry-pi.md`, 10.5, Q5). With no such card in the list, the rule above applies. A Pi 5 on composite with no sound device but HDMI ones shows the notice `No sound output on this board. Connect a USB audio adapter.` (Q6).
+
 The start log says which device `auto` took and why. On the bench: `auto: the first analog output "Analog (HDA Intel PCH)", because an HDMI/DP output may have a monitor but /proc does not show which one`.
 
 ### The open, through the hint

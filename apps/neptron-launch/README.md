@@ -58,10 +58,14 @@ When the command does not start, fails, or no stop comes in 30 s, the launcher l
 
 A stop signal that comes before the end of the run, or before the command, wins: the launcher then runs no command.
 
+## The power button
+
+With `--power`, the launcher opens the input device whose `device/name` in `/sys/class/input/event*` is `pwr_button` (`power_button.rs`). Only a Raspberry Pi 5 has it: a `gpio-keys` device that sends `KEY_POWER`. With no such device, or one that does not open, it runs with no button, with a log line. It looks at the device at each look at its child, with a poll that does not wait, and no thread. A press stops the frontend as a stop signal does (SIGTERM, then SIGKILL after `STOP_WAIT_NS`), so the frontend writes the save RAM of the game at its end. Then the launcher powers off, as for code 81. A press while no frontend runs (in the wait of the backoff) stays in the device: before the next run starts, the launcher reads it, starts no run, and powers off. A stop signal from init wins over the button. A device that cannot be read is closed for the rest of the boot. The firmware starts the board at the next press.
+
 ## What it does not do
 
 - It counts no failed boot and sets no safe mode. The guard of the frontend (`neptron-video`) does that, with its own record. The launcher counts crashes only for its backoff.
-- It reads no input. The frontend boots its guard before its first frame, and from that frame the hotkeys count the 5 s blind recovery hold, also for a combination held from power-on. The gap is the start time of the frontend, about one second.
+- It reads no input but the power button of a Pi 5 (see "The power button"). The frontend boots its guard before its first frame, and from that frame the hotkeys count the 5 s blind recovery hold, also for a combination held from power-on. The gap is the start time of the frontend, about one second.
 - The frontend writes its guard record, with the start counted, before the first modeset and before every step that can fail for a reason other than the display. So a frontend that keeps failing after that write starts in safe mode at its third start. A start that fails before the write is not counted (the display does not open, or no safe monitor profile is installed); it sets no mode, and the launcher keeps the last mode on the wire while it restarts the frontend.
 - A start with no connected display waits for one first (`neptron::display_wait`) and then exits with code 69, so a late monitor never makes a long backoff. The launcher logs the first such exit, then at most one line per minute (`NO_DISPLAY_LOG_INTERVAL_NS`), with the hint that a VGA CRT with no EDID needs a named output: on `auto` it never counts as a display.
 - It sets no mode and makes no commit. Blanking an analog output before the first frontend commit (the safety model, "Shortening the 31 kHz window on x86") needs DRM code here and is not done in the MVP.
@@ -75,7 +79,8 @@ A stop signal that comes before the end of the run, or before the command, wins:
 - `device.rs`: a regular file and `/dev/null` are refused, a missing device, close-on-exec cleared.
 - `stopping.rs`: SIGTERM once, SIGKILL once after the wait, with simulated times.
 - `watchdog.rs`: no beat never fires, a beat arms it and it fires once after the wait from the last beat, `D` disarms it, the socket takes the datagrams of a sender and removes its file; the prompt watch fires once after the deadline and the grace, a long frame at the deadline is not killed, follows a moved deadline, and `N`, a short `P` or another byte do not arm it.
-- `main.rs`: the power flow and `NEPTRON_POWER_FAILED`, `NEPTRON_POWER` only with power control, a real child process (exit code, signal, the descriptor under its number, SIGKILL after SIGTERM, SIGKILL of a game that beat once and then hung, `NEPTRON_HUNG` once on the next start, no kill with no beat), a stop signal in the backoff, a device that does not open.
+- `power_button.rs`: only a press of `KEY_POWER` counts, the device is found by its name, a press is read once.
+- `main.rs`: the power flow, a press of the power button that stops the child and asks for the power-off, a press before a run that starts no run, and `NEPTRON_POWER_FAILED`, `NEPTRON_POWER` only with power control, a real child process (exit code, signal, the descriptor under its number, SIGKILL after SIGTERM, SIGKILL of a game that beat once and then hung, `NEPTRON_HUNG` once on the next start, no kill with no beat), a stop signal in the backoff, a device that does not open.
 
 ## Status
 

@@ -7,7 +7,9 @@
 # frontend finds no file.
 #
 # Read-only, because the firmware and the kernel are on the partition: a
-# power cut during a write could damage them.
+# power cut during a write could damage them. The frontend of a Pi 4
+# remounts it read-write only to write neptron-output.txt, and read-only
+# again at once.
 #
 # Every line goes to the console and to syslog with the tag neptron-boot.
 # A failure never stops the boot: the frontend starts with its settings.
