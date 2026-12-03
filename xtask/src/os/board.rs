@@ -11,7 +11,7 @@ pub enum Board {
     QemuAarch64,
     /// The x86-64 PC image, which QEMU boots too (`--arch x86_64`).
     Pc,
-    /// The 64-bit Raspberry Pi image for the Pi 3 B and 3 B+
+    /// The 64-bit Raspberry Pi image for the Pi 3 B, 3 B+, 4 B and 5
     /// (`--arch rpi-arm64`). QEMU does not boot it.
     RpiArm64,
 }

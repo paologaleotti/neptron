@@ -876,11 +876,15 @@ The marks are those of "How to read the marks", read on 2026-12-03. Section 10.1
 | Check | What it proves | Where |
 | --- | --- | --- |
 | The boot partition (extends `.github/check-pi-image.sh`) | `start4.elf`, `fixup4.dat`, the five new device trees, the two overlays, `neptron-output.txt` (empty), and the model sections of `config.txt` | CI and local, every build |
-| The device trees with the overlays applied | For each model and state, the overlay of `config.txt` applied to the base tree with its parameters: Pi 4 HDMI (HDMI and DDC `okay`, VEC `disabled`), Pi 4 composite (VEC and pixel valve 3 `okay`, HDMI `disabled`), Pi 5 (HDMI and `rp1_vec` `okay`), Pi 3 unchanged. Needs a host tool that applies parameters: `dtmerge` of `raspberrypi/utils` (BSD-3-Clause; UNVERIFIED: the licence file), as a host package. That is a new external dependency, so it is the orchestrator's call | CI and local |
+| The device trees with the overlays applied | For each model and state, the overlay of `config.txt` applied to the base tree with its parameters: Pi 4 HDMI (HDMI and DDC `okay`, VEC `disabled`), Pi 4 composite (VEC and pixel valve 3 `okay`, HDMI `disabled`), Pi 5 (HDMI and `rp1_vec` `okay`), Pi 3 unchanged. `os/board/rpi/check-device-trees.sh` with `fdtoverlay` and `fdtget` of the Buildroot `host-dtc` package; the script applies the parameter itself (see below) | Every build (`post-image.sh`) |
 | The kernel options | `check-kernel-config.sh` also requires `I2C_BRCMSTB=y`, `DRM_RP1_VEC=y`, `KEYBOARD_GPIO=y`, `SENSORS_PWM_FAN=y`, `DRM_V3D=y` | Every build |
-| Mesa | The target has the `v3d` driver | Every build |
+| Mesa | The target has the `v3d` driver. Not a check of the build: see below | Every build |
 | QEMU `raspi4b` boot | The kernel boots on BCM2711, finds its root on the SD card, runs the init scripts, makes the share partition, and the launcher starts and reports no display. The first try in the build task decides if it stays; UNVERIFIED: that the SD controller of the model works with the Pi 4 device tree | Local, `cargo xtask os pi-boot`, one guest, 2 GiB (the fixed memory of `raspi4b`); not in CI at first (TCG on the arm runner) |
 | Tier 1 and 2 | The matrix entries, the machine class (exists), the output rule of the Pi 4 with its reboot and its file, the rule over two cards on a Pi 5, the audio rule, the power button, with the fake display and a fake boot partition | `cargo xtask verify` |
+
+**The result of the build (2026-12-03).** The device tree check runs in `post-image.sh` with `fdtoverlay` and `fdtget` of the Buildroot `host-dtc` package, not `dtmerge`: the script applies the two parameter forms that the image uses (a fragment list, and a `status` property) as `configuration/reference.adoc` of the docs describes them, and fails on any other form. The QEMU `raspi4b` boot is not kept: the first try, with the image's `Image`, `bcm2711-rpi-4-b.dtb`, its `cmdline.txt` without `quiet`, and the card grown to 1 GiB (QEMU takes only a power-of-two SD card), showed no line on either serial port in 900 s. A likely cause is `console=serial0`, a name that the Pi firmware rewrites and QEMU does not (UNVERIFIED). A fix would make QEMU do the work of the firmware, so the check stays out.
+
+**The Mesa check is a gap.** Mesa 26 builds every Gallium driver into one `libgallium-<version>.so` and installs no file per driver, so no file name proves `v3d`. The library of this build holds the string `V3D_DEBUG` and the Pi 3 build before it did not (seen on 2026-12-03 with `grep -a`), but a debug string is no sure proof across Mesa versions. So the build has no Mesa check: the xtask test `mesa_gives_gles_on_vc4_and_v3d_without_llvm` pins `BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_V3D=y`, and the GLES lines of the hardware checklist prove the driver on a Pi 4.
 
 **What only hardware can check.** The firmware with each `config.txt`, the HDMI and composite pictures, the EDID, the audio, `kmsro` and GLES 3.1, the card order, USB boot, the power button, the fan. Section 10.13.
 
@@ -915,7 +919,7 @@ Commits, in order. Each builds and passes T0; the image builds after each `os` c
 11. `feat(audio)`: `auto` takes the HDMI card of the driven port on a Pi; tests.
 12. `feat(app)`: the power button (Q8); tests.
 13. `feat(app)`: SECAM disabled on a connector that has no such value (Q9); the crawler.
-14. `build(deps)` and `ci`: the `dtmerge` host package and the device tree check, if the orchestrator takes it; the boot partition check in `.github/check-pi-image.sh`; the description of the target in `.github/image-targets.json`.
+14. `build(os)` and `ci`: the device tree check with `fdtoverlay` and `fdtget` of `host-dtc`; the boot partition check in `.github/check-pi-image.sh`; the description of the target in `.github/image-targets.json`.
 15. `feat(xtask)`: `os pi-boot` on `raspi4b`, if the first try reaches the launcher.
 16. `docs`: `os/README.md`, `xtask/README.md`, `docs/ci.md`, and the lines of section 10.13 in `docs/hardware-checklist.md`.
 
@@ -978,6 +982,7 @@ The orchestrator's, recorded here and in the commit bodies:
 - One kernel, `bcm2711_defconfig`, 4K pages, and the Cortex-A53 userland for all boards (10.2).
 - Explicit overlay names per model section (`vc4-kms-v3d-pi4`, `vc4-kms-v3d-pi5`); no `overlay_map.dtb`. The Pi 3 and Zero 2 W keep `vc4-kms-v3d,composite` in their own sections, because the same line in `[all]` would turn HDMI off on a Pi 4.
 - `dtparam=audio=on` only in the sections of the boards with a jack.
+- `core_freq_fixed=1` only in `[pi3]` and `[pi02]`: their VEC and serial clock follow the core clock. The Pi 4 and 5 keep the firmware default until the bench shows a need.
 - The Pi 4 composite state in an included file, empty for HDMI (10.4).
 - Built-in drivers: `i2c-brcmstb`, `drm-rp1-vec`, `gpio-keys`, `pwm-fan`.
 - The launcher passes every display card, with an ADR (10.8).
@@ -985,7 +990,7 @@ The orchestrator's, recorded here and in the commit bodies:
 - No device trees for the Pi 400, Pi 500, CM4 or CM5: they are not targets. They can come as untested files later, as the Zero 2 W did.
 - No EEPROM update, no `usb_max_current_enable`, no `hdmi_enable_4kp60`.
 - No Vulkan (`v3dv`), no desktop GL, no 16K kernel in 0.2.
-- The `dtmerge` host package for the device tree check, if the orchestrator takes the new dependency; else the check covers only the file list and `config.txt`.
+- The device tree check uses `fdtoverlay` and `fdtget` of the Buildroot `host-dtc` package and applies the overlay parameters itself; no `dtmerge` and no new external dependency.
 - The QEMU `raspi4b` check, kept only if the first try reaches the launcher.
 
 ### 10.16 Errors and gaps in other documents

@@ -4,7 +4,7 @@ The Buildroot br2-external tree of NEPTRON. It defines three OS images:
 
 - the x86\_64 PC image: the USB image for the i3-6100T, and also the image that QEMU boots for the x86\_64 checks;
 - the aarch64 QEMU test image, which tier T3 runs on a Mac;
-- the 64-bit Raspberry Pi image for the Pi 3 B and 3 B+ (see "The Raspberry Pi image").
+- the 64-bit Raspberry Pi image for the Pi 3 B, 3 B+, 4 B and 5 (see "The Raspberry Pi image").
 
 `os/REFERENCE.md` has the details: the build checks, the kernel configuration, the rules of the state and share partitions, the network share, the Pi board, the cores, and the measurements.
 
@@ -30,8 +30,8 @@ Buildroot is not in the repository and not a submodule: the container downloads 
 | `configs/neptron_pc_x86_64_dev.fragment` | The development variant: SSH with one public key, the `control` feature |
 | `configs/neptron_pc_x86_64_no15khz.fragment` | The PC image without the 15 kHz patch set |
 | `configs/neptron_qemu_aarch64_defconfig` | The QEMU test image, `virt` machine, 64-bit Arm. Runs with the hypervisor on an Apple Silicon Mac |
-| `configs/neptron_rpi_arm64_defconfig`, `configs/neptron_rpi_arm64_dev.fragment` | The Raspberry Pi image, 64-bit, for the Pi 3 B and 3 B+, and its development variant |
-| `board/rpi` | The Pi board: kernel fragments, the kernel hash in `patches/`, `config.txt`, `cmdline.txt`, `genimage.cfg`, the post-build and post-image steps, the kernel checks, `LICENCES.txt`, and the development overlay |
+| `configs/neptron_rpi_arm64_defconfig`, `configs/neptron_rpi_arm64_dev.fragment` | The Raspberry Pi image, 64-bit, for the Pi 3 B, 3 B+, 4 B and 5, and its development variant |
+| `board/rpi` | The Pi board: kernel fragments, the kernel hash in `patches/`, `config.txt`, `cmdline.txt`, `genimage.cfg`, the post-build and post-image steps, the kernel checks, the device tree check, `LICENCES.txt`, and the development overlay |
 | `board/pc/*.config` | Kernel fragments of the PC image, one for each concern: `system` (the `performance` CPU governor), `video`, `console`, `input`, `sound`, `storage`, `network` |
 | `board/pc/busybox.config` | BusyBox fragment of the PC image: no telnet server, no web server, no cron |
 | `board/pc/grub.cfg`, `genimage.cfg`, `post-build.sh`, `post-image.sh` | The boot configuration and the USB image |
@@ -134,7 +134,7 @@ The development image ran on the i3-6100T on 2026-11-13 (OP-078 to OP-084). `os/
 
 ## The Raspberry Pi image
 
-`docs/spec/raspberry-pi.md` is the spec, and `os/REFERENCE.md`, "The Raspberry Pi board", has the kernel, the firmware, the disk layout and the packages. `cargo xtask os build --arch rpi-arm64` writes `~/.cache/neptron/buildroot/images/rpi-arm64/neptron-rpi-arm64.img`, one SD card image for the Pi 3 B and the Pi 3 B+. The tests of 2026-11-14 ran on a Pi 3 B: on a composite TV the picture locked in NTSC 240p, and NES, SNES and Mega Drive games held 60.054 frames per second with no missed field (`docs/spec/raspberry-pi.md`, OP-102, OP-103). The image also holds the device tree of the Zero 2 W and its `[pi02]` lines in `config.txt`; the Zero 2 W is not tested and is not a target (no Ethernet, no analog audio). QEMU does not boot this image: its Pi machines have no `vc4` display. `docs/hardware-checklist.md` lists the open checks.
+`docs/spec/raspberry-pi.md` is the spec, and `os/REFERENCE.md`, "The Raspberry Pi board", has the kernel, the firmware, the disk layout and the packages. `cargo xtask os build --arch rpi-arm64` writes `~/.cache/neptron/buildroot/images/rpi-arm64/neptron-rpi-arm64.img`, one SD card image for the Pi 3 B, the Pi 3 B+, the Pi 4 B and the Pi 5. `config.txt` has one section for each model. The Pi 4 and 5 files are in the image, but no Pi 4 or 5 has run it yet, and the launcher and frontend work for them is not done (`docs/spec/raspberry-pi.md`, section 10). The tests of 2026-11-14 ran on a Pi 3 B: on a composite TV the picture locked in NTSC 240p, and NES, SNES and Mega Drive games held 60.054 frames per second with no missed field (`docs/spec/raspberry-pi.md`, OP-102, OP-103). The image also holds the device tree of the Zero 2 W and its `[pi02]` lines in `config.txt`; the Zero 2 W is not tested and is not a target (no Ethernet, no analog audio). QEMU does not boot this image: its Pi machines have no `vc4` display. `docs/hardware-checklist.md` lists the open checks.
 
 **What works.** The image boots the frontend on an HDMI display through the panel path, as on the PC, or on a TV through the composite output, with the network share, the cores, the state partition and the share partition. The composite connector `Composite-1` reports no display, so the connector choice of `display.output = "auto"` does not take it. When no HDMI display answers within 3 s (`COMPOSITE_FALLBACK_WAIT_NS`), the frontend opens `Composite-1` by name; an HDMI display that answers wins. The first run of a boot writes the output it drives to `run/output`, and every relaunch of that boot opens the same connector. `display.output = "Composite-1"` gives composite with HDMI connected. The TV standard is the setting `display.tv` (ADR 0012). The Pi takes no kernel patch.
 

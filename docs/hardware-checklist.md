@@ -7,7 +7,7 @@ Sections 1 to 7 group the checks by machine and setup: the PC with the VGA CRT, 
 Two limits of the images decide where a check can run:
 
 - Every PC GPU in `data/hardware/matrix.toml` has `interlace = false` (the bench PC is `intel_gen9`). The validator refuses an interlaced mode on the PC, so a check of an interlaced mode (480i, 576i, 448i, 768i) runs on the Pi 3 composite output, never on the PC. Only `kms-spike` with `--allow-interlace` commits an interlaced mode on the PC.
-- The Pi image ships only the `vc4-kms-v3d` overlay (and `disable-bt` in the development variant, `os/board/rpi/post-image.sh`), with no DPI overlay. A check on "a Pi 3 on DPI" is marked "Not possible in this image".
+- The Pi image ships only the display overlays `vc4-kms-v3d`, `vc4-kms-v3d-pi4` and `vc4-kms-v3d-pi5` (and `disable-bt` in the development variant, `os/board/rpi/post-image.sh`), with no DPI overlay. A check on "a Pi 3 on DPI" is marked "Not possible in this image".
 
 ## How to record a result
 
@@ -1432,3 +1432,41 @@ Spec: `docs/spec/display-guard.md`, sections "Another display during a run", "A 
   - Do: start the frontend, keep the picture, and start a game.
   - Expect: a picture each time. The engine refuses no read back for its polarity.
   - Record: any log line with `sync is` and `the monitor profile wants it`, and the polarity flags that `kms-check` reports for the mode on the wire.
+
+## Raspberry Pi 4 and 5 (S09)
+
+The checks of `docs/spec/raspberry-pi.md`, section 10.13. The image builds with the files, the kernel options, the overlays and the `config.txt` sections of the Pi 4 and 5. `check-device-trees.sh` proves that each overlay applies to each tree with its parameter, and nothing more: no firmware and no Pi 4 or 5 ran the image. The checks marked "second run" need the launcher and frontend work of S09 (ADR 0028 and the rules of Q2 to Q9), which is not built yet. The Pi 4 checks run on the owner's bench; the Pi 5 checks wait for a board.
+
+**Every model**
+
+- [ ] `needs-hardware` **The Pi 3 with the image of the Pi 4 and 5.** Pi 3 B on composite and on HDMI. Do: the checks of sections 5 and 6 that the last image passed. Expect: the same results; the `[pi3]` section gives the same overlay and audio lines as before. Record: the boot time and any change.
+- [ ] `needs-hardware` **The serial console of the development image.** Pi 4 and Pi 5. Do: boot the development image with a 3.3 V adapter on GPIO 14 and 15. Expect: the kernel log at 115200 baud. Record: on a Pi 5, whether `enable_uart=1` alone gives the log on GPIO 14 and 15 (the image puts `disable-bt` in the Pi 3, Zero 2 W and Pi 4 sections only).
+
+**Pi 4 B**
+
+- [ ] `needs-hardware` **First boot on HDMI.** Expect: the firmware boots from `start4.elf`; the frontend finds `vc4`. Record: the card numbers of `vc4` and `v3d` (`/sys/class/drm`), the EDID, the time to the first frame. Until the second run the launcher opens `card0`: if `card0` is `v3d`, the frontend finds no output; write that down.
+- [ ] `needs-hardware` **A 4K TV.** Expect: 1920x1080 at 60 Hz (Q7). Second run (the matrix entry `pi4_vc4_hdmi`).
+- [ ] `needs-hardware` **Two HDMI ports.** A display on HDMI1 only: the menu on HDMI1. Displays on both: HDMI0 (Q10).
+- [ ] `needs-hardware` **HDMI sound.** Expect: the TV plays it with `auto` (Q5). Record: the card names and ids. Second run.
+- [ ] `needs-hardware` **No HDMI display at boot.** A TV on the jack. Expect: one reboot after about 15 s, then the menu in NTSC 240p (Q2). Record: the total time. Second run.
+- [ ] `needs-hardware` **Composite on a Pi 4.** Until the second run nothing in the image writes `neptron-output.txt`: write it by hand, as the line "The included composite parameter" below says, and reboot. Do: the checks of section 6 on the Pi 4: standards, 240p and 480i timing, the 240p test suite, PAL-60, the jack sound.
+- [ ] `needs-hardware` **The Output row of a Pi 4.** From composite to HDMI and back: one reboot each, the right output after it (Q3). Second run.
+- [ ] `needs-hardware` **The recovery combination from power-on in composite state.** Expect: HDMI with a display, composite again with none. Second run.
+- [ ] `needs-hardware` **A damaged output file.** Do: delete `neptron-output.txt` by hand; cut the power during its write. Expect: the Pi boots on HDMI.
+- [ ] `needs-hardware` **The included composite parameter.** Do: write `enable_tvout=1` and `dtparam=composite` into `neptron-output.txt` by hand and reboot. Expect: the VEC node is `okay` in `/proc/device-tree`, `Composite-1` exists, HDMI is off.
+- [ ] `needs-hardware` **Experiment E1.** Do: `enable_tvout=1` with an HDMI display connected, and with none. Record: what the firmware does. No product path depends on it until it is recorded.
+- [ ] `needs-hardware` **GLES 3.1 through `kmsro`.** Expect: the frontend renders on the `vc4` card through `v3d`; `gles_compare` passes.
+- [ ] `needs-hardware` **USB boot.** A USB stick, no SD card. Expect: the image boots with no change.
+- [ ] `needs-hardware` **30 minutes of a game.** Expect: no throttling and no under-voltage in `dmesg`.
+
+**Pi 5 (no board on the bench)**
+
+- [ ] `needs-hardware` **Boot on HDMI.** Record: the boot loader date, the device tree that the firmware loaded (`bcm2712-rpi-5-b`, `bcm2712d0-rpi-5-b` or `bcm2712-d-rpi-5-b`), the card numbers of `vc4`, `v3d` and `drm-rp1-vec`.
+- [ ] `needs-hardware` **A 4K TV.** Expect: 1920x1080 at 60 Hz, and the HDMI sound of the driven port. Second run.
+- [ ] `needs-hardware` **Composite on `J7` with no `enable_tvout`.** Expect: the menu on the TV, and HDMI still works. If there is no picture, add `enable_tvout=1` and record the result. Second run for the output rule over two cards.
+- [ ] `needs-hardware` **The composite timing.** Expect: a 240p field of about 16.652 ms, a 288p field of about 19.968 ms; 480i flips once per field.
+- [ ] `needs-hardware` **Each standard.** Expect: each works; `secam` is shown disabled (Q9, second run).
+- [ ] `needs-hardware` **Composite with no USB audio.** Expect: the notice of Q6. Second run.
+- [ ] `needs-hardware` **The power button and the fan.** Expect: a press shuts down cleanly and a press starts the board (Q8, second run). The fan runs under load (`pwm-fan` is built in).
+- [ ] `needs-hardware` **GLES 3.1 through `kmsro`.** On the `vc4` card and on the `drm-rp1-vec` card.
+- [ ] `needs-hardware` **USB boot with a 5 A supply.**
