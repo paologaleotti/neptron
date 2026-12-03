@@ -28,7 +28,8 @@ use power::{POWER_ENV, POWER_ENV_ON, POWER_FAILED_ENV, Power};
 use stopping::{STOP_WAIT_NS, StopAction, Stopping};
 use supervise::{Ended, Frontend, Time, supervise};
 use watchdog::{
-    HANG_WAIT_NS, HEARTBEAT_ENV, HUNG_ENV, HUNG_ENV_ON, HeartbeatSocket, Watchdog, socket_path,
+    HANG_WAIT_NS, HEARTBEAT_ENV, HUNG_ENV, HUNG_ENV_ON, HeartbeatSocket, PROMPT_GRACE_NS,
+    PROMPT_HUNG_ENV, PromptWatch, Watchdog, socket_path,
 };
 
 fn main() -> ExitCode {
@@ -74,6 +75,8 @@ fn main() -> ExitCode {
         heartbeat,
         hang_wait: Duration::from_nanos(HANG_WAIT_NS),
         hung: false,
+        prompt_grace: Duration::from_nanos(PROMPT_GRACE_NS),
+        prompt_hung: false,
     };
     // The device stays open until the launcher exits, also during a power
     // request: the last validated mode stays on the wire until init stops
@@ -234,6 +237,12 @@ struct Process {
     /// The watchdog killed the last run: the next start only gets
     /// [`HUNG_ENV`].
     hung: bool,
+    /// How long after the deadline of a display change that waits the
+    /// frontend may send no new time before SIGKILL.
+    prompt_grace: Duration,
+    /// The prompt watch killed the last run: the next start only gets
+    /// [`PROMPT_HUNG_ENV`].
+    prompt_hung: bool,
 }
 
 impl Frontend for Process {
@@ -244,7 +253,8 @@ impl Frontend for Process {
     ///
     /// A game that sent a heartbeat and then none for the hang wait gets
     /// SIGKILL too, with no SIGTERM, for the same reason; the next start
-    /// learns of it.
+    /// learns of it. So does a frontend that sent the time left of a
+    /// display change and no new time past its deadline and the grace.
     fn run(&mut self) -> io::Result<Option<i32>> {
         let mut command = Command::new(&self.program);
         command.args(&self.args);
@@ -269,6 +279,11 @@ impl Frontend for Process {
         } else {
             command.env_remove(HUNG_ENV);
         }
+        if std::mem::take(&mut self.prompt_hung) {
+            command.env(PROMPT_HUNG_ENV, HUNG_ENV_ON);
+        } else {
+            command.env_remove(PROMPT_HUNG_ENV);
+        }
         // Beats left from the run before must not arm this one.
         if let Some(socket) = &self.heartbeat {
             socket.drain(|_| {});
@@ -279,13 +294,18 @@ impl Frontend for Process {
         let mut stopping = Stopping::new(wait_ns);
         let mut watchdog =
             Watchdog::new(u64::try_from(self.hang_wait.as_nanos()).unwrap_or(u64::MAX));
+        let mut prompt_watch =
+            PromptWatch::new(u64::try_from(self.prompt_grace.as_nanos()).unwrap_or(u64::MAX));
         loop {
             if let Some(status) = child.try_wait()? {
                 return Ok(status.code());
             }
             let now_ns = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
             if let Some(socket) = &self.heartbeat {
-                socket.drain(|byte| watchdog.take(byte, now_ns));
+                socket.drain(|datagram| {
+                    watchdog.take(datagram[0], now_ns);
+                    prompt_watch.take(datagram, now_ns);
+                });
             }
             if watchdog.expired(now_ns) {
                 // The signal goes first, as for the stop below.
@@ -294,6 +314,15 @@ impl Frontend for Process {
                 say!(
                     "neptron-launch: the game sent no heartbeat for {} ms; SIGKILL",
                     self.hang_wait.as_millis()
+                );
+            }
+            if prompt_watch.expired(now_ns) {
+                // The signal goes first, as for the stop below.
+                kill_process(Pid::from_child(&child), Signal::KILL)?;
+                self.prompt_hung = true;
+                say!(
+                    "neptron-launch: the frontend sent no heartbeat {} ms after the deadline of its display change; SIGKILL",
+                    self.prompt_grace.as_millis()
                 );
             }
             match stopping.next(self.stopping(), now_ns) {
@@ -355,6 +384,8 @@ mod tests {
             heartbeat: None,
             hang_wait: Duration::from_nanos(HANG_WAIT_NS),
             hung: false,
+            prompt_grace: Duration::from_nanos(PROMPT_GRACE_NS),
+            prompt_hung: false,
         }
     }
 
@@ -405,6 +436,64 @@ mod tests {
             "the next start learns of it"
         );
         let once = format!("test -z \"${{{HUNG_ENV}+set}}\"");
+        child.args = vec!["-c".into(), once.into()];
+        assert_eq!(child.run().expect("run"), Some(0), "once");
+        // The file is the test's own; a failed removal leaves a temp file.
+        let _ = std::fs::remove_file(&ready);
+    }
+
+    #[test]
+    fn a_frontend_that_hangs_with_the_dialog_open_is_killed_and_the_next_start_learns_of_it() {
+        let dir = std::env::temp_dir();
+        let ready = dir.join(format!("neptron-launch-prompt-{}", std::process::id()));
+        // A leftover of an earlier run with the same process id; absence is fine.
+        let _ = std::fs::remove_file(&ready);
+        let path = dir.join(format!(
+            "neptron-launch-prompt-{}.heartbeat",
+            std::process::id()
+        ));
+        let socket = HeartbeatSocket::bind(path.clone()).expect("bind");
+        let check = format!(
+            "test -z \"${{{PROMPT_HUNG_ENV}+set}}\" && : > {} && exec sleep 30",
+            ready.display()
+        );
+        let mut child = shell(&check, None);
+        child.heartbeat = Some(socket);
+        child.prompt_grace = Duration::from_millis(200);
+        let runner = std::thread::spawn(move || {
+            let code = child.run();
+            (child, code)
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !ready.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the child did not start"
+            );
+            std::thread::yield_now();
+        }
+        let beat = std::time::Instant::now();
+        let sender = std::os::unix::net::UnixDatagram::unbound().expect("a sender");
+        let mut datagram = vec![watchdog::PROMPT];
+        datagram.extend_from_slice(&100_000_000_u64.to_le_bytes());
+        sender.send_to(&datagram, &path).expect("one prompt beat");
+        let (mut child, code) = runner.join().expect("the runner");
+        assert_eq!(code.expect("run"), None, "SIGKILL ends it");
+        let after = beat.elapsed();
+        assert!(
+            after >= Duration::from_millis(300) && after < Duration::from_secs(10),
+            "killed after the deadline and the grace: {after:?}"
+        );
+        assert!(child.prompt_hung);
+        assert!(!child.hung, "the game watchdog did not fire");
+        let hung = format!("test \"${PROMPT_HUNG_ENV}\" = {HUNG_ENV_ON}");
+        child.args = vec!["-c".into(), hung.into()];
+        assert_eq!(
+            child.run().expect("run"),
+            Some(0),
+            "the next start learns of it"
+        );
+        let once = format!("test -z \"${{{PROMPT_HUNG_ENV}+set}}\"");
         child.args = vec!["-c".into(), once.into()];
         assert_eq!(child.run().expect("run"), Some(0), "once");
         // The file is the test's own; a failed removal leaves a temp file.

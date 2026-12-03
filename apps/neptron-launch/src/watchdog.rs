@@ -1,8 +1,15 @@
-//! The watchdog of a hung game (`docs/spec/hw-render.md`, section 13a): a
-//! core that does not return holds the main thread of the frontend, and
-//! only the launcher can end it. The frontend sends a heartbeat datagram
-//! while the frames of a game advance; the launcher kills a frontend
-//! whose game sent none for [`HANG_WAIT_NS`].
+//! The watchdogs of a hung frontend. A core or a frame loop that does not
+//! return holds the main thread of the frontend, and only the launcher can
+//! end it.
+//!
+//! - A hung game (`docs/spec/hw-render.md`, section 13a): the frontend
+//!   sends a heartbeat datagram while the frames of a game advance; the
+//!   launcher kills a frontend whose game sent none for [`HANG_WAIT_NS`].
+//! - A hung display change (`docs/spec/display-guard.md`): while a change
+//!   waits for a Keep, the frontend sends the time left until its
+//!   deadline; the launcher kills a frontend that sent no new time when
+//!   that deadline and [`PROMPT_GRACE_NS`] have passed. The next start
+//!   continues on the old picture.
 
 use std::io;
 use std::os::unix::fs::PermissionsExt;
@@ -34,6 +41,83 @@ pub const BEAT: u8 = b'B';
 
 /// The datagram of a frontend with no game. It disarms the watchdog.
 pub const DISARM: u8 = b'D';
+
+/// The first byte of the datagram of a display change that waits for a
+/// Keep. The next 8 bytes are the time left until its deadline, in
+/// nanoseconds, little endian. The frontend has the same byte in
+/// `neptron::heartbeat::PROMPT`.
+pub const PROMPT: u8 = b'P';
+
+/// The datagram of a frontend with no display change that waits. It
+/// disarms the prompt watch. The frontend has the same byte in
+/// `neptron::heartbeat::NO_PROMPT`.
+pub const NO_PROMPT: u8 = b'N';
+
+/// The variable that tells the start after a kill of the prompt watch that
+/// the run before hung with a display change that waited. The frontend
+/// has the same name in `neptron::heartbeat::PROMPT_HUNG_ENV`.
+pub const PROMPT_HUNG_ENV: &str = "NEPTRON_PROMPT_HUNG";
+
+/// The time after the deadline of a display change before the launcher
+/// kills a frontend that sent no new time, in nanoseconds. A frontend that
+/// runs reverts the change at its deadline and says so within one look,
+/// but one long frame (a slow state load, a reset of the GL context) can
+/// hold the loop for seconds near the deadline. With the confirm window
+/// of 15 s, one unkept change lives at most 25 s. A chain of changes ends
+/// at most 30 s after its first change, so its last unkept mode lives at
+/// most 40 s.
+pub const PROMPT_GRACE_NS: u64 = 10_000_000_000;
+
+/// The prompt watch of one run of the frontend: disarmed until the first
+/// [`PROMPT`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptWatch {
+    grace_ns: u64,
+    limit_ns: Option<u64>,
+    fired: bool,
+}
+
+impl PromptWatch {
+    /// A disarmed watch that fires `grace_ns` after the deadline of the
+    /// last prompt beat.
+    pub fn new(grace_ns: u64) -> Self {
+        Self {
+            grace_ns,
+            limit_ns: None,
+            fired: false,
+        }
+    }
+
+    /// Takes one datagram that came at `now_ns`. A [`PROMPT`] sets the
+    /// limit from its time left, also a later or an earlier one than
+    /// before: the deadline moves once, at the first settled frame of the
+    /// change. A [`NO_PROMPT`] disarms the watch. Any other datagram, and a
+    /// [`PROMPT`] with fewer than 8 bytes of time, changes nothing.
+    pub fn take(&mut self, datagram: &[u8], now_ns: u64) {
+        match datagram {
+            [PROMPT, left @ ..] => {
+                let Some(left) = left.get(..8).and_then(|b| <[u8; 8]>::try_from(b).ok()) else {
+                    return;
+                };
+                let left_ns = u64::from_le_bytes(left);
+                self.limit_ns = Some(now_ns.saturating_add(left_ns).saturating_add(self.grace_ns));
+            }
+            [NO_PROMPT, ..] => self.limit_ns = None,
+            _ => {}
+        }
+    }
+
+    /// True once, at the first look at `now_ns` when the watch is armed and
+    /// its limit has passed.
+    pub fn expired(&mut self, now_ns: u64) -> bool {
+        let due = self.limit_ns.is_some_and(|limit| now_ns >= limit);
+        if due && !self.fired {
+            self.fired = true;
+            return true;
+        }
+        false
+    }
+}
 
 /// The watchdog of one run of the frontend: disarmed until the first
 /// [`BEAT`].
@@ -117,13 +201,14 @@ impl HeartbeatSocket {
         &self.path
     }
 
-    /// Gives each byte that arrived to `take`, until none is left. A
-    /// datagram of more than one byte gives its first byte.
-    pub fn drain(&self, mut take: impl FnMut(u8)) {
+    /// Gives each datagram that arrived to `take`, until none is left. An
+    /// empty datagram is skipped, and a datagram longer than 16 bytes is
+    /// cut to 16.
+    pub fn drain(&self, mut take: impl FnMut(&[u8])) {
         let mut buffer = [0_u8; 16];
         while let Ok(len) = self.socket.recv(&mut buffer) {
-            if len > 0 {
-                take(buffer[0]);
+            if let Some(datagram) = buffer.get(..len).filter(|d| !d.is_empty()) {
+                take(datagram);
             }
         }
     }
@@ -171,6 +256,61 @@ mod tests {
         assert!(!dog.expired(120 * S), "an unknown byte does not arm it");
     }
 
+    fn prompt(left_ns: u64) -> Vec<u8> {
+        let mut datagram = vec![PROMPT];
+        datagram.extend_from_slice(&left_ns.to_le_bytes());
+        datagram
+    }
+
+    #[test]
+    fn the_prompt_watch_fires_after_the_deadline_and_the_grace() {
+        let mut watch = PromptWatch::new(PROMPT_GRACE_NS);
+        assert!(!watch.expired(3_600 * S), "disarmed until a prompt beat");
+        watch.take(&prompt(15 * S), 10 * S);
+        assert!(!watch.expired(34 * S));
+        watch.take(&prompt(14 * S), 11 * S);
+        assert!(!watch.expired(34 * S), "the same deadline");
+        assert!(watch.expired(35 * S), "deadline 25 s, grace 10 s");
+        assert!(!watch.expired(36 * S), "once");
+    }
+
+    /// A frame of 9 s that starts 1 s before the deadline (a slow state
+    /// load) sends nothing until it ends, then the revert disarms.
+    #[test]
+    fn a_long_frame_at_the_deadline_is_not_killed() {
+        let mut watch = PromptWatch::new(PROMPT_GRACE_NS);
+        watch.take(&prompt(S), 0);
+        assert!(!watch.expired(9 * S));
+        assert!(!watch.expired(10 * S + S / 2));
+        watch.take(&[NO_PROMPT], 10 * S + S / 2);
+        assert!(!watch.expired(3_600 * S));
+    }
+
+    #[test]
+    fn the_grace_is_ten_seconds() {
+        assert_eq!(PROMPT_GRACE_NS, 10 * S);
+    }
+
+    #[test]
+    fn a_moved_deadline_moves_the_limit_and_no_prompt_disarms() {
+        let mut watch = PromptWatch::new(PROMPT_GRACE_NS);
+        watch.take(&prompt(15 * S), 0);
+        // The first settled frame at 2 s: the deadline is now 17 s.
+        watch.take(&prompt(15 * S), 2 * S);
+        assert!(!watch.expired(26 * S));
+        assert!(watch.expired(27 * S));
+        let mut watch = PromptWatch::new(PROMPT_GRACE_NS);
+        watch.take(&prompt(S), 0);
+        watch.take(&[NO_PROMPT], S);
+        assert!(!watch.expired(60 * S), "the change ended");
+        watch.take(&[PROMPT, 1, 2], 61 * S);
+        watch.take(&[BEAT], 61 * S);
+        assert!(
+            !watch.expired(120 * S),
+            "a short or other datagram does not arm it"
+        );
+    }
+
     #[test]
     fn the_limit_is_fifteen_seconds() {
         assert_eq!(HANG_WAIT_NS, 15 * S);
@@ -190,9 +330,9 @@ mod tests {
         sender.send_to(&[BEAT], &path).expect("send");
         sender.send_to(&[DISARM, BEAT], &path).expect("send");
         let mut got = Vec::new();
-        socket.drain(|b| got.push(b));
+        socket.drain(|d| got.push(d[0]));
         assert_eq!(got, [BEAT, DISARM]);
-        socket.drain(|b| got.push(b));
+        socket.drain(|d| got.push(d[0]));
         assert_eq!(got.len(), 2, "nothing more");
         let again = HeartbeatSocket::bind(path.clone());
         drop(again.expect("a second bind replaces a file left behind"));
