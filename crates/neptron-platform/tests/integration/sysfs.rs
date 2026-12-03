@@ -116,3 +116,46 @@ fn missing_status_is_an_error_with_the_path() {
     };
     assert_eq!(path, root.join("class/drm/card0-VGA-1/status"));
 }
+
+/// Two cards that both have `HDMI-A-1`: the display is on the second.
+fn two_cards_with_one_name() -> neptron_platform::Platform {
+    use neptron_platform::{Connector, Platform};
+    let hdmi = |card: &str, status| Connector {
+        card: card.to_owned(),
+        name: "HDMI-A-1".to_owned(),
+        kind: "HDMI-A".to_owned(),
+        status,
+        edid: None,
+    };
+    Platform {
+        gpus: Vec::new(),
+        connectors: vec![
+            hdmi("card0", ConnectorStatus::Disconnected),
+            hdmi("card1", ConnectorStatus::Connected),
+        ],
+    }
+}
+
+#[test]
+fn a_connector_is_found_on_its_own_card() {
+    let platform = two_cards_with_one_name();
+    let on = |card| {
+        platform
+            .connector(card, "HDMI-A-1")
+            .map(|c| c.card.as_str())
+    };
+    assert_eq!(on(Some("card0")), Some("card0"));
+    assert_eq!(on(Some("card1")), Some("card1"));
+    assert_eq!(on(Some("card2")), None, "no such card");
+    assert_eq!(platform.connector(Some("card0"), "VGA-1"), None);
+}
+
+#[test]
+fn with_no_card_a_connected_connector_wins_over_an_earlier_one() {
+    let mut platform = two_cards_with_one_name();
+    let found = platform.connector(None, "HDMI-A-1").map(|c| c.card.clone());
+    assert_eq!(found.as_deref(), Some("card1"));
+    platform.connectors[1].status = ConnectorStatus::Disconnected;
+    let found = platform.connector(None, "HDMI-A-1").map(|c| c.card.clone());
+    assert_eq!(found.as_deref(), Some("card0"), "else the first card");
+}

@@ -196,6 +196,21 @@ impl Platform {
     pub fn gpu_of(&self, connector: &Connector) -> Option<&Gpu> {
         self.gpus.iter().find(|gpu| gpu.card == connector.card)
     }
+
+    /// The connector `name` of `card`. Two cards can each have a
+    /// connector of one name, such as `HDMI-A-1` on each GPU of a PC. With
+    /// no card, a connected connector of that name comes first, else the
+    /// first one in card order.
+    pub fn connector(&self, card: Option<&str>, name: &str) -> Option<&Connector> {
+        let mut named = self
+            .connectors
+            .iter()
+            .filter(|c| c.name == name && card.is_none_or(|card| c.card == card));
+        let first = named.clone().next();
+        named
+            .find(|c| c.status == ConnectorStatus::Connected)
+            .or(first)
+    }
 }
 
 const CARD_PREFIX: &str = "card";
