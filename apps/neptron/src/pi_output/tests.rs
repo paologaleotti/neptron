@@ -423,3 +423,54 @@ fn the_mount_table_gives_the_options_of_the_last_mount() {
     let roaming = "/dev/sda1 /boot vfat rw,errors=remount-ro 0 0\n";
     assert!(!mounted_read_only(roaming, Path::new("/boot")));
 }
+
+#[test]
+fn the_switch_at_boot_writes_the_file_and_asks_for_a_reboot() {
+    let dir = boot("switch");
+    let mut mount = FakeMount::default();
+    let mut lines = Vec::new();
+    let reboot = switch_at_boot(&dir, PiOutput::Hdmi, None, true, true, &mut mount, |l| {
+        lines.push(l)
+    });
+    assert!(reboot);
+    assert_eq!(file_output(&dir), PiOutput::Composite);
+    // The second boot came up on HDMI all the same: no second reboot.
+    let again = switch_at_boot(&dir, PiOutput::Hdmi, None, true, true, &mut mount, |l| {
+        lines.push(l)
+    });
+    assert!(!again);
+    fs::remove_dir_all(&dir).expect("clean");
+}
+
+#[test]
+fn the_switch_at_boot_writes_nothing_with_no_power_control_or_a_failed_write() {
+    let dir = boot("no-power");
+    let mut mount = FakeMount::default();
+    let mut lines = Vec::new();
+    let named = Some("Composite-1");
+    assert!(!switch_at_boot(
+        &dir,
+        PiOutput::Hdmi,
+        named,
+        false,
+        false,
+        &mut mount,
+        |l| lines.push(l)
+    ));
+    assert!(!dir.join(OUTPUT_FILE).exists());
+    fs::remove_file(dir.join(FIRMWARE_CONFIG)).expect("unmount");
+    assert!(!switch_at_boot(
+        &dir,
+        PiOutput::Hdmi,
+        named,
+        false,
+        true,
+        &mut mount,
+        |l| lines.push(l)
+    ));
+    assert!(
+        lines.iter().any(|l| l.contains("the output stays")),
+        "{lines:?}"
+    );
+    fs::remove_dir_all(&dir).expect("clean");
+}

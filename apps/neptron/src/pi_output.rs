@@ -236,6 +236,55 @@ pub fn power_on_recovery(
         && (state == PiOutput::Composite || named)
 }
 
+/// Carries out [`boot_switch`] for the first run of a boot in `state`:
+/// writes the boot file in `boot` and returns true when the run must end
+/// with a reboot. With no power control (`power`) the launcher cannot
+/// reboot, so nothing is written. A write that fails keeps the state of
+/// this boot. Each step goes to `log`.
+pub fn switch_at_boot(
+    boot: &Path,
+    state: PiOutput,
+    named: Option<&str>,
+    no_display: bool,
+    power: bool,
+    mount: &mut impl Remount,
+    mut log: impl FnMut(String),
+) -> bool {
+    let file = file_output(boot);
+    let Some(wanted) = boot_switch(state, named, no_display, file) else {
+        if named
+            .and_then(PiOutput::of_connector)
+            .is_some_and(|w| w != state)
+        {
+            log(format!(
+                "{OUTPUT_FILE} gives {file:?} already, and the boot is on {state:?}; no second reboot"
+            ));
+        }
+        return false;
+    };
+    if !power {
+        log(format!(
+            "the Pi 4 needs {wanted:?}, and the launcher carries out no reboot; the output stays"
+        ));
+        return false;
+    }
+    match write(boot, wanted, mount) {
+        Ok((_, notes)) => {
+            for note in notes {
+                log(note);
+            }
+            log(format!(
+                "{OUTPUT_FILE} now gives {wanted:?}; the Pi restarts"
+            ));
+            true
+        }
+        Err(e) => {
+            log(format!("{e}; the output stays {state:?}"));
+            false
+        }
+    }
+}
+
 /// What [`write`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Written {

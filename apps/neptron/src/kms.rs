@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 use neptron::boot_output::{self, OutputPlan};
 use neptron::devices::{audio_output_setting, open_audio};
 use neptron::display::{AUTO, Detected, usable_tv_output};
-use neptron::display_wait::{Look, NO_DISPLAY_EXIT_CODE, auto_output, wait_line, wait_with_looks};
+use neptron::display_wait::{Look, NO_DISPLAY_EXIT_CODE, Waited, wait_line, wait_with_looks};
 use neptron::logbook::LogLines;
 use neptron::options::Options;
+use neptron::output_start::{Opening, Start, StartFacts, StartSteps, start_output};
+use neptron::pi_output::SystemMount;
 use neptron::presets::Presets;
 use neptron::prestart::Prestart;
 use neptron::{Devices, NextRun, Runtime, Shell};
@@ -141,51 +143,53 @@ pub fn run(
             None
         }
     };
-    let platform = neptron_platform::detect(&paths.sysfs).unwrap_or_default();
-    let plan = boot_output::plan(named.as_deref(), kept.as_ref(), &platform);
-    let output = match &plan {
-        OutputPlan::Named(name) | OutputPlan::Kept(name) => Some(name.clone()),
-        OutputPlan::Rule => {
-            if let Some(kept) = &kept {
-                crate::say!(
-                    "neptron: the output of this boot, {}, is gone; the output rule decides again",
-                    kept.connector
-                );
-            }
-            // The table is built in, so a failure is a build defect: logged
-            // once, and the wait then has no composite to fall back on.
-            let matrix = Matrix::builtin()
-                .inspect_err(|e| crate::say!("neptron: {e}; no composite fallback"))
-                .ok();
-            wait_for_a_display(&paths.sysfs, matrix.as_ref(), &clock, &stop);
-            if stop.load(Ordering::Relaxed) {
-                return ExitCode::SUCCESS;
-            }
-            // A composite connector never reports a display, so the
-            // connector choice never takes it: with no display that
-            // answers, the composite connector of a TV encoder is opened
-            // by name.
-            let fallback = neptron_platform::detect(&paths.sysfs)
-                .ok()
-                .and_then(|p| auto_output(&p, matrix.as_ref()));
-            if let Some(name) = &fallback {
-                crate::say!("neptron: no display answers; the output is {name}");
-            }
-            fallback
+    // Every descriptor of the launcher is close-on-exec before the boot
+    // switch of a Pi 4 can start the mount command. A list that does not
+    // read is logged here, and the open below fails with its error.
+    let held: Option<Vec<String>> = match KmsDisplay::launcher_cards() {
+        Ok(cards) => cards.into_iter().map(|card| card.name).collect(),
+        Err(e) => {
+            crate::say!("neptron: {e}");
+            None
         }
     };
+    // The table is built in, so a failure is a build defect: logged once,
+    // and the wait then has no composite to fall back on.
+    let matrix = Matrix::builtin()
+        .inspect_err(|e| crate::say!("neptron: {e}; no composite fallback"))
+        .ok();
+    let facts = StartFacts {
+        named: named.as_deref(),
+        kept: kept.as_ref(),
+        first_run: next.is_none(),
+        arm: cfg!(target_arch = "aarch64"),
+        boot: &paths.boot,
+        power: neptron::power::control_from(std::env::var_os(neptron::power::POWER_ENV).as_deref()),
+        matrix: matrix.as_ref(),
+        held: held.as_deref(),
+    };
+    let mut steps = KmsSteps {
+        sysfs: &paths.sysfs,
+        matrix: matrix.as_ref(),
+        clock: &clock,
+        stop: &stop,
+        mount: SystemMount,
+    };
+    let opening = match start_output(&mut steps, &facts) {
+        Start::Reboot => return ExitCode::from(neptron::power::REBOOT_EXIT_CODE),
+        Start::Stopped => return ExitCode::SUCCESS,
+        Start::Open(opening) => opening,
+    };
+    let Opening {
+        plan,
+        output,
+        card,
+        machine: _,
+        notice: start_notice,
+    } = opening;
     // Before the display opens, the subconnector is not known: the class
     // here only orders the connectors, and the boot reads the class again
     // for the connector in use.
-    // The card of the chosen connector: the rule saw the connectors of
-    // every card that the launcher holds (ADR 0028).
-    let card = match (&plan, &kept) {
-        (OutputPlan::Kept(_), Some(kept)) if kept.card.is_some() => kept.card.clone(),
-        _ => {
-            let now = neptron_platform::detect(&paths.sysfs).unwrap_or_default();
-            boot_output::card_of(&now, output.as_deref())
-        }
-    };
     let detected = Detected::read_on(
         &paths.sysfs,
         card.as_deref(),
@@ -256,6 +260,10 @@ pub fn run(
     // still shows the picture, reads the keyboards and reaches its guard,
     // so a box with no usable audio does not restart forever.
     let mut notices = Vec::new();
+    if let Some(text) = start_notice {
+        crate::say!("neptron: {text}");
+        notices.push(text);
+    }
     // The device opens here, once per process, before the first frame:
     // every launch and every return to the game list is a new process, so
     // a new output takes effect at the next run.
@@ -357,6 +365,40 @@ pub fn run(
     code
 }
 
+/// The steps of the start on the machine: sysfs, the wait with the
+/// clock of the run, and the mount command of the system.
+struct KmsSteps<'a> {
+    sysfs: &'a std::path::Path,
+    matrix: Option<&'a Matrix>,
+    clock: &'a Monotonic,
+    stop: &'a AtomicBool,
+    mount: SystemMount,
+}
+
+impl StartSteps for KmsSteps<'_> {
+    type Mount = SystemMount;
+
+    fn platform(&mut self) -> neptron_platform::Platform {
+        neptron_platform::detect(self.sysfs).unwrap_or_default()
+    }
+
+    fn wait(&mut self) -> Option<bool> {
+        let waited = wait_for_a_display(self.sysfs, self.matrix, self.clock, self.stop);
+        if self.stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        Some(matches!(waited, Waited::TimedOut { .. }))
+    }
+
+    fn mount(&mut self) -> &mut SystemMount {
+        &mut self.mount
+    }
+
+    fn log(&mut self, line: String) {
+        crate::say!("neptron: {line}");
+    }
+}
+
 /// Waits a bounded time for a connector that qualifies, and logs how the
 /// wait ended. A stop request ends the wait.
 fn wait_for_a_display(
@@ -364,7 +406,7 @@ fn wait_for_a_display(
     matrix: Option<&Matrix>,
     clock: &Monotonic,
     stop: &AtomicBool,
-) {
+) -> Waited {
     let pause = |until_ns: u64| {
         let now_ns = clock.now_ns();
         if until_ns > now_ns {
@@ -380,4 +422,5 @@ fn wait_for_a_display(
     if let Some(line) = wait_line(waited) {
         crate::say!("neptron: {line}");
     }
+    waited
 }
