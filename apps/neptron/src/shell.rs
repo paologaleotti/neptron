@@ -102,6 +102,10 @@ pub struct Runtime {
     pub log: Option<crate::logbook::LogLines>,
     /// The name of the output, for the display panel and the guard record.
     pub output: String,
+    /// The card of the output, such as `card1`, when the backend names
+    /// one. Two cards can each have a connector of one name: only the
+    /// connector of this card gives the EDID and the replug reads.
+    pub card: Option<String>,
     /// The `subconnector` property of the output, when the backend reads
     /// one: `VGA` names a DAC behind a DisplayPort connector.
     pub subconnector: Option<String>,

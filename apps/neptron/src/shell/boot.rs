@@ -195,8 +195,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
         // The output the backend drives, so the EDID and the class are
         // those of the display on the wire.
-        let mut detected = Detected::read(
+        let mut detected = Detected::read_on(
             &paths.sysfs,
+            runtime.card.as_deref(),
             &runtime.output,
             runtime.subconnector.as_deref(),
         )
@@ -458,7 +459,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     }),
                 ),
             };
-        let display_watch = match DisplayWatch::start(paths.sysfs.clone(), runtime.output.clone()) {
+        let display_watch = match DisplayWatch::start(
+            paths.sysfs.clone(),
+            runtime.card.clone(),
+            runtime.output.clone(),
+        ) {
             Ok(watch) => Some(watch),
             Err(e) => {
                 found.warn(format!(

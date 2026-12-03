@@ -1,6 +1,6 @@
 # neptron-launch
 
-The launcher. It holds the DRM descriptor, starts the frontend, passes the descriptor in `NEPTRON_DRM_FD` and respawns the frontend with a backoff.
+The launcher. It holds the DRM descriptor of every display card, starts the frontend, passes the cards in `NEPTRON_DRM_FD` and respawns the frontend with a backoff (ADR 0028).
 
 ## Must never depend on
 
@@ -20,7 +20,7 @@ The launcher. It holds the DRM descriptor, starts the frontend, passes the descr
 neptron-launch [--device PATH | --no-device] [--power] -- PROGRAM [ARGS...]
 ```
 
-- `--device PATH`: the DRM device. The default is `/dev/dri/card0`.
+- `--device PATH`: hold this DRM device only. The default is every display card: each card `cardN` that `/sys/class/drm` (`DRM_CLASS`) shows with at least one connector entry `cardN-<connector>`, opened from `/dev/dri` (`DRI_DIR`), in card order. A card with no connector, such as `v3d` on a Raspberry Pi 4 or 5, is not opened. A display card that does not open is left out, with a log line; the launcher stops only when no card opens. Before each run of the frontend, the launcher lists the cards again and opens a card that came after its start (the RP1 card of a Pi 5 can bind late), with a log line.
 - `--no-device`: hold no device. For the desktop window.
 - `--power`: power control. The launcher carries out a reboot or a power-off that the frontend asks for, and gives the frontend `NEPTRON_POWER=1` (`POWER_ENV`), which enables `Reboot` and `Shut down`. `--power` with `--no-device` is a usage error, so a desktop run never turns off its computer.
 - `PROGRAM [ARGS...]`: the frontend and its arguments.
@@ -29,8 +29,8 @@ The image starts it from BusyBox init: `neptron-launch --power -- /usr/bin/neptr
 
 ## What it does
 
-1. Opens the device for reading and writing. It refuses a path that is not a character device of the DRM major (226), and a descriptor number of 0, 1 or 2. It clears close-on-exec, so each child gets the descriptor under the same number.
-2. Starts the frontend with `NEPTRON_DRM_FD` set to the number. `KmsDisplay::from_env` of `neptron-kms` takes it. The frontend and the launcher share one open file description: DRM master, the framebuffers and the mode on the wire.
+1. Opens each device for reading and writing. It refuses a path that is not a character device of the DRM major (226), and a descriptor number of 0, 1 or 2. It clears close-on-exec, so each child gets each descriptor under the same number.
+2. Starts the frontend with `NEPTRON_DRM_FD` set to the cards: `card1:7,card2:8`, the card name and the descriptor for each card, or the bare number for a device that `--device` names. `KmsDisplay::from_env_on` of `neptron-kms` takes them: the frontend drives the card of its chosen connector and turns every other card off before its first commit. The frontend and the launcher share one open file description for each card: DRM master, the framebuffers and the mode on the wire.
 3. Waits for the frontend to end, then:
 
 | Exit of the frontend | What the launcher does |
@@ -43,9 +43,9 @@ The image starts it from BusyBox init: `neptron-launch --power -- /usr/bin/neptr
 
 - More than 10 relaunches in 10 s (`RELAUNCHES_MAX`, `RELAUNCH_WINDOW_NS`) is a loop: each further relaunch counts as a crash and waits.
 - The wait after a crash is 250 ms and doubles with each crash in a row, up to 8 s (`BACKOFF_FIRST_NS`, `BACKOFF_MAX_NS`). A run of 30 s or more (`STABLE_RUN_NS`) ends the series.
-- The launcher keeps the device open the whole time. The kernel removes the framebuffers, and some drivers switch the CRTC off, only when the last holder closes the descriptor. So the last validated mode stays on the wire across a crash, a relaunch and a restart (`docs/spec/kms.md`).
+- The launcher keeps each device open the whole time. The kernel removes the framebuffers, and some drivers switch the CRTC off, only when the last holder closes the descriptor. So the last validated mode stays on the wire across a crash, a relaunch and a restart (`docs/spec/kms.md`).
 - SIGTERM or SIGINT stops the launcher: it forwards SIGTERM to the frontend once, waits for it, starts no new run and exits. A frontend still there 5 s after the SIGTERM (`STOP_WAIT_NS`) gets SIGKILL, with a log line, so no orphan frontend keeps DRM master. The launcher looks at its child and at the signal every 20 ms (`CHILD_POLL`). A signal ends a backoff wait at once.
-- When the DRM device does not open (for example the driver has not bound yet), the launcher logs one line, waits 2 s (`DEVICE_MISSING_WAIT_NS`; a stop signal ends the wait) and exits with code 1. Init starts it again.
+- When no card has a connector, or no display card opens, or the device that `--device` names does not open (for example the driver has not bound yet), the launcher logs one line, waits 2 s (`DEVICE_MISSING_WAIT_NS`; a stop signal ends the wait) and exits with code 1. Init starts it again.
 - A frontend that cannot start stops the launcher with an error. Init restarts the launcher, which opens the device again.
 - The watchdog of a hung game (`docs/spec/hw-render.md`, section 13a). The launcher binds a Unix datagram socket at `<temp dir>/neptron-launch-<pid>.heartbeat`, with mode 0600 (`SOCKET_MODE`), and gives each frontend its path in `NEPTRON_HEARTBEAT` (`HEARTBEAT_ENV`). The frontend sends `B` about once a second while the frames of a game advance, and `D` out of a game. At each look at its child the launcher reads them: `B` arms the watchdog, `D` disarms it, and each run starts disarmed. Armed with no `B` for 15 s (`HANG_WAIT_NS`), the launcher sends SIGKILL (no SIGTERM: the core holds the thread that reads the stop flag) and logs `neptron-launch: the game sent no heartbeat for 15000 ms; SIGKILL`. The run counts as a crash for the backoff, and the next start only gets `NEPTRON_HUNG=1` (`HUNG_ENV`), for its notice. With no socket (a bind that fails, with one log line) there is no watchdog. The launcher removes the socket file when it exits.
 - The watch of a display change that waits for a Keep (`docs/spec/display-guard.md`, "A frontend that hangs with the dialog open"). On the same socket the frontend sends `P` and the time left until the deadline of the change (8 bytes, nanoseconds, little endian) while its frame loop advances, and `N` with no change that waits. A `P` sets the limit of the prompt watch to its arrival plus the time left plus 10 s (`PROMPT_GRACE_NS`): one long frame near the deadline (a slow state load) must not kill a healthy frontend; `N` disarms it. At the limit the launcher sends SIGKILL and logs `neptron-launch: the frontend sent no heartbeat 10000 ms after the deadline of its display change; SIGKILL`. The run counts as a crash for the backoff, and the next start only gets `NEPTRON_PROMPT_HUNG=1` (`PROMPT_HUNG_ENV`).

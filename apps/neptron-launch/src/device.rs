@@ -1,4 +1,6 @@
-//! The DRM device that the launcher holds for every run of the frontend.
+//! The DRM devices that the launcher holds for every run of the frontend:
+//! every display card, or the one device that the command line names
+//! (ADR 0028).
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -6,15 +8,19 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
-use neptron_kms::{STANDARD_FD_MAX, is_drm_node};
+use neptron_kms::{STANDARD_FD_MAX, format_launcher_cards, is_card_name, is_drm_node};
 use rustix::io::{FdFlags, fcntl_setfd};
 
-/// The variable that gives the frontend the descriptor number. It is the
-/// name that `neptron_kms::DRM_FD_ENV` reads.
+/// The variable that gives the frontend the cards and their descriptor
+/// numbers. It is the name that `neptron_kms::DRM_FD_ENV` reads.
 pub const DRM_FD_ENV: &str = "NEPTRON_DRM_FD";
 
-/// The device the launcher opens when the command line names none.
-pub const DEFAULT_DEVICE: &str = "/dev/dri/card0";
+/// The DRM class in sysfs: a card `cardN` and an entry `cardN-<connector>`
+/// for each of its connectors.
+pub const DRM_CLASS: &str = "/sys/class/drm";
+
+/// The folder of the DRM device nodes.
+pub const DRI_DIR: &str = "/dev/dri";
 
 /// The open DRM device. The launcher keeps it open for its whole life, so
 /// the kernel keeps the framebuffers and the mode on the wire while no
@@ -50,6 +56,13 @@ pub enum DeviceError {
         path: PathBuf,
         /// The descriptor.
         fd: i32,
+    },
+    /// No card in sysfs has a connector: no display driver has bound yet,
+    /// or the machine has none.
+    #[error("no DRM card in {} has a connector", class.display())]
+    NoDisplayCard {
+        /// The DRM class folder.
+        class: PathBuf,
     },
     /// The descriptor cannot be made inheritable.
     #[error("cannot pass {} to the frontend: {source}", path.display())]
@@ -109,6 +122,183 @@ impl Device {
     }
 }
 
+/// A device that the launcher holds, as [`Held`] uses it.
+pub trait HeldDevice {
+    /// The descriptor number that the frontend finds in [`DRM_FD_ENV`].
+    fn fd(&self) -> i32;
+}
+
+impl HeldDevice for Device {
+    fn fd(&self) -> i32 {
+        Device::fd(self)
+    }
+}
+
+/// The devices that the launcher holds, each with its card name; one
+/// device with no name for a device that the command line names.
+#[derive(Debug)]
+pub struct Held<D = Device> {
+    devices: Vec<(Option<String>, D)>,
+    /// The DRM class and node folders, for a later scan; `None` for the
+    /// named device.
+    scan: Option<(PathBuf, PathBuf)>,
+}
+
+impl Held {
+    /// The one device at `path`, which the command line names.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError`].
+    pub fn named(path: &Path) -> Result<Self, DeviceError> {
+        Ok(Self {
+            devices: vec![(None, Device::open(path)?)],
+            scan: None,
+        })
+    }
+
+    /// Every card that `class` shows with a connector, opened from `dri`,
+    /// in card order, and a log line for each card that does not open. A
+    /// card that does not open is left out: the frontend drives the other
+    /// cards, and the next scan ([`Held::scan_again`]) tries it again.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::NoDisplayCard`] when no card has a connector, else
+    /// the error of the first card when no card opens.
+    pub fn every_display_card(
+        class: &Path,
+        dri: &Path,
+    ) -> Result<(Self, Vec<String>), DeviceError> {
+        Held::opened(class, dri, &display_cards(class), Device::open)
+    }
+
+    /// [`Held::scan_again_with`] on the device nodes.
+    pub fn scan_again(&mut self) -> Vec<String> {
+        self.scan_again_with(Device::open)
+    }
+}
+
+impl<D: HeldDevice> Held<D> {
+    /// The cards `names` of `class`, each opened with `open` from its node
+    /// in `dri`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Held::every_display_card`].
+    pub fn opened(
+        class: &Path,
+        dri: &Path,
+        names: &[String],
+        mut open: impl FnMut(&Path) -> Result<D, DeviceError>,
+    ) -> Result<(Self, Vec<String>), DeviceError> {
+        if names.is_empty() {
+            return Err(DeviceError::NoDisplayCard {
+                class: class.to_owned(),
+            });
+        }
+        let mut held = Self {
+            devices: Vec::new(),
+            scan: Some((class.to_owned(), dri.to_owned())),
+        };
+        let mut first_error = None;
+        let mut lines = Vec::new();
+        for name in names {
+            match open(&dri.join(name)) {
+                Ok(device) => held.devices.push((Some(name.clone()), device)),
+                Err(e) => {
+                    lines.push(format!("{e}; the frontend runs without {name}"));
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        match first_error {
+            Some(e) if held.devices.is_empty() => Err(e),
+            _ => Ok((held, lines)),
+        }
+    }
+
+    /// Lists the display cards again and opens, with `open`, each card
+    /// that came after the last scan, such as the RP1 card of a Pi 5 that
+    /// binds after the launcher starts. The card order stays. A log line
+    /// for each new card and for each card that does not open. The named
+    /// device has no scan.
+    pub fn scan_again_with(
+        &mut self,
+        mut open: impl FnMut(&Path) -> Result<D, DeviceError>,
+    ) -> Vec<String> {
+        let Some((class, dri)) = self.scan.clone() else {
+            return Vec::new();
+        };
+        let mut lines = Vec::new();
+        for name in &display_cards(&class) {
+            if self
+                .devices
+                .iter()
+                .any(|(held, _)| held.as_deref() == Some(name.as_str()))
+            {
+                continue;
+            }
+            match open(&dri.join(name)) {
+                Ok(device) => {
+                    lines.push(format!(
+                        "the display card {name} is there now; it is passed"
+                    ));
+                    self.devices.push((Some(name.clone()), device));
+                }
+                Err(e) => lines.push(format!("{e}; the frontend runs without {name}")),
+            }
+        }
+        self.devices
+            .sort_by_key(|(name, _)| name.as_deref().and_then(card_number));
+        lines
+    }
+
+    /// The value of [`DRM_FD_ENV`]: the bare number of a named device, or
+    /// the list `card1:7,card2:8`.
+    pub fn env_value(&self) -> String {
+        match self.devices.as_slice() {
+            [(None, device)] => device.fd().to_string(),
+            devices => format_launcher_cards(
+                devices
+                    .iter()
+                    .map(|(name, d)| (name.as_deref().unwrap_or_default(), d.fd())),
+            ),
+        }
+    }
+}
+
+/// The number of the card name `cardN`.
+fn card_number(name: &str) -> Option<u32> {
+    name.strip_prefix("card")?.parse().ok()
+}
+
+/// The cards under `class` that have at least one connector entry, in card
+/// order. A folder that cannot be read gives no card: the kernel has no
+/// DRM class then, and the caller reports it. The GPU of a Raspberry Pi 4
+/// or 5 (`v3d`) has no connector and is left out.
+pub fn display_cards(class: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(class) else {
+        return Vec::new();
+    };
+    let names: Vec<String> = entries
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .collect();
+    let mut cards: Vec<(u32, String)> = names
+        .iter()
+        .filter(|name| is_card_name(name))
+        .filter(|card| {
+            names.iter().any(|n| {
+                n.strip_prefix(card.as_str())
+                    .is_some_and(|r| r.starts_with('-'))
+            })
+        })
+        .filter_map(|card| Some((card["card".len()..].parse().ok()?, card.clone())))
+        .collect();
+    cards.sort();
+    cards.into_iter().map(|(_, name)| name).collect()
+}
+
 /// Clears close-on-exec, which the standard library sets on every file it
 /// opens, so a child process keeps the descriptor.
 pub(crate) fn inheritable(file: &File) -> io::Result<()> {
@@ -156,6 +346,164 @@ mod tests {
             matches!(result, Err(DeviceError::Open { .. })),
             "{result:?}"
         );
+    }
+
+    fn fake_class(name: &str, entries: &[&str]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "neptron-launch-class-{}-{name}",
+            std::process::id()
+        ));
+        // A leftover of an earlier run; absence is fine.
+        let _ = std::fs::remove_dir_all(&dir);
+        for entry in entries {
+            std::fs::create_dir_all(dir.join(entry)).expect("make an entry");
+        }
+        dir
+    }
+
+    #[test]
+    fn the_display_cards_are_the_cards_with_a_connector_in_card_order() {
+        let pi5 = fake_class(
+            "pi5",
+            &[
+                "card0",
+                "card1",
+                "card1-HDMI-A-1",
+                "card1-HDMI-A-2",
+                "card10",
+                "card10-Composite-1",
+                "card2",
+                "card2-Composite-1",
+                "renderD128",
+                "version",
+            ],
+        );
+        assert_eq!(display_cards(&pi5), ["card1", "card2", "card10"]);
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&pi5);
+    }
+
+    #[test]
+    fn a_machine_with_one_card_holds_that_card() {
+        let pc = fake_class("pc", &["card0", "card0-VGA-1", "card0-DP-1", "renderD128"]);
+        assert_eq!(display_cards(&pc), ["card0"]);
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&pc);
+    }
+
+    #[test]
+    fn no_card_with_a_connector_is_the_error_of_a_missing_device() {
+        let gpu_only = fake_class("gpu-only", &["card0", "renderD128"]);
+        assert!(display_cards(&gpu_only).is_empty());
+        let result = Held::every_display_card(&gpu_only, Path::new("/dev/dri")).map(|_| ());
+        assert!(
+            matches!(result, Err(DeviceError::NoDisplayCard { .. })),
+            "{result:?}"
+        );
+        assert!(display_cards(Path::new("/nonexistent/neptron/drm")).is_empty());
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&gpu_only);
+    }
+
+    /// A device of a test: its descriptor number.
+    #[derive(Debug)]
+    struct Fake(i32);
+
+    impl HeldDevice for Fake {
+        fn fd(&self) -> i32 {
+            self.0
+        }
+    }
+
+    fn names(cards: &[&str]) -> Vec<String> {
+        cards.iter().map(|&c| c.to_owned()).collect()
+    }
+
+    /// Opens every node but `card2`, with the number of the card plus 5.
+    fn open_all_but_card2(path: &Path) -> Result<Fake, DeviceError> {
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if name == "card2" {
+            return Err(DeviceError::NotDrm {
+                path: path.to_owned(),
+            });
+        }
+        Ok(Fake(card_number(name).map_or(0, |n| n as i32 + 5)))
+    }
+
+    #[test]
+    fn a_display_card_that_does_not_open_is_left_out() {
+        let (class, dri) = (Path::new("/sys/class/drm"), Path::new("/dev/dri"));
+        let (held, lines) =
+            Held::opened(class, dri, &names(&["card1", "card2"]), open_all_but_card2)
+                .expect("card1");
+        assert_eq!(held.env_value(), "card1:6");
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("card2"), "{lines:?}");
+    }
+
+    #[test]
+    fn the_launcher_stops_only_when_no_display_card_opens() {
+        let (class, dri) = (Path::new("/sys/class/drm"), Path::new("/dev/dri"));
+        let result = Held::opened(class, dri, &names(&["card2"]), open_all_but_card2);
+        assert!(
+            matches!(result, Err(DeviceError::NotDrm { .. })),
+            "{result:?}"
+        );
+        let class = fake_class("no-node", &["card1", "card1-HDMI-A-1"]);
+        let result = Held::every_display_card(&class, Path::new("/nonexistent/neptron/dri"));
+        assert!(
+            matches!(result, Err(DeviceError::Open { .. })),
+            "{result:?}"
+        );
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&class);
+    }
+
+    /// The RP1 card of a Pi 5 binds after the launcher starts: the next
+    /// scan passes it, in card order.
+    #[test]
+    fn a_card_that_comes_later_is_passed_at_the_next_scan() {
+        let dri = Path::new("/dev/dri");
+        let class = fake_class("later", &["card2", "card2-HDMI-A-1"]);
+        let (mut held, _) =
+            Held::opened(&class, dri, &display_cards(&class), |_| Ok(Fake(7))).expect("card2");
+        assert_eq!(held.env_value(), "card2:7");
+        assert!(
+            held.scan_again_with(|_| Ok(Fake(8))).is_empty(),
+            "nothing new"
+        );
+        std::fs::create_dir_all(class.join("card1-Composite-1")).expect("card1");
+        std::fs::create_dir_all(class.join("card1")).expect("card1");
+        let lines = held.scan_again_with(|path| {
+            assert_eq!(path, dri.join("card1"));
+            Ok(Fake(9))
+        });
+        assert_eq!(held.env_value(), "card1:9,card2:7");
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        std::fs::create_dir_all(class.join("card3-DPI-1")).expect("card3");
+        std::fs::create_dir_all(class.join("card3")).expect("card3");
+        let lines = held.scan_again_with(|path| {
+            Err(DeviceError::NotDrm {
+                path: path.to_owned(),
+            })
+        });
+        assert_eq!(held.env_value(), "card1:9,card2:7", "card3 does not open");
+        assert!(lines[0].contains("card3"), "{lines:?}");
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&class);
+    }
+
+    #[test]
+    fn the_named_device_has_no_scan() {
+        let mut held = Held {
+            devices: vec![(None, Fake(3))],
+            scan: None,
+        };
+        assert!(held.scan_again_with(|_| Ok(Fake(4))).is_empty());
+        assert_eq!(held.env_value(), "3");
     }
 
     #[test]

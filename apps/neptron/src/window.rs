@@ -85,6 +85,7 @@ pub fn run(
         quit: Some(quit.clone()),
         log: Some(log),
         output: "window".to_owned(),
+        card: None,
         subconnector: None,
         tv_standards: None,
         notices,

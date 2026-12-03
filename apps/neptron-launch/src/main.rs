@@ -1,6 +1,6 @@
-//! The launcher. It holds the DRM descriptor, starts the frontend, passes
-//! the descriptor in `NEPTRON_DRM_FD` and respawns the frontend with a
-//! backoff.
+//! The launcher. It holds the DRM descriptor of every display card,
+//! starts the frontend, passes the cards in `NEPTRON_DRM_FD` and respawns
+//! the frontend with a backoff.
 
 #![forbid(unsafe_code)]
 
@@ -22,8 +22,9 @@ use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
 
+use args::Devices;
 use backoff::Backoff;
-use device::{DRM_FD_ENV, Device, DeviceError};
+use device::{DRI_DIR, DRM_CLASS, DRM_FD_ENV, DeviceError, Held};
 use power::{POWER_ENV, POWER_ENV_ON, POWER_FAILED_ENV, Power};
 use stopping::{STOP_WAIT_NS, StopAction, Stopping};
 use supervise::{Ended, Frontend, Time, supervise};
@@ -53,7 +54,12 @@ fn main() -> ExitCode {
         start: Instant::now(),
         stop: Arc::clone(&stop),
     };
-    let Ok(device) = open_device(options.device.as_deref(), &mut time) else {
+    let Ok(device) = open_device(
+        &options.device,
+        Path::new(DRM_CLASS),
+        Path::new(DRI_DIR),
+        &mut time,
+    ) else {
         return ExitCode::FAILURE;
     };
     let heartbeat =
@@ -67,7 +73,8 @@ fn main() -> ExitCode {
     let mut frontend = Process {
         program: options.program,
         args: options.args,
-        fd: device.as_ref().map(Device::fd),
+        drm: device.as_ref().map(Held::env_value),
+        held: device,
         power: options.power,
         power_failed: None,
         stop: Arc::clone(&stop),
@@ -78,7 +85,7 @@ fn main() -> ExitCode {
         prompt_grace: Duration::from_nanos(PROMPT_GRACE_NS),
         prompt_hung: false,
     };
-    // The device stays open until the launcher exits, also during a power
+    // The devices stay open until the launcher exits, also during a power
     // request: the last validated mode stays on the wire until init stops
     // the launcher.
     let mut backoff = Backoff::new();
@@ -178,10 +185,10 @@ fn carry_out(
 /// How often the launcher looks at its child and at the stop signal.
 const CHILD_POLL: Duration = Duration::from_millis(20);
 
-/// The wait after a failed open of the DRM device before the launcher
+/// The wait after a failed open of the DRM devices before the launcher
 /// exits, in nanoseconds. Init starts the launcher again at once, so with
-/// no wait a missing `/dev/dri/card0` (a driver that has not bound yet)
-/// would start it in a tight loop.
+/// no wait a missing display card (a driver that has not bound yet) would
+/// start it in a tight loop.
 const DEVICE_MISSING_WAIT_NS: u64 = 2_000_000_000;
 
 /// Waits `ns` with `sleep`, in steps of [`CHILD_POLL`], and ends at once
@@ -197,13 +204,27 @@ fn wait_or_stop(ns: u64, stop: &AtomicBool, mut sleep: impl FnMut(u64)) {
     }
 }
 
-/// Opens the DRM device at `path`, when there is one. A failure is logged
-/// in one line and followed by [`DEVICE_MISSING_WAIT_NS`] on `time`.
-fn open_device(path: Option<&Path>, time: &mut impl Time) -> Result<Option<Device>, DeviceError> {
-    let Some(path) = path else {
-        return Ok(None);
+/// Opens the DRM devices of `devices`: every display card that the DRM
+/// class folder `class` shows, from the node folder `dri`, or the named
+/// device. A failure is logged in one line and followed by
+/// [`DEVICE_MISSING_WAIT_NS`] on `time`.
+fn open_device(
+    devices: &Devices,
+    class: &Path,
+    dri: &Path,
+    time: &mut impl Time,
+) -> Result<Option<Held>, DeviceError> {
+    let held = match devices {
+        Devices::None => return Ok(None),
+        Devices::Named(path) => Held::named(path),
+        Devices::EveryDisplayCard => Held::every_display_card(class, dri).map(|(held, lines)| {
+            for line in lines {
+                say!("neptron-launch: {line}");
+            }
+            held
+        }),
     };
-    Device::open(path).map(Some).map_err(|e| {
+    held.map(Some).map_err(|e| {
         say!(
             "neptron-launch: {e}; exit in {} ms",
             DEVICE_MISSING_WAIT_NS / 1_000_000
@@ -213,12 +234,16 @@ fn open_device(path: Option<&Path>, time: &mut impl Time) -> Result<Option<Devic
     })
 }
 
-/// The frontend as a child process with the descriptor number in its
-/// environment.
+/// The frontend as a child process with the cards and their descriptor
+/// numbers in its environment.
 struct Process {
     program: OsString,
     args: Vec<OsString>,
-    fd: Option<i32>,
+    /// The value of [`DRM_FD_ENV`]; `None` with no device.
+    drm: Option<String>,
+    /// The devices; each run scans the display cards again first
+    /// ([`Held::scan_again`]).
+    held: Option<Held>,
     /// True when the launcher has power control: the frontend gets
     /// [`POWER_ENV`].
     power: bool,
@@ -256,10 +281,16 @@ impl Frontend for Process {
     /// learns of it. So does a frontend that sent the time left of a
     /// display change and no new time past its deadline and the grace.
     fn run(&mut self) -> io::Result<Option<i32>> {
+        if let Some(held) = &mut self.held {
+            for line in held.scan_again() {
+                say!("neptron-launch: {line}");
+            }
+            self.drm = Some(held.env_value());
+        }
         let mut command = Command::new(&self.program);
         command.args(&self.args);
-        if let Some(fd) = self.fd {
-            command.env(DRM_FD_ENV, fd.to_string());
+        if let Some(drm) = &self.drm {
+            command.env(DRM_FD_ENV, drm);
         }
         if self.power {
             command.env(POWER_ENV, POWER_ENV_ON);
@@ -376,7 +407,8 @@ mod tests {
         Process {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), script.into()],
-            fd,
+            drm: fd.map(|fd| fd.to_string()),
+            held: None,
             power: false,
             power_failed: None,
             stop: Arc::new(AtomicBool::new(false)),
@@ -738,10 +770,19 @@ mod tests {
     fn a_missing_device_waits_before_the_launcher_exits() {
         let mut waits = Waits(Vec::new());
         let missing = std::path::Path::new("/nonexistent/neptron/dri/card0");
-        assert!(open_device(Some(missing), &mut waits).is_err());
+        let nowhere = std::path::Path::new("/nonexistent/neptron/drm");
+        let named = Devices::Named(missing.to_owned());
+        assert!(open_device(&named, nowhere, nowhere, &mut waits).is_err());
         assert_eq!(waits.0, [DEVICE_MISSING_WAIT_NS]);
+        let mut no_card = Waits(Vec::new());
+        let every = Devices::EveryDisplayCard;
+        assert!(open_device(&every, nowhere, nowhere, &mut no_card).is_err());
+        assert_eq!(no_card.0, [DEVICE_MISSING_WAIT_NS], "no display card");
         let mut none = Waits(Vec::new());
-        assert!(matches!(open_device(None, &mut none), Ok(None)));
+        assert!(matches!(
+            open_device(&Devices::None, nowhere, nowhere, &mut none),
+            Ok(None)
+        ));
         assert!(none.0.is_empty());
     }
 

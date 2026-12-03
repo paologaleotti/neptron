@@ -368,6 +368,58 @@ fn a_named_output_never_takes_the_edid_of_another_display() {
     assert_eq!(window.edid, None);
 }
 
+/// A PC with a VGA CRT with no EDID on `card0` and an HDMI panel on
+/// `card1`: with `auto`, the class and the EDID come from the card that
+/// the backend drives.
+#[test]
+fn auto_reads_only_the_connectors_of_its_card() {
+    let p = Platform {
+        gpus: Vec::new(),
+        connectors: vec![
+            connector("VGA-1", "VGA", None),
+            Connector {
+                card: "card1".to_owned(),
+                ..connector("HDMI-A-1", "HDMI-A", Some(PANEL_1080P))
+            },
+        ],
+    };
+    let on_vga = Detected::of_on(&p, Some("card0"), AUTO, None);
+    assert_eq!(on_vga.edid, None, "the panel is on the other card");
+    assert_eq!(on_vga.panel, None);
+    assert_eq!(on_vga.outputs, ["VGA-1"]);
+    let on_panel = Detected::of_on(&p, Some("card1"), AUTO, None);
+    assert!(on_panel.panel.is_some());
+    assert_eq!(on_panel.outputs, ["HDMI-A-1"]);
+}
+
+#[test]
+fn a_connector_name_on_two_cards_uses_the_edid_of_its_own_card() {
+    let p = Platform {
+        gpus: Vec::new(),
+        connectors: vec![
+            connector("HDMI-A-1", "HDMI-A", Some(PANEL_1080P)),
+            Connector {
+                card: "card1".to_owned(),
+                ..connector("HDMI-A-1", "HDMI-A", Some(TV_720P))
+            },
+        ],
+    };
+    let id = |d: Detected| d.edid.map(|e| e.profile.id);
+    assert_eq!(
+        id(Detected::of_on(&p, Some("card1"), "HDMI-A-1", None)).as_deref(),
+        Some("panel_npt_0720")
+    );
+    assert_eq!(
+        id(Detected::of_on(&p, Some("card0"), "HDMI-A-1", None)).as_deref(),
+        Some("panel_npt_1080")
+    );
+    assert_eq!(
+        id(Detected::of_on(&p, Some("card2"), "HDMI-A-1", None)),
+        None,
+        "no such connector on that card: no EDID"
+    );
+}
+
 #[test]
 fn a_1080p_panel_starts_in_its_native_mode() {
     let p = platform(vec![connector("HDMI-A-1", "HDMI-A", Some(PANEL_1080P))]);

@@ -74,8 +74,10 @@ pub struct ReplugFilter {
 }
 
 impl ReplugFilter {
-    /// Takes `read` for `output`, the connector that the backend drives,
-    /// with `seen`, the monitor identity of the place of the run.
+    /// Takes `read` for `output` of `card`, the connector that the
+    /// backend drives, with `seen`, the monitor identity of the place of
+    /// the run. A connector of the same name on another card is not the
+    /// driven one.
     ///
     /// A missing connector tells nothing. A disconnected connector is no
     /// other monitor: the mode stays on the wire, and the monitor that
@@ -85,11 +87,12 @@ impl ReplugFilter {
     pub fn take(
         &mut self,
         read: &WatchRead,
+        card: Option<&str>,
         output: &str,
         subconnector: Option<&str>,
         seen: &str,
     ) -> Seen {
-        let Some(connector) = read.platform.connectors.iter().find(|c| c.name == output) else {
+        let Some(connector) = read.platform.connector(card, output) else {
             return Seen::Nothing;
         };
         if connector.status == ConnectorStatus::Disconnected {
@@ -99,7 +102,7 @@ impl ReplugFilter {
             self.disconnected = true;
             return Seen::Disconnected;
         }
-        let detected = Detected::of(&read.platform, output, subconnector);
+        let detected = Detected::of_on(&read.platform, card, output, subconnector);
         let identity = detected.identity();
         if identity == seen {
             self.disconnected = false;
@@ -139,24 +142,25 @@ pub struct DisplayWatch {
 
 impl DisplayWatch {
     /// Starts the thread for the sysfs root `sysfs` and the driven
-    /// connector `output`.
+    /// connector `output` of `card`.
     ///
     /// # Errors
     ///
     /// The error of the thread start.
-    pub fn start(sysfs: PathBuf, output: String) -> io::Result<Self> {
-        Self::with_reader(output, move || neptron_platform::detect(&sysfs).ok())
+    pub fn start(sysfs: PathBuf, card: Option<String>, output: String) -> io::Result<Self> {
+        Self::with_reader(card, output, move || neptron_platform::detect(&sysfs).ok())
     }
 
     /// Starts the thread with `read`, which reads the connectors, or gives
     /// `None` when the read fails.
     fn with_reader(
+        card: Option<String>,
         output: String,
         read: impl FnMut() -> Option<Platform> + Send + 'static,
     ) -> io::Result<Self> {
         let (requests, asked) = mpsc::sync_channel(1);
         let (sender, results) = mpsc::sync_channel(1);
-        let dedupe = Dedupe::new(output);
+        let dedupe = Dedupe::new(card, output);
         let thread = thread::Builder::new()
             .name("display-watch".to_owned())
             .spawn(move || watch(read, dedupe, &asked, &sender))?;
@@ -202,6 +206,7 @@ impl Drop for DisplayWatch {
 /// so another connector that changes does not start the count again.
 #[derive(Debug)]
 struct Dedupe {
+    card: Option<String>,
     output: String,
     /// The driven connector of the last read; `Some(None)` when the read
     /// had no such connector.
@@ -210,8 +215,9 @@ struct Dedupe {
 }
 
 impl Dedupe {
-    fn new(output: String) -> Self {
+    fn new(card: Option<String>, output: String) -> Self {
         Self {
+            card,
             output,
             last: None,
             in_a_row: 0,
@@ -221,9 +227,7 @@ impl Dedupe {
     /// The read to send for `platform`, if any.
     fn next(&mut self, platform: Platform) -> Option<WatchRead> {
         let driven = platform
-            .connectors
-            .iter()
-            .find(|c| c.name == self.output)
+            .connector(self.card.as_deref(), &self.output)
             .cloned();
         if self.last.as_ref() == Some(&driven) {
             if self.in_a_row >= AGREEING_READS_NO_EDID {
@@ -322,17 +326,18 @@ mod tests {
         let swapped = vga(ConnectorStatus::Connected, Some(edid(2)));
         let mut filter = ReplugFilter::default();
         assert_eq!(
-            filter.take(&read(swapped.clone(), 1), "VGA-1", None, &before),
+            filter.take(&read(swapped.clone(), 1), None, "VGA-1", None, &before),
             Seen::Nothing,
             "one read"
         );
-        let Seen::Another(other) = filter.take(&read(swapped, 2), "VGA-1", None, &before) else {
+        let Seen::Another(other) = filter.take(&read(swapped, 2), None, "VGA-1", None, &before)
+        else {
             panic!("two reads agree");
         };
         assert_ne!(other.identity(), before);
         let same = vga(ConnectorStatus::Connected, Some(edid(1)));
         assert_eq!(
-            filter.take(&read(same, 2), "VGA-1", None, &before),
+            filter.take(&read(same, 2), None, "VGA-1", None, &before),
             Seen::Nothing
         );
     }
@@ -345,35 +350,42 @@ mod tests {
         let lost = vga(ConnectorStatus::Connected, None);
         let mut filter = ReplugFilter::default();
         assert_eq!(
-            filter.take(&read(lost.clone(), 1), "VGA-1", None, &before),
+            filter.take(&read(lost.clone(), 1), None, "VGA-1", None, &before),
             Seen::Nothing,
             "one failed DDC read"
         );
         assert_eq!(
-            filter.take(&read(lost, 2), "VGA-1", None, &before),
+            filter.take(&read(lost, 2), None, "VGA-1", None, &before),
             Seen::EdidLost,
             "two failed DDC reads"
         );
         let off = vga(ConnectorStatus::Disconnected, None);
         assert_eq!(
-            filter.take(&read(off.clone(), 1), "VGA-1", None, &before),
+            filter.take(&read(off.clone(), 1), None, "VGA-1", None, &before),
             Seen::Disconnected
         );
         assert_eq!(
-            filter.take(&read(off, 2), "VGA-1", None, &before),
+            filter.take(&read(off, 2), None, "VGA-1", None, &before),
             Seen::Nothing,
             "said once"
         );
         let unknown = vga(ConnectorStatus::Unknown, None);
         for in_a_row in 1..AGREEING_READS_NO_EDID {
             assert_eq!(
-                filter.take(&read(unknown.clone(), in_a_row), "VGA-1", None, &before),
+                filter.take(
+                    &read(unknown.clone(), in_a_row),
+                    None,
+                    "VGA-1",
+                    None,
+                    &before
+                ),
                 Seen::Nothing,
                 "{in_a_row} reads with no EDID after a disconnect"
             );
         }
         let Seen::Another(other) = filter.take(
             &read(unknown, AGREEING_READS_NO_EDID),
+            None,
             "VGA-1",
             None,
             &before,
@@ -393,23 +405,30 @@ mod tests {
         let mut filter = ReplugFilter::default();
         let off = vga(ConnectorStatus::Disconnected, None);
         assert_eq!(
-            filter.take(&read(off, 1), "VGA-1", None, &before),
+            filter.take(&read(off, 1), None, "VGA-1", None, &before),
             Seen::Disconnected
         );
         let failing = vga(ConnectorStatus::Connected, None);
         for in_a_row in 1..AGREEING_READS_NO_EDID {
             assert_eq!(
-                filter.take(&read(failing.clone(), in_a_row), "VGA-1", None, &before),
+                filter.take(
+                    &read(failing.clone(), in_a_row),
+                    None,
+                    "VGA-1",
+                    None,
+                    &before
+                ),
                 Seen::Nothing,
                 "failed DDC read {in_a_row}"
             );
         }
         let other = vga(ConnectorStatus::Connected, Some(edid(2)));
         assert_eq!(
-            filter.take(&read(other.clone(), 1), "VGA-1", None, &before),
+            filter.take(&read(other.clone(), 1), None, "VGA-1", None, &before),
             Seen::Nothing
         );
-        let Seen::Another(found) = filter.take(&read(other, 2), "VGA-1", None, &before) else {
+        let Seen::Another(found) = filter.take(&read(other, 2), None, "VGA-1", None, &before)
+        else {
             panic!("an EDID counts with two reads");
         };
         assert_ne!(found.identity(), NO_EDID_IDENTITY);
@@ -423,7 +442,9 @@ mod tests {
         let lost = vga(ConnectorStatus::Connected, None);
         let mut filter = ReplugFilter::default();
         let seen: Vec<Seen> = (1..=AGREEING_READS_NO_EDID)
-            .map(|in_a_row| filter.take(&read(lost.clone(), in_a_row), "VGA-1", None, &before))
+            .map(|in_a_row| {
+                filter.take(&read(lost.clone(), in_a_row), None, "VGA-1", None, &before)
+            })
             .collect();
         assert_eq!(
             seen.iter().filter(|s| **s == Seen::EdidLost).count(),
@@ -441,16 +462,16 @@ mod tests {
         let mut filter = ReplugFilter::default();
         let off = vga(ConnectorStatus::Disconnected, None);
         assert_eq!(
-            filter.take(&read(off, 1), "VGA-1", None, &before),
+            filter.take(&read(off, 1), None, "VGA-1", None, &before),
             Seen::Disconnected
         );
         assert_eq!(
-            filter.take(&read(first, 1), "VGA-1", None, &before),
+            filter.take(&read(first, 1), None, "VGA-1", None, &before),
             Seen::Nothing
         );
         let lost = vga(ConnectorStatus::Connected, None);
         assert_eq!(
-            filter.take(&read(lost, 2), "VGA-1", None, &before),
+            filter.take(&read(lost, 2), None, "VGA-1", None, &before),
             Seen::EdidLost
         );
     }
@@ -462,11 +483,17 @@ mod tests {
         let mut filter = ReplugFilter::default();
         let found = vga(ConnectorStatus::Connected, Some(edid(4)));
         assert_eq!(
-            filter.take(&read(found.clone(), 1), "VGA-1", None, NO_EDID_IDENTITY),
+            filter.take(
+                &read(found.clone(), 1),
+                None,
+                "VGA-1",
+                None,
+                NO_EDID_IDENTITY
+            ),
             Seen::Nothing
         );
         assert!(matches!(
-            filter.take(&read(found, 2), "VGA-1", None, NO_EDID_IDENTITY),
+            filter.take(&read(found, 2), None, "VGA-1", None, NO_EDID_IDENTITY),
             Seen::Another(_)
         ));
     }
@@ -481,12 +508,18 @@ mod tests {
         )]);
         let mut filter = ReplugFilter::default();
         assert_eq!(
-            filter.take(&read(elsewhere, 2), "HDMI-A-1", None, &seen),
+            filter.take(&read(elsewhere, 2), None, "HDMI-A-1", None, &seen),
             Seen::Nothing,
             "another connector is not the driven one"
         );
         assert_eq!(
-            filter.take(&read(platform(Vec::new()), 2), "HDMI-A-1", None, &seen),
+            filter.take(
+                &read(platform(Vec::new()), 2),
+                None,
+                "HDMI-A-1",
+                None,
+                &seen
+            ),
             Seen::Nothing
         );
     }
@@ -495,7 +528,7 @@ mod tests {
     fn the_thread_sends_a_read_until_the_longest_count_and_again_after_a_drop() {
         let one = vga(ConnectorStatus::Connected, Some(edid(1)));
         let two = vga(ConnectorStatus::Connected, Some(edid(2)));
-        let mut dedupe = Dedupe::new("VGA-1".to_owned());
+        let mut dedupe = Dedupe::new(None, "VGA-1".to_owned());
         for in_a_row in 1..=AGREEING_READS_NO_EDID {
             assert_eq!(dedupe.next(one.clone()), Some(read(one.clone(), in_a_row)));
         }
@@ -528,7 +561,7 @@ mod tests {
         let driven = connector("VGA-1", ConnectorStatus::Connected, Some(edid(1)));
         let with_hdmi = platform(vec![driven.clone(), hdmi(Some(edid(9)))]);
         let without_hdmi = platform(vec![driven, hdmi(None)]);
-        let mut dedupe = Dedupe::new("VGA-1".to_owned());
+        let mut dedupe = Dedupe::new(None, "VGA-1".to_owned());
         assert_eq!(dedupe.next(with_hdmi.clone()).map(|r| r.in_a_row), Some(1));
         assert_eq!(
             dedupe.next(without_hdmi.clone()).map(|r| r.in_a_row),
@@ -549,7 +582,7 @@ mod tests {
         let (started, calls) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
         let found = one.clone();
-        let watch = DisplayWatch::with_reader("VGA-1".to_owned(), move || {
+        let watch = DisplayWatch::with_reader(None, "VGA-1".to_owned(), move || {
             // The test waits for this message, and the reader for the
             // test; a closed channel only ends the wait.
             let _ = started.send(());
@@ -592,6 +625,78 @@ mod tests {
         assert!(
             matches!(calls.try_recv(), Err(mpsc::TryRecvError::Disconnected)),
             "the thread ended and dropped its reader"
+        );
+    }
+
+    /// Two cards with an `HDMI-A-1` each: the run drives the one of
+    /// `card1`.
+    fn two_cards(card0: Option<Vec<u8>>, card1: Option<Vec<u8>>) -> Platform {
+        let on = |card: &str, edid: Option<Vec<u8>>| Connector {
+            card: card.to_owned(),
+            ..connector("HDMI-A-1", ConnectorStatus::Connected, edid)
+        };
+        platform(vec![on("card0", card0), on("card1", card1)])
+    }
+
+    #[test]
+    fn a_change_on_another_card_with_the_same_name_tells_nothing() {
+        let before = Detected::of_on(
+            &two_cards(None, Some(edid(1))),
+            Some("card1"),
+            "HDMI-A-1",
+            None,
+        )
+        .identity();
+        let mut filter = ReplugFilter::default();
+        let other_card = two_cards(Some(edid(5)), Some(edid(1)));
+        for in_a_row in 1..=AGREEING_READS_NO_EDID {
+            assert_eq!(
+                filter.take(
+                    &read(other_card.clone(), in_a_row),
+                    Some("card1"),
+                    "HDMI-A-1",
+                    None,
+                    &before
+                ),
+                Seen::Nothing,
+                "the monitor of card0 is not the driven one"
+            );
+        }
+        let swapped = two_cards(Some(edid(5)), Some(edid(2)));
+        assert!(matches!(
+            filter.take(
+                &read(swapped, AGREEING_READS),
+                Some("card1"),
+                "HDMI-A-1",
+                None,
+                &before
+            ),
+            Seen::Another(_)
+        ));
+        let mut card1_off = two_cards(Some(edid(5)), None);
+        card1_off.connectors[1].status = ConnectorStatus::Disconnected;
+        assert_eq!(
+            ReplugFilter::default().take(
+                &read(card1_off, 1),
+                Some("card1"),
+                "HDMI-A-1",
+                None,
+                &before
+            ),
+            Seen::Disconnected
+        );
+    }
+
+    #[test]
+    fn the_thread_counts_the_connector_of_its_own_card() {
+        let mut dedupe = Dedupe::new(Some("card1".to_owned()), "HDMI-A-1".to_owned());
+        let first = two_cards(Some(edid(5)), Some(edid(1)));
+        let card0_changed = two_cards(Some(edid(6)), Some(edid(1)));
+        assert_eq!(dedupe.next(first).map(|r| r.in_a_row), Some(1));
+        assert_eq!(
+            dedupe.next(card0_changed).map(|r| r.in_a_row),
+            Some(2),
+            "a change on card0 does not reset the count"
         );
     }
 }

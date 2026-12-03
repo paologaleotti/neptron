@@ -142,13 +142,14 @@ pub fn run(
         }
     };
     let platform = neptron_platform::detect(&paths.sysfs).unwrap_or_default();
-    let plan = boot_output::plan(named.as_deref(), kept.as_deref(), &platform);
+    let plan = boot_output::plan(named.as_deref(), kept.as_ref(), &platform);
     let output = match &plan {
         OutputPlan::Named(name) | OutputPlan::Kept(name) => Some(name.clone()),
         OutputPlan::Rule => {
-            if let Some(name) = &kept {
+            if let Some(kept) = &kept {
                 crate::say!(
-                    "neptron: the output of this boot, {name}, is gone; the output rule decides again"
+                    "neptron: the output of this boot, {}, is gone; the output rule decides again",
+                    kept.connector
                 );
             }
             // The table is built in, so a failure is a build defect: logged
@@ -176,7 +177,21 @@ pub fn run(
     // Before the display opens, the subconnector is not known: the class
     // here only orders the connectors, and the boot reads the class again
     // for the connector in use.
-    let detected = Detected::read(&paths.sysfs, output.as_deref().unwrap_or(AUTO), None);
+    // The card of the chosen connector: the rule saw the connectors of
+    // every card that the launcher holds (ADR 0028).
+    let card = match (&plan, &kept) {
+        (OutputPlan::Kept(_), Some(kept)) if kept.card.is_some() => kept.card.clone(),
+        _ => {
+            let now = neptron_platform::detect(&paths.sysfs).unwrap_or_default();
+            boot_output::card_of(&now, output.as_deref())
+        }
+    };
+    let detected = Detected::read_on(
+        &paths.sysfs,
+        card.as_deref(),
+        output.as_deref().unwrap_or(AUTO),
+        None,
+    );
     let presets = Presets::load(&paths.monitors())
         .map(|(p, _)| p)
         .unwrap_or_default();
@@ -191,7 +206,7 @@ pub fn run(
         buffer_height: caps.max_height,
         writeback: false,
     };
-    let mut display = match KmsDisplay::from_env(config) {
+    let mut display = match KmsDisplay::from_env_on(card.as_deref(), config) {
         Ok(display) => display,
         Err(e) => {
             crate::say!("neptron: cannot open the display: {e}");
@@ -203,7 +218,13 @@ pub fn run(
             };
         }
     };
+    for card in display.cards_left_on() {
+        crate::say!("neptron: a card stays on beside the output: {card}");
+    }
     let output = display.connector_name().to_owned();
+    // The card that opened, which `run/output` keeps: with no card from
+    // the start, the backend opens the first card of the launcher.
+    let card = display.card_name().map(str::to_owned);
     let tv_standards = display.tv_standards();
     if !usable_tv_output(tv_standards.as_deref()) {
         crate::say!(
@@ -215,7 +236,7 @@ pub fn run(
     // Only the rule writes the name: a named output is named again in
     // every run, and a kept one is in the file already.
     if plan == OutputPlan::Rule
-        && let Err(e) = boot_output::write(&boot_output, &output)
+        && let Err(e) = boot_output::write(&boot_output, &output, card.as_deref())
     {
         crate::say!("neptron: cannot keep the output of this boot: {e}");
     }
@@ -223,7 +244,12 @@ pub fn run(
     // The kernel reports the subconnector only now: a DAC behind the DP
     // connector, or a digital adapter with no EDID, makes the output
     // analog, and the CRT path must not run with the digital limits.
-    let driven = Detected::read(&paths.sysfs, &output, subconnector.as_deref());
+    let driven = Detected::read_on(
+        &paths.sysfs,
+        card.as_deref(),
+        &output,
+        subconnector.as_deref(),
+    );
     let policy = driven.policy_caps(display.caps());
     display.lower_caps(&policy);
     // A missing sound device or gamepad subsystem is a notice: the run
@@ -301,6 +327,7 @@ pub fn run(
         quit: Some(stop),
         log: Some(log),
         output,
+        card,
         subconnector,
         tv_standards,
         notices,

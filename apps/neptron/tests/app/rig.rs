@@ -119,6 +119,8 @@ pub struct Rig {
     pub notices: Vec<String>,
     /// The name of the output the runtime reports.
     pub output: String,
+    /// The card of the output the runtime reports.
+    pub card: Option<String>,
     /// The TV standards the runtime reports for the output, as the `TV
     /// mode` property of its connector gives them.
     pub tv_standards: Option<Vec<neptron_types::TvStandard>>,
@@ -306,6 +308,7 @@ impl Rig {
         Self {
             notices: Vec::new(),
             output: "fake-1".to_owned(),
+            card: None,
             tv_standards: None,
             display: FakeDisplay::new(clock.clone(), CAPS_LOW_CLOCK),
             audio: FakeAudio::new(clock.clone(), DEVICE_RATE_HZ, SINK_CAPACITY_FRAMES),
@@ -347,6 +350,7 @@ impl Rig {
             quit: Some(self.stop.clone()),
             log: None,
             output: self.output.clone(),
+            card: self.card.clone(),
             subconnector: None,
             tv_standards: self.tv_standards.clone(),
             notices: self.notices.clone(),

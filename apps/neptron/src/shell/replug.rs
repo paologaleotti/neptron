@@ -29,6 +29,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         };
         let seen = self.replug.take(
             &read,
+            self.runtime.card.as_deref(),
             &self.runtime.output,
             self.runtime.subconnector.as_deref(),
             &self.here.monitor,

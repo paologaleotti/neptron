@@ -169,8 +169,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.roll_back();
         match neptron_platform::detect(&self.paths.sysfs) {
             Ok(platform) => {
-                let mut detected = Detected::of(
+                let mut detected = Detected::of_on(
                     &platform,
+                    self.runtime.card.as_deref(),
                     &self.runtime.output,
                     self.runtime.subconnector.as_deref(),
                 )

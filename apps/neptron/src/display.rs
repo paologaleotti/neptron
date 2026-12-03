@@ -142,12 +142,28 @@ impl Detected {
     /// profile. An EDID that gives no profile is skipped, with a notice
     /// when it is the EDID of the named output.
     pub fn of(platform: &Platform, output: &str, subconnector: Option<&str>) -> Self {
+        Self::of_on(platform, None, output, subconnector)
+    }
+
+    /// [`of`](Self::of) for the output `output` of `card`. Two cards can
+    /// each have a connector of one name, and only the connector of the
+    /// card that the backend drives gives the EDID and the capabilities.
+    /// With no card, [`Platform::connector`] decides. With a card, `auto`
+    /// and the list of outputs see only the connectors of that card.
+    pub fn of_on(
+        platform: &Platform,
+        card: Option<&str>,
+        output: &str,
+        subconnector: Option<&str>,
+    ) -> Self {
         let connected: Vec<_> = platform
             .connectors
             .iter()
-            .filter(|c| c.status == ConnectorStatus::Connected)
+            .filter(|c| {
+                c.status == ConnectorStatus::Connected && card.is_none_or(|card| c.card == card)
+            })
             .collect();
-        let named = platform.connectors.iter().find(|c| c.name == output);
+        let named = platform.connector(card, output);
         let mut notices = Vec::new();
         let (source, edid) = match named {
             Some(c) => (Some(c), profile_of(c, subconnector, &mut notices)),
@@ -226,8 +242,19 @@ impl Detected {
     /// Reads the platform under `sysfs`. A root that cannot be read (a
     /// desktop, a test) gives nothing detected.
     pub fn read(sysfs: &Path, output: &str, subconnector: Option<&str>) -> Self {
+        Self::read_on(sysfs, None, output, subconnector)
+    }
+
+    /// [`read`](Self::read) for the output `output` of `card`
+    /// ([`of_on`](Self::of_on)).
+    pub fn read_on(
+        sysfs: &Path,
+        card: Option<&str>,
+        output: &str,
+        subconnector: Option<&str>,
+    ) -> Self {
         neptron_platform::detect(sysfs)
-            .map(|p| Self::of(&p, output, subconnector))
+            .map(|p| Self::of_on(&p, card, output, subconnector))
             .unwrap_or_default()
     }
 
