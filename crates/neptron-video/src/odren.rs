@@ -568,7 +568,12 @@ impl Odren {
             self.keep_trigger(stale.record.trigger);
         }
         let mut directive = self.step(source);
-        self.blank_due = self.refused_on_screen
+        // A monitor with no signal takes no mode, so with no mode of the
+        // engine on the display the mode on the wire is the one of the
+        // console of the kernel, which the engine never validated.
+        let unknown_on_wire =
+            self.current.is_none() && !self.blanked && self.inputs.monitor.gives_no_signal();
+        self.blank_due = (self.refused_on_screen || unknown_on_wire)
             && matches!(directive, Directive::Kept | Directive::Steady)
             && self.blank_failures < MODESET_ATTEMPTS;
         if self.blank_due {
@@ -887,8 +892,9 @@ impl Odren {
                 Outcome::BlankFailed(error.clone())
             }
         };
-        // A blank is due only while `refused_on_screen` is set, and each
-        // path that sets it pushes a record first, so `last` is there.
+        // A blank is due only while `refused_on_screen` is set or a decision
+        // with no winner ran, and each path that sets the first or runs the
+        // second pushes a record first, so `last` is there.
         let Some(last) = self.trace.last() else {
             return;
         };

@@ -635,3 +635,36 @@ fn a_read_back_rate_within_the_bound_is_not_noted() {
     rig.frame(MD_H40);
     assert_eq!(rig.engine.trace().last().unwrap().rate_drift_mhz, None);
 }
+
+/// A monitor with no signal takes no mode. At launch the engine sets none
+/// and turns the output off, so a mode that the engine did not set (the
+/// console of the kernel) leaves the wire; once only. A mode on the wire
+/// when the monitor changes to it is refused and leaves the wire too.
+#[test]
+fn a_monitor_with_no_signal_blanks_at_launch_and_after_a_mode() {
+    let mut rig = Rig::new(
+        Monitor::no_signal("arcade_31@no_signal".to_owned()),
+        native_width(),
+    );
+    for _ in 0..5 {
+        // No mode: each present returns NoMode; the test counts the calls.
+        let _ = rig.try_frame(MD_H40).map(drop);
+    }
+    assert!(rig.fake.mode_calls().is_empty(), "no mode");
+    assert_eq!(rig.fake.blank_calls().len(), 1, "one blank, no storm");
+    assert!(rig.engine.blanked());
+
+    let mut rig = Rig::generic_15(native_width());
+    rig.frame(MD_H40);
+    assert!(rig.engine.current().is_some());
+    rig.engine
+        .set_monitor(Monitor::no_signal("pc_31_120@no_signal".to_owned()));
+    for _ in 0..5 {
+        // As above.
+        let _ = rig.try_frame(MD_H40).map(drop);
+    }
+    assert_eq!(rig.fake.mode_calls().len(), 1, "no other mode");
+    assert_eq!(rig.fake.blank_calls().len(), 1);
+    assert!(rig.engine.blanked());
+    assert_eq!(rig.fake.active_mode(), None);
+}

@@ -10,6 +10,7 @@ mod faults;
 mod flicker;
 mod guard_boot;
 mod guard_confirm;
+mod guard_no_signal;
 mod guard_recovery;
 mod guard_replug;
 mod guard_rig;

@@ -21,6 +21,10 @@ pub struct Guard {
     active: DisplayConfig,
     /// The safe default for the detected output.
     safe: DisplayConfig,
+    /// The configuration of the settings. When the safe default gives no
+    /// signal, safe mode at a new boot and the blind recovery try it under
+    /// a prompt.
+    wanted: DisplayConfig,
     record: GuardRecord,
     /// The run reached a good picture, or the user kept a configuration.
     boot_good: bool,
@@ -111,7 +115,8 @@ pub enum GuardEvent {
         /// hold it: write this configuration, the revert target, to the
         /// global settings, or every boot shows the change again. It is
         /// captured at the revert, so a later `follow_settings` does not
-        /// change it. `None`: write no setting.
+        /// change it. `None`: write no setting; also for a revert target
+        /// that gives no signal.
         rewrite: Option<DisplayConfig>,
         /// The restored configuration differs from the change. False when
         /// the change was the restored configuration itself: nothing on
@@ -246,7 +251,10 @@ impl Guard {
     /// record; the app writes it before it sets the first mode.
     ///
     /// - [`SAFE_MODE_FAILED_BOOTS`] failed boots, or a record in safe
-    ///   mode: the safe default.
+    ///   mode: the safe default. When the safe default gives no signal
+    ///   ([`Monitor::gives_no_signal`]), `wanted` waits for a confirmation
+    ///   instead, and reverts to that safe state on no signal; the record
+    ///   stays in safe mode until a Keep.
     /// - The monitor of `wanted` is known: the monitor of the safe
     ///   default, a trusted monitor, or the last known good. `wanted`,
     ///   confirmed, with no prompt.
@@ -310,6 +318,7 @@ impl Guard {
             state: State::Confirmed,
             active: wanted.clone(),
             safe,
+            wanted: wanted.clone(),
             record,
             boot_good: false,
             last_prompt: 0,
@@ -323,10 +332,26 @@ impl Guard {
             }
             guard.record.run_open = true;
         }
-        let event = if guard.record.failed_boots >= SAFE_MODE_FAILED_BOOTS {
-            Some(guard.enter_safe(SafeReason::FailedBoots, engine))
+        let safe_reason = if guard.record.failed_boots >= SAFE_MODE_FAILED_BOOTS {
+            Some(SafeReason::FailedBoots)
         } else if guard.record.safe_mode {
-            Some(guard.enter_safe(SafeReason::Recovery, engine))
+            Some(SafeReason::Recovery)
+        } else {
+            None
+        };
+        let event = if let Some(reason) = safe_reason {
+            if new_boot && guard.gives_no_signal() {
+                // With no signal the user cannot keep a picture, so the
+                // boot tries the settings under a prompt.
+                guard.record.safe_mode = true;
+                let chain = Chain {
+                    since_ns: now_ns,
+                    from_settings: true,
+                };
+                Some(guard.open_prompt(wanted, Fallback::Safe(reason), chain, now_ns, engine))
+            } else {
+                Some(guard.enter_safe(reason, engine))
+            }
         } else if known {
             guard.apply(engine);
             None
@@ -500,6 +525,7 @@ impl Guard {
             || wanted.monitor == safe.monitor
             || last_known_good.as_ref() == Some(&wanted.monitor);
         self.safe = safe;
+        self.wanted = wanted.clone();
         self.record.last_known_good = last_known_good;
         // The time with no picture belonged to the monitor before.
         self.no_picture_since_ns = None;
@@ -581,6 +607,7 @@ impl Guard {
     /// last known good; the run is good and safe mode ends.
     fn keep_active(&mut self) -> GuardStep {
         self.state = State::Confirmed;
+        self.wanted = self.active.clone();
         self.boot_good = true;
         self.record = GuardRecord {
             last_known_good: Some(self.active.monitor.clone()),
@@ -651,6 +678,7 @@ impl Guard {
         let known = trusted
             || wanted.monitor == self.safe.monitor
             || self.record.last_known_good.as_ref() == Some(&wanted.monitor);
+        self.wanted = wanted.clone();
         let event = if known {
             self.state = State::Confirmed;
             self.active = wanted;
@@ -704,6 +732,7 @@ impl Guard {
         } else {
             GuardStep::default()
         };
+        self.wanted.settings = settings;
         if matches!(self.state, State::Confirmed) && self.active.settings != settings {
             self.active.settings = settings;
             engine.set_settings(settings);
@@ -715,10 +744,36 @@ impl Guard {
     /// The blind recovery: from any state, the safe default goes to the
     /// engine, a pending change ends with no revert, and the next boots
     /// start in safe mode until the user confirms a configuration.
+    ///
+    /// When the safe default gives no signal, the user could never see a
+    /// picture to keep. So the configuration of the settings waits for a
+    /// confirmation instead, as a user change does, and reverts to
+    /// `Safe(Recovery)` on no signal. The record is in safe mode at once.
     pub fn recover<D: Display>(&mut self, engine: &mut VideoEngine<D>) -> GuardStep {
         let before = self.record.clone();
-        let event = self.enter_safe(SafeReason::Recovery, engine);
+        if !self.gives_no_signal() {
+            let event = self.enter_safe(SafeReason::Recovery, engine);
+            return self.finish(event, &before);
+        }
+        self.record.safe_mode = true;
+        let now_ns = self.latest_ns;
+        let chain = Chain {
+            since_ns: now_ns,
+            from_settings: false,
+        };
+        let event = self.open_prompt(
+            self.wanted.clone(),
+            Fallback::Safe(SafeReason::Recovery),
+            chain,
+            now_ns,
+            engine,
+        );
         self.finish(event, &before)
+    }
+
+    /// The safe default gives no signal ([`Monitor::gives_no_signal`]).
+    pub fn gives_no_signal(&self) -> bool {
+        self.safe.monitor.gives_no_signal()
     }
 
     /// Takes the state of the engine after the present of a frame, at
@@ -879,9 +934,12 @@ impl Guard {
                 self.enter_safe(safe_reason, engine);
             }
         }
+        // No signal names no monitor and no picture to keep: the settings
+        // keep the change, so the next boot asks again.
+        let rewrite = from_settings && !self.active.monitor.gives_no_signal();
         let event = GuardEvent::Reverted {
             reason,
-            rewrite: from_settings.then(|| self.active.clone()),
+            rewrite: rewrite.then(|| self.active.clone()),
             changed: self.active != change,
         };
         self.finish(event, &before)
