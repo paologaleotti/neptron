@@ -1,6 +1,6 @@
 [package]
 name = "neptron-shader"
-description = "Slang shader presets through librashader"
+description = "Placeholder with no code, reserved for Slang shader presets through librashader"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

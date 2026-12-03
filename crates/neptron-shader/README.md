@@ -1,6 +1,6 @@
 # neptron-shader
 
-Slang shader presets through librashader. Milestone M4: this crate stays a stub in the MVP.
+A placeholder with no code. It is reserved for the load of Slang shader presets through librashader (milestone M4). Today it has no public item, no librashader dependency and no dependent: NEPTRON has no shader support.
 
 ## Must never depend on
 
