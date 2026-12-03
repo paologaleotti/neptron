@@ -65,6 +65,7 @@ pub fn run(
     let opened = open_audio(
         Sdl3Outputs::start().map_err(|e| e.to_string()),
         &audio_output_setting(&options.paths),
+        None,
     );
     crate::say!("neptron: {}", opened.log);
     for notice in &opened.notices {

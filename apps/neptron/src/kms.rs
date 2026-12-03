@@ -184,7 +184,7 @@ pub fn run(
         plan,
         output,
         card,
-        machine: _,
+        machine,
         notice: start_notice,
     } = opening;
     // Before the display opens, the subconnector is not known: the class
@@ -267,15 +267,25 @@ pub fn run(
     // The device opens here, once per process, before the first frame:
     // every launch and every return to the game list is a new process, so
     // a new output takes effect at the next run.
+    let display_card = neptron::devices::pi_hdmi_audio_card(machine, &output);
     let opened = open_audio(
         Sdl3Outputs::start().map_err(|e| e.to_string()),
         &audio_output_setting(paths),
+        display_card.as_deref(),
     );
     crate::say!("neptron: {}", opened.log);
     for notice in &opened.notices {
         crate::say!("neptron: {notice}");
     }
     notices.extend(opened.notices);
+    if let Some(text) = neptron::devices::board_sound_notice(machine, &output, &opened.outputs) {
+        crate::say!("neptron: {text}");
+        // Each game launch is a new run: the notice shows in the first run
+        // of a boot only, and the log has it in each run.
+        if next.is_none() {
+            notices.push(text.to_owned());
+        }
+    }
     let audio = opened.sink;
     let rule = match next.as_ref().and_then(|n| n.game.as_ref()) {
         Some(_) => neptron_input::PortRule::Game,

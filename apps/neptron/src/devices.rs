@@ -2,14 +2,44 @@
 
 use std::fmt::Write as _;
 
-use neptron_audio::{AudioOutputs, OutputDevice, open_output};
+use neptron_audio::{AudioOutputs, OutputDevice, OutputKind, open_output_on};
 use neptron_backend::AudioSink;
+use neptron_library::MachineClass;
 use neptron_settings::{AUDIO_OUTPUT, Schema, Storage, Target};
 
 use crate::Paths;
 
 /// The rate the silent sink reports, in hertz.
 pub const NULL_SINK_RATE_HZ: u32 = 48_000;
+
+/// The notice of a Raspberry Pi 5 on composite with no sound device but
+/// HDMI: the board has no analog audio.
+pub const NO_BOARD_SOUND_NOTICE: &str =
+    "No sound output on this board. Connect a USB audio adapter.";
+
+/// The sound card of the HDMI port that `output` names on a Raspberry Pi
+/// 4 or 5: `vc4-hdmi-0` for `HDMI-A-1` (the port HDMI0), `vc4-hdmi-1` for
+/// `HDMI-A-2`. `None` on another machine or connector.
+pub fn pi_hdmi_audio_card(machine: MachineClass, output: &str) -> Option<String> {
+    if !matches!(machine, MachineClass::Pi4 | MachineClass::Pi5) {
+        return None;
+    }
+    let port: u32 = output.strip_prefix("HDMI-A-")?.parse().ok()?;
+    Some(format!("vc4-hdmi-{}", port.checked_sub(1)?))
+}
+
+/// The notice of a Raspberry Pi 5 that drives composite and lists no
+/// sound device but HDMI ones, which play on no TV of the composite
+/// output. `None` in every other case.
+pub fn board_sound_notice(
+    machine: MachineClass,
+    output: &str,
+    devices: &[OutputDevice],
+) -> Option<&'static str> {
+    let composite = output.starts_with("Composite-");
+    let sound = devices.iter().any(|d| d.kind != OutputKind::Hdmi);
+    (machine == MachineClass::Pi5 && composite && !sound).then_some(NO_BOARD_SOUND_NOTICE)
+}
 
 /// An audio sink, or none: a machine with no usable sound device still
 /// shows the picture and reads the input, so a run does not fail on it.
@@ -51,10 +81,13 @@ pub fn audio_output_setting(paths: &Paths) -> String {
 /// Opens the sound device that `setting` names, through `outputs`, the
 /// backend that started or the reason it did not. A device that is absent
 /// or does not open gives way to the default device; no device at all
-/// gives the silent sink. The setting is never changed.
+/// gives the silent sink. The setting is never changed. `display_card` is
+/// the sound card of the display in use, which `auto` takes when it is
+/// listed ([`pi_hdmi_audio_card`]).
 pub fn open_audio<O: AudioOutputs>(
     outputs: Result<O, String>,
     setting: &str,
+    display_card: Option<&str>,
 ) -> OpenedAudio<O::Sink> {
     let mut outputs = match outputs {
         Ok(outputs) => outputs,
@@ -69,7 +102,7 @@ pub fn open_audio<O: AudioOutputs>(
             };
         }
     };
-    let opened = open_output(&mut outputs, setting);
+    let opened = open_output_on(&mut outputs, setting, display_card);
     let mut log = format!("audio: driver {}; devices", outputs.driver());
     if opened.devices.is_empty() {
         log.push_str(" none");
@@ -167,7 +200,7 @@ mod tests {
     #[test]
     fn the_named_device_opens_and_the_log_names_it() {
         let outputs = Outputs { refuse: Vec::new() };
-        let audio = open_audio(Ok(outputs), "hw:CARD=PCH,DEV=3");
+        let audio = open_audio(Ok(outputs), "hw:CARD=PCH,DEV=3", None);
         assert!(matches!(audio.sink, MaybeSink::Device(_)));
         assert!(audio.notices.is_empty());
         assert_eq!(audio.outputs.len(), 2);
@@ -180,7 +213,7 @@ mod tests {
     #[test]
     fn an_absent_device_plays_on_the_first_analog_output_with_a_notice() {
         let outputs = Outputs { refuse: Vec::new() };
-        let audio = open_audio(Ok(outputs), "hw:CARD=Device,DEV=0");
+        let audio = open_audio(Ok(outputs), "hw:CARD=Device,DEV=0", None);
         assert!(matches!(audio.sink, MaybeSink::Device(_)));
         assert_eq!(
             audio.notices,
@@ -200,7 +233,7 @@ mod tests {
         let outputs = Outputs {
             refuse: vec![Some("hw:CARD=PCH,DEV=0"), None],
         };
-        let audio = open_audio(Ok(outputs), "auto");
+        let audio = open_audio(Ok(outputs), "auto", None);
         assert!(matches!(audio.sink, MaybeSink::Silent));
         assert_eq!(
             audio.notices,
@@ -216,7 +249,7 @@ mod tests {
             "{}",
             audio.log
         );
-        let audio = open_audio::<Outputs>(Err("no ALSA".to_owned()), "auto");
+        let audio = open_audio::<Outputs>(Err("no ALSA".to_owned()), "auto", None);
         assert!(matches!(audio.sink, MaybeSink::Silent));
         assert_eq!(
             audio.notices,
@@ -256,5 +289,78 @@ mod tests {
         assert_eq!(sink.rate_hz(), 44_100);
         assert_eq!(sink.queued_frames(), 7);
         assert_eq!(sink.write(&[0; 8]), 1);
+    }
+
+    fn device(name: &str, kind: OutputKind, card: &str) -> OutputDevice {
+        OutputDevice {
+            name: name.to_owned(),
+            label: name.to_owned(),
+            detail: String::new(),
+            monitor: neptron_audio::Monitor::Unknown,
+            kind,
+            card_name: card.to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_hdmi_port_in_use_names_its_sound_card_on_a_pi_4_and_5_only() {
+        use MachineClass::{Pc, Pi3, Pi4, Pi5};
+        assert_eq!(
+            pi_hdmi_audio_card(Pi4, "HDMI-A-1").as_deref(),
+            Some("vc4-hdmi-0")
+        );
+        assert_eq!(
+            pi_hdmi_audio_card(Pi5, "HDMI-A-2").as_deref(),
+            Some("vc4-hdmi-1")
+        );
+        assert_eq!(pi_hdmi_audio_card(Pi4, "Composite-1"), None);
+        assert_eq!(pi_hdmi_audio_card(Pi4, "HDMI-A-0"), None);
+        assert_eq!(pi_hdmi_audio_card(Pi3, "HDMI-A-1"), None);
+        assert_eq!(pi_hdmi_audio_card(Pc, "HDMI-A-1"), None);
+    }
+
+    #[test]
+    fn a_pi_5_on_composite_with_hdmi_sound_only_gets_the_notice() {
+        let hdmi = [
+            device("hw:CARD=vc4hdmi0,DEV=0", OutputKind::Hdmi, "vc4-hdmi-0"),
+            device("hw:CARD=vc4hdmi1,DEV=0", OutputKind::Hdmi, "vc4-hdmi-1"),
+        ];
+        assert_eq!(
+            board_sound_notice(MachineClass::Pi5, "Composite-1", &hdmi),
+            Some(NO_BOARD_SOUND_NOTICE)
+        );
+        assert_eq!(
+            board_sound_notice(MachineClass::Pi5, "Composite-1", &[]),
+            Some(NO_BOARD_SOUND_NOTICE)
+        );
+        let mut usb = hdmi.to_vec();
+        usb.push(device(
+            "hw:CARD=Device,DEV=0",
+            OutputKind::Analog,
+            "USB Audio",
+        ));
+        assert_eq!(
+            board_sound_notice(MachineClass::Pi5, "Composite-1", &usb),
+            None
+        );
+        assert_eq!(
+            board_sound_notice(MachineClass::Pi5, "HDMI-A-1", &hdmi),
+            None
+        );
+        assert_eq!(
+            board_sound_notice(MachineClass::Pi3, "Composite-1", &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn auto_plays_on_the_display_card_when_it_is_listed() {
+        let outputs = Outputs { refuse: Vec::new() };
+        let audio = open_audio(Ok(outputs), "auto", Some("no such card"));
+        assert!(
+            audio.log.contains("auto: the first analog output"),
+            "{}",
+            audio.log
+        );
     }
 }
