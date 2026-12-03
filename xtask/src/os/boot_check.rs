@@ -151,9 +151,10 @@ impl BootCheckArgs {
 /// script asks the frontend what it shows, for the console log.
 ///
 /// A disk of the check can have RAM folders, and the frontend then shows a
-/// notice for each one over the game list. The check states what it
-/// expects ([`expected_storage`]): another storage, or a missing notice,
-/// fails it. After the notices the game list shows with nothing over it.
+/// notice for each one over the game list, after the notice of the saves
+/// when the share is one of them. The check states what it expects
+/// ([`expected_storage`], [`expected_notices`]) and dismisses each notice
+/// in turn: another storage, or a missing notice, fails it. After the notices the game list shows with nothing over it.
 ///
 /// The script starts with the launcher, before the frontend, so it first
 /// waits for the control socket and the storage status. One deadline
@@ -175,10 +176,8 @@ pub fn guest_script(timeout_secs: u64, arch: Arch) -> String {
     if [state, share].contains(&"ram") {
         steps.push_str("controlled && ");
     }
-    for (name, kind) in [("state", state), ("share", share)] {
-        if kind == "ram" {
-            steps.push_str(&format!("dismiss {name} && "));
-        }
+    for (text, name) in expected_notices([state, share]) {
+        steps.push_str(&format!("dismiss \"{text}\" {name} && "));
     }
     let template = r#"deadline=$(($(date +%s) + WAIT_SECS))
 left_ms() {
@@ -279,13 +278,15 @@ usb_scheme() {
 	echo "neptron-check: $1 is '${value:-missing}', not Y; without usbcore.old_scheme_first=1 on the kernel command line, some controllers give no input"; return 1
 }
 dismiss() {
+	# $1 is a part of the text of the notice, $2 its name for the log. The
+	# frontend shows one notice at a time, in the order it queued them.
 	neptronctl wait screen NOTICE --within-ms "$(left_ms)" > /dev/null || return 1
-	neptronctl ui tree | grep -q "The $1 partition is not in use" || { echo "neptron-check: no notice for /$1"; return 1; }
+	neptronctl ui tree | grep -qF "$1" || { echo "neptron-check: no notice for $2"; return 1; }
 	neptronctl input send 0 a 1 > /dev/null && neptronctl input send 0 a 0 > /dev/null || return 1
 	n=0
-	while neptronctl ui tree | grep -q "The $1 partition is not in use"; do
-		n=$((n + 1)); [ "$n" -lt POLLS ] || { echo "neptron-check: the notice for /$1 stays"; return 1; }
-		in_time "the notice for /$1 stays" || return 1
+	while neptronctl ui tree | grep -qF "$1"; do
+		n=$((n + 1)); [ "$n" -lt POLLS ] || { echo "neptron-check: the notice for $2 stays"; return 1; }
+		in_time "the notice for $2 stays" || return 1
 	done
 }
 STEPSneptron-capture --screen GAME_LIST --timeout-ms "$(left_ms)" --settle-ms SETTLE && resumed && exit 0
@@ -913,6 +914,30 @@ pub fn expected_storage(arch: Arch) -> [&'static str; 2] {
     }
 }
 
+/// The notice of saves that stay in the internal folder, as
+/// `apps/neptron/src/share_saves.rs` writes it (`INSIDE_NOTICE`).
+const SAVES_INSIDE_NOTICE: &str = "Saves are kept inside the machine until the share works.";
+
+/// The notices that the frontend shows over the game list for the storage
+/// `[state, share]` of [`expected_storage`], in the order it queues them:
+/// a part of the text of each, and its name for the log. A share in RAM
+/// does not take the saves, so the notice of the saves comes first, then
+/// the notice of each RAM folder.
+fn expected_notices(storage: [&str; 2]) -> Vec<(&'static str, &'static str)> {
+    let [state, share] = storage;
+    let mut notices = Vec::new();
+    if share == "ram" {
+        notices.push((SAVES_INSIDE_NOTICE, "saves"));
+    }
+    if state == "ram" {
+        notices.push(("The state partition is not in use", "/state"));
+    }
+    if share == "ram" {
+        notices.push(("The share partition is not in use", "/share"));
+    }
+    notices
+}
+
 /// The free space the x86-64 check adds after the disk image, in bytes:
 /// more than the 64 MiB that the storage script needs for a share
 /// partition, and small enough to format quickly under an emulated CPU.
@@ -1006,6 +1031,23 @@ mod tests {
         assert!(guest_script(10, Arch::X86_64).starts_with("deadline=$(($(date +%s) + 1))\n"));
     }
 
+    /// The check looks for the notices by their text, so the text must be
+    /// the one the frontend shows.
+    #[test]
+    fn the_expected_notices_are_texts_of_the_frontend() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../apps/neptron/src");
+        let frontend: String = ["share_saves.rs", "storage.rs"]
+            .iter()
+            .map(|file| std::fs::read_to_string(src.join(file)).unwrap())
+            .collect();
+        let notices = expected_notices(["ram", "ram"]);
+        assert_eq!(notices.len(), 3, "{notices:?}");
+        for (text, _) in notices {
+            assert!(frontend.contains(text), "{text}");
+        }
+        assert!(expected_notices(["partition", "partition"]).is_empty());
+    }
+
     /// The check states the storage of its disk, and dismisses the notice
     /// of each RAM folder before it waits for the picture of the golden.
     /// Every wait takes the time left of one deadline.
@@ -1017,16 +1059,12 @@ mod tests {
         assert!(!x86.contains("&& dismiss "), "no notice to dismiss: {x86}");
         assert!(!x86.contains("&& controlled "), "no input needed: {x86}");
         let arm = guest_script(900, Arch::Aarch64);
-        let checks = "ready && heartbeat /run/neptron && storage state ram && storage share ram && network_share && machine_name && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run /share && governor /sys/devices/system/cpu && controlled && dismiss state && dismiss share && neptron-capture";
+        let checks = "ready && heartbeat /run/neptron && storage state ram && storage share ram && network_share && machine_name && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run /share && governor /sys/devices/system/cpu && controlled && dismiss \"Saves are kept inside the machine until the share works.\" saves && dismiss \"The state partition is not in use\" /state && dismiss \"The share partition is not in use\" /share && neptron-capture";
         assert!(arm.contains(checks), "{arm}");
         assert!(arm.contains("this server does not serve"), "{arm}");
         assert!(!arm.contains("&& usb_scheme "), "{arm}");
         for script in [&x86, &arm] {
             assert!(script.contains("/run/neptron/storage.toml"), "{script}");
-            assert!(
-                script.contains("The $1 partition is not in use"),
-                "{script}"
-            );
             assert!(script.contains("--within-ms \"$(left_ms)\""), "{script}");
             assert!(!script.contains("870000"), "no wait of its own: {script}");
             let share = script
