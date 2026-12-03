@@ -54,6 +54,17 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
 
     /// Acts on one step of the guard.
     pub(super) fn on_guard(&mut self, step: GuardStep, now_ns: u64) {
+        // The engine sets the mode of a change at the next present, which
+        // can block; the launcher must know the deadline before it.
+        let left = self
+            .guard
+            .pending()
+            .map(|prompt| prompt.deadline_ns.saturating_sub(now_ns));
+        if step.event == Some(GuardEvent::Confirmed) {
+            self.runtime.pulse.kept();
+        } else {
+            self.runtime.pulse.prompt(left);
+        }
         if let Some(record) = step.save {
             self.save_record(record);
         }

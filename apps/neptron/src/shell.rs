@@ -125,6 +125,11 @@ pub struct Runtime {
     /// The game frames for the watchdog of the launcher
     /// ([`crate::heartbeat`]). With no heartbeat thread nobody reads it.
     pub pulse: crate::heartbeat::Pulse,
+    /// The launcher killed the run before, which hung with a display
+    /// change that waited for a Keep ([`crate::heartbeat::PROMPT_HUNG_ENV`]).
+    /// The start continues the boot, on the revert target of the change,
+    /// with a notice.
+    pub prompt_hung: bool,
     /// The systems and cores of the run. `None` takes the ones built into
     /// the binary; a test gives a test system.
     pub catalog: Option<neptron_library::Catalog>,

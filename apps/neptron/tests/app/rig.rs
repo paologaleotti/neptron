@@ -145,6 +145,9 @@ pub struct Rig {
     /// The game frames that the heartbeat thread would read, shared with
     /// the runtime of each run.
     pub pulse: neptron::heartbeat::Pulse,
+    /// The next run starts after a run that hung with the keep dialog
+    /// open, as the launcher says with `NEPTRON_PROMPT_HUNG`.
+    pub prompt_hung: bool,
     /// The systems and cores of each run; `None` for the built-in ones.
     pub catalog: Option<neptron_library::Catalog>,
     /// The machine class of each run; `None` detects it from the GPU of
@@ -316,6 +319,7 @@ impl Rig {
             stop: Arc::new(AtomicBool::new(false)),
             power: true,
             pulse: neptron::heartbeat::Pulse::default(),
+            prompt_hung: false,
             catalog: None,
             machine: None,
         }
@@ -350,6 +354,7 @@ impl Rig {
             audio_outputs: audio_outputs(),
             power: self.power,
             pulse: self.pulse.clone(),
+            prompt_hung: self.prompt_hung,
             catalog: self.catalog.clone(),
             machine: self.machine,
         };

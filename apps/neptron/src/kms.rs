@@ -271,6 +271,14 @@ pub fn run(
         crate::say!("neptron: the launcher killed the run before for a hung game");
         notices.push(text.to_owned());
     }
+    let prompt_hung = neptron::heartbeat::prompt_hung(
+        std::env::var_os(neptron::heartbeat::PROMPT_HUNG_ENV).as_deref(),
+    );
+    if prompt_hung {
+        crate::say!(
+            "neptron: the launcher killed the run before, which hung with the keep dialog open"
+        );
+    }
     let pulse = neptron::heartbeat::Pulse::default();
     // The thread lives until the run ends: dropping it stops and joins it.
     let heartbeat = match neptron::heartbeat::Heartbeat::from_env(pulse.clone()) {
@@ -300,6 +308,7 @@ pub fn run(
         audio_outputs: opened.outputs,
         power: neptron::power::control_from(std::env::var_os(neptron::power::POWER_ENV).as_deref()),
         pulse,
+        prompt_hung,
         catalog: None,
         machine: None,
     };

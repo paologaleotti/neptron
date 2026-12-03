@@ -30,6 +30,7 @@ use crate::config::{Config, GameContext};
 use crate::display::{Detected, MonitorError};
 use crate::display_watch::DisplayWatch;
 use crate::game_files::{self, GameFiles};
+use crate::heartbeat::PROMPT_HUNG_NOTICE;
 use crate::library::{ARCADE_CORE, Library, ScanKind, console_timing, runs_arcade_boards};
 use crate::nav::Navigator;
 use crate::network::{NetworkInfo, NetworkWatch};
@@ -187,6 +188,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         if let Some(notice) = next.as_ref().and_then(|n| n.notice.clone()) {
             found.issues.push((NoticeKind::Error, notice));
         }
+        if runtime.prompt_hung {
+            found
+                .issues
+                .push((NoticeKind::Info, PROMPT_HUNG_NOTICE.to_owned()));
+        }
         // The output the backend drives, so the EDID and the class are
         // those of the display on the wire.
         let mut detected = Detected::read(
@@ -253,8 +259,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 engine.set_content(Content::Menu);
                 engine.set_orientation(config.orientation());
                 // A return from a game is a run of the same boot: the first
-                // run had the boot prompt, so this one never prompts.
-                let start = if next.is_some() {
+                // run had the boot prompt, so this one never prompts. A
+                // start after a run that hung with a change that waited
+                // continues that boot too: the change is not kept, and the
+                // hang is no failed boot.
+                let start = if next.is_some() || runtime.prompt_hung {
                     Guard::continue_boot
                 } else {
                     Guard::boot

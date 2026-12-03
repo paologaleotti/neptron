@@ -54,6 +54,13 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             Stage::Game(_) => self.game_frame(now_ns),
             Stage::Ended => {}
         }
+        // The launcher stops a run that hangs with a change that waits for
+        // a Keep; it learns the deadline from these stores.
+        let left = self
+            .guard
+            .pending()
+            .map(|prompt| prompt.deadline_ns.saturating_sub(now_ns));
+        self.runtime.pulse.loop_end(left);
         if self
             .runtime
             .quit
