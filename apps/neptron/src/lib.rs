@@ -35,6 +35,7 @@ pub mod pad_notes;
 pub mod pad_page;
 pub mod pages;
 pub mod paths;
+pub mod pi_output;
 pub mod power;
 pub mod presets;
 pub mod prestart;
