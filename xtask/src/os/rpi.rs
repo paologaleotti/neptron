@@ -150,14 +150,16 @@ fn the_pi_image_makes_the_os_decisions_of_the_pc_image() {
 }
 
 #[test]
-fn mesa_gives_gles_on_vc4_without_llvm() {
+fn mesa_gives_gles_on_vc4_and_v3d_without_llvm() {
     let pi = defconfig();
     assert_eq!(pi["BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VC4"], "y");
+    assert_eq!(pi["BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_V3D"], "y");
     assert_eq!(pi["BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE"], "y");
     for absent in [
         "BR2_PACKAGE_MESA3D_LLVM",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_LLVMPIPE",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS",
+        "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_BROADCOM",
     ] {
         assert!(!pi.contains_key(absent), "{absent}");
     }
