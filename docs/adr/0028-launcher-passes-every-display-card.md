@@ -1,6 +1,11 @@
 # 0028: The launcher passes every display card to the frontend
 
-- Status: proposed
+- Status: accepted (orchestrator, 2026-12-03, S09 part two). The build fixes the open form of decisions 1, 2 and 6:
+  - Decision 1: the connector query is the list of the card in sysfs. A card `cardN` has a connector when `/sys/class/drm` holds an entry `cardN-<connector>`. A card whose entries cannot be read counts as a card with no connector. So the launcher needs no DRM call and keeps `#![forbid(unsafe_code)]`.
+  - Decision 2: `NEPTRON_DRM_FD` holds the list as `card1:7,card2:8`: the card name, a colon and the descriptor, one entry for each card, in card order. A bare number, such as `3`, is a list of one card with no name. The launcher passes it for a device named on its command line, and the tools that open the device themselves (`kms_check`) keep that form.
+  - Decision 6: `run/output` names the card (`card1`) beside the connector, not the driver: two cards can have the same driver, and the number of a card does not change during a boot.
+  - Decision 1, a card that does not open: the launcher skips it with a log line and passes the other cards. It stops only when no card opens.
+  - Decision 2, a late card: the launcher scans the cards again before each run of the frontend and passes a card that came after its start, such as the RP1 card of a Pi 5. A card name that the list does not hold is an error of the frontend, not the first card.
 - Date: 2026-12-03
 - Task: S09
 
