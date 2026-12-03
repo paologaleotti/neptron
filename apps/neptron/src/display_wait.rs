@@ -534,6 +534,90 @@ mod tests {
         }
     }
 
+    /// A Pi 5: `v3d` with no connector, `vc4` with the two HDMI ports and
+    /// its writeback connector, and the RP1 encoder on a card of its own.
+    fn pi5(hdmi0: ConnectorStatus, hdmi1: ConnectorStatus) -> Platform {
+        let gpu = |card: &str, driver: &str, compatible: &str| neptron_platform::Gpu {
+            card: card.to_owned(),
+            driver: Some(driver.to_owned()),
+            pci_id: None,
+            of_compatible: vec![compatible.to_owned()],
+        };
+        let on = |card: &str, c: Connector| Connector {
+            card: card.to_owned(),
+            ..c
+        };
+        Platform {
+            gpus: vec![
+                gpu("card0", "v3d", "brcm,2712-v3d"),
+                gpu("card1", "vc4-drm", "brcm,bcm2712-vc6"),
+                gpu("card2", "drm-rp1-vec", "raspberrypi,rp1vec"),
+            ],
+            connectors: vec![
+                on("card1", connector("HDMI-A-1", "HDMI-A", hdmi0, true)),
+                on("card1", connector("HDMI-A-2", "HDMI-A", hdmi1, true)),
+                on(
+                    "card1",
+                    connector("Writeback-1", "Writeback", ConnectorStatus::Unknown, false),
+                ),
+                on(
+                    "card2",
+                    connector("Composite-1", "Composite", ConnectorStatus::Unknown, false),
+                ),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_pi_5_with_no_hdmi_display_falls_back_on_composite_with_no_reboot() {
+        use ConnectorStatus::Disconnected;
+        let p = pi5(Disconnected, Disconnected);
+        assert!(!display_ready(&p));
+        assert_eq!(wait_max_ns(&p, table()), COMPOSITE_FALLBACK_WAIT_NS);
+        assert_eq!(auto_output(&p, table()).as_deref(), Some("Composite-1"));
+        assert_eq!(
+            crate::boot_output::card_of(&p, Some("Composite-1")).as_deref(),
+            Some("card2"),
+            "the run opens the RP1 card"
+        );
+    }
+
+    #[test]
+    fn hdmi_wins_on_a_pi_5_on_either_port_and_hdmi0_with_two() {
+        use ConnectorStatus::{Connected, Disconnected};
+        for (hdmi0, hdmi1, port) in [
+            (Connected, Disconnected, "HDMI-A-1"),
+            (Disconnected, Connected, "HDMI-A-2"),
+            (Connected, Connected, "HDMI-A-1"),
+        ] {
+            let p = pi5(hdmi0, hdmi1);
+            assert!(display_ready(&p));
+            assert_eq!(
+                auto_output(&p, table()),
+                None,
+                "the connector choice decides"
+            );
+            assert_eq!(
+                crate::boot_output::card_of(&p, None).as_deref(),
+                Some("card1"),
+                "the vc4 card"
+            );
+            let facts: Vec<ConnectorFacts> = p
+                .connectors
+                .iter()
+                .filter(|c| c.card == "card1")
+                .map(|c| ConnectorFacts {
+                    name: c.name.clone(),
+                    class: connector_class(&c.kind),
+                    connected: c.status == Connected,
+                    has_edid: c.edid.is_some(),
+                })
+                .collect();
+            let chosen = choose(&facts, None, false).expect("a connector");
+            assert_eq!(facts[chosen].name, port);
+        }
+    }
+
     #[test]
     fn a_composite_connector_of_another_gpu_is_no_fallback() {
         let p = platform(vec![
