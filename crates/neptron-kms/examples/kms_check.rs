@@ -1218,7 +1218,10 @@ mod linux {
     }
 
     /// `generic_15` and the 60 Hz range of `pc_31_120`, as in
-    /// `data/monitors`.
+    /// `data/monitors`. `pc_31_positive` is that 60 Hz range with
+    /// positive sync on both axes: the validator takes a mode only with
+    /// the polarity of its range, and the positive-sync case must reach
+    /// the wire to prove the polarity flags.
     fn profile(id: &str) -> MonitorProfile {
         let range = match id {
             "generic_15" => CrtRange {
@@ -1239,30 +1242,39 @@ mod linux {
                 interlaced_lines_min: 448,
                 interlaced_lines_max: 576,
             },
-            _ => CrtRange {
-                h_min_mhz: 31_400_000,
-                h_max_mhz: 31_600_000,
-                v_min_mhz: 50_000,
-                v_max_mhz: 65_000,
-                h_front_porch_ns: 671,
-                h_sync_ns: 2_683,
-                h_back_porch_ns: 3_353,
-                v_front_porch_ns: 34_000,
-                v_sync_ns: 101_000,
-                v_back_porch_ns: 436_000,
-                hsync_positive: false,
-                vsync_positive: false,
-                progressive_lines_min: 400,
-                progressive_lines_max: 512,
-                interlaced_lines_min: 0,
-                interlaced_lines_max: 0,
+            "pc_31_positive" => CrtRange {
+                hsync_positive: true,
+                vsync_positive: true,
+                ..pc_31_60()
             },
+            _ => pc_31_60(),
         };
         MonitorProfile {
             id: id.to_owned(),
             kind: MonitorKind::Crt {
                 ranges: vec![range],
             },
+        }
+    }
+
+    fn pc_31_60() -> CrtRange {
+        CrtRange {
+            h_min_mhz: 31_400_000,
+            h_max_mhz: 31_600_000,
+            v_min_mhz: 50_000,
+            v_max_mhz: 65_000,
+            h_front_porch_ns: 671,
+            h_sync_ns: 2_683,
+            h_back_porch_ns: 3_353,
+            v_front_porch_ns: 34_000,
+            v_sync_ns: 101_000,
+            v_back_porch_ns: 436_000,
+            hsync_positive: false,
+            vsync_positive: false,
+            progressive_lines_min: 400,
+            progressive_lines_max: 512,
+            interlaced_lines_min: 0,
+            interlaced_lines_max: 0,
         }
     }
 
@@ -1296,7 +1308,7 @@ mod linux {
                         false,
                     )
                 },
-                profile: profile("pc_31_120"),
+                profile: profile("pc_31_positive"),
             },
             TestMode {
                 name: "1920x240",
