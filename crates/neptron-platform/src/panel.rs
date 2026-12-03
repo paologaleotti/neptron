@@ -161,7 +161,8 @@ impl EdidProfile {
     /// fits comes first, so the policy takes it as the preferred size: a
     /// mode of at least [`GAME_RATE_MIN_MHZ`] before a slower one (2160p30
     /// would halve the speed of a 60 Hz game), then by area, then the rate
-    /// nearest the preferred one, then list order.
+    /// nearest the game rate of the preferred one (30 Hz gives 60 Hz, 25 Hz
+    /// gives 50 Hz), then list order.
     ///
     /// A CRT profile is returned unchanged. `None` when no listed mode
     /// fits.
@@ -181,7 +182,7 @@ impl EdidProfile {
         let mut kept: Vec<Modeline> = modes.iter().filter(fits).copied().collect();
         let native_left_out = (kept.first() != Some(&native)).then_some(native);
         if native_left_out.is_some() {
-            let native_rate = native.field_rate_mhz();
+            let target_rate = game_rate_of(native.field_rate_mhz());
             let best = kept
                 .iter()
                 .enumerate()
@@ -190,7 +191,7 @@ impl EdidProfile {
                     (
                         m.field_rate_mhz() < GAME_RATE_MIN_MHZ,
                         std::cmp::Reverse(area),
-                        m.field_rate_mhz().abs_diff(native_rate),
+                        m.field_rate_mhz().abs_diff(target_rate),
                         *i,
                     )
                 })
@@ -219,6 +220,45 @@ impl EdidProfile {
         match &self.profile.kind {
             MonitorKind::FlatPanel { modes } => modes.first(),
             MonitorKind::Crt { .. } | MonitorKind::Tv { .. } => None,
+        }
+    }
+}
+
+/// How far under [`GAME_RATE_MIN_MHZ`] a preferred rate still counts as
+/// that rate, in millihertz.
+const GAME_RATE_NEAR_MHZ: u64 = 1_000;
+
+/// The rate that a fallback of a panel with the preferred rate `rate_mhz`
+/// comes nearest to, in millihertz: the rate itself from
+/// [`GAME_RATE_MIN_MHZ`] up, else its smallest whole multiple at or above
+/// that rate. A TV of 30 Hz gets 60 Hz, one of 25 Hz gets 50 Hz: the
+/// region of the TV, not the nearest number. A rate less than
+/// [`GAME_RATE_NEAR_MHZ`] under [`GAME_RATE_MIN_MHZ`] is that rate: a TV of
+/// 49.9 Hz is a 50 Hz TV, not one of 99.8 Hz.
+fn game_rate_of(rate_mhz: u64) -> u64 {
+    if rate_mhz == 0 || rate_mhz + GAME_RATE_NEAR_MHZ >= GAME_RATE_MIN_MHZ {
+        return rate_mhz.max(GAME_RATE_MIN_MHZ);
+    }
+    rate_mhz * GAME_RATE_MIN_MHZ.div_ceil(rate_mhz)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rate_just_under_the_game_rate_is_the_game_rate() {
+        for (rate_mhz, want_mhz) in [
+            (49_900, 50_000),
+            (49_000, 50_000),
+            (50_000, 50_000),
+            (59_940, 59_940),
+            (30_000, 60_000),
+            (29_970, 59_940),
+            (25_000, 50_000),
+            (0, 50_000),
+        ] {
+            assert_eq!(game_rate_of(rate_mhz), want_mhz, "{rate_mhz}");
         }
     }
 }

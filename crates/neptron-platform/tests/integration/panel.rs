@@ -292,7 +292,7 @@ fn a_4k30_preferred_mode_gives_1080p60_on_the_hdmi_of_a_pi() {
     );
     let tv = panel_profile_from_edid(&blobs::with_cta(
         blobs::digital_base(0x4030, preferred, "NPT UHD 30", true),
-        &[95, 16, 4],
+        &[95, 31, 16, 4],
         &[],
     ))
     .unwrap();
@@ -322,6 +322,45 @@ fn a_4k30_preferred_mode_gives_1080p60_on_the_hdmi_of_a_pi() {
             Some((1920, 1080, 60_000)),
             "{compatible}"
         );
+    }
+}
+
+/// A TV whose preferred mode is slower than every game rate (2160p30,
+/// 2160p25) and that does not fit: of the modes of the largest size that
+/// fits, the one nearest a whole multiple of the preferred rate comes
+/// first. A TV of 30 Hz gets 1080p60 and one of 25 Hz gets 1080p50, in
+/// whatever order the EDID lists them.
+#[test]
+fn a_slow_preferred_mode_falls_to_the_game_rate_of_its_multiple() {
+    let narrow = GpuCaps {
+        pclock_max_hz: 165_000_000,
+        ..UNKNOWN_GPU_CAPS
+    };
+    for (htotal, rate_mhz, want_mhz) in [(4400, 30_000, 60_000), (5280, 25_000, 50_000)] {
+        let preferred = blobs::dtd(
+            297_000,
+            [3840, htotal - 3840 - 88 - 296, 88, htotal],
+            [2160, 8, 10, 2250],
+            true,
+            true,
+        );
+        for vics in [[31, 16, 4], [16, 31, 4]] {
+            let tv = panel_profile_from_edid(&blobs::with_cta(
+                blobs::digital_base(0x4030, preferred, "NPT UHD SLOW", true),
+                &vics,
+                &[],
+            ))
+            .unwrap();
+            assert_eq!(tv.panel_mode().map(|m| m.field_rate_mhz()), Some(rate_mhz));
+            let fit = tv.fit_panel(&narrow, 3840, 2160).unwrap();
+            assert_eq!(
+                fit.profile
+                    .panel_mode()
+                    .map(|m| (m.hactive, m.vactive, m.field_rate_mhz())),
+                Some((1920, 1080, want_mhz)),
+                "{rate_mhz} mHz, VICs {vics:?}"
+            );
+        }
     }
 }
 
