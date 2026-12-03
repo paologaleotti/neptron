@@ -572,3 +572,40 @@ fn the_state_of_a_run_follows_its_connector_on_a_pi_4_only() {
     assert_eq!(run_state(MachineClass::Pi5, "Composite-1"), None);
     assert_eq!(run_state(MachineClass::Pc, "HDMI-A-1"), None);
 }
+
+/// The Pi scenes of the UI show the texts of the app.
+#[test]
+fn the_pi_scenes_show_the_texts_of_the_app() {
+    use crate::output_start::not_driven_notice;
+    use neptron_ui::screens::pi_texts;
+
+    assert_eq!(RESTARTING, pi_texts::RESTARTING);
+    assert_eq!(CHANGE_QUESTION, pi_texts::CHANGE_QUESTION);
+    assert_eq!(CHANGE_MESSAGE, pi_texts::CHANGE_MESSAGE);
+    assert_eq!(NOT_CHANGED_NOTICE, pi_texts::NOT_CHANGED);
+    assert_eq!(NEXT_START_NOTICE, pi_texts::NEXT_START);
+    assert_eq!(
+        not_driven_notice(Some(PiOutput::Hdmi), "Composite-1"),
+        pi_texts::STAYS_ON_HDMI
+    );
+    assert_eq!(
+        not_driven_notice(Some(PiOutput::Composite), "HDMI-A-1"),
+        pi_texts::STAYS_ON_COMPOSITE
+    );
+    assert_eq!(
+        not_driven_notice(None, "Composite-1"),
+        pi_texts::NOT_HERE_COMPOSITE
+    );
+    assert_eq!(not_driven_notice(None, "HDMI-A-2"), pi_texts::NOT_HERE_HDMI);
+    assert_eq!(
+        crate::devices::NO_BOARD_SOUND_NOTICE,
+        pi_texts::NO_BOARD_SOUND
+    );
+    assert_eq!(crate::pages::NOT_ON_BOARD, pi_texts::NOT_ON_BOARD);
+    let entries: Vec<String> = ["auto"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(listed_outputs(Some(PiOutput::Hdmi), &[]))
+        .collect();
+    assert_eq!(entries, pi_texts::PI4_OUTPUTS);
+}

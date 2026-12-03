@@ -1,0 +1,317 @@
+//! The scenes of the video output of a Raspberry Pi 4 and 5: the option
+//! list of the Output row of a Pi 4, its question, the notices of the
+//! output and of the sound, and the TV standards of the composite output
+//! of a Pi 5. The texts are those of the app; a test of the app keeps them
+//! equal.
+
+use crate::frame::UiFrame;
+use crate::input::UiAction;
+use crate::metrics::Form;
+use crate::snapshot::{
+    ChoiceOption, DisplayInfo, Level, MenuItem, Notice, NoticeId, NoticeKind, Scopes, SettingKey,
+    SettingValue, SettingsPage, Snapshot,
+};
+use crate::theme::Theme;
+
+use super::picture_scenes::{SceneDisplay, settings_modes, settings_rates};
+use super::scenes::{
+    MONITOR, OUTPUT, PAL_60_OPTION, REFRESH, STYLE, TO_DISPLAY, TV_STANDARD, choice,
+    display_tv_rows, notice_over_list, setting, with_systems,
+};
+use super::{DISPLAY_PAGE, GRID_PAGE, Screens};
+
+/// The texts of the video output of a Raspberry Pi, as the app gives them.
+pub mod pi_texts {
+    /// The entries of the Output row of a Pi 4, in both states.
+    pub const PI4_OUTPUTS: [&str; 4] = ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
+    /// The question of the confirm of a change of the output.
+    pub const CHANGE_QUESTION: &str = "Change the video output?";
+    /// The message of the confirm of a change of the output.
+    pub const CHANGE_MESSAGE: &str = "The Pi restarts to change the video output.";
+    /// The text on the confirm while the Pi restarts.
+    pub const RESTARTING: &str = "Restarting...";
+    /// The notice of a named composite output that a Pi 4 in the HDMI
+    /// state cannot switch to.
+    pub const STAYS_ON_HDMI: &str = "The video output did not change. This start uses HDMI.";
+    /// The notice of a named HDMI output that a Pi 4 in the composite
+    /// state cannot switch to.
+    pub const STAYS_ON_COMPOSITE: &str =
+        "The video output did not change. This start uses composite.";
+    /// The notice of a named output that no card shows, with the name
+    /// `Composite-1`.
+    pub const NOT_HERE_COMPOSITE: &str =
+        "The output Composite-1 is not on this machine. The output is chosen automatically.";
+    /// The notice of a named output that no card shows, with the name
+    /// `HDMI-A-2`.
+    pub const NOT_HERE_HDMI: &str =
+        "The output HDMI-A-2 is not on this machine. The output is chosen automatically.";
+    /// The notice when the boot file was not written.
+    pub const NOT_CHANGED: &str =
+        "The video output was not changed: the boot partition could not be written.";
+    /// The notice when the boot file is written but the run takes no
+    /// reboot now.
+    pub const NEXT_START: &str = "The video output changes at the next start.";
+    /// The notice of a Pi 5 on composite with no sound device for it.
+    pub const NO_BOARD_SOUND: &str = "No sound output on this board. Connect a USB audio adapter.";
+    /// The reason of SECAM on the composite output of a Pi 5.
+    pub const NOT_ON_BOARD: &str = "Not on this board";
+}
+
+use pi_texts as texts;
+
+/// The index of SECAM in the option list of the TV standard.
+const SECAM_OPTION: usize = 8;
+
+/// The index of `Composite-1` in the Output entries of a Pi 4.
+const COMPOSITE_ENTRY: usize = 3;
+
+/// The option list of the Output row of a Pi 4 in the HDMI state, with
+/// `auto` in use: every other entry asks before it restarts the Pi.
+pub(super) fn output_pi4_hdmi(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    open_output(frame, theme, form, Output::Hdmi);
+}
+
+/// The option list of the Output row of a Pi 4 in the composite state,
+/// with `Composite-1` in use.
+pub(super) fn output_pi4_composite(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    open_output(frame, theme, form, Output::Composite);
+}
+
+/// The question of `Composite-1` over the option list, in the HDMI state.
+pub(super) fn output_pi4_confirm(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let (mut screens, snap) = open_output(frame, theme, form, Output::Hdmi);
+    screens.update(&snap, &[UiAction::Down; COMPOSITE_ENTRY], frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+}
+
+/// The box after the accept of `Composite-1`, while the Pi restarts.
+pub(super) fn output_pi4_restarting(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let (mut screens, snap) = open_output(frame, theme, form, Output::Hdmi);
+    screens.update(&snap, &[UiAction::Down; COMPOSITE_ENTRY], frame);
+    screens.update(
+        &snap,
+        &[UiAction::Accept, UiAction::Right, UiAction::Accept],
+        frame,
+    );
+}
+
+/// The start of a Pi 4 that cannot switch to a named composite output.
+pub(super) fn notice_output_stays_hdmi(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        texts::STAYS_ON_HDMI,
+        NoticeKind::Warning,
+    );
+}
+
+/// The start of a Pi 4 that cannot switch to a named HDMI output.
+pub(super) fn notice_output_stays_composite(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        texts::STAYS_ON_COMPOSITE,
+        NoticeKind::Warning,
+    );
+}
+
+/// The start with a named output that no card shows: `Composite-1`.
+pub(super) fn notice_output_not_here(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        texts::NOT_HERE_COMPOSITE,
+        NoticeKind::Warning,
+    );
+}
+
+/// The start with a named output that no card shows: `HDMI-A-2`.
+pub(super) fn notice_output_not_here_hdmi(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        texts::NOT_HERE_HDMI,
+        NoticeKind::Warning,
+    );
+}
+
+/// The pick of `Composite-1` in the HDMI state, whose boot file was not
+/// written.
+pub(super) fn notice_output_not_written(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_output(frame, theme, form, texts::NOT_CHANGED, NoticeKind::Warning);
+}
+
+/// The pick of `Composite-1` in the HDMI state, written while a display
+/// change held the restart: it takes effect at the next start.
+pub(super) fn notice_output_next_start(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_output(frame, theme, form, texts::NEXT_START, NoticeKind::Info);
+}
+
+/// A Pi 5 on composite with no USB audio adapter.
+pub(super) fn notice_no_board_sound(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        texts::NO_BOARD_SOUND,
+        NoticeKind::Warning,
+    );
+}
+
+/// The option list of the TV standard on the composite output of a Pi 5,
+/// with the focus on SECAM, which the encoder does not have.
+pub(super) fn display_tv_secam_pi5(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let mut snap = with_systems();
+    snap.display =
+        Some(DisplayInfo::new("Composite-1", "PAL 60 240p 60.05 Hz").monitor("Composite TV"));
+    let mut rows = display_tv_rows(PAL_60_OPTION);
+    for row in &mut rows {
+        if row.key == TV_STANDARD
+            && let SettingValue::Choice { options, .. } = &mut row.value
+            && let Some(secam) = options.get_mut(SECAM_OPTION)
+        {
+            *secam = secam.clone().unavailable(texts::NOT_ON_BOARD);
+        }
+    }
+    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", rows);
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_DISPLAY, frame);
+    screens.update(
+        &snap,
+        &[UiAction::Down, UiAction::Down, UiAction::Accept],
+        frame,
+    );
+    screens.update(
+        &snap,
+        &[UiAction::Down; SECAM_OPTION - PAL_60_OPTION],
+        frame,
+    );
+}
+
+/// The output state of a Pi 4 in the scenes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Output {
+    Hdmi,
+    Composite,
+}
+
+/// The option list of the Output row in the HDMI state with the focus on
+/// `Composite-1`, and `text` as a notice of `kind` over it: the app shows
+/// it after the box of the pick closes.
+fn notice_over_output(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    form: Form,
+    text: &str,
+    kind: NoticeKind,
+) {
+    let (mut screens, mut snap) = open_output(frame, theme, form, Output::Hdmi);
+    screens.update(&snap, &[UiAction::Down; COMPOSITE_ENTRY], frame);
+    snap.notices = vec![Notice::new(NoticeId(1), text, kind)];
+    screens.update(&snap, &[], frame);
+}
+
+/// The Display panel of a Pi 4 in `state`, then the option list of its
+/// Output row.
+fn open_output(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    form: Form,
+    state: Output,
+) -> (Screens, Snapshot) {
+    let snap = match state {
+        Output::Hdmi => with_display_pi4(),
+        Output::Composite => with_display_pi4_composite(),
+    };
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_DISPLAY, frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+    (screens, snap)
+}
+
+/// The Output row of a Pi 4 as the app gives it with power control, out
+/// of a game: the four entries, and a question on each entry not in use.
+fn output_row(in_use: usize) -> MenuItem {
+    let options = texts::PI4_OUTPUTS
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let option = ChoiceOption::new(*name);
+            if i == in_use {
+                option
+            } else {
+                option.with_confirm(
+                    texts::CHANGE_QUESTION,
+                    texts::CHANGE_MESSAGE,
+                    texts::RESTARTING,
+                )
+            }
+        })
+        .collect();
+    setting(
+        OUTPUT,
+        "Output",
+        choice(in_use, options),
+        Level::Global,
+        Scopes {
+            global: true,
+            ..Scopes::NONE
+        },
+    )
+}
+
+/// The Display panel of a Pi 4 on an HDMI panel at 1080p, with `auto`.
+fn with_display_pi4() -> Snapshot {
+    let global = Scopes {
+        global: true,
+        ..Scopes::NONE
+    };
+    let names = |names: &[&str]| names.iter().map(|n| ChoiceOption::new(*n)).collect();
+    let mut snap = with_systems();
+    snap.display = Some(DisplayInfo::new("HDMI-A-1", "1920x1080p 60.00 Hz").monitor("NPT FHD 24"));
+    let rows = vec![
+        output_row(0),
+        setting(
+            MONITOR,
+            "Monitor",
+            choice(0, names(&["Auto", "generic_15", "pc_31_120"])),
+            Level::Default,
+            global,
+        ),
+        setting(
+            STYLE,
+            "Picture mode",
+            choice(0, settings_modes(SceneDisplay::Panel)),
+            Level::Default,
+            Scopes::ALL,
+        ),
+        setting(
+            REFRESH,
+            "Refresh rate",
+            choice(0, settings_rates(SceneDisplay::Panel)),
+            Level::Default,
+            Scopes::ALL,
+        ),
+        MenuItem::new(SettingKey(5), "Grid pattern", SettingValue::Page(GRID_PAGE)),
+    ];
+    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", rows);
+    snap
+}
+
+/// The Display panel of a Pi 4 in the composite state, with
+/// `Composite-1`.
+fn with_display_pi4_composite() -> Snapshot {
+    let mut snap = with_systems();
+    snap.display =
+        Some(DisplayInfo::new("Composite-1", "NTSC 240p 59.94 Hz").monitor("Composite TV"));
+    let mut rows = display_tv_rows(0);
+    if let Some(row) = rows.iter_mut().find(|r| r.key == OUTPUT) {
+        *row = output_row(COMPOSITE_ENTRY);
+    }
+    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", rows);
+    snap
+}

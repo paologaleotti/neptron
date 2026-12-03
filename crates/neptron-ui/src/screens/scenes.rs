@@ -18,6 +18,7 @@ use crate::theme::Theme;
 
 use super::game_list::WINDOW_ROWS;
 use super::option_scenes;
+use super::pi_scenes;
 use super::picture_scenes::{
     SceneDisplay, picture_texts as texts, quick_dos_modes, quick_reset_modes, settings_modes,
     settings_rates,
@@ -499,6 +500,66 @@ pub(super) const SCENES: &[SceneDef] = &[
         name: "screens/notice-disc-missing",
         build: notice_disc_missing,
         forms: LANDSCAPE,
+    },
+    SceneDef {
+        name: "screens/output-pi4-hdmi",
+        build: pi_scenes::output_pi4_hdmi,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/output-pi4-composite",
+        build: pi_scenes::output_pi4_composite,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/output-pi4-confirm",
+        build: pi_scenes::output_pi4_confirm,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/output-pi4-restarting",
+        build: pi_scenes::output_pi4_restarting,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-output-stays-hdmi",
+        build: pi_scenes::notice_output_stays_hdmi,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-output-stays-composite",
+        build: pi_scenes::notice_output_stays_composite,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-output-not-here",
+        build: pi_scenes::notice_output_not_here,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-output-not-here-hdmi",
+        build: pi_scenes::notice_output_not_here_hdmi,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-output-not-written",
+        build: pi_scenes::notice_output_not_written,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-output-next-start",
+        build: pi_scenes::notice_output_next_start,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-no-board-sound",
+        build: pi_scenes::notice_no_board_sound,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/display-tv-secam-pi5",
+        build: pi_scenes::display_tv_secam_pi5,
+        forms: BOTH,
     },
 ];
 
@@ -1061,11 +1122,11 @@ fn games_empty(frame: &mut UiFrame, theme: &Theme, form: Form) {
     screens.update(&snap, &[], frame);
 }
 
-fn choice(index: usize, options: Vec<ChoiceOption>) -> SettingValue {
+pub(super) fn choice(index: usize, options: Vec<ChoiceOption>) -> SettingValue {
     SettingValue::Choice { index, options }
 }
 
-fn setting(
+pub(super) fn setting(
     key: SettingKey,
     label: &str,
     value: SettingValue,
@@ -1364,7 +1425,7 @@ fn display_style(frame: &mut UiFrame, theme: &Theme, form: Form) {
 /// profile has no effect. `standard` is the index of the standard in use
 /// in the option list; the row of 60 Hz games is disabled on every
 /// standard but PAL.
-fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
+pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
     let global = Scopes {
         global: true,
         ..Scopes::NONE
@@ -1437,13 +1498,13 @@ fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
 }
 
 /// The key of the TV standard row of the TV scenes.
-const TV_STANDARD: SettingKey = SettingKey(30);
+pub(super) const TV_STANDARD: SettingKey = SettingKey(30);
 /// The key of the TV picture width row of the TV scenes.
 const TV_WIDTH: SettingKey = SettingKey(31);
 /// The key of the row of 60 Hz games on a PAL TV in the TV scenes.
 const TV_60HZ_GAMES: SettingKey = SettingKey(32);
 /// The index of PAL 60 in the option list of the TV standard.
-const PAL_60_OPTION: usize = 4;
+pub(super) const PAL_60_OPTION: usize = 4;
 /// The index of PAL in the option list of the TV standard.
 const PAL_OPTION: usize = 6;
 
@@ -2367,7 +2428,13 @@ fn notice_slow_speed(frame: &mut UiFrame, theme: &Theme, form: Form) {
 }
 
 /// A notice over the NES list, after a launch from it.
-fn notice_over_list(frame: &mut UiFrame, theme: &Theme, form: Form, text: &str, kind: NoticeKind) {
+pub(super) fn notice_over_list(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    form: Form,
+    text: &str,
+    kind: NoticeKind,
+) {
     notice_over_list_with(frame, theme, form, Notice::new(NoticeId(1), text, kind));
 }
 
