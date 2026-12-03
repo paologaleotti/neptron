@@ -36,8 +36,11 @@ This spec settles OP-105 and OP-076. It describes when the guard opens the keep 
 9. A failed boot is a new boot that ended with no clean exit before its first settled picture held for 3 s (`GOOD_BOOT_PICTURE_NS`). Each new boot sets the run marker (`run_open`). A settled picture for 3 s in `Confirmed` or in a safe state clears it. A clean exit clears it. A new boot that finds the marker set counts one failed boot. After 2 failed boots in a row (`SAFE_MODE_FAILED_BOOTS`) the boot starts in `Safe(FailedBoots)`.
 10. Safe mode ends when the user keeps a configuration: a change kept in the dialog, the picture on screen kept with the row "Keep this picture", or the row "Try my settings again" after `FailedBoots`. The blind recovery does not change.
 11. The record keeps one last known good per place. A boot at another place never deletes the last known good of a different place.
+12. Another monitor during a run: the run reads the display again at once and continues as at a start that never prompts (rule 6). See "Another display during a run" (OP-133, point 1).
+13. A frontend that hangs while a change waits for a Keep: the launcher stops it after the deadline and starts it again on the revert target. It is not a failed boot. See "A frontend that hangs with the dialog open" (OP-133, point 2).
+14. The validator accepts a CRT mode only when its sync polarities are those of a range of the profile that accepts the mode. See "Sync polarity" (OP-133, point 4).
 
-Rule 12 of the analysis (the import of `neptron.toml`) is out of scope (D9).
+Rule 12 of the analysis (the import of `neptron.toml`) is out of scope (D9). The last resort for a named 25 or 31 kHz preset with no usable EDID (OP-133, point 3) stays `generic_15` until the owner decides on ADR 0027, which is a proposal.
 
 ## Trust
 
@@ -53,7 +56,8 @@ A display is trusted at boot by its class. The function is `Detected::trusts(set
 A trusted flat panel is also the safe default of the run, in its native mode as fitted to the caps. So a revert, safe mode and the blind recovery on such a display give the panel mode. The boot decides the safe default from the setting at boot. The app decides it again, and gives it to the guard (`Guard::set_safe`), in two cases:
 
 - After a kept change (a Keep in the dialog, or "Keep this picture"): from the detection of the run and the stored `display.monitor`. It reads no file. So a monitor preset kept in the run bounds the safe default of a later safe state of the same run, as it bounds that of the next boot.
-- At the blind recovery, before the safe default goes to the engine. The run handles no hot plug, so another monitor can be on the connector. The recovery reads the display on the driven connector again from sysfs, on the frame thread: one small read, only in this rare action that the user holds for 5 s. A read that fails drops the EDID of the detection: the monitor can have changed, so the safe default is that of a display with no EDID (`generic_15`, or the bound of a named preset). The identity of the place stays, and the log says that the read failed.
+- At another display during the run (see "Another display during a run"), from the detection that the display watch read.
+- At the blind recovery, before the safe default goes to the engine. The display watch can miss another monitor (see "What the watch cannot see"), so another monitor can be on the connector. The recovery reads the display on the driven connector again from sysfs, on the frame thread: one small read, only in this rare action that the user holds for 5 s. A read that fails drops the EDID of the detection: the monitor can have changed, so the safe default is that of a display with no EDID (`generic_15`, or the bound of a named preset). The identity of the place stays, and the log says that the read failed.
 
 A named preset on a panel tells the frontend that a CRT can be behind an adapter, so its safe default stays the 15 kHz safe start. On every other display the safe default does not change: the CRT EDID profile, or `generic_15`, or the TV profile of NTSC (or of the first standard the output offers).
 
@@ -65,7 +69,7 @@ The rule: every mode of the safe default is a mode of the named CRT preset. `Det
 
 | Named preset P and analog EDID E | Safe default | Boot prompt for P |
 | --- | --- | --- |
-| E inside P | the ranges of E, with the pixel clock limit of E. Its id is `<P>@<E id>` | yes; its revert writes P's id, never `auto` |
+| E inside P | the ranges of E, each with the sync polarities of the range of P that holds it, and the pixel clock limit of E. Its id is `<P>@<E id>` | yes; its revert writes P's id, never `auto` |
 | P inside E | the ranges of P, with the pixel clock limit of E. Its id is `<P>@<E id>` | yes; its revert writes P's id |
 | P and E have a part in common | P cut to E: the common line rates, field rates and line counts of each pair of ranges, the porches, sync and polarities of P, the pixel clock limit of E. Its id is `<P>@<E id>` | yes; its revert writes P's id |
 | No part in common, a panel EDID, or no EDID | `generic_15` when it lies inside P; else the ranges of P under 19 kHz (the 15 kHz class of the hard rails), with the id `<P>@15khz`, or P itself when all its ranges are under 19 kHz; else `generic_15` | yes, unless the safe default is P itself |
@@ -112,6 +116,11 @@ The validator does not change. The rule only chooses which monitor profile the v
 | `Safe(FailedBoots)` | "Try my settings again" | safe mode off, failed boots 0, run marker set, then as Boot for the settings | dialog only when the monitor is not known |
 | `Confirmed` or `Safe` | settled picture for 3 s | same; run marker cleared; failed boots 0 unless the record is in safe mode | none |
 | any | clean exit | run marker cleared | none |
+| any | another monitor on the driven connector, record in safe mode | `Safe(FailedBoots)` or `Safe(Recovery)`, on the safe default of the new monitor | "Another display: safe picture in use." |
+| any | another monitor, its wanted monitor is known (safe default, trusted, or the last known good of the new place) | `Confirmed` with the wanted configuration | none |
+| any | another monitor, not known, the new place has a last known good | `Confirmed` with that monitor and the wanted settings | none |
+| any | another monitor, not known, no last known good | `Safe(OtherDisplay)` | "Another display: safe picture in use." |
+| `Pending` | the frontend hangs past the deadline | the launcher starts the frontend again; it starts as a relaunch (rule 6) | "Display change undone: NEPTRON did not answer." |
 
 A clean exit is every end of the frame loop: a relaunch (exit 75), a quit by SIGTERM, SIGINT or a closed window (exit 0), a reboot (80) and a power-off (81). The app calls `Guard::close_run` in `Shell::finish`. A crash, a SIGKILL, a power cut and a start that fails after the record write are not clean.
 
@@ -171,6 +180,95 @@ id = "panel_npt_1080"
 - A file with no `places` gives one place from the top fields when all three are there. A file with `places` ignores the top fields.
 - The boot reads the last known good of its place only. It keeps the other entries as they are and writes them back with every save. An entry that no longer builds (a preset that was removed) stays in the file.
 
+## Another display during a run
+
+Owner decision of 2026-12-03 (OP-133, point 1): when another monitor is connected during a run, NEPTRON reads the display again at once, as at a new start. A known or trusted monitor gets the settings. Any other monitor gets its safe picture, with a notice. A game keeps running, with the picture for the new monitor.
+
+### How the run sees it
+
+- A display watch thread (`apps/neptron/src/display_watch.rs`) reads the DRM connectors under sysfs (`neptron_platform::detect`) when the frame thread asks. The frame thread asks once per `DISPLAY_WATCH_PERIOD_NS` (1 s of the frame clock). The thread compares the driven connector only, so another connector that changes does not start the count again. It sends a read when the driven connector differs from the read before it, with the count 1, and each next read that agrees, with the counts 2 to 5 (`AGREEING_READS_NO_EDID`). It sends no sixth read that agrees. When the frame thread has not taken the read before, the channel is full: the read is dropped, and the next read counts from 1 again. The frame thread takes a read with a `try_recv` and never waits.
+- The frame thread does no file I/O for the watch. It only runs pure code on a read that the thread sent: `ReplugFilter::take` decides whether the monitor on the driven connector changed, and `Detected::of` builds the new detection. The blind recovery keeps its own read on the frame thread, as before: the watch can be one period late, and the recovery must set a mode at once.
+- A DDC read can fail once and give no EDID. A CRT with an EDID would then read as a CRT with none, and a 31 kHz CRT would drop to the safe default of a display with no EDID. So another monitor is a read where all of these hold:
+  - the driven connector (`Runtime::output`) is in the read;
+  - its status is not `disconnected`;
+  - its monitor identity (rule 2) differs from the identity of the place of the run;
+  - 2 reads in a row found it (`AGREEING_READS`);
+  - a change from an EDID identity to `none` also needs a read of the connector as `disconnected` after the monitor of the run was last read. Without it, the run keeps its monitor, and the log says once "display: <connector> gives no EDID; the monitor stays until the connector reads disconnected".
+  - after that disconnect, a change from an EDID identity to `none` needs 5 reads in a row (`AGREEING_READS_NO_EDID`). The first DDC reads after a plug often fail, so a 31 kHz CRT with an EDID that is plugged in again can read as a monitor with none for a few reads. A change to an EDID identity keeps 2 reads.
+- A disconnected connector changes nothing. The mode stays on the wire, as the safety model says for an unplugged display. The log says "display: <connector> reads disconnected", once. A monitor that comes back with the same identity changes nothing either, and a later loss of its EDID needs a new disconnect.
+- A read that fails changes nothing. The watch logs nothing for it, because a desktop or a test has no DRM class in sysfs.
+
+### What the run does
+
+All decisions are pure code in the guard and in `Detected`. The backend only sets the mode that the engine gives it.
+
+1. The place of the run becomes the new place (connector, new identity). The log says "display: another monitor on <connector>: <old identity> to <new identity>".
+2. The app takes back every change that waits for a Keep, and the dialog closes. A pending change ends with no revert notice: the new monitor makes the change meaningless.
+3. The app decides the safe default again from the new detection and the stored `display.monitor` (the rules of "Trust" and "A named preset bounds the safe default"). When no safe default can be made (`Detected::safe` fails: no EDID and no `generic_15` preset, or a TV output that offers no standard), the safe default is no signal (`Detected::safe_or_no_signal`, id `no_signal`), never the safe default of the monitor before. The same holds after a kept change and at the blind recovery.
+4. The app calls `Guard::replug` with the last known good of the new place (from the record in memory), the wanted configuration (the settings of the game list, or of the game in a game), the new safe default and the trust of the new display. The guard decides as `Guard::continue_boot` does, and it never prompts:
+   - The record is in safe mode: the safe default of the new monitor, in `Safe(FailedBoots)` or `Safe(Recovery)` as at a start. Notice "Another display: safe picture in use."
+   - The wanted monitor is known (the safe default's, trusted, or the last known good of the new place): the wanted configuration, `Confirmed`. No notice.
+   - Else, with a last known good at the new place: that monitor with the wanted settings, `Confirmed`. No notice: the user kept this monitor at this place.
+   - Else: the safe default, `Safe(OtherDisplay)`. Notice "Another display: safe picture in use."
+5. The guard gives the configuration to the engine (`set_monitor`, `set_settings`). The engine decides the mode again through the policy and the validator. Every mode is a `ValidatedMode` of the new monitor profile. A game keeps running: the session engine gets the new monitor, as at a change of the monitor in the quick menu.
+6. The step changes no field of the record. The places in the file do not change until the user keeps a configuration at the new place.
+
+`Safe(OtherDisplay)` is a safe state like `Safe(NothingConfirmed)`: the display panel shows "(safe mode)" and the row "Keep this picture". It does not set `safe_mode` in the record, so the next boot decides again by the rules of a boot.
+
+### What the watch cannot see
+
+- A VGA CRT with no EDID on a connector with no hot plug signal. Its identity is `none` before and after, and the kernel may report `unknown` or `connected` all the time. Another such monitor looks the same. The blind recovery (Select + Start for 5 s) is the way out.
+- A monitor with an EDID that is swapped for a monitor with none on a connector that never reads `disconnected` (many VGA outputs have no hot plug signal). The run keeps the monitor before and its settings, as for a failed DDC read. This is the cost of the rule above: one failed read must not drop a 31 kHz CRT to 15 kHz. The blind recovery reads the display again and is the way out.
+- A change that does not hold for 2 reads in a row (about 2 s), or for 5 reads in a row for a tube with no EDID after a monitor with an EDID. So such a tube keeps the old mode for about 5 s after the disconnect reads, as for any unplugged display.
+- A change that the kernel has not read yet. The sysfs `edid` file holds the EDID of the last probe of the driver. Some drivers read the EDID again at the hot plug interrupt; for others the file can keep the old EDID until a later probe. This is not verified on hardware (`docs/hardware-checklist.md`).
+- A change that lasts less than one period of the watch (1 s), for example a quick swap of two monitors with the same EDID. Two monitors with the same EDID are one monitor for the guard in any case.
+- A TV output: its connector reports no EDID, so the identity never changes. Its modes are the fixed modes of the TV standards in every case.
+
+## A frontend that hangs with the dialog open
+
+Owner decision of 2026-12-03 (OP-133, point 2): when the frontend hangs while the keep dialog is open, the launcher sees no heartbeat past the deadline and starts the frontend again on the old picture, with the notice "Display change undone: NEPTRON did not answer." This does not count as a failed boot.
+
+### The heartbeat of a pending change
+
+The hung core watchdog (`docs/spec/hw-render.md`, section 13a) has a heartbeat thread in the frontend and a socket in the launcher. The thread looks once per second at atomics that the frame thread writes. The same thread carries the prompt beat:
+
+- The frame thread writes the time left until the deadline of the pending change (`Guard::pending`), or no prompt (`Pulse::prompt`), after each step of the guard: also when a change opens, before the engine sets its mode. The boot prompt opens before the first frame, and its first present is a modeset; the commit or the first flip of the unkept mode can block the frame thread. So the launcher learns the deadline before that present. At the end of each frame the frame thread writes the time left again and counts the frame (`Pulse::loop_end`). These are atomic stores. It does no I/O and takes no lock.
+- At each look of the heartbeat thread:
+  - A prompt is open and the frame count moved since the last prompt datagram, or the last one was `N` (a change opened in a frame that has not ended): the datagram `P` followed by the time left in nanoseconds (8 bytes, little endian).
+  - A prompt is open and the count did not move: nothing. The frame thread does not run.
+  - No prompt and the frame count moved: the datagram `N`. The frame thread can hang right after it stored "no prompt", in the modeset that a revert asked for, so only a loop that moves disarms the launcher. A Keep is the exception (`Pulse::kept`): it counts as a loop that moved, so the next look sends `N` also when the loop hangs before its end. The kept mode is on the wire and good, and a Keep sets no new mode. A decline, a timeout and a change that stays open keep the launcher armed.
+  - No prompt and the count did not move: nothing.
+- An older launcher takes the first byte of a datagram only, and it ignores a byte that it does not know. So the new datagrams do not change the game watchdog of an older launcher.
+
+### The launcher
+
+- A `P` with the time left `t` at the time `now` arms the prompt watch with the limit `now + t + PROMPT_GRACE_NS`. Each new `P` replaces the limit, so a deadline that moves at the first settled frame moves the limit too. An `N` disarms it.
+- `PROMPT_GRACE_NS` is 10 s. A frontend that runs reverts the change at its deadline, and its next look sends `N`. But one long frame near the deadline (a slow state load, a reset of the GL context) holds the loop for seconds, and a short grace would kill a healthy frontend. With the confirm window of 15 s one unkept change lives at most 25 s. A chain of changes ends at most 30 s after its first change (`PENDING_LIMIT_NS`), so its last unkept mode lives at most 40 s.
+- At the limit the launcher sends SIGKILL to the frontend, as the game watchdog does. A frontend that does not run reads no SIGTERM. The next start gets `NEPTRON_PROMPT_HUNG=1`.
+- The run ended with a signal, so the backoff counts it as a crash: the first restart waits 250 ms (`BACKOFF_FIRST_NS`). The launcher holds the DRM descriptor, so the mode of the change stays on the wire until the new frontend sets its first mode. In the worst case the change stays on the tube for its window (at most 30 s from the first change of the chain), the grace, the restart wait and the start of the frontend.
+
+### The start after the kill
+
+- With `NEPTRON_PROMPT_HUNG=1` the start is a relaunch for the guard: `Guard::continue_boot`, never a prompt and never a count. The run marker that the hung run left set stays as it is: a good picture of this run clears it, and a clean exit clears it. So the hang is not a failed boot.
+- The configuration of the start is the revert target of the change:
+  - A change from the menu: the settings files never held it, so the settings give the configuration that was on screen before the change.
+  - The boot prompt: the settings hold the unkept monitor, and `continue_boot` gives the last known good monitor with the wanted settings, or the safe default. The settings files do not change. The next new boot opens the boot prompt again, as after a boot prompt that a game launch ended (rule 6).
+  - The 60 Hz question on a PAL TV in a game: the start is the game list, which uses the standard of the settings.
+- The game list shows the notice "Display change undone: NEPTRON did not answer." (kind Info), once, at this start.
+- With both watchdogs armed (a core that hangs in a game while the dialog is open), the watchdog whose limit passes first kills the run, and the next start gets its variable and its notice only. Both come only when both limits pass at the same look of the launcher.
+- A run with no launcher (the window backend) has no heartbeat, so no prompt watch.
+
+## Sync polarity
+
+OP-116 point 2 and OP-133 point 4: the validator did not check the sync polarity of a CRT mode against the profile. A monitor with a polarity detection circuit (many PC CRTs and multisync arcade chassis) can take a wrong polarity as another mode and choose the wrong deflection setup, so the polarity is part of the signal that the profile names.
+
+- `neptron_safety::validate` accepts a CRT mode only when one range of the profile accepts all its timings and has the same horizontal and the same vertical polarity as the mode.
+- A mode whose timings fit a range but whose polarity does not gets `Rejection::SyncPolarity { axis, positive }`: the axis and the polarity of the mode. When no range accepts the timings, the rejection is the one of the closest range, as before.
+- An EDID range carries the polarity of its timing formula: GTF gives a negative horizontal and a positive vertical pulse. Most presets carry negative on both axes, `m3129` positive on both. So a safe default made from a named preset and an EDID takes the polarities of the preset: the common part of two ranges does, and so does an EDID that lies inside the preset. Without that, every mode of such a safe default fails the check.
+- A flat-panel mode and a TV mode already match field for field, polarities included. The hard rails do not name a polarity.
+- The policy makes CRT modes with the polarity of the range it uses: Switchres gets the range with its polarities and gives them to the mode, and the steps of the policy after it keep them. The tests of the policy over every shipped preset (`policy_sweep`, the safety property tests) check that every mode still passes.
+- The read back of a mode after a modeset passes through the validator too. A driver that reports other polarity flags than the mode it set now fails that check, and the engine treats it as a refused mode. This is not verified on hardware (`docs/hardware-checklist.md`).
+
 ## Notices of a start
 
 | Case | Notice |
@@ -199,6 +297,11 @@ The tests of the rules:
 - `a_named_15_khz_preset_never_falls_back_to_a_pc_range_edid`, `an_analog_edid_inside_the_named_preset_stays_the_safe_default`, `a_preset_under_the_safe_start_is_its_own_safe_default`, `a_preset_inside_the_edid_keeps_the_pixel_clock_limit_of_the_edid`, `a_revert_on_an_edid_inside_the_preset_keeps_the_preset_named`, `a_record_entry_of_a_cut_is_dropped_or_narrowed_after_a_change_of_edid`, `a_part_in_common_is_the_safe_default`, `with_nothing_in_common_the_safe_default_is_15_khz` and `every_shipped_preset_bounds_its_safe_default` (app unit tests)
 - `recovery_uses_the_safe_default_of_the_monitor_detected_now`, `a_revert_to_the_safe_default_uses_the_one_given_last` and `no_valid_mode_uses_the_safe_default_given_last` (guard), and `the_blind_recovery_after_a_hot_plug_is_safe_for_the_new_monitor`, `a_failed_read_at_the_blind_recovery_takes_no_edid` and `a_kept_preset_bounds_the_safe_default_of_the_run` (app, tier 2)
 - `an_unanswered_boot_prompt_stays_inside_the_named_preset`, `a_reverted_menu_change_stays_inside_the_named_preset`, `safe_mode_after_failed_boots_stays_inside_the_named_preset` and `the_blind_recovery_stays_inside_the_named_preset` (app, tier 2): `arcade_15`, `generic_15`, `pc_31_120` and `arcade_31` on a VGA output with an analog EDID of 30 to 71 kHz. Every mode that reaches the fake display passes the validator for the named preset, and the safe default is the one of the table.
+
+- `another_known_monitor_gets_the_settings`, `another_unknown_monitor_gets_the_safe_default`, `another_monitor_with_a_last_known_good_gets_it`, `another_monitor_in_safe_mode_stays_in_safe_mode` and `another_monitor_ends_a_pending_change_with_no_revert` (guard)
+- `another_identity_counts_when_two_reads_agree`, `a_lost_edid_counts_only_after_a_disconnected_read`, `the_monitor_of_the_run_back_needs_a_new_disconnect`, `an_edid_that_comes_needs_no_disconnect`, `a_missing_connector_tells_nothing`, `a_replugged_monitor_whose_first_ddc_reads_fail_keeps_its_edid`, `a_lost_edid_is_said_once`, `the_thread_sends_a_read_until_the_longest_count_and_again_after_a_drop`, `another_connector_does_not_reset_the_count`, `the_watch_loop_resends_after_a_full_channel_and_joins_on_drop` and `with_no_safe_default_to_make_the_safe_default_is_no_signal` (app unit tests), and `a_hot_plug_in_the_list_gives_the_safe_picture_of_the_new_monitor`, `a_lost_edid_with_no_disconnect_keeps_the_monitor`, `another_monitor_with_the_keep_dialog_open_takes_the_change_back`, `a_hot_plug_to_a_trusted_panel_gives_the_settings` and `a_game_keeps_running_after_a_hot_plug` (app, tier 2)
+- `a_prompt_beats_while_its_frames_advance`, `a_change_shows_before_the_first_present_of_its_mode` and `a_keep_disarms_with_no_loop_end` (app heartbeat), `the_prompt_watch_fires_after_the_deadline_and_the_grace` and `a_long_frame_at_the_deadline_is_not_killed` (launcher), `a_frontend_that_hangs_with_the_dialog_open_is_killed_and_the_next_start_learns_of_it` (launcher, real processes), and `the_pulse_shows_the_boot_prompt_before_its_first_present` and `a_start_after_a_hung_prompt_continues_the_boot_with_the_notice` (app, tier 2)
+- `a_wrong_sync_polarity_is_refused` and `a_range_with_the_polarity_of_the_mode_accepts_it` (safety), and `an_edid_inside_the_preset_takes_the_sync_polarity_of_the_preset` (app unit test)
 
 These stay green:
 
