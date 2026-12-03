@@ -1316,3 +1316,23 @@ The state column is one line. The full entry below is the reference.
   4. **The sync polarity** of a CRT mode is checked against the profile. This is internal: the orchestrator's choice.
   5. **S09.** The images of the Raspberry Pi 4 and 5 are built together. The owner has a Pi 4. Composite and HDMI both need a complete setup. The GPIO boards for RGB are not in the images today; they are task T117 of release 0.2.
 
+### OP-134: The Raspberry Pi 4 and 5 (task S09).
+
+- Raised by: the design step of S09, section 10 of `docs/spec/raspberry-pi.md` (2026-12-03)
+- Status: decided, to build
+- Default: the ten answers below.
+- Where: `os/`, `apps/neptron-launch`, `apps/neptron`, `crates/neptron-audio`, `crates/neptron-settings`
+- How to change: the spec of the Raspberry Pi.
+- Decision: Owner, 2026-12-03, yes to all ten.
+  1. One image for the Pi 3, 4 and 5.
+  2. A Pi 4 with no HDMI display at boot switches to composite after 15 s, with one reboot, at each boot while the output is Auto.
+  3. A Pi 4 goes back to HDMI with the row "Video output" (Auto, HDMI, Composite), with a confirm and a reboot. The recovery combination held from power-on sets Auto again.
+  4. The Pi 5 follows the rule of the Pi 3: HDMI when a display answers, else composite, with no reboot.
+  5. On HDMI the sound of a Pi 4 plays on the TV.
+  6. A Pi 5 on composite shows a notice to connect a USB audio adapter, because the board has no analog sound.
+  7. A 4K panel gets at most 1080p60 until measured.
+  8. A press of the power button of a Pi 5 shuts down cleanly, and a press starts it again.
+  9. SECAM on the Pi 5 shows disabled with "Not on this board".
+  10. Either HDMI port works. HDMI0 wins when both have a display.
+- Not verified: no Pi 5 board and no Pi 5 machine in QEMU, so every Pi 5 line is in `docs/hardware-checklist.md` with no claim. What the Pi 4 firmware does with composite on and an HDMI display connected is the first experiment on the owner's Pi 4; it decides how point 2 is built.
+
