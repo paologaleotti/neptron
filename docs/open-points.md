@@ -1336,3 +1336,13 @@ The state column is one line. The full entry below is the reference.
   10. Either HDMI port works. HDMI0 wins when both have a display.
 - Not verified: no Pi 5 board and no Pi 5 machine in QEMU, so every Pi 5 line is in `docs/hardware-checklist.md` with no claim. What the Pi 4 firmware does with composite on and an HDMI display connected is the first experiment on the owner's Pi 4; it decides how point 2 is built.
 
+### OP-135: A Pi 4 on composite asks before it goes to an HDMI display.
+
+- Raised by: the owner, in the second review of S09 (2026-12-03)
+- Status: open, waits for a test on the owner's Pi 4
+- Question: with `display.output` at `auto`, a Pi 4 that switched to composite stays on composite at later boots and never tries HDMI again. Can a Pi 4 in the composite state see that an HDMI display is connected? The firmware turns the HDMI outputs off in that state, and the overlay disables the HDMI nodes.
+- Default: the Pi 4 stays on composite. A move to an HDMI display needs the recovery hold at power-on or the row "Video output".
+- Planned rule, if the plug is visible: the composite picture asks "An HDMI display is connected. Stay on this screen?" with a countdown. An answer keeps composite and does not ask again at this boot. No answer writes HDMI and restarts one time.
+- If the plug is not visible: the owner chooses between "try HDMI first at each boot" (15 s and one restart at each boot on a CRT) and the default.
+- Where: the `auto` arm of the composite state in `pi_output::boot_switch` (`apps/neptron/src/pi_output.rs`), section 10.4 of `docs/spec/raspberry-pi.md`.
+- How to change: the test is the first line of the Pi 4 section of `docs/hardware-checklist.md`.
