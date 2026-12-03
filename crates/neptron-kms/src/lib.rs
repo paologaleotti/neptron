@@ -17,6 +17,8 @@ mod flip_state;
 #[cfg(all(feature = "kms", target_os = "linux"))]
 mod kms;
 #[forbid(unsafe_code)]
+mod launcher_cards;
+#[forbid(unsafe_code)]
 mod layout;
 #[forbid(unsafe_code)]
 mod mode_record;
@@ -41,6 +43,11 @@ pub use flip_state::FlipState;
 pub use kms::{
     Capture, DRM_FD_ENV, FLIP_WAIT_LIMIT_MS, KmsConfig, KmsDisplay, KmsError,
     WRITEBACK_WAIT_LIMIT_MS,
+};
+pub use launcher_cards::{
+    CardListError, CardPlan, CardPlanError, CardSteps, LauncherCard, ObjectState, Opened,
+    card_plan, format_launcher_cards, is_card_name, off_commit, open_in_order,
+    parse_launcher_cards,
 };
 pub use layout::{PlaneRect, TooLarge};
 pub use mode_record::{ModeRecord, ModeRecordError};

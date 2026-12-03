@@ -53,6 +53,31 @@ pub struct KmsDisplay {
     pub(super) queued: Option<Bo>,
     pub(super) counter: VblankCounter,
     pub(super) driver: String,
+    pub(super) left_on: Vec<String>,
+    pub(super) card_name: Option<String>,
+}
+
+/// The steps of [`crate::open_in_order`] on the descriptors of the
+/// launcher.
+struct LauncherSteps {
+    config: KmsConfig,
+}
+
+impl crate::CardSteps for LauncherSteps {
+    type Opened = KmsDisplay;
+    type Error = KmsError;
+
+    fn turn_off(&mut self, card: &crate::LauncherCard) -> Result<(), String> {
+        let fd = ffi::take_launcher_fd(card.fd).map_err(|e| e.to_string())?;
+        let card = Card::new(fd, false).map_err(|e| e.to_string())?;
+        // The descriptor of this process closes at the return; the
+        // launcher keeps its own, so the card stays open and off.
+        super::others::turn_off(&card)
+    }
+
+    fn open(&mut self, card: &crate::LauncherCard) -> Result<KmsDisplay, KmsError> {
+        KmsDisplay::open(ffi::take_launcher_fd(card.fd)?, self.config.clone())
+    }
 }
 
 /// Framebuffers kept, one per GBM buffer. Mesa's GBM surface has at most
@@ -66,19 +91,74 @@ pub const FLIP_WAIT_LIMIT_MS: u64 = 500;
 pub const DRM_FD_ENV: &str = "NEPTRON_DRM_FD";
 
 impl KmsDisplay {
-    /// The display on the descriptor that the launcher passes in
-    /// `NEPTRON_DRM_FD`. A process takes it once.
+    /// The display on the first card that the launcher passes in
+    /// `NEPTRON_DRM_FD`: [`from_env_on`](Self::from_env_on) with no card.
     ///
     /// # Errors
     ///
-    /// [`KmsError`] when the variable is missing or wrong, the descriptor
-    /// is not a DRM device, or [`open`](Self::open) fails.
+    /// As [`from_env_on`](Self::from_env_on).
     pub fn from_env(config: KmsConfig) -> Result<KmsDisplay, KmsError> {
+        KmsDisplay::from_env_on(None, config)
+    }
+
+    /// The display on `card`, such as `card1`, of the cards that the
+    /// launcher passes in `NEPTRON_DRM_FD`; the first card when `card` is
+    /// `None` ([`crate::card_plan`]). Every other card is turned off first
+    /// ([`crate::open_in_order`], ADR 0028). A process takes each
+    /// descriptor once.
+    ///
+    /// # Errors
+    ///
+    /// [`KmsError`] when the variable is missing or wrong, the launcher
+    /// does not hold `card`, the descriptor is not a DRM device, or
+    /// [`open`](Self::open) fails.
+    pub fn from_env_on(card: Option<&str>, config: KmsConfig) -> Result<KmsDisplay, KmsError> {
         let value = std::env::var(DRM_FD_ENV).unwrap_or_default();
-        let fd = value.trim().parse::<i32>().map_err(|_| KmsError::Env {
+        let cards = crate::parse_launcher_cards(&value).map_err(|reason| KmsError::Env {
             value: value.clone(),
+            reason,
         })?;
-        KmsDisplay::open(ffi::take_launcher_fd(fd)?, config)
+        let plan = crate::card_plan(&cards, card)
+            .map_err(|reason| KmsError::CardPlan { value, reason })?;
+        let mut steps = LauncherSteps { config };
+        let opened = crate::open_in_order(&plan, &mut steps);
+        let mut display = opened.result?;
+        display.left_on = opened.left_on;
+        display.card_name = plan.chosen.name.clone();
+        Ok(display)
+    }
+
+    /// The cards that the launcher passes in `NEPTRON_DRM_FD`, each
+    /// descriptor marked close-on-exec at once. A run calls it before it
+    /// starts any child, such as the mount command of the boot switch of a
+    /// Pi 4, so no child gets a DRM master, also of a card that the run
+    /// never takes.
+    ///
+    /// # Errors
+    ///
+    /// [`KmsError`] when the variable is missing or wrong, a descriptor is
+    /// not a DRM device, or the flag cannot be set.
+    pub fn launcher_cards() -> Result<Vec<crate::LauncherCard>, KmsError> {
+        let value = std::env::var(DRM_FD_ENV).unwrap_or_default();
+        let cards = crate::parse_launcher_cards(&value)
+            .map_err(|reason| KmsError::Env { value, reason })?;
+        for card in &cards {
+            ffi::launcher_fd_close_on_exec(card.fd)?;
+        }
+        Ok(cards)
+    }
+
+    /// The card name of the display, such as `card1`, as the launcher
+    /// names it. `None` for one card of no name, and for a display that
+    /// [`open`](Self::open) made.
+    pub fn card_name(&self) -> Option<&str> {
+        self.card_name.as_deref()
+    }
+
+    /// The other cards of the launcher that refused the commit that turns
+    /// them off, each with the reason. Empty on a machine with one card.
+    pub fn cards_left_on(&self) -> &[String] {
+        &self.left_on
     }
 
     /// The display on an open DRM device. It chooses the connector, the
@@ -124,6 +204,8 @@ impl KmsDisplay {
             queued: None,
             counter: VblankCounter::new(),
             driver,
+            left_on: Vec::new(),
+            card_name: None,
         })
     }
 

@@ -69,7 +69,7 @@ impl Card {
         )
     }
 
-    fn properties<H: ResourceHandle>(
+    pub(super) fn properties<H: ResourceHandle>(
         &self,
         handle: H,
     ) -> Result<Vec<(String, u32, u64)>, KmsError> {

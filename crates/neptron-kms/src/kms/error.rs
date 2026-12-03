@@ -2,17 +2,29 @@ use std::io;
 
 use neptron_gfx::gles::GlesError;
 
-use crate::ChoiceError;
+use crate::{CardListError, CardPlanError, ChoiceError};
 
 /// An error while the display opens.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum KmsError {
-    /// `NEPTRON_DRM_FD` is not set or not a descriptor number.
-    #[error("NEPTRON_DRM_FD {value:?} is not a descriptor number; the launcher sets it")]
+    /// `NEPTRON_DRM_FD` is not set or not a list of display cards.
+    #[error("NEPTRON_DRM_FD {value:?}: {reason}")]
     Env {
         /// The value, or an empty text when the variable is not set.
         value: String,
+        /// What is wrong with it.
+        #[source]
+        reason: CardListError,
+    },
+    /// The launcher does not hold the card of the chosen connector.
+    #[error("NEPTRON_DRM_FD {value:?}: {reason}")]
+    CardPlan {
+        /// The value of the variable.
+        value: String,
+        /// Why no card of the list fits.
+        #[source]
+        reason: CardPlanError,
     },
     /// The descriptor is not open.
     #[error("descriptor {fd} is not open")]

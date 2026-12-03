@@ -6,11 +6,11 @@
 //! relies on that.
 
 use std::ffi::c_void;
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd, RawFd};
 use std::os::linux::fs::MetadataExt as _;
 use std::os::unix::fs::FileTypeExt as _;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use gbm_sys as gbm;
 use neptron_gfx::gles::GbmTarget;
@@ -28,14 +28,62 @@ pub enum LinearBy {
     UsageFlag,
 }
 
-/// Takes the descriptor `fd` that the launcher passed, once per process.
+/// Takes the descriptor `fd` that the launcher passed, once per process
+/// for each number.
 ///
-/// The launcher contract: the number in `NEPTRON_DRM_FD` names a DRM device
-/// that the launcher opened for this process and that no other code of the
-/// process uses. Every check runs before the process owns the descriptor,
-/// so a wrong number is refused and its descriptor stays open and
-/// untouched, and the one-owner flag is set only for a DRM device.
+/// The launcher contract: each number in `NEPTRON_DRM_FD` names a DRM
+/// device that the launcher opened for this process and that no other code
+/// of the process uses. Every check runs before the process owns the
+/// descriptor, so a wrong number is refused and its descriptor stays open
+/// and untouched, and a number is marked as taken only for a DRM device.
 pub(super) fn take_launcher_fd(fd: RawFd) -> Result<OwnedFd, KmsError> {
+    check_launcher_fd(fd)?;
+    {
+        // The list holds plain numbers, so a panic of another holder
+        // leaves it whole.
+        let mut taken = LAUNCHER_FDS_TAKEN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if taken.contains(&fd) {
+            return Err(KmsError::LauncherFdTaken { fd });
+        }
+        taken.push(fd);
+    }
+    // SAFETY: /proc/self/fd shows that fd is open and a DRM device. The
+    // launcher contract says that no other code of the process owns it,
+    // and the list above lets the process take each number only once, so
+    // this OwnedFd is its one owner.
+    let owned = unsafe { OwnedFd::from_raw_fd(fd) };
+    // The launcher passes the descriptor open across its exec. A child of
+    // the frontend, such as the mount command, must not get the DRM master
+    // too.
+    rustix::io::fcntl_setfd(&owned, rustix::io::FdFlags::CLOEXEC).map_err(|e| KmsError::Io {
+        operation: "mark the launcher descriptor close-on-exec",
+        source: e.into(),
+    })?;
+    Ok(owned)
+}
+
+/// Marks the descriptor `fd` that the launcher passed close-on-exec, with
+/// no take, after the checks of [`take_launcher_fd`].
+pub(super) fn launcher_fd_close_on_exec(fd: RawFd) -> Result<(), KmsError> {
+    check_launcher_fd(fd)?;
+    // SAFETY: /proc/self/fd shows that fd is open. The borrow lasts only
+    // for the one fcntl call below, and no code of the process closes a
+    // descriptor of the launcher before it takes it, so fd stays open for
+    // the whole borrow.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+    rustix::io::fcntl_setfd(borrowed, rustix::io::FdFlags::CLOEXEC).map_err(|e| KmsError::Io {
+        operation: "mark the launcher descriptor close-on-exec",
+        source: e.into(),
+    })
+}
+
+static LAUNCHER_FDS_TAKEN: Mutex<Vec<RawFd>> = Mutex::new(Vec::new());
+
+/// The checks of a descriptor of the launcher before any use: a number
+/// above the standard ones, open, and a DRM device.
+fn check_launcher_fd(fd: RawFd) -> Result<(), KmsError> {
     if fd < 0 {
         return Err(KmsError::NotOpen { fd });
     }
@@ -51,17 +99,8 @@ pub(super) fn take_launcher_fd(fd: RawFd) -> Result<OwnedFd, KmsError> {
             reason: format!("descriptor {fd} is not a character device of major {DRM_MAJOR}"),
         });
     }
-    if LAUNCHER_FD_TAKEN.swap(true, Ordering::SeqCst) {
-        return Err(KmsError::LauncherFdTaken { fd });
-    }
-    // SAFETY: /proc/self/fd shows that fd is open and a DRM device. The
-    // launcher contract says that no other code of the process owns it,
-    // and the flag above lets the process take it only once, so this
-    // OwnedFd is its one owner.
-    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    Ok(())
 }
-
-static LAUNCHER_FD_TAKEN: AtomicBool = AtomicBool::new(false);
 
 /// Takes the out-fence descriptor that the kernel wrote during a commit.
 pub(super) fn take_fence(fd: i32) -> Option<OwnedFd> {
