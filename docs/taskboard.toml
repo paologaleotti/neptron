@@ -953,12 +953,12 @@ status = "merged"
 id = "N10"
 wave = 15
 release = "0.2"
-name = "Tidy-up after release 0.1.1: one place for the version number (the crates, the Buildroot package, the licence file paths) and a release check that the tag matches it; smaller files for the 36 turned goldens; the time limits of the load-sensitive xtask tests; remove the draft and the tag of v0.1.0-rc1 on the owner's word; from S03: the tests of `neptron-input` do not compile with the `sdl3` feature (`hotkeys.rs`), and no gate builds that combination: repair them and add the check; from T110: the boot check fails with 'picture damaged' when the Mac is under load, because sound driver lines get into the captured console: make the capture ignore them and prove the cause; a check in the fast gate that `docs/taskboard.toml` parses and keeps its rules (one current release, priorities from 1 with no gaps, no open task in a released version); the export copy of a guest check that fails now and then on Docker Desktop with 'File exists' (seen in T112); the move of the saves to the share leaves empty folders in the internal saves folder (seen on the bench PC); documents and comments that differ from the code, found at the read of the source on 2026-12-03: the sound path has no callback of its own (the SDL stream is pushed from the frame thread) but `CLAUDE.md` describes an audio callback with a ring buffer; the table `states_after_load` of `data/cores` is read only by the trace check; `neptron_library::ScanWorker` has no caller; `docs/spec/hw-render.md` says nothing kills a hung core; the comment of the share start script names a settings row that does not exist; a doc line of the picture policy says Fill where the code uses Fit; the descriptions of the stub crates `neptron-shader` and `neptron-update` name features they do not have; a comment of the storage script says Settings > System; leftovers of N04: an xtask test that pins the heartbeat bytes P and N and the variable NEPTRON_PROMPT_HUNG between the launcher and the frontend, a forced connector probe after a hot plug in neptron-kms, the line of docs/definition/05-crt-safety-model.md that ADR 0027 changes (question 6), and the size of neptron-safety against the rule of about 500 lines"
+name = "Tidy-up after release 0.1.1: one place for the version number (the crates, the Buildroot package, the licence file paths) and a release check that the tag matches it; smaller files for the 36 turned goldens; the time limits of the load-sensitive xtask tests; remove the draft and the tag of v0.1.0-rc1 on the owner's word; from S03: the tests of `neptron-input` do not compile with the `sdl3` feature (`hotkeys.rs`), and no gate builds that combination: repair them and add the check; from T110: the boot check fails with 'picture damaged' when the Mac is under load, because sound driver lines get into the captured console: make the capture ignore them and prove the cause; a check in the fast gate that `docs/taskboard.toml` parses and keeps its rules (one current release, priorities from 1 with no gaps, no open task in a released version); the export copy of a guest check that fails now and then on Docker Desktop with 'File exists' (seen in T112); the move of the saves to the share leaves empty folders in the internal saves folder (seen on the bench PC); the table `states_after_load` of `data/cores` is read only by the trace check; `neptron_library::ScanWorker` has no caller; `docs/spec/hw-render.md` says nothing kills a hung core; the comment of the share start script names a settings row that does not exist; a doc line of the picture policy says Fill where the code uses Fit; the descriptions of the stub crates `neptron-shader` and `neptron-update` name features they do not have; a comment of the storage script says Settings > System; leftovers of N04: an xtask test that pins the heartbeat bytes P and N and the variable NEPTRON_PROMPT_HUNG between the launcher and the frontend, a forced connector probe after a hot plug in neptron-kms, the line of docs/definition/05-crt-safety-model.md that ADR 0027 changes (question 6), and the size of neptron-safety against the rule of about 500 lines"
 owns = ["xtask", "os", "apps/neptron", ".github"]
 needs = []
 gate = "T1; image builds"
 status = "pending"
-priority = 5
+priority = 6
 
 [[task]]
 id = "S01"
@@ -1070,7 +1070,7 @@ owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 4
+priority = 5
 
 [[task]]
 id = "S12"
@@ -1081,7 +1081,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 6
+priority = 7
 
 [[task]]
 id = "R01"
@@ -1181,7 +1181,7 @@ owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
 status = "pending"
-priority = 7
+priority = 8
 
 [[task]]
 id = "T106"
@@ -1222,7 +1222,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 8
+priority = 9
 
 [[task]]
 id = "T110"
@@ -1273,7 +1273,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 9
+priority = 10
 
 [[task]]
 id = "T115"
@@ -1304,7 +1304,7 @@ owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "docs/spec"
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
 status = "pending"
-priority = 3
+priority = 4
 
 [[task]]
 id = "T118"
@@ -1325,3 +1325,14 @@ owns = ["os", "crates/neptron-kms", "crates/neptron-platform", "data/hardware", 
 needs = []
 gate = "T2; image builds; the lines of the hardware checklist"
 status = "pending"
+
+[[task]]
+id = "T120"
+wave = 17
+release = "0.2"
+name = "Documents that say what the code does: the eight differences between the code and the documents found for the system map are closed. Five texts are corrected (the hung core in docs/spec/hw-render.md, Fit as the last fallback of the policy, no file watcher for copied games, the comment of the share start script, the descriptions of the two empty crates). Three decisions of the owner: the sound rule of CLAUDE.md and of the code standards describes the push model (the frame thread pushes samples to the SDL stream, no NEPTRON code on the audio thread), the per-core table of frames after a state load leaves data/cores (the fixed rule stays), and ScanWorker leaves neptron-library (the app has its own scan thread)"
+owns = ["docs/spec", "docs/flows", "crates/neptron-library", "crates/neptron-modeline", "crates/neptron-shader", "crates/neptron-update", "data/cores", "xtask", "os"]
+needs = []
+gate = "T2; core-trace; the system map shows no difference"
+status = "in_progress"
+priority = 3
