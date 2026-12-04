@@ -75,7 +75,8 @@ fn until_saved(rig: &mut Rig, label: &str) {
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "{label} was not saved"
+            "{label} was not saved: {}",
+            on_show(rig)
         );
         rig.frames(1);
     }
@@ -85,9 +86,25 @@ fn until_saved(rig: &mut Rig, label: &str) {
 fn until_screen(rig: &mut Rig, screen: &str) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while rig.screen() != screen {
-        assert!(std::time::Instant::now() < deadline, "no screen {screen}");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no screen {screen}: {}",
+            on_show(rig)
+        );
         rig.frames(1);
     }
+}
+
+/// The screen on show and the rows of the page, for a failure message.
+fn on_show(rig: &mut Rig) -> String {
+    let rows: Vec<String> = rows(rig)
+        .iter()
+        .map(|r| {
+            let state = r.unavailable.as_deref().or(r.note.as_deref());
+            format!("{} ({})", r.label, state.unwrap_or("-"))
+        })
+        .collect();
+    format!("screen {}, rows {rows:?}", rig.screen())
 }
 
 #[test]
