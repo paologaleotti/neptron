@@ -67,11 +67,18 @@ pub fn fbneo_version(mk: &str) -> Option<&str> {
 
 /// The `docker run` arguments that copy the DAT of the FinalBurn Neo core
 /// at commit `version` from the build folder of the Buildroot output
-/// `output` to `export/fbneo.dat`. The build folder has the version in its
+/// `output` to `export/fbneo.dat`, through a name of the run `run_id`
+/// ([`cross::export_copy`]). The build folder has the version in its
 /// name, so an output with another pin of the core has no such file, and
 /// the copy fails.
-pub fn dat_copy_step(container: &str, output: &str, version: &str, export: &Path) -> Vec<String> {
-    vec![
+pub fn dat_copy_step(
+    container: &str,
+    output: &str,
+    version: &str,
+    export: &Path,
+    run_id: &str,
+) -> Vec<String> {
+    let mut step = vec![
         "run".to_owned(),
         "--rm".to_owned(),
         "--volume".to_owned(),
@@ -79,10 +86,13 @@ pub fn dat_copy_step(container: &str, output: &str, version: &str, export: &Path
         "--volume".to_owned(),
         format!("{}:/work/export", export.display()),
         container.to_owned(),
-        "cp".to_owned(),
-        format!("/work/out/build/libretro-fbneo-{version}/{FBNEO_DAT}"),
-        format!("/work/export/{DAT_COPY}"),
-    ]
+    ];
+    step.extend(cross::export_copy(
+        &format!("/work/out/build/libretro-fbneo-{version}/{FBNEO_DAT}"),
+        DAT_COPY,
+        run_id,
+    ));
+    step
 }
 
 /// The `tar` arguments that write the data of `--data` to standard output:
@@ -439,6 +449,7 @@ fn push(
                 example: String::new(),
                 lint: false,
                 filtered_linker: true,
+                run_id: cross::run_id(),
             };
             if n == 0 {
                 super::prune_cross_targets(&plan)?;
@@ -503,9 +514,13 @@ fn arcade_index(repo: &Path, container: &str, output: &str, export: &Path) -> Re
     let version = fbneo_version(&text).ok_or_else(|| {
         OsError::Usage(format!("{} names no LIBRETRO_FBNEO_VERSION", mk.display()))
     })?;
-    super::run_step(
-        Command::new("docker").args(dat_copy_step(container, output, version, export)),
-    )?;
+    super::run_step(Command::new("docker").args(dat_copy_step(
+        container,
+        output,
+        version,
+        export,
+        &cross::run_id(),
+    )))?;
     let dat = export.join(DAT_COPY);
     let index: PathBuf = [GENERATED_DATA, ARCADE_DIR, "fbneo.idx"]
         .iter()
@@ -947,6 +962,7 @@ mod tests {
             "rpi-arm64-dev",
             version,
             Path::new("/repo/target/os-push"),
+            "7-1",
         );
         assert_eq!(
             step[..7],
@@ -962,14 +978,14 @@ mod tests {
         );
         assert_eq!(
             step[7..],
-            [
-                "cp".to_owned(),
-                format!(
+            cross::export_copy(
+                &format!(
                     "/work/out/build/libretro-fbneo-{version}/dats/\
                      FinalBurn Neo (ClrMame Pro XML, Arcade only).dat"
                 ),
-                "/work/export/fbneo.dat".to_owned(),
-            ]
+                "fbneo.dat",
+                "7-1",
+            )
         );
         assert_eq!(fbneo_version("LIBRETRO_FBNEO_VERSION = abc\n"), Some("abc"));
         assert_eq!(fbneo_version("LIBRETRO_FBNEO_VERSION =\n"), None);

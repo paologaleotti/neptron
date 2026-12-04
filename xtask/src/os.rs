@@ -488,6 +488,7 @@ pub fn app_check(args: &[&str]) -> Result<ExitCode, OsError> {
             example: String::new(),
             lint: true,
             filtered_linker: true,
+            run_id: cross::run_id(),
         };
         if n == 0 {
             prune_cross_targets(&plan)?;
@@ -525,19 +526,12 @@ pub fn run_guest_check(check: &GuestCheck, args: &[&str]) -> Result<ExitCode, Os
         source,
     })?;
     let export = repo.root.join("target").join(check.export);
-    let program = export.join(check.example);
+    // The program of the run before stays until the copy of this run
+    // replaces it. A failed build stops the check before the guest starts.
     std::fs::create_dir_all(&export).map_err(|source| OsError::Io {
         path: export.clone(),
         source,
     })?;
-    if let Err(source) = std::fs::remove_file(&program)
-        && source.kind() != ErrorKind::NotFound
-    {
-        return Err(OsError::Io {
-            path: program,
-            source,
-        });
-    }
     let plan = cross::CrossPlan {
         arch,
         output: arch.name().to_owned(),
@@ -549,6 +543,7 @@ pub fn run_guest_check(check: &GuestCheck, args: &[&str]) -> Result<ExitCode, Os
         example: check.example.to_owned(),
         lint: check.lint,
         filtered_linker: false,
+        run_id: cross::run_id(),
     };
     {
         // The build reads the toolchains in the Buildroot output, which an

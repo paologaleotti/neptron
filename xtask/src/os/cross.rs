@@ -40,6 +40,9 @@ pub struct CrossPlan {
     /// refuses that path as an error; the filter drops it and links with
     /// the wrapper. Only the builds that link SDL3 set it.
     pub filtered_linker: bool,
+    /// A name for this run, from [`run_id`]. The copy to the export
+    /// directory writes a file with this name in it first.
+    pub run_id: String,
 }
 
 impl CrossPlan {
@@ -65,7 +68,7 @@ impl CrossPlan {
             steps.push(self.run(&lint));
         }
         steps.push(self.run(&build));
-        steps.push(self.run(&["cp", &program, "/work/export/"]));
+        steps.push(self.copy_out(&program, &self.example));
         steps
     }
 
@@ -109,7 +112,7 @@ impl CrossPlan {
             steps.push(self.run(&lint));
         }
         steps.push(self.run(&build));
-        steps.push(self.run(&["cp", &program, "/work/export/"]));
+        steps.push(self.copy_out(&program, bin));
         steps
     }
 
@@ -134,7 +137,7 @@ impl CrossPlan {
         let program = format!("{}/{target}/release/{bin}", self.target_dir());
         vec![
             self.run_with(&BENCH_PROFILE, &build),
-            self.run(&["cp", &program, "/work/export/"]),
+            self.copy_out(&program, bin),
         ]
     }
 
@@ -171,6 +174,12 @@ impl CrossPlan {
         self.run(&find)
     }
 
+    fn copy_out(&self, program: &str, name: &str) -> Vec<String> {
+        let copy = export_copy(program, name, &self.run_id);
+        let copy: Vec<&str> = copy.iter().map(String::as_str).collect();
+        self.run(&copy)
+    }
+
     fn run(&self, command: &[&str]) -> Vec<String> {
         self.run_with(&[], command)
     }
@@ -194,7 +203,7 @@ impl CrossPlan {
             ),
             (format!("{CROSS_VOLUME_PREFIX}{output}"), HOME.to_owned()),
             (self.repo.display().to_string(), "/src/repo:ro".to_owned()),
-            (self.export.display().to_string(), "/work/export".to_owned()),
+            (self.export.display().to_string(), EXPORT_MOUNT.to_owned()),
         ] {
             args.push("--volume".to_owned());
             args.push(format!("{source}:{target}"));
@@ -262,6 +271,47 @@ pub const BENCH_PROFILE: [(&str, &str); 5] = [
     ("CARGO_PROFILE_RELEASE_STRIP", "none"),
 ];
 
+/// The command, run in a container with the export directory at
+/// `/work/export`, that puts the file `source` there as `name`. It copies
+/// to a name of this run (`.<name>.part-<run_id>`), then renames that file
+/// to `name`, so no step creates a file with a name that an earlier run
+/// used. A plain `cp` to `name` fails now and then on Docker Desktop for
+/// Mac with "File exists" when a file of that name was there before.
+///
+/// The script removes its own part when it stops, and the parts of other
+/// runs only when they are older than [`STALE_PART_MINUTES`]: a part of a
+/// run that is still copying is never touched. A part that a killed run
+/// left goes with the first run after that age. All removals run in the
+/// container, so that every change to the folder goes through the same
+/// file sharing.
+pub fn export_copy(source: &str, name: &str, run_id: &str) -> Vec<String> {
+    [
+        "sh",
+        "-c",
+        &export_copy_script(),
+        "export-copy",
+        source,
+        EXPORT_MOUNT,
+        name,
+        run_id,
+    ]
+    .map(str::to_owned)
+    .into()
+}
+
+/// A name for one run of a guest build: the process id, the time and a
+/// count, so that two runs never share it. The count tells apart two calls
+/// in one process that read the same time.
+pub fn run_id() -> String {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    format!("{}-{nanos}-{n}", std::process::id())
+}
+
 /// The name of the Cargo target directory of the checkout at `repo` in the
 /// cross volume: `wt-`, the last part of the path, and a hash of the whole
 /// path. Cargo decides with file times whether an output is fresh, and it
@@ -310,6 +360,26 @@ const KEY_PREFIX: &str = "wt-";
 const KEY_NAME_CHARS: usize = 24;
 /// The linker filter of the image packages, in the checkout mount.
 const LINK_FILTER: &str = "/src/repo/os/package/neptron/link-filter.sh";
+/// Where the container sees the export directory.
+const EXPORT_MOUNT: &str = "/work/export";
+/// A part of another run younger than this can still be in a copy. A copy
+/// of a guest program takes seconds.
+const STALE_PART_MINUTES: u32 = 60;
+
+/// The export copy script. Its arguments are the source, the export
+/// directory, the name and the run id. The `INT`, `TERM` and `HUP` traps
+/// turn a signal into an exit, so that the `EXIT` trap also runs then.
+fn export_copy_script() -> String {
+    format!(
+        r#"set -eu
+part="$2/.$3.part-$4"
+trap 'rm -f "$part"' EXIT
+trap 'exit 1' INT TERM HUP
+find "$2" -maxdepth 1 -name ".$3.part-*" -mmin +{STALE_PART_MINUTES} -exec rm -f {{}} +
+cp "$1" "$part"
+mv -f "$part" "$2/$3""#
+    )
+}
 
 #[cfg(test)]
 mod tests {
@@ -327,7 +397,15 @@ mod tests {
             example: "gles_compare".to_owned(),
             lint: false,
             filtered_linker: false,
+            run_id: "7-1".to_owned(),
         }
+    }
+
+    fn copy_line(source: &str, name: &str) -> String {
+        format!(
+            "sh -c {} export-copy {source} /work/export {name} 7-1",
+            export_copy_script()
+        )
     }
 
     #[test]
@@ -535,9 +613,12 @@ mod tests {
             steps[1]
         );
         assert!(
-            steps[2].join(" ").ends_with(&format!(
-                "cp {}/aarch64-unknown-linux-gnu/debug/neptronctl /work/export/",
-                plan().target_dir()
+            steps[2].join(" ").ends_with(&copy_line(
+                &format!(
+                    "{}/aarch64-unknown-linux-gnu/debug/neptronctl",
+                    plan().target_dir()
+                ),
+                "neptronctl"
             )),
             "{:?}",
             steps[2]
@@ -578,9 +659,12 @@ mod tests {
             "the bench profile keeps panic = abort"
         );
         assert!(
-            steps[1].join(" ").ends_with(&format!(
-                "cp {}/x86_64-unknown-linux-gnu/release/neptron /work/export/",
-                p.target_dir()
+            steps[1].join(" ").ends_with(&copy_line(
+                &format!(
+                    "{}/x86_64-unknown-linux-gnu/release/neptron",
+                    p.target_dir()
+                ),
+                "neptron"
             )),
             "{:?}",
             steps[1]
@@ -627,12 +711,112 @@ mod tests {
     fn the_copy_takes_the_example_program() {
         let copy = plan().steps()[1].join(" ");
         assert!(
-            copy.ends_with(&format!(
-                "cp {}/aarch64-unknown-linux-gnu/debug/examples/gles_compare /work/export/",
-                plan().target_dir()
+            copy.ends_with(&copy_line(
+                &format!(
+                    "{}/aarch64-unknown-linux-gnu/debug/examples/gles_compare",
+                    plan().target_dir()
+                ),
+                "gles_compare"
             )),
             "{copy}"
         );
+    }
+
+    /// The copy script, run by the `sh` of this machine on folders that
+    /// stand for the export directory: it replaces a file of an earlier
+    /// run, removes the parts of an interrupted run, and leaves no part.
+    #[test]
+    fn the_export_copy_replaces_an_old_file_through_a_fresh_name() {
+        let root = std::env::temp_dir().join(format!("xtask-export-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root); // A folder of an earlier run may not exist.
+        let export = root.join("export");
+        std::fs::create_dir_all(&export).unwrap();
+        let source = root.join("kms_check");
+        std::fs::write(&source, "new").unwrap();
+        std::fs::write(export.join("kms_check"), "old").unwrap();
+        let old = std::time::SystemTime::now()
+            - std::time::Duration::from_secs(u64::from(STALE_PART_MINUTES + 1) * 60);
+        std::fs::write(export.join(".kms_check.part-1-2"), "cut").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(export.join(".kms_check.part-1-2"))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        std::fs::write(export.join(".kms_check.part-8-9"), "copying").unwrap();
+        let run = |source: &Path, run_id: &str| {
+            let copy = export_copy(&source.display().to_string(), "kms_check", run_id);
+            assert_eq!(copy[5], "/work/export");
+            std::process::Command::new(&copy[0])
+                .args(&copy[1..5])
+                .arg(&export)
+                .args(&copy[6..])
+                .status()
+                .unwrap()
+        };
+        let names = || {
+            let mut names: Vec<String> = std::fs::read_dir(&export)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert!(run(&source, "3-4").success());
+        assert_eq!(
+            names(),
+            [".kms_check.part-8-9", "kms_check"],
+            "the old part goes, the part of a run that still copies stays"
+        );
+        assert_eq!(
+            std::fs::read_to_string(export.join("kms_check")).unwrap(),
+            "new"
+        );
+        assert!(
+            !run(&root.join("missing"), "5-6").success(),
+            "a missing program fails the step"
+        );
+        assert_eq!(names(), [".kms_check.part-8-9", "kms_check"]);
+        assert_eq!(
+            std::fs::read_to_string(export.join("kms_check")).unwrap(),
+            "new",
+            "a failed copy leaves the file of the run before"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The rename fails when `name` is a folder that holds a folder of the
+    /// part name: the copy of this run is then left, and the script
+    /// removes it as it stops.
+    #[test]
+    fn a_failed_export_copy_removes_its_own_part() {
+        let root = std::env::temp_dir().join(format!("xtask-export-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root); // A folder of an earlier run may not exist.
+        let export = root.join("export");
+        std::fs::create_dir_all(export.join("prog/.prog.part-5-6/x")).unwrap();
+        let source = root.join("prog");
+        std::fs::write(&source, "new").unwrap();
+        let copy = export_copy(&source.display().to_string(), "prog", "5-6");
+        let status = std::process::Command::new(&copy[0])
+            .args(&copy[1..5])
+            .arg(&export)
+            .args(&copy[6..])
+            .status()
+            .unwrap();
+        assert!(!status.success());
+        let names: Vec<String> = std::fs::read_dir(&export)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, ["prog"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn two_runs_have_two_ids() {
+        let (a, b) = (run_id(), run_id());
+        assert_ne!(a, b);
+        assert!(a.starts_with(&format!("{}-", std::process::id())), "{a}");
     }
 
     #[test]

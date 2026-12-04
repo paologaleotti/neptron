@@ -73,6 +73,8 @@ The guest builds of these commands run in the development container with the Rus
 
 Every guest build (`gles-compare`, `kms-check`, `core-trace`) runs with `RUSTFLAGS=-D warnings`, one setting for all, so the commands of one checkout share one target directory in the cross volume.
 
+A guest build puts its program in the export folder (`target/<check>`, or the share folder of the check) from the container, in two steps: a copy to `.<name>.part-<run id>`, then a rename to `<name>` (`cross::export_copy`). The run id holds the process id, the time and a count, so no create step uses a name that an earlier run used. The script removes its own part when it stops, also on a failure or a signal. It removes the part of another run only when that part is older than 60 minutes (`STALE_PART_MINUTES`), so it never touches a part of a run that still copies. The host does not remove the program of the run before: the rename replaces it. A plain `cp` to the export folder failed now and then on Docker Desktop for Mac with `cannot create regular file ... File exists`, when the host had removed the file of the run before just ahead of the copy.
+
 ### The bench
 
 For a PC or a Raspberry Pi that runs a development image (`os/README.md`, "Working on the bench").
