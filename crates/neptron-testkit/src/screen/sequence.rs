@@ -4,6 +4,8 @@
 //! frames makes a strip of pictures with the frame number where the mode
 //! changes.
 
+use std::collections::BTreeMap;
+
 use neptron_types::{Frame, MonitorKind, Orientation, PixelFormat};
 use neptron_video::{Directive, Monitor, PolicySettings, VideoEngine, VideoError, wide_strategy};
 
@@ -114,6 +116,78 @@ pub fn run_sequence(
     spec: &SequenceSpec,
     tile: (u32, u32),
 ) -> Result<Sequence, RunError> {
+    // The glass of a frame costs much more than a frame of the engine, and
+    // the strip keeps a few frames of hundreds. The first run finds the
+    // frames of the strip. The engine and the fake display are
+    // deterministic, so the second run gives the same frames, and only
+    // those get their glass. Every frame still needs a mode and a scene.
+    let mut modesets = Vec::new();
+    let mut order: Vec<u64> = Vec::new();
+    let mut pending: Option<u64> = None;
+    play(tables, spec, |engine, _, step| {
+        mode_and_scene(engine, step)?;
+        if step.modeset {
+            modesets.push(step.number);
+            // The frame before a modeset shows what the hold showed.
+            if let Some(before) = pending.take()
+                && order.last() != Some(&before)
+            {
+                order.push(before);
+            }
+        }
+        if step.keep {
+            order.push(step.number);
+        } else {
+            pending = Some(step.number);
+        }
+        Ok(())
+    })?;
+    let mut glass = BTreeMap::new();
+    play(tables, spec, |engine, profile, step| {
+        if order.contains(&step.number) {
+            glass.insert(step.number, shot(engine, profile, step, tile)?);
+        }
+        Ok(())
+    })?;
+    let shots = order
+        .iter()
+        .map(|n| {
+            glass
+                .get(n)
+                .cloned()
+                .ok_or_else(|| WireError::Engine(format!("frame {n} did not come again")))
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Sequence {
+        spec: *spec,
+        modesets,
+        shots,
+    })
+}
+
+/// One core frame of a sequence, as the engine took it.
+struct Step<'a> {
+    number: u64,
+    source: &'a str,
+    directive: Directive,
+    modeset: bool,
+    /// The strip shows the frame: the first, the first of each new
+    /// source, each modeset, and the last.
+    keep: bool,
+    game: Frame<'a>,
+}
+
+/// Runs the frames of `spec` through a new engine and calls `each` after
+/// each frame that the engine showed.
+fn play(
+    tables: &Tables,
+    spec: &SequenceSpec,
+    mut each: impl FnMut(
+        &VideoEngine<FakeDisplay>,
+        &neptron_types::MonitorProfile,
+        &Step<'_>,
+    ) -> Result<(), RunError>,
+) -> Result<(), RunError> {
     let first = spec.steps.first().map_or("", |s| s.0);
     let case = tables.named_case_on(spec.display, spec.gpu, first.trim_end_matches('!'), &[])?;
     let settings = PolicySettings {
@@ -140,10 +214,7 @@ pub fn run_sequence(
     engine.set_flicker_filter(case.settings.flicker_filter()?);
     engine.set_orientation(Orientation::NORMAL);
     let total: u32 = spec.steps.iter().map(|s| s.1).sum();
-    let mut modesets = Vec::new();
-    let mut shots = Vec::new();
     let mut frame_no = 0_u64;
-    let mut pending: Option<Shot> = None;
     for (step, &(name, count)) in spec.steps.iter().enumerate() {
         let source = source_of(tables, name)?;
         let picture = pattern_of(&source);
@@ -167,38 +238,20 @@ pub fn run_sequence(
                 Err(e) => return Err(WireError::Engine(e.to_string()).into()),
             };
             let modeset = directive == Directive::Modeset;
-            if modeset {
-                modesets.push(frame_no);
-            }
             let keep =
                 frame_no == 1 || (i == 0 && step > 0) || modeset || u64::from(total) == frame_no;
-            let shot = shot(
-                &engine,
-                &case.screen.profile,
-                name,
-                frame_no,
+            let step = Step {
+                number: frame_no,
+                source: name,
                 directive,
+                modeset,
+                keep,
                 game,
-                tile,
-            )?;
-            if modeset && let Some(before) = pending.take() {
-                // The frame before a modeset shows what the hold showed.
-                if shots.last().is_none_or(|s: &Shot| s.frame != before.frame) {
-                    shots.push(before);
-                }
-            }
-            if keep {
-                shots.push(shot);
-            } else {
-                pending = Some(shot);
-            }
+            };
+            each(&engine, &case.screen.profile, &step)?;
         }
     }
-    Ok(Sequence {
-        spec: *spec,
-        modesets,
-        shots,
-    })
+    Ok(())
 }
 
 /// The source `name`, or with a final `!` the same source with no widths.
@@ -212,31 +265,37 @@ fn source_of(tables: &Tables, name: &str) -> Result<Source, RunError> {
     Ok(source)
 }
 
-fn shot(
+/// The mode after the frame and the scene of the frame, as the strip
+/// needs them. No pixel is rendered.
+fn mode_and_scene<'a>(
     engine: &VideoEngine<FakeDisplay>,
-    profile: &neptron_types::MonitorProfile,
-    source: &str,
-    frame: u64,
-    directive: Directive,
-    game: Frame<'_>,
-    tile: (u32, u32),
-) -> Result<Shot, RunError> {
+    step: &Step<'a>,
+) -> Result<(neptron_types::Modeline, neptron_types::Scene<'a>), RunError> {
     let current = engine
         .current()
         .ok_or_else(|| WireError::Engine("no mode after a present".into()))?;
-    let mode = current.read_back;
+    let scene = engine
+        .odren()
+        .scene(Some(step.game), None)
+        .ok_or(WireError::NoScreen)?;
+    Ok((current.read_back, scene))
+}
+
+fn shot(
+    engine: &VideoEngine<FakeDisplay>,
+    profile: &neptron_types::MonitorProfile,
+    step: &Step<'_>,
+    tile: (u32, u32),
+) -> Result<Shot, RunError> {
+    let (mode, scene) = mode_and_scene(engine, step)?;
     let image = engine.display().screen().ok_or(WireError::NoScreen)?;
     let fb = Rgb::from_rgb(image.width(), image.height(), image.bytes().to_vec())
         .ok_or(WireError::NoScreen)?;
-    let scene = engine
-        .odren()
-        .scene(Some(game), None)
-        .ok_or(WireError::NoScreen)?;
     let glass = Glass::of(profile, &mode, None);
     Ok(Shot {
-        frame,
-        source: source.to_owned(),
-        directive,
+        frame: step.number,
+        source: step.source.to_owned(),
+        directive: step.directive,
         mode: (
             mode.hactive,
             mode.vactive,
