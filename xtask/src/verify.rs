@@ -105,7 +105,47 @@ enum Action {
     /// `cargo check` of every target of each package and hardware feature
     /// set that only the guest builds, from [`os::guest_feature_sets`].
     GuestTargets,
+    /// `cargo clippy` of every target of each package and hardware feature
+    /// set of [`HOST_FEATURE_SETS`] that builds on this host.
+    HostTargets,
 }
+
+/// A package and a hardware feature set whose own targets (tests, examples)
+/// no other step compiles.
+struct HostSet {
+    package: &'static str,
+    features: &'static str,
+    /// The feature brings code that builds only on Linux.
+    linux_only: bool,
+}
+
+/// The sets of the `host-targets` step. A build of the frontend with
+/// `kms` or `window` compiles these libraries with the feature, but not
+/// their own tests and examples. Without the `build-from-source` feature,
+/// `sdl3-sys` only names the library to link, so a check needs no SDL3 on
+/// the host. The evdev code is behind `target_os = "linux"`.
+const HOST_FEATURE_SETS: &[HostSet] = &[
+    HostSet {
+        package: "neptron-input",
+        features: "sdl3",
+        linux_only: false,
+    },
+    HostSet {
+        package: "neptron-audio",
+        features: "sdl3",
+        linux_only: false,
+    },
+    HostSet {
+        package: "neptron-window",
+        features: "sdl3",
+        linux_only: false,
+    },
+    HostSet {
+        package: "neptron-input",
+        features: "sdl3,evdev",
+        linux_only: true,
+    },
+];
 
 #[derive(Debug, Clone, Copy)]
 struct Step {
@@ -121,7 +161,8 @@ struct Step {
 
 /// The steps of every tier. The headless feature set is the default one, so
 /// no cargo step passes `--features` or `--all-features`. Only the
-/// `guest-targets` step turns on hardware features, on a Linux host.
+/// `guest-targets` step (on a Linux host) and the `host-targets` step turn
+/// on hardware features, each in a cargo run of its own.
 const STEPS: &[Step] = &[
     Step {
         name: "fmt",
@@ -164,6 +205,13 @@ const STEPS: &[Step] = &[
         action: Action::GuestTargets,
         builds: true,
         linux_only: true,
+    },
+    Step {
+        name: "host-targets",
+        tier: 0,
+        action: Action::HostTargets,
+        builds: true,
+        linux_only: false,
     },
     Step {
         name: "build-tests",
@@ -249,6 +297,33 @@ fn guest_target_commands() -> Vec<Vec<String>> {
         .collect()
 }
 
+/// The `cargo` arguments of the `host-targets` step: one `cargo clippy` of
+/// every target, warnings denied as in the `clippy` step, for each set of
+/// [`HOST_FEATURE_SETS`] that builds on this host.
+fn host_target_commands(linux: bool) -> Vec<Vec<String>> {
+    HOST_FEATURE_SETS
+        .iter()
+        .filter(|set| linux || !set.linux_only)
+        .map(|set| {
+            [
+                "clippy",
+                "--package",
+                set.package,
+                "--features",
+                set.features,
+                "--all-targets",
+                "--config",
+                "build.warnings=\"deny\"",
+                "--",
+                "-D",
+                "warnings",
+            ]
+            .map(str::to_owned)
+            .to_vec()
+        })
+        .collect()
+}
+
 /// Runs every step under one build slot. Only a failure to find the checkout
 /// or to get a slot stops the run; a failed step does not.
 fn run_steps(steps: &[Step]) -> Result<Vec<Outcome>, VerifyError> {
@@ -275,16 +350,13 @@ fn run_step(step: &Step, repo: &Repo, policy: &LoadPolicy) -> Outcome {
                 false
             }
         },
-        Action::GuestTargets => guest_target_commands().iter().all(|args| {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            match repo::status(policy.cargo(&args).current_dir(&repo.root)) {
-                Ok(status) => status.success(),
-                Err(e) => {
-                    eprintln!("xtask: step {}: {e}", step.name);
-                    false
-                }
-            }
-        }),
+        Action::GuestTargets => all_pass(step, repo, policy, &guest_target_commands()),
+        Action::HostTargets => all_pass(
+            step,
+            repo,
+            policy,
+            &host_target_commands(cfg!(target_os = "linux")),
+        ),
         Action::Rules => match rules::run(repo, policy) {
             Ok(violations) => violations == 0,
             Err(e) => {
@@ -300,6 +372,20 @@ fn run_step(step: &Step, repo: &Repo, policy: &LoadPolicy) -> Outcome {
         ok,
         seconds: start.elapsed().as_secs_f64(),
     }
+}
+
+/// Runs each cargo command until one fails, and returns true when all pass.
+fn all_pass(step: &Step, repo: &Repo, policy: &LoadPolicy, commands: &[Vec<String>]) -> bool {
+    commands.iter().all(|args| {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        match repo::status(policy.cargo(&args).current_dir(&repo.root)) {
+            Ok(status) => status.success(),
+            Err(e) => {
+                eprintln!("xtask: step {}: {e}", step.name);
+                false
+            }
+        }
+    })
 }
 
 fn report_path(root: Option<&Path>) -> PathBuf {
@@ -321,7 +407,7 @@ mod tests {
     fn tier_zero_is_static_checks_only() {
         assert_eq!(
             names(&plan_for(0, false).unwrap()),
-            ["fmt", "rules", "deny", "clippy"]
+            ["fmt", "rules", "deny", "clippy", "host-targets"]
         );
     }
 
@@ -329,7 +415,14 @@ mod tests {
     fn tier_zero_on_linux_checks_the_guest_targets() {
         assert_eq!(
             names(&plan_for(0, true).unwrap()),
-            ["fmt", "rules", "deny", "clippy", "guest-targets"]
+            [
+                "fmt",
+                "rules",
+                "deny",
+                "clippy",
+                "guest-targets",
+                "host-targets"
+            ]
         );
         assert!(names(&plan_for(2, true).unwrap()).contains(&"guest-targets"));
         assert!(!names(&plan_for(2, false).unwrap()).contains(&"guest-targets"));
@@ -360,10 +453,39 @@ mod tests {
     }
 
     #[test]
+    fn the_host_targets_lint_the_hardware_features_with_their_tests() {
+        let lines = |linux| -> Vec<String> {
+            host_target_commands(linux)
+                .iter()
+                .map(|args| args.join(" "))
+                .collect()
+        };
+        let clippy = |package: &str, features: &str| {
+            format!(
+                "clippy --package {package} --features {features} --all-targets \
+                 --config build.warnings=\"deny\" -- -D warnings"
+            )
+        };
+        let every_host = [
+            clippy("neptron-input", "sdl3"),
+            clippy("neptron-audio", "sdl3"),
+            clippy("neptron-window", "sdl3"),
+        ];
+        assert_eq!(lines(false), every_host);
+        let mut linux = every_host.to_vec();
+        linux.push(clippy("neptron-input", "sdl3,evdev"));
+        assert_eq!(lines(true), linux);
+    }
+
+    #[test]
     fn tier_one_includes_tier_zero() {
         let steps = plan(1).unwrap();
         assert_eq!(&names(&steps)[..4], ["fmt", "rules", "deny", "clippy"]);
-        assert_eq!(names(&plan_for(1, false).unwrap())[4], "build-tests");
+        assert!(names(&steps).contains(&"host-targets"));
+        assert_eq!(
+            names(&plan_for(1, false).unwrap())[4..6],
+            ["host-targets", "build-tests"]
+        );
         assert!(names(&steps).contains(&"test"));
     }
 
