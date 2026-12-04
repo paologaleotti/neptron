@@ -14,7 +14,7 @@ use std::time::Instant;
 use crate::load::{self, LoadError, LoadPolicy};
 use crate::os;
 use crate::repo::{self, Repo, RepoError};
-use crate::rules;
+use crate::{doctests, rules};
 
 use report::Outcome;
 
@@ -108,6 +108,9 @@ enum Action {
     /// `cargo clippy` of every target of each package and hardware feature
     /// set of [`HOST_FEATURE_SETS`] that builds on this host.
     HostTargets,
+    /// `cargo test --doc` for the libraries that [`doctests::packages`]
+    /// selects.
+    Doctest,
 }
 
 /// A package and a hardware feature set whose own targets (tests, examples)
@@ -231,7 +234,7 @@ const STEPS: &[Step] = &[
     Step {
         name: "doctest",
         tier: 1,
-        action: Action::Cargo(&["test", "--workspace", "--doc"]),
+        action: Action::Doctest,
         builds: true,
         linux_only: false,
     },
@@ -357,6 +360,7 @@ fn run_step(step: &Step, repo: &Repo, policy: &LoadPolicy) -> Outcome {
             policy,
             &host_target_commands(cfg!(target_os = "linux")),
         ),
+        Action::Doctest => doctest(step, repo, policy),
         Action::Rules => match rules::run(repo, policy) {
             Ok(violations) => violations == 0,
             Err(e) => {
@@ -372,6 +376,34 @@ fn run_step(step: &Step, repo: &Repo, policy: &LoadPolicy) -> Outcome {
         ok,
         seconds: start.elapsed().as_secs_f64(),
     }
+}
+
+/// Runs `cargo test --doc` for the libraries that can hold a doctest. With
+/// none, the step passes and runs no cargo command.
+fn doctest(step: &Step, repo: &Repo, policy: &LoadPolicy) -> bool {
+    match doctests::packages(&repo.root, policy) {
+        Ok(packages) if packages.is_empty() => {
+            eprintln!("xtask: step {}: no library holds a doctest", step.name);
+            true
+        }
+        Ok(packages) => {
+            eprintln!("xtask: step {}: {}", step.name, packages.join(" "));
+            all_pass(step, repo, policy, &[doctest_args(&packages)])
+        }
+        Err(e) => {
+            eprintln!("xtask: step {}: {e}", step.name);
+            false
+        }
+    }
+}
+
+/// The cargo arguments of the doctest step for `packages`.
+fn doctest_args(packages: &[String]) -> Vec<String> {
+    let mut args = vec!["test".to_owned(), "--doc".to_owned()];
+    for p in packages {
+        args.extend(["-p".to_owned(), p.clone()]);
+    }
+    args
 }
 
 /// Runs each cargo command until one fails, and returns true when all pass.
@@ -541,6 +573,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_doctest_step_names_each_selected_package() {
+        let packages = ["neptron-safety".to_owned(), "neptron-settings".to_owned()];
+        assert_eq!(
+            doctest_args(&packages),
+            [
+                "test",
+                "--doc",
+                "-p",
+                "neptron-safety",
+                "-p",
+                "neptron-settings"
+            ]
+        );
+        let step = STEPS.iter().find(|s| s.name == "doctest").unwrap();
+        assert_eq!(step.action, Action::Doctest);
     }
 
     #[test]
