@@ -25,7 +25,8 @@ pub const HEARTBEAT_ENV: &str = "NEPTRON_HEARTBEAT";
 /// `neptron::heartbeat::HUNG_ENV`.
 pub const HUNG_ENV: &str = "NEPTRON_HUNG";
 
-/// The value of [`HUNG_ENV`].
+/// The value of [`HUNG_ENV`] and of [`PROMPT_HUNG_ENV`] after a kill. The
+/// frontend has the same value in `neptron::heartbeat::HUNG_ENV_ON`.
 pub const HUNG_ENV_ON: &str = "1";
 
 /// How long a game may send no heartbeat before the launcher kills the

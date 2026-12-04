@@ -23,6 +23,10 @@ pub const HEARTBEAT_ENV: &str = "NEPTRON_HEARTBEAT";
 /// `neptron-launch`.
 pub const HUNG_ENV: &str = "NEPTRON_HUNG";
 
+/// The value of [`HUNG_ENV`] and of [`PROMPT_HUNG_ENV`] after a kill. It
+/// equals `HUNG_ENV_ON` of `neptron-launch`.
+pub const HUNG_ENV_ON: &str = "1";
+
 /// The notice of the game list after the launcher killed a hung game.
 pub const HUNG_NOTICE: &str = "The game stopped: it did not answer for 15 seconds.";
 
@@ -286,13 +290,13 @@ impl Drop for Heartbeat {
 /// The Warning notice for `value`, the value of [`HUNG_ENV`]. `None` with
 /// no value or another one.
 pub fn hung_notice(value: Option<&OsStr>) -> Option<&'static str> {
-    value.filter(|v| *v == "1").map(|_| HUNG_NOTICE)
+    value.filter(|v| *v == HUNG_ENV_ON).map(|_| HUNG_NOTICE)
 }
 
 /// True for `value`, the value of [`PROMPT_HUNG_ENV`], when the launcher
 /// killed the run before with a display change that waited.
 pub fn prompt_hung(value: Option<&OsStr>) -> bool {
-    value.is_some_and(|v| v == "1")
+    value.is_some_and(|v| v == HUNG_ENV_ON)
 }
 
 #[cfg(test)]

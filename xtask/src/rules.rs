@@ -1179,23 +1179,31 @@ mod tests {
         for (name, value) in [
             ("HEARTBEAT_ENV", "NEPTRON_HEARTBEAT"),
             ("HUNG_ENV", "NEPTRON_HUNG"),
+            ("PROMPT_HUNG_ENV", "NEPTRON_PROMPT_HUNG"),
         ] {
             assert_eq!(const_text(frontend, name), value, "{name}");
             assert_eq!(const_text(launcher, name), value, "{name}");
         }
-        assert_eq!(
-            const_text(launcher, "HUNG_ENV_ON"),
-            "1",
-            "the value that the frontend takes as a hung game"
-        );
-        for name in ["BEAT", "DISARM"] {
+        assert_eq!(const_text(frontend, "HUNG_ENV_ON"), "1", "HUNG_ENV_ON");
+        assert_eq!(const_text(launcher, "HUNG_ENV_ON"), "1", "HUNG_ENV_ON");
+        let bytes = ["BEAT", "DISARM", "PROMPT", "NO_PROMPT"];
+        for name in bytes {
             assert_eq!(
                 const_byte(frontend, name),
                 const_byte(launcher, name),
                 "{name}"
             );
         }
-        assert_ne!(const_byte(launcher, "BEAT"), const_byte(launcher, "DISARM"));
+        // The launcher tells the datagrams apart by their first byte alone.
+        for (i, name) in bytes.iter().enumerate() {
+            for other in &bytes[i + 1..] {
+                assert_ne!(
+                    const_byte(launcher, name),
+                    const_byte(launcher, other),
+                    "{name} and {other}"
+                );
+            }
+        }
     }
 
     #[test]
