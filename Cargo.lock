@@ -556,6 +556,7 @@ dependencies = [
 name = "neptron-testkit"
 version = "0.2.0-dev"
 dependencies = [
+ "miniz_oxide",
  "neptron-backend",
  "neptron-gfx",
  "neptron-platform",

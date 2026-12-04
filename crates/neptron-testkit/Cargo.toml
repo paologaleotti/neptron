@@ -19,6 +19,9 @@ neptron-types = { path = "../neptron-types" }
 neptron-platform = { path = "../neptron-platform" }
 neptron-settings = { path = "../neptron-settings" }
 neptron-video = { path = "../neptron-video" }
+# Deflate for the PNG goldens: the turned and screen goldens are mostly
+# flat areas, and deflate stores them in about 1 % of the PPM size.
+miniz_oxide.workspace = true
 # The code standards make each crate own a thiserror enum.
 thiserror.workspace = true
 # Reads the monitor presets in data/monitors.
