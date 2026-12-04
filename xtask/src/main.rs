@@ -18,6 +18,7 @@ mod screen;
 mod sha256;
 mod ui;
 mod verify;
+mod version;
 mod worktree;
 
 use std::process::ExitCode;
@@ -51,6 +52,9 @@ commands:
   release-names --tag vX.Y.Z --artifact NAME --image FILE.img
                        print the asset names of an image of a GitHub
                        Release and of its sources archive (for CI)
+  release-version --tag vX.Y.Z
+                       check that the tag names the workspace version of
+                       the root Cargo.toml (for CI)
   bindgen              generate the libretro bindings of neptron-libretro-sys
                        from its vendored libretro.h (needs the bindgen tool)
   rules                check the dependency rules, the unsafe allow-list
@@ -171,6 +175,8 @@ enum Error {
     #[error(transparent)]
     Verify(#[from] verify::VerifyError),
     #[error(transparent)]
+    Version(#[from] version::VersionError),
+    #[error(transparent)]
     Worktree(#[from] worktree::WorktreeError),
 }
 
@@ -208,6 +214,10 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
         }
         "release-names" => {
             release::run(&rest)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "release-version" => {
+            version::run(&rest)?;
             Ok(ExitCode::SUCCESS)
         }
         "bindgen" => {

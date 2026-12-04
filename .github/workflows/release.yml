@@ -46,12 +46,14 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       # A release is a commit that passed the checks of main, and its tag
-      # is a version that release-names accepts.
+      # is a version that release-names accepts and the workspace version
+      # of that commit (the root Cargo.toml), which the programs carry.
       - name: Check the tag
         env:
           TAG: ${{ github.ref_name }}
         run: |
           cargo xtask release-names --tag "$TAG" --artifact check --image check.img
+          cargo xtask release-version --tag "$TAG"
           head=$(git rev-parse HEAD)
           if ! git merge-base --is-ancestor "$head" origin/main; then
             echo "The tag $TAG names $head, which is not on main."

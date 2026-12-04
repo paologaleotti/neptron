@@ -205,7 +205,7 @@ Get them on the run page (Summary, Artifacts) or with `gh run download RUN_ID --
 
 `release.yml` runs for a push of a tag `vX.Y.Z` or `vX.Y.Z-PRE` (for example `v0.1.0` or `v0.2.0-rc.1`):
 
-1. `tag` checks the tag with `cargo xtask release-names` and that its commit is on `main`, so a release is a commit that passed the checks of `main`.
+1. `tag` checks the tag with `cargo xtask release-names`, checks with `cargo xtask release-version` that the tag names the workspace version of its commit, and checks that its commit is on `main`. So a release is a commit that passed the checks of `main`, and its programs carry the version of the tag.
 2. `images` calls `images.yml` with `release: true`. Each target builds its release image (`cargo xtask os build` never adds the development variant in CI) and runs its checks, as on `main`. For each uploaded image, "Check the release variant" also checks that `/etc/neptron-release` and `LICENCES.txt` of the boot partition name the tag and exactly the commit of the tag, with no `-modified`. "Make the release assets" compresses the image that the checks ran on (`xz`) and names it and its sources archive with `cargo xtask release-names`: `neptron-pc-x86_64-0.1.0.img.xz` and `neptron-pc-x86_64-0.1.0-sources.tar`, and the same for `neptron-rpi-arm64`. A file of 2 GiB or more fails the job: GitHub refuses such an asset. The files go to the artifact `release-<artifact>`.
 3. `publish` runs only when every image job passed. It checks that it has one image and one sources archive for each target that uploads an image, tests each `xz` file, writes `SHA256SUMS` and makes a **draft** GitHub Release of the tag with those files. The notes name the commit, the hardware that was tested, the safety warning, the licence terms and the SHA-256 of each image before compression. It uses the default token with `contents: write`, in that job only.
 
@@ -213,7 +213,7 @@ The images are built on the Buildroot base of `main` for the same key, as every 
 
 To make a release:
 
-1. On `main`, change the "Status" section of `README.md` for the release (it says "There is no release yet" until then), and merge with a green CI.
+1. On `main`, set the `version` of `[workspace.package]` in the root `Cargo.toml` to the version of the tag (`0.1.0` for `v0.1.0`, `0.2.0-rc.1` for `v0.2.0-rc.1`). It is the one copy of the version, and every crate takes it. Change the "Status" section of `README.md` for the release (it says "There is no release yet" until then), and merge with a green CI.
 2. Tag that commit and push the tag: `git tag -a v0.1.0 -m "NEPTRON 0.1.0" <commit>`, then `git push origin v0.1.0`.
 3. Follow the run: `gh run list --workflow release.yml`, then `gh run watch RUN_ID`. A cold build of the PC image takes about 4 hours; with the base of `main` the run takes about an hour.
 4. Read the draft on the releases page (`gh release view v0.1.0`): the four files and `SHA256SUMS`, and the notes. Download one image and its sources archive and check them as `os/README.md` ("Check a release") describes.
