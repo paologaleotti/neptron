@@ -17,6 +17,7 @@ mod repo;
 mod rules;
 mod screen;
 mod sha256;
+mod shell_ranges;
 mod ui;
 mod verify;
 mod version;

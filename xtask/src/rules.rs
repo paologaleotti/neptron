@@ -133,12 +133,13 @@ pub fn run(repo: &Repo, policy: &LoadPolicy) -> Result<usize, RulesError> {
         Ok(text) => violations.extend(board::check(&text)),
         Err(e) => violations.push(format!("cannot read {}: {e}", board.display())),
     }
+    violations.extend(crate::shell_ranges::check(&repo.root));
     for v in &violations {
         eprintln!("rule violation: {v}");
     }
     if violations.is_empty() {
         eprintln!(
-            "rules: {} crates and the task board, no violations",
+            "rules: {} crates, the task board and the image scripts, no violations",
             ws.members.len()
         );
     }
