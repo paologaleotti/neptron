@@ -131,12 +131,26 @@ pub enum Ended {
 /// Starts `command` as the worker in its own process group, forwards its
 /// output lines to `out` (heartbeats left out) and waits for it. A worker
 /// still running at `hard_limit` is killed.
-pub fn supervise(
-    mut command: Command,
-    hard_limit: Duration,
-    out: &mut dyn Write,
-) -> io::Result<Ended> {
+pub fn supervise(command: Command, hard_limit: Duration, out: &mut dyn Write) -> io::Result<Ended> {
     let start = Instant::now();
+    supervise_until(command, out, &mut || start.elapsed() > hard_limit)
+}
+
+/// How often the supervisor checks the worker and the clock.
+const CHECK_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Lines in flight between the reader thread and the supervisor. The worker
+/// writes a few lines per mode, so the queue never fills in practice; when
+/// it does, the reader waits and the worker's pipe buffer takes the rest.
+const LINE_QUEUE: usize = 256;
+
+/// The loop of [`supervise`]. `past_limit` is the clock of the hard limit;
+/// it is asked after each forwarded line and after each check interval.
+fn supervise_until(
+    mut command: Command,
+    out: &mut dyn Write,
+    past_limit: &mut dyn FnMut() -> bool,
+) -> io::Result<Ended> {
     let mut child = command
         .process_group(0)
         .stdin(Stdio::null())
@@ -159,7 +173,7 @@ pub fn supervise(
         if let Some(status) = child.try_wait()? {
             break Ended::Exited(status);
         }
-        if start.elapsed() > hard_limit {
+        if past_limit() {
             break Ended::Killed(kill(&mut child)?);
         }
     };
@@ -174,14 +188,6 @@ pub fn supervise(
     read?;
     Ok(ended)
 }
-
-/// How often the supervisor checks the worker and the clock.
-const CHECK_INTERVAL: Duration = Duration::from_millis(100);
-
-/// Lines in flight between the reader thread and the supervisor. The worker
-/// writes a few lines per mode, so the queue never fills in practice; when
-/// it does, the reader waits and the worker's pipe buffer takes the rest.
-const LINE_QUEUE: usize = 256;
 
 fn forward(input: impl BufRead, tx: &SyncSender<String>) -> io::Result<()> {
     for line in input.lines() {
@@ -203,7 +209,9 @@ fn kill(child: &mut Child) -> io::Result<ExitStatus> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::os::fd::AsFd as _;
+    use std::rc::Rc;
 
     use super::*;
 
@@ -296,16 +304,44 @@ mod tests {
         }
     }
 
+    /// A writer that the test reads while the supervisor writes to it.
+    #[derive(Clone, Default)]
+    struct Shared(Rc<RefCell<Vec<u8>>>);
+
+    impl Write for Shared {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.borrow_mut().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
     #[test]
     fn a_worker_past_the_hard_limit_is_killed() {
-        let mut out = Vec::new();
-        let ended = supervise(
+        let out = Shared::default();
+        let seen = out.clone();
+        // The limit passes only after the worker's first line arrives, so a
+        // slow start under load cannot get the kill before the echo. The
+        // worker itself would run for 30 s.
+        let mut past_limit = || seen.0.borrow().ends_with(b"started\n");
+        let ended = supervise_until(
             sh("echo started; exec sleep 30"),
-            Duration::from_millis(300),
-            &mut out,
+            &mut out.clone(),
+            &mut past_limit,
         )
         .unwrap();
+        match ended {
+            Ended::Killed(status) => assert_eq!(status.signal(), Some(9), "{status}"),
+            Ended::Exited(status) => panic!("the worker exited by itself: {status}"),
+        }
+        assert_eq!(out.0.borrow().as_slice(), b"started\n");
+    }
+
+    #[test]
+    fn the_wall_clock_of_the_hard_limit_kills_the_worker() {
+        let ended = supervise(sh("exec sleep 30"), Duration::ZERO, &mut Vec::new()).unwrap();
         assert!(matches!(ended, Ended::Killed(_)), "{ended:?}");
-        assert_eq!(String::from_utf8(out).unwrap(), "started\n");
     }
 }
