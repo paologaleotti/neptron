@@ -431,7 +431,9 @@ fn the_policy_is_safe_and_deterministic_over_random_sources() {
                     .flatten()
                     .unwrap_or_else(|| random_source(&mut rng));
                 for settings in every_setting(&mut rng) {
-                    let case = format!("{} {gpu} {source:?} {settings:?}", profile.id);
+                    // The text of the case is made only for a failure: the
+                    // test makes about 30,000 decisions.
+                    let case = || format!("{} {gpu} {source:?} {settings:?}", profile.id);
                     let empty = source.width == 0 || source.height == 0 || source.refresh_mhz == 0;
                     let plan = match decide(&source, &settings, profile, &caps) {
                         Ok(plan) => plan,
@@ -440,17 +442,17 @@ fn the_policy_is_safe_and_deterministic_over_random_sources() {
                             continue;
                         }
                         Err(e) => {
-                            failures.push(format!("{case}: {e}"));
+                            failures.push(format!("{}: {e}", case()));
                             continue;
                         }
                     };
                     decisions += 1;
                     let again = decide(&source, &settings, profile, &caps);
                     if again.as_ref() != Ok(&plan) {
-                        failures.push(format!("{case}: two decisions differ"));
+                        failures.push(format!("{}: two decisions differ", case()));
                     }
                     if let Err(e) = check_plan(&plan, profile, &caps) {
-                        failures.push(format!("{case}: {e}"));
+                        failures.push(format!("{}: {e}", case()));
                     }
                     if choose(&plan, |m| validate(m, profile, &caps))
                         .winner
