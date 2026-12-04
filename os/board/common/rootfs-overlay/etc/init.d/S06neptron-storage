@@ -232,7 +232,7 @@ fi
 #
 # The user's path (the offer and the request). When the first-boot path
 # refuses an empty partition 4, the offer may name it for Settings >
-# System, and a request of the user formats it at the next boot. Its
+# Machine, and a request of the user formats it at the next boot. Its
 # rules are at user_format_refusal; they read more than the first-boot
 # path, and a read that fails refuses there.
 #
