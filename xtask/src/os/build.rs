@@ -1,10 +1,14 @@
 //! `cargo xtask os build`: the development container and the Buildroot build.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use super::source::SourceInfo;
+use super::stale::{self, Rebuild};
 use super::{Arch, Board, OsError};
+use crate::repo;
 
 /// The repository of the development container images.
 pub const CONTAINER_REPO: &str = "neptron-dev";
@@ -255,13 +259,20 @@ impl BuildPlan {
         container_build(&self.container)
     }
 
-    /// The `docker run` arguments of each step: apply the defconfig, build
-    /// the local packages again, run the extra targets, collect the
-    /// licences, build everything, copy the images out. The licences come
-    /// first: the image carries them. A target of the user that is also a
-    /// rebuild target runs once, in the rebuild.
+    /// The `docker run` arguments of the steps with no clean of the output:
+    /// [`config_steps`](Self::config_steps), then
+    /// [`build_steps`](Self::build_steps). [`execute`] runs the check of
+    /// the output between them.
+    #[cfg(test)]
     pub fn steps(&self) -> Vec<Vec<String>> {
-        let jobs = format!("BR2_JLEVEL={}", self.args.jobs);
+        let mut steps = self.config_steps();
+        steps.extend(self.build_steps());
+        steps
+    }
+
+    /// The `docker run` arguments that apply the defconfig and merge the
+    /// fragments of the variant.
+    pub fn config_steps(&self) -> Vec<Vec<String>> {
         let external = format!("BR2_EXTERNAL={CHECKOUT_MOUNT}/os");
         let mut steps = vec![self.make(&[&external, self.args.board.defconfig()])];
         let fragments: Vec<String> = self
@@ -282,6 +293,59 @@ impl BuildPlan {
             steps.push(self.run(&merge));
             steps.push(self.make(&["olddefconfig"]));
         }
+        steps
+    }
+
+    /// The `docker run` arguments that print the state of the output for
+    /// [`stale::parse_inspection`].
+    pub fn inspect_step(&self) -> Vec<String> {
+        self.run(&["sh", "-c", stale::INSPECT_SCRIPT])
+    }
+
+    /// The `docker run` arguments that clean what `rebuild` names. A clean
+    /// of the whole output also removes the licence notices of the
+    /// workspace programs, which Buildroot keeps outside its build folders.
+    /// They go first, so that no notice of the old build is left when
+    /// `make clean` passes. When a clean step fails, the record of this
+    /// build is not written yet, and the next build cleans again.
+    pub fn clean_steps(&self, rebuild: &Rebuild) -> Vec<Vec<String>> {
+        match rebuild {
+            Rebuild::Nothing { .. } => Vec::new(),
+            Rebuild::Packages { packages, .. } => {
+                let targets: Vec<String> =
+                    packages.iter().map(|p| format!("{p}-dirclean")).collect();
+                let targets: Vec<&str> = targets.iter().map(String::as_str).collect();
+                vec![self.make(&targets)]
+            }
+            Rebuild::Everything { .. } => {
+                vec![self.run(&["rm", "-rf", NOTICES_DIR]), self.make(&["clean"])]
+            }
+        }
+    }
+
+    /// The `docker run` arguments that write the record of this build from
+    /// standard input into the output.
+    pub fn record_step(&self) -> Vec<String> {
+        self.run_args(
+            true,
+            &[
+                "sh",
+                "-c",
+                stale::WRITE_RECORD_SCRIPT,
+                "write-record",
+                stale::RECORD_PATH,
+            ],
+        )
+    }
+
+    /// The `docker run` arguments of the build: build the local packages
+    /// again, run the extra targets, collect the licences, build
+    /// everything, copy the images out. The licences come first: the image
+    /// carries them. A target of the user that is also a rebuild target
+    /// runs once, in the rebuild.
+    pub fn build_steps(&self) -> Vec<Vec<String>> {
+        let jobs = format!("BR2_JLEVEL={}", self.args.jobs);
+        let mut steps = Vec::new();
         let user = self
             .args
             .targets
@@ -303,8 +367,15 @@ impl BuildPlan {
     }
 
     fn run(&self, command: &[&str]) -> Vec<String> {
+        self.run_args(false, command)
+    }
+
+    fn run_args(&self, input: bool, command: &[&str]) -> Vec<String> {
         let volume = self.args.volume();
         let mut args = strings(&["run", "--rm"]);
+        if input {
+            args.push("--interactive".to_owned());
+        }
         args.push("--cpus".to_owned());
         args.push(self.args.jobs.to_string());
         args.push("--memory".to_owned());
@@ -332,14 +403,60 @@ impl BuildPlan {
 }
 
 /// Builds the container, then runs each step of `plan`, under the
-/// machine-wide build lock that the caller holds.
+/// machine-wide build lock that the caller holds. Between the configuration
+/// and the build it compares the inputs of this build with the record of
+/// the output, cleans what changed, and writes the new record.
 pub fn execute(plan: &BuildPlan, dockerfile: &Path) -> Result<(), OsError> {
+    let dockerfile_text = std::fs::read_to_string(dockerfile).map_err(|source| OsError::Io {
+        path: dockerfile.to_path_buf(),
+        source,
+    })?;
     build_container(&plan.container_build(), dockerfile)?;
     std::fs::create_dir_all(&plan.images).map_err(|source| OsError::Io {
         path: plan.images.clone(),
         source,
     })?;
-    for step in plan.steps() {
+    for step in plan.config_steps() {
+        super::run_step(Command::new("docker").args(step))?;
+    }
+    let text = capture(Command::new("docker").args(plan.inspect_step()))?;
+    let found = stale::parse_inspection(&text)?;
+    let config = stale::parse_config(&found.config);
+    let packages = stale::parse_show_info(&found.show_info, CHECKOUT_MOUNT)?;
+    let external = external_packages(&plan.checkout)?;
+    let roots = stale::roots(
+        &config,
+        &packages,
+        &external,
+        &found.readers,
+        CHECKOUT_MOUNT,
+    );
+    let (files, overlay) = read_roots(&plan.checkout, &roots)?;
+    let image = capture(Command::new("docker").args(image_id(&plan.container)))?;
+    let record = stale::Record::new(
+        stale::buildroot_pin(&dockerfile_text),
+        format!("{} {}", plan.container, image.trim()),
+        config,
+        &packages,
+        files,
+        overlay,
+    );
+    let today = stale::Build {
+        record,
+        packages,
+        roots,
+        readers: found.readers,
+    };
+    let rebuild = stale::decide(&found.last, &today);
+    eprintln!("xtask: os build {}", rebuild.summary());
+    for step in plan.clean_steps(&rebuild) {
+        super::run_step(Command::new("docker").args(step))?;
+    }
+    run_with_input(
+        Command::new("docker").args(plan.record_step()),
+        today.record.render().as_bytes(),
+    )?;
+    for step in plan.build_steps() {
         super::run_step(Command::new("docker").args(step))?;
     }
     Ok(())
@@ -372,6 +489,9 @@ pub const CONTAINER_MEMORY: &str = "6g";
 const DL_VOLUME: &str = "neptron-br-dl";
 const CCACHE_VOLUME: &str = "neptron-br-ccache";
 pub const OUT_VOLUME_PREFIX: &str = "neptron-br-out-";
+/// Where the licence notices of the workspace programs are in the output
+/// (`NEPTRON_NOTICES_DIR` of `os/external.mk`).
+const NOTICES_DIR: &str = "/work/out/neptron-notices";
 /// Where the checkout is mounted, read-only, in the container.
 const CHECKOUT_MOUNT: &str = "/src/repo";
 /// The suffix of the output and the images of the development variant.
@@ -392,6 +512,162 @@ const PUBLIC_KEY_TYPES: [&str; 6] = [
     "ecdsa-sha2-nistp521",
     "sk-ssh-ed25519@openssh.com",
 ];
+
+/// Runs `cmd` and returns its standard output. Its standard error goes to
+/// the terminal.
+fn capture(cmd: &mut Command) -> Result<String, OsError> {
+    eprintln!("xtask: {}", repo::describe(cmd));
+    let out = cmd
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|source| super::spawn_error(cmd, source))?;
+    if !out.status.success() {
+        return Err(OsError::StepFailed {
+            cmd: repo::describe(cmd),
+            status: out.status,
+        });
+    }
+    String::from_utf8(out.stdout).map_err(|_| {
+        OsError::Stale(stale::StaleError::NotUtf8 {
+            cmd: repo::describe(cmd),
+        })
+    })
+}
+
+/// The arguments of `docker image inspect` that print the id of `image`.
+/// The tag follows the Dockerfile text; the id also changes when the image
+/// is built again from the same text with other base layers.
+fn image_id(image: &str) -> Vec<String> {
+    strings(&["image", "inspect", "--format", "{{.Id}}", image])
+}
+
+/// The folders of the packages of the br2-external tree, sorted. They come
+/// from the file system and not from `show-info`, so that a package that
+/// `show-info` does not list still has its folder read.
+fn external_packages(checkout: &Path) -> Result<Vec<String>, OsError> {
+    let dir = checkout.join(stale::EXTERNAL_PACKAGES);
+    let io = |source| OsError::Io {
+        path: dir.clone(),
+        source,
+    };
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(&dir).map_err(io)? {
+        let entry = entry.map_err(io)?;
+        if entry.file_type().map_err(io)?.is_dir() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// Runs `cmd` with `input` on its standard input.
+fn run_with_input(cmd: &mut Command, input: &[u8]) -> Result<(), OsError> {
+    eprintln!("xtask: {}", repo::describe(cmd));
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|source| super::spawn_error(cmd, source))?;
+    let written = child
+        .stdin
+        .take()
+        .map(|mut stdin| stdin.write_all(input))
+        .unwrap_or(Ok(()));
+    let status = child
+        .wait()
+        .map_err(|source| super::spawn_error(cmd, source))?;
+    if !status.success() {
+        return Err(OsError::StepFailed {
+            cmd: repo::describe(cmd),
+            status,
+        });
+    }
+    written.map_err(|source| super::spawn_error(cmd, source))
+}
+
+/// Reads every file under `roots` in `checkout`: the SHA-256 of each file
+/// that a root covers, `link:<target>` for a symbolic link (not followed),
+/// and the names of the files of a rootfs overlay. A root that does not
+/// exist gets the hash `missing`, so that it differs from any file. An
+/// [`stale::Owner::Unread`] root is not a path of the checkout.
+fn read_roots(
+    checkout: &Path,
+    roots: &[stale::Root],
+) -> Result<(BTreeMap<String, String>, BTreeSet<String>), OsError> {
+    let mut files = BTreeMap::new();
+    let mut overlay = BTreeSet::new();
+    for root in roots {
+        if matches!(root.owner, stale::Owner::Unread(_)) {
+            continue;
+        }
+        let mut found = Vec::new();
+        let exists = walk(&checkout.join(&root.path), &root.path, &mut found)?;
+        if !exists && root.owner != stale::Owner::Overlay {
+            files.insert(root.path.clone(), stale::MISSING.to_owned());
+        }
+        for (rel, entry) in found {
+            if root.owner == stale::Owner::Overlay {
+                overlay.insert(rel);
+            } else if !root.covers(&rel) {
+                continue;
+            } else if let std::collections::btree_map::Entry::Vacant(slot) = files.entry(rel) {
+                slot.insert(match entry {
+                    Found::Link(target) => format!("link:{target}"),
+                    Found::File(path) => {
+                        let bytes = std::fs::read(&path).map_err(|source| OsError::Io {
+                            path: path.clone(),
+                            source,
+                        })?;
+                        crate::sha256::hex(&bytes)
+                    }
+                });
+            }
+        }
+    }
+    Ok((files, overlay))
+}
+
+/// A file that [`walk`] finds.
+enum Found {
+    /// A file, at this path.
+    File(PathBuf),
+    /// A symbolic link, with its target.
+    Link(String),
+}
+
+/// Every file and symbolic link at or under `path`, with its name relative
+/// to the checkout, in a fixed order. Returns `false` when `path` does not
+/// exist; any other error of the file system is an error.
+fn walk(path: &Path, rel: &str, out: &mut Vec<(String, Found)>) -> Result<bool, OsError> {
+    let io = |source| OsError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(io(e)),
+    };
+    if meta.is_symlink() {
+        let target = std::fs::read_link(path).map_err(io)?;
+        out.push((rel.to_owned(), Found::Link(target.display().to_string())));
+        return Ok(true);
+    }
+    if !meta.is_dir() {
+        out.push((rel.to_owned(), Found::File(path.to_path_buf())));
+        return Ok(true);
+    }
+    let mut names: Vec<String> = std::fs::read_dir(path)
+        .map_err(io)?
+        .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<_, _>>()
+        .map_err(io)?;
+    names.sort();
+    for name in names {
+        walk(&path.join(&name), &format!("{rel}/{name}"), out)?;
+    }
+    Ok(true)
+}
 
 fn value<'a>(it: &mut std::slice::Iter<'_, &'a str>, flag: &str) -> Result<&'a str, OsError> {
     it.next()
@@ -799,6 +1075,201 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_check_of_the_output_runs_between_the_configuration_and_the_build() {
+        let p = plan(&["--arch", "rpi-arm64", "--dev-key", "/k.pub"]);
+        assert_eq!(p.config_steps().len(), 3);
+        assert_eq!(p.steps()[..3], p.config_steps()[..]);
+        assert_eq!(p.steps()[3..], p.build_steps()[..]);
+        let inspect = p.inspect_step();
+        assert_eq!(
+            inspect[inspect.len() - 3..],
+            [
+                "sh".to_owned(),
+                "-c".to_owned(),
+                stale::INSPECT_SCRIPT.to_owned()
+            ]
+        );
+        let line = inspect.join(" ");
+        assert!(
+            line.contains("--volume neptron-br-out-rpi-arm64-dev:/work/out "),
+            "{line}"
+        );
+        let record = p.record_step();
+        assert_eq!(record[..3], ["run", "--rm", "--interactive"]);
+        assert!(
+            record
+                .join(" ")
+                .ends_with("write-record /work/out/neptron-build-record"),
+            "{record:?}"
+        );
+        assert!(
+            !p.steps()
+                .iter()
+                .any(|s| s.iter().any(|a| a == "--interactive")),
+            "only the record reads standard input"
+        );
+    }
+
+    #[test]
+    fn the_clean_steps_follow_the_decision() {
+        let p = plan(&[]);
+        let tail = |s: &Vec<String>, n: usize| s[s.len() - n..].join(" ");
+        assert!(
+            p.clean_steps(&Rebuild::Nothing {
+                reason: String::new()
+            })
+            .is_empty()
+        );
+        let some = p.clean_steps(&Rebuild::Packages {
+            packages: vec!["linux".to_owned(), "rpi-firmware".to_owned()],
+            reasons: Vec::new(),
+        });
+        assert_eq!(some.len(), 1);
+        assert_eq!(
+            tail(&some[0], 5),
+            "-C /opt/buildroot O=/work/out linux-dirclean rpi-firmware-dirclean"
+        );
+        let all = p.clean_steps(&Rebuild::Everything {
+            reason: String::new(),
+        });
+        assert_eq!(all.len(), 2);
+        assert_eq!(tail(&all[0], 3), "rm -rf /work/out/neptron-notices");
+        assert_eq!(tail(&all[1], 4), "-C /opt/buildroot O=/work/out clean");
+        for step in some.iter().chain(&all) {
+            assert!(
+                step.join(" ")
+                    .contains("--volume neptron-br-out-aarch64:/work/out "),
+                "{step:?}"
+            );
+        }
+    }
+
+    /// The record script, run by the `sh` of this machine: it replaces the
+    /// old record with standard input and leaves no temporary file.
+    #[test]
+    fn the_record_replaces_the_old_one_through_a_temporary_file() {
+        let root = std::env::temp_dir().join(format!("xtask-record-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root); // A folder of an earlier run may not exist.
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("neptron-build-record");
+        std::fs::write(&path, "old").unwrap();
+        let mut child = Command::new("sh")
+            .args(["-c", stale::WRITE_RECORD_SCRIPT, "write-record"])
+            .arg(&path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"new\n").unwrap();
+        assert!(child.wait().unwrap().success());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_roots_are_read_file_by_file() {
+        let root = std::env::temp_dir().join(format!("xtask-roots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root); // A folder of an earlier run may not exist.
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("os/package/a/a.mk", "abc");
+        write("os/package/a/patches/0001.patch", "p");
+        write("os/board/overlay/etc/x", "x");
+        write("os/board/pc/post-build.sh", "s");
+        write("os/board/pc/helper.sh", "h");
+        write("os/board/pc/grub.cfg", "g");
+        write("os/board/pc/sub/deep.sh", "d");
+        std::os::unix::fs::symlink("../a.mk", root.join("os/package/a/patches/link")).unwrap();
+        let root_of = |path: &str, owner: stale::Owner| stale::Root {
+            path: path.to_owned(),
+            owner,
+        };
+        let roots = [
+            root_of("os/package/a", stale::Owner::Package("a".to_owned())),
+            root_of(
+                "os/board/gone.config",
+                stale::Owner::Symbol("BR2_X".to_owned()),
+            ),
+            root_of("os/board/overlay", stale::Owner::Overlay),
+            root_of("os/board/pc/post-build.sh", stale::Owner::Script),
+            root_of("os/board/pc", stale::Owner::ScriptFolder),
+            root_of("/src/repo/os/x", stale::Owner::Unread("BR2_Y".to_owned())),
+        ];
+        let (files, overlay) = read_roots(&root, &roots).unwrap();
+        assert_eq!(
+            files.keys().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "os/board/gone.config",
+                "os/board/pc/helper.sh",
+                "os/board/pc/post-build.sh",
+                "os/package/a/a.mk",
+                "os/package/a/patches/0001.patch",
+                "os/package/a/patches/link",
+            ],
+            "the script folder covers its own *.sh files only"
+        );
+        assert_eq!(
+            files["os/package/a/a.mk"],
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(files["os/package/a/patches/link"], "link:../a.mk");
+        assert_eq!(files["os/board/gone.config"], "missing");
+        assert_eq!(
+            overlay.into_iter().collect::<Vec<_>>(),
+            ["os/board/overlay/etc/x"]
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Only a path that does not exist is absent. A folder that cannot be
+    /// read is an error with its path, not an empty folder.
+    #[test]
+    fn a_root_that_cannot_be_read_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("xtask-roots-closed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root); // A folder of an earlier run may not exist.
+        let closed = root.join("os/package/a");
+        std::fs::create_dir_all(&closed).unwrap();
+        std::fs::write(closed.join("a.mk"), "abc").unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let roots = [stale::Root {
+            path: "os/package/a".to_owned(),
+            owner: stale::Owner::Package("a".to_owned()),
+        }];
+        let result = read_roots(&root, &roots);
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        match result {
+            Err(OsError::Io { path, .. }) => assert!(path.ends_with("os/package/a"), "{path:?}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_external_packages_come_from_the_folders_of_os_package() {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let names = external_packages(&checkout).unwrap();
+        for (package, _) in LOCAL_PACKAGES {
+            assert!(names.iter().any(|n| n == package), "{package}: {names:?}");
+        }
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+        assert!(external_packages(Path::new("/nonexistent-checkout")).is_err());
+    }
+
+    #[test]
+    fn the_record_names_the_image_by_its_id() {
+        assert_eq!(
+            image_id("neptron-dev:0123456789abcdef").join(" "),
+            "image inspect --format {{.Id}} neptron-dev:0123456789abcdef"
+        );
     }
 
     #[test]

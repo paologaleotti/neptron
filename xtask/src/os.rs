@@ -31,6 +31,7 @@ mod rpi;
 mod selftest_check;
 mod share_check;
 mod source;
+mod stale;
 #[cfg(test)]
 mod storage_script;
 mod trace;
@@ -112,6 +113,9 @@ pub enum OsError {
         /// The error of the operating system.
         source: io::Error,
     },
+    /// The state of a Buildroot output cannot be read.
+    #[error("the state of the Buildroot output cannot be read: {0}")]
+    Stale(#[from] stale::StaleError),
     /// A step of the build failed.
     #[error("{cmd} failed with {status}")]
     StepFailed {
