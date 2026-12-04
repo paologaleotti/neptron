@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-NEPTRON_LAUNCH_VERSION = 0.1.0
+NEPTRON_LAUNCH_VERSION = $(NEPTRON_WORKSPACE_VERSION)
 NEPTRON_LAUNCH_SITE = $(NEPTRON_WORKSPACE)
 NEPTRON_LAUNCH_SITE_METHOD = local
 # Copy the whole source again on each rsync; see local-source.mk.

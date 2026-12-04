@@ -3,6 +3,15 @@
 # vendor` fetches the crates that Cargo.lock names, each checked against
 # the SHA-256 in Cargo.lock, so the build itself runs offline.
 NEPTRON_WORKSPACE = $(BR2_EXTERNAL_NEPTRON_PATH)/..
+
+# The version of the Buildroot packages of the workspace. The root
+# Cargo.toml holds the one copy; Cargo builds the programs with it, and
+# legal-info names their licence folders with it. A tree with no readable
+# version stops here, before any package uses an empty version.
+NEPTRON_WORKSPACE_VERSION := $(shell sh $(BR2_EXTERNAL_NEPTRON_PATH)/package/neptron/workspace-version.sh $(NEPTRON_WORKSPACE)/Cargo.toml)
+ifeq ($(NEPTRON_WORKSPACE_VERSION),)
+$(error $(NEPTRON_WORKSPACE)/Cargo.toml gives no workspace version; see the message of workspace-version.sh above)
+endif
 NEPTRON_WORKSPACE_EXCLUSIONS = \
 	--exclude=/target --exclude=/.worktrees --exclude=/.git --exclude=/VENDOR
 

@@ -6,7 +6,8 @@
 # /etc/neptron-release, which names the source of the image. The package
 # of each program writes its notices to $BASE_DIR/neptron-notices (see
 # NEPTRON_WORKSPACE_NOTICES in external.mk). The post-build step of the
-# board calls it with BASE_DIR and BR2_CONFIG in the environment.
+# board calls it with BASE_DIR, BR2_CONFIG and BR2_EXTERNAL_NEPTRON_PATH in
+# the environment.
 #
 # The folder is made anew on each run, so it holds only the texts of the
 # current legal-info output. A NEPTRON Rust program in the image with no
@@ -16,9 +17,12 @@
 # release tag in NEPTRON_SOURCE_COMMIT, NEPTRON_SOURCE_DATE and
 # NEPTRON_SOURCE_RELEASE. A build without them (make run by hand) names
 # them "unknown" and "none". A value of another form fails the build, so
-# no text reaches the notes unchecked. The notes get the values in place
-# of @NEPTRON_COMMIT@, @NEPTRON_DATE@, @NEPTRON_RELEASE@ and
-# @NEPTRON_VARIANT@.
+# no text reaches the notes unchecked. The version comes from the root
+# Cargo.toml through workspace-version.sh, the same source as the
+# versions of the packages, so the licence folders that the notes name
+# exist. The notes get the values in place of @NEPTRON_COMMIT@,
+# @NEPTRON_DATE@, @NEPTRON_RELEASE@, @NEPTRON_VARIANT@ and
+# @NEPTRON_VERSION@.
 
 set -eu
 
@@ -63,6 +67,8 @@ v[0-9]*.[0-9]*.[0-9]*)
 	;;
 *) fail "NEPTRON_SOURCE_RELEASE is not a release tag: $release" ;;
 esac
+version=$(sh "$BR2_EXTERNAL_NEPTRON_PATH/package/neptron/workspace-version.sh" \
+	"$BR2_EXTERNAL_NEPTRON_PATH/../Cargo.toml") || fail "no workspace version"
 variant=release
 if grep -qx 'BR2_PACKAGE_DROPBEAR=y' "$BR2_CONFIG"; then
 	variant=development
@@ -71,6 +77,15 @@ fi
 if [ ! -f "$legal/manifest.csv" ]; then
 	fail "$legal/manifest.csv is missing; run make legal-info before the build"
 fi
+# The notes name the licence folders of these two programs. legal-info
+# names the folder of a package <package>-<version>, with the version of
+# its makefile, which external.mk takes from the same script.
+for program in neptron neptronctl; do
+	[ -e "$target/usr/bin/$program" ] || continue
+	if [ ! -d "$legal/licenses/$program-$version" ]; then
+		fail "the notes name legal/licenses/$program-$version, but $legal/licenses has no such folder"
+	fi
+done
 rm -rf "$licenses"
 mkdir -p "$licenses"
 # Plain cp and mkdir, so the test of this script runs on macOS too.
@@ -78,6 +93,7 @@ cp -r "$legal/licenses/." "$licenses/"
 cp "$legal/manifest.csv" "$licenses/manifest.csv"
 sed -e "s/@NEPTRON_COMMIT@/$commit/g" -e "s/@NEPTRON_DATE@/$date/g" \
 	-e "s/@NEPTRON_RELEASE@/$release/g" -e "s/@NEPTRON_VARIANT@/$variant/g" \
+	-e "s/@NEPTRON_VERSION@/$version/g" \
 	"$notes" > "$licenses/LICENCES.txt"
 if grep -q '@NEPTRON_[A-Z]*@' "$licenses/LICENCES.txt"; then
 	fail "$notes holds a placeholder that this script does not fill"

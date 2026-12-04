@@ -255,12 +255,23 @@ impl Drop for TempDir {
 /// Runs install-licences.sh on a fake Buildroot output in `dir`, with the
 /// source facts `env` (name and value).
 fn install_licences(dir: &TempDir, env: &[(&str, &str)]) -> std::process::Output {
+    install_licences_from(dir, env, &root().join("os"))
+}
+
+/// Runs install-licences.sh as [`install_licences`] does, with `external`
+/// as the NEPTRON tree of Buildroot.
+fn install_licences_from(
+    dir: &TempDir,
+    env: &[(&str, &str)],
+    external: &Path,
+) -> std::process::Output {
     let mut cmd = std::process::Command::new("sh");
     cmd.arg(root().join("os/board/common/install-licences.sh"))
         .arg(dir.0.join("target"))
         .arg(dir.0.join("LICENCES.txt"))
         .env("BASE_DIR", &dir.0)
         .env("BR2_CONFIG", dir.0.join(".config"))
+        .env("BR2_EXTERNAL_NEPTRON_PATH", external)
         .env_remove("NEPTRON_SOURCE_COMMIT")
         .env_remove("NEPTRON_SOURCE_DATE")
         .env_remove("NEPTRON_SOURCE_RELEASE");
@@ -272,7 +283,9 @@ fn install_licences(dir: &TempDir, env: &[(&str, &str)]) -> std::process::Output
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const NOTES: &str = "release @NEPTRON_RELEASE@, commit @NEPTRON_COMMIT@, \
-                     date @NEPTRON_DATE@, variant @NEPTRON_VARIANT@\n";
+                     date @NEPTRON_DATE@, variant @NEPTRON_VARIANT@, \
+                     version @NEPTRON_VERSION@\n";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn fake_output(name: &str) -> TempDir {
     let dir = TempDir::create(name);
@@ -283,6 +296,12 @@ fn fake_output(name: &str) -> TempDir {
     dir.write("LICENCES.txt", NOTES);
     dir.write("legal-info/manifest.csv", "PACKAGE,VERSION\n");
     dir.write("legal-info/licenses/busybox-1/LICENSE", "GPL\n");
+    for program in ["neptron", "neptronctl"] {
+        dir.write(
+            &format!("legal-info/licenses/{program}-{VERSION}/LICENSE-GPL-3.0"),
+            "GPL 3\n",
+        );
+    }
     dir
 }
 
@@ -341,7 +360,9 @@ fn the_image_names_its_commit_date_release_and_variant() {
             "NEPTRON_RELEASE=none\nNEPTRON_COMMIT=unknown\nNEPTRON_COMMIT_DATE=unknown\n\
              NEPTRON_VARIANT=release\n"
                 .to_owned(),
-            "release none, commit unknown, date unknown, variant release\n".to_owned()
+            format!(
+                "release none, commit unknown, date unknown, variant release, version {VERSION}\n"
+            )
         ),
         "a build with no facts"
     );
@@ -366,7 +387,8 @@ fn the_image_names_its_commit_date_release_and_variant() {
     assert_eq!(
         notes,
         format!(
-            "release v0.1.0, commit {modified}, date 2026-11-23T12:34:56Z, variant development\n"
+            "release v0.1.0, commit {modified}, date 2026-11-23T12:34:56Z, variant development, \
+             version {VERSION}\n"
         )
     );
 
@@ -441,4 +463,84 @@ fn the_notes_open_with_the_facts_of_the_image() {
         }
         assert!(notes(board).contains("`/etc/neptron-release` inside the image"));
     }
+}
+
+/// The notes name the licence folders of the GPL programs with the
+/// version that the script fills, never with a copy of it: legal-info
+/// names each folder `<package>-<version>`, with the version of the
+/// package, which is the workspace version.
+#[test]
+fn the_notes_name_the_licence_folders_with_the_workspace_version() {
+    for board in ["pc", "rpi"] {
+        let flat = notes(board);
+        for folder in [
+            "`legal/licenses/neptron-@NEPTRON_VERSION@`",
+            "`legal/licenses/neptronctl-@NEPTRON_VERSION@`",
+        ] {
+            assert!(
+                flat.contains(folder),
+                "{board}: LICENCES.txt misses {folder}"
+            );
+        }
+        assert!(
+            !flat.contains(&format!("-{VERSION}`")),
+            "{board}: LICENCES.txt holds a copy of the version"
+        );
+    }
+    let dir = fake_output("version");
+    let other = dir.0.join("other");
+    std::fs::create_dir_all(other.join("package/neptron")).unwrap();
+    std::fs::copy(
+        root().join("os/package/neptron/workspace-version.sh"),
+        other.join("package/neptron/workspace-version.sh"),
+    )
+    .unwrap();
+    std::fs::write(dir.0.join("Cargo.toml"), "[workspace]\n").unwrap();
+    let out = install_licences_from(&dir, &[], &other);
+    assert!(!out.status.success(), "a tree with no version");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("no workspace version"), "{stderr}");
+}
+
+/// The script fails when the licence folder that the notes name for a
+/// GPL program of the image is not in the legal-info output.
+#[test]
+fn the_licence_folder_that_the_notes_name_exists() {
+    let dir = fake_output("folders");
+    dir.write("neptron-notices/neptron.txt", "Rust crates in neptron\n");
+    dir.write(
+        "neptron-notices/neptronctl.txt",
+        "Rust crates in neptronctl\n",
+    );
+    dir.write("target/usr/bin/neptron", "");
+    let gone = dir
+        .0
+        .join(format!("legal-info/licenses/neptronctl-{VERSION}"));
+    std::fs::remove_dir_all(&gone).unwrap();
+    let out = install_licences(&dir, &[]);
+    assert!(out.status.success(), "no neptronctl in the image: {out:?}");
+
+    dir.write("target/usr/bin/neptronctl", "");
+    let out = install_licences(&dir, &[]);
+    assert!(!out.status.success(), "neptronctl has no licence folder");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "the notes name legal/licenses/neptronctl-{VERSION}, but"
+        )),
+        "{stderr}"
+    );
+
+    dir.write(
+        &format!("legal-info/licenses/neptronctl-{VERSION}/LICENSE-GPL-3.0"),
+        "GPL 3\n",
+    );
+    std::fs::remove_dir_all(dir.0.join(format!("legal-info/licenses/neptron-{VERSION}"))).unwrap();
+    let out = install_licences(&dir, &[]);
+    assert!(!out.status.success(), "neptron has no licence folder");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(&format!("legal/licenses/neptron-{VERSION}, but")),
+        "{stderr}"
+    );
 }

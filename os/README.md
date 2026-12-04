@@ -214,19 +214,20 @@ The boot check expects a state and a share partition on x86\_64 (its disk copy h
 
 ## Check a release
 
-These commands read a release image and its sources archive with no Pi and no PC. They need `xz`, `sfdisk` and `jq` (Linux) and mtools (`brew install mtools` on macOS). The names are those of release 0.1.0 of the PC image; for the Pi image use `neptron-rpi-arm64`. A local build has the same files in `~/.cache/neptron/buildroot/images/<variant>` (the image and `boot-part/`).
+These commands read a release image and its sources archive with no Pi and no PC. They need `xz`, `sfdisk` and `jq` (Linux) and mtools (`brew install mtools` on macOS). Set `version` to the version of the release, the tag without its `v` (for example `0.1.0`). The names are those of the PC image; for the Pi image use `neptron-rpi-arm64`. A local build has the same files in `~/.cache/neptron/buildroot/images/<variant>` (the image and `boot-part/`).
 
 ```sh
-img=neptron-pc-x86_64-0.1.0.img
+version=X.Y.Z                                   # the tag without its v
+img=neptron-pc-x86_64-$version.img
 xz -dk "$img.xz" && sha256sum "$img"            # equals the SHA-256 in the release notes
 start=$(sfdisk --json "$img" | jq '.partitiontable.partitions[0].start')
 boot="$img@@$((start * 512))"
 export MTOOLS_SKIP_CHECK=1
-mtype -i "$boot" ::LICENCES.txt | head -12      # release v0.1.0, the commit of the tag, Variant: release
+mtype -i "$boot" ::LICENCES.txt | head -12      # release v$version, the commit of the tag, Variant: release
 mdir -i "$boot" ::legal/neptron-rust            # neptron.txt, neptron-launch.txt, neptronctl.txt
-mdir -i "$boot" ::legal/licenses/neptron-0.1.0  # LICENSE-GPL-3.0, LICENSE-MIT, LICENSE-APACHE, vendor, data, crates
+mdir -i "$boot" "::legal/licenses/neptron-$version"  # LICENSE-GPL-3.0, LICENSE-MIT, LICENSE-APACHE, vendor, data, crates
 mtype -i "$boot" ::legal/manifest.csv | grep -E '^"?(neptron|neptronctl|libretro-genesis-plus-gx)'
-tar -tf neptron-pc-x86_64-0.1.0-sources.tar | grep -E \
+tar -tf "neptron-pc-x86_64-$version-sources.tar" | grep -E \
   'README.txt|buildroot-.*\.tar\.gz|neptron-[0-9a-f]{40}(-vendor)?\.tar\.xz|legal-info/(manifest.csv|sources/linux-6\.18\.63/series)'
 ```
 

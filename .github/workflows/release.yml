@@ -47,7 +47,8 @@ jobs:
         run: rustup toolchain install
       # A release is a commit that passed the checks of main, and its tag
       # is a version that release-names accepts and the workspace version
-      # of that commit (the root Cargo.toml), which the programs carry.
+      # of that commit (the root Cargo.toml), which the programs and the
+      # licence folders of the images carry.
       - name: Check the tag
         env:
           TAG: ${{ github.ref_name }}

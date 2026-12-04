@@ -46,13 +46,13 @@ The NEPTRON source code is under the MIT licence or the Apache License
 Giner, Alexandre Wodarczyk and Gil Delescluse, under the GNU General
 Public License 2.0 or later. So these two programs are under the GNU
 General Public License 3.0 or later. The texts are in the folders
-`legal/licenses/neptron-0.1.0` and `legal/licenses/neptronctl-0.1.0`:
+`legal/licenses/neptron-@NEPTRON_VERSION@` and `legal/licenses/neptronctl-@NEPTRON_VERSION@`:
 `LICENSE-GPL-3.0` for the programs, and `vendor/switchres/LICENSE` for
 Switchres. The other NEPTRON programs contain no Switchres code and are
 under the MIT licence or the Apache License 2.0, at your option.
 
 `neptron` also contains the Spleen font by Frederic Cambus, under the
-BSD 2-Clause licence. Its notice is in `legal/licenses/neptron-0.1.0`,
+BSD 2-Clause licence. Its notice is in `legal/licenses/neptron-@NEPTRON_VERSION@`,
 file `crates/neptron-ui/assets/fonts/spleen/LICENSE`.
 
 `neptron`, `neptronctl` and `neptron-launch` are written in Rust. Each
