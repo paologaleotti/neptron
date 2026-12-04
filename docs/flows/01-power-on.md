@@ -18,7 +18,7 @@ flowchart TD
     S07B --> S07["S07neptron-qemu<br/>QEMU run only"]
     S07 -->|"other S scripts"| S99["S99neptron-run<br/>QEMU command only"]
     S99 -->|"rcS done"| LS["launch script<br/>respawn entry"]
-    LS -->|"no /run/neptron/hold"| NL["neptron-launch<br/>opens /dev/dri/card0"]
+    LS -->|"no /run/neptron/hold"| NL["neptron-launch<br/>opens every display card"]
     LS -->|"hold file there"| LS
     NL -->|"NEPTRON_DRM_FD"| F["neptron --backend kms<br/>first frame"]
 ```
@@ -178,7 +178,7 @@ flowchart TD
 | GRUB | No change. `grub.cfg` has `set timeout=0` and no menu. GRUB loads no video module, so it sets no display mode. The built-in modules are `boot linux fat part_msdos normal` (plus `biosdisk` for BIOS). | `os/board/pc/grub.cfg`, defconfig |
 | Kernel | No mode of its own. `video.config` turns off `CONFIG_DRM_FBDEV_EMULATION`, `CONFIG_FRAMEBUFFER_CONSOLE`, `CONFIG_FB`, `CONFIG_DRM_SIMPLEDRM`, `CONFIG_SYSFB_SIMPLEFB`, `CONFIG_DRM_PANIC`, `CONFIG_DRM_EFIDRM`, `CONFIG_DRM_VESADRM`, `CONFIG_DRM_CLIENT_LOG` and `CONFIG_LOGO`. `console.config` turns off `CONFIG_VT`. `check-kernel-config.sh` fails the build when one of these is on. i915 is built in; amdgpu and radeon are modules. The kernel log goes to `ttyS0` only (`console=ttyS0,115200 quiet`). | `os/board/pc/video.config`, `console.config`, `check-kernel-config.sh` |
 | Init scripts | No change. No script touches the display. | `os/board/common/rootfs-overlay/etc/init.d` |
-| Launcher | No change. It opens the DRM device and holds it, but it sets no mode and makes no commit. | `apps/neptron-launch/README.md`, "What it does not do" |
+| Launcher | No change. It opens the DRM devices and holds them, but it sets no mode and makes no commit. | `apps/neptron-launch/README.md`, "What it does not do" |
 | Frontend | Its first commit is the first NEPTRON picture. See [Frontend boot](02-frontend-boot.md). | `apps/neptron` |
 
 Which mode stays on the wire until the first commit depends on the driver. The hardware checklist expects that i915 keeps the firmware's mode until the first `set_mode`. This is not verified on hardware.
@@ -189,11 +189,11 @@ Which mode stays on the wire until the first commit depends on the driver. The h
 | --- | --- |
 | `OpenDevice` | Nothing new on the screen. |
 | `Running` | The frontend's picture. |
-| `Power` | No frontend runs. The launcher keeps the device open, so the last validated mode of the menus stays on the wire until init stops the launcher. Then the device closes as in `Stopped`, and the machine turns off or starts again. |
-| `Restart` (the backoff wait) | No frontend runs. The launcher keeps the device open, so the last mode stays on the wire (see `Device` in `device.rs`). The wait is 250 ms to 8 s. |
+| `Power` | No frontend runs. The launcher keeps the cards open, so the last validated mode of the menus stays on the wire until init stops the launcher. Then the cards close as in `Stopped`, and the machine turns off or starts again. |
+| `Restart` (the backoff wait) | No frontend runs. The launcher keeps the cards open, so the last mode stays on the wire (see `Device` in `device.rs`). The wait is 250 ms to 8 s. |
 | `Term` | The frontend ends its frame loop as a quit. |
 | `Kill` | The frontend is stopped by force. A save RAM write in progress does not finish. |
-| `Stopped` | The launcher closes the device. The kernel removes the framebuffers; some drivers switch the CRTC off. |
+| `Stopped` | The launcher closes the cards. The kernel removes the framebuffers; some drivers switch the CRTC off. |
 | `Failed` | The launcher exits with code 1 and a line on standard error. Init starts the launch script again. |
 
 ### Storage results
@@ -257,9 +257,9 @@ The disk signature is fixed for each build variant: `4e505452` (release), `4e505
 
 | From | To | Exact condition | Constant = value | What happens |
 | --- | --- | --- | --- | --- |
-| `OpenDevice` | `Failed` | The path cannot be opened, is not a character device of the DRM major, opens on descriptor 0, 1 or 2, or close-on-exec cannot be cleared | `DEFAULT_DEVICE` = `/dev/dri/card0`, `STANDARD_FD_MAX` (from `neptron-kms`), `DEVICE_MISSING_WAIT_NS` = 2 s | The launcher waits `DEVICE_MISSING_WAIT_NS` (a stop signal ends the wait), then exits with code 1. Each line ends with `; exit in 2000 ms`. Lines: `cannot open <path>: <error>`, `<path> is not a DRM device (a character device of major 226)`, `<path> opened on descriptor <fd>, a standard stream; start the launcher with 0, 1 and 2 open`, `cannot pass <path> to the frontend: <error>` |
-| `OpenDevice` | `Running` | Device checked | `DRM_FD_ENV` = `NEPTRON_DRM_FD` | The frontend starts with the descriptor number in `NEPTRON_DRM_FD`. Both share one open file description: DRM master, framebuffers and mode |
-| `Running` | `Running` | Frontend exit code 75, and at most 10 relaunches in the last 10 s | `RELAUNCH_EXIT_CODE` = 75, `RELAUNCHES_MAX` = 10, `RELAUNCH_WINDOW_NS` = 10 s | New frontend at once, no wait. The device stays open, so the mode stays on the wire. The new run reads `/run/neptron/next.toml` |
+| `OpenDevice` | `Failed` | No card in `/sys/class/drm` has a connector entry (`cardN-<connector>`), or no display card opens. A card does not open when its node cannot be opened, is not a character device of the DRM major, opens on descriptor 0, 1 or 2, or close-on-exec cannot be cleared. With `--device PATH`, the one device at `PATH` does not open | `DRM_CLASS` = `/sys/class/drm`, `DRI_DIR` = `/dev/dri`, `STANDARD_FD_MAX` (from `neptron-kms`), `DEVICE_MISSING_WAIT_NS` = 2 s | The launcher waits `DEVICE_MISSING_WAIT_NS` (a stop signal ends the wait), then exits with code 1. Each line ends with `; exit in 2000 ms`. Lines: `no DRM card in /sys/class/drm has a connector`, `cannot open <path>: <error>`, `<path> is not a DRM device (a character device of major 226)`, `<path> opened on descriptor <fd>, a standard stream; start the launcher with 0, 1 and 2 open`, `cannot pass <path> to the frontend: <error>`. With no card open, the line is the error of the first card |
+| `OpenDevice` | `Running` | At least one display card opens, or the device of `--device` opens | `DRM_FD_ENV` = `NEPTRON_DRM_FD` | The launcher opens each card that has a connector (the GPU `v3d` of a Pi 4 or 5 has none), in card order. A card that does not open is left out with the line `neptron-launch: <error>; the frontend runs without <card>`. The frontend starts with the list of the cards and their descriptors in `NEPTRON_DRM_FD`, such as `card1:7,card2:8` (ADR 0028). A device of `--device` gives a bare number, such as `7`. The launcher and the frontend share one open file description for each card: DRM master, framebuffers and mode. Before each run of the frontend, the launcher lists the cards again and opens each new card, such as the RP1 card of a Pi 5 that binds late. Line: `neptron-launch: the display card <card> is there now; it is passed`. The launch script names no device |
+| `Running` | `Running` | Frontend exit code 75, and at most 10 relaunches in the last 10 s | `RELAUNCH_EXIT_CODE` = 75, `RELAUNCHES_MAX` = 10, `RELAUNCH_WINDOW_NS` = 10 s | New frontend at once, no wait. The cards stay open, so the mode stays on the wire. The new run reads `/run/neptron/next.toml` |
 | `Running` | `Restart` | Frontend exit code 69: no display answered in the frontend's wait | `NO_DISPLAY_EXIT_CODE` = 69, `NO_DISPLAY_WAIT_NS` = 1 s | Wait 1 s. No crash is counted, and no relaunch of the window is used. Line, at the first such exit and then at most once a minute (`NO_DISPLAY_LOG_INTERVAL_NS` = 60 s): `neptron-launch: the frontend found no display; it starts again every 1000 ms. An analog connector with no EDID (a VGA CRT) is used only when display.output names it` |
 | `Running` | `Restart` | Any exit code other than 0, 69 and 75, or a signal (a panic is 101) | `BACKOFF_FIRST_NS` = 250 ms, `BACKOFF_MAX_NS` = 8 s | Wait 250 ms, doubled for each crash in a row: 250 ms, 500 ms, 1 s, 2 s, 4 s, then 8 s for each further crash. Line: `neptron-launch: the frontend ended with <code> after <ms> ms, crash <n> in a row; start again in <ms> ms` |
 | `Running` | `Restart` | The eleventh exit 75 in 10 s | `RELAUNCHES_MAX` = 10, `RELAUNCH_WINDOW_NS` = 10 s | Counted as a crash, with its wait |
@@ -271,7 +271,7 @@ The disk signature is fixed for each build variant: `4e505452` (release), `4e505
 | `Running` | `Failed` | The frontend program cannot start (spawn or wait fails) | | Launcher exit 1. Line: `neptron-launch: cannot run the frontend after <n> runs: <error>` |
 | `Running` | `Power` | Frontend exit code 80 or 81, and no stop signal during the run | `REBOOT_EXIT_CODE` = 80, `POWER_OFF_EXIT_CODE` = 81 | No new run, no wait, no crash counted. With `--power`: line `neptron-launch: the frontend asks for a reboot; /sbin/reboot` (or `a power-off; /sbin/poweroff`), and the command runs once. BusyBox without `-f` only signals init (SIGTERM for reboot, SIGUSR2 for poweroff) |
 | `Power` | `Stopped` | With `--power`: the command exited 0 and SIGTERM came (from the stop script) | `POWER_STOP_WAIT_NS` = 30 s | Launcher exit 0. Line: `neptron-launch: init stops the launcher for a reboot` |
-| `Power` | `Running` | With `--power`: the command did not start, exited non-zero, or no SIGTERM came within 30 s | `POWER_STOP_WAIT_NS` = 30 s, `POWER_FAILED_ENV` = `NEPTRON_POWER_FAILED` | The machine still runs. Line: `neptron-launch: <error>; the frontend starts again and says so`. The launcher starts the frontend again at once with the device open; that start only gets `NEPTRON_POWER_FAILED=reboot` or `=power-off`, and shows the Warning notice `The restart did not work.` or `The shut down did not work.` |
+| `Power` | `Running` | With `--power`: the command did not start, exited non-zero, or no SIGTERM came within 30 s | `POWER_STOP_WAIT_NS` = 30 s, `POWER_FAILED_ENV` = `NEPTRON_POWER_FAILED` | The machine still runs. Line: `neptron-launch: <error>; the frontend starts again and says so`. The launcher starts the frontend again at once with the cards open; that start only gets `NEPTRON_POWER_FAILED=reboot` or `=power-off`, and shows the Warning notice `The restart did not work.` or `The shut down did not work.` |
 | `Power` | `Stopped` | No `--power` | | Launcher exit 0, nothing runs. Line: `neptron-launch: the frontend asks for a power-off, and the launcher has no --power; it stops` |
 
 Exit codes of the frontend, as the launcher sees them:
@@ -318,7 +318,7 @@ The frontend's quit writes the game's save RAM (`Session::quit`) and the writer 
 | Partition 4 has a damaged exFAT main boot sector and a good backup | `... left untouched: it holds an exFAT backup boot sector (sector <n>), so it is a damaged share`. Empty game list. | Repair the share with an exFAT tool on a PC. |
 | `blkid` cannot probe partition 4 cleanly | `... left untouched: blkid could not probe it cleanly`. | Check the stick on a PC. |
 | `e2fsck` cannot repair the state partition | `e2fsck -fy` runs once after `-p` leaves errors (exit 4 to 7), never after an error of the check (exit 8 or more). When the repair fails, `/state` is a RAM folder, as in "Storage results". The notice reads "The state partition is not in use (e2fsck <dev> left errors (exit <code>), and e2fsck -fy could not repair them (exit <code>); /state is a RAM folder). ...". The guard starts with no record. | Repair or re-create the ext4 state partition on a Linux PC. |
-| `/dev/dri/card0` is missing or is not the GPU | The launcher logs one line, waits `DEVICE_MISSING_WAIT_NS` = 2 s and exits 1; init starts it again. So it tries the device every 2 s and does not spin. No picture from NEPTRON. | Needs a shell; check the driver and the device node. |
+| No display card opens: no card has a connector, or no card with a connector opens | The launcher logs one line, waits `DEVICE_MISSING_WAIT_NS` = 2 s and exits 1; init starts it again. So it tries the cards every 2 s and does not spin. No picture from NEPTRON. | Needs a shell; check the driver and the device node. |
 | The frontend crashes in a loop | The last mode stays on the wire while the launcher waits 250 ms, then up to 8 s. Each start counts as a boot for the [guard](03-guard.md). After `SAFE_MODE_FAILED_BOOTS` = 2 failed boots the next start is in safe mode. | Wait for safe mode, or see [What happens when](10-what-happens-when.md). |
 | A frontend stuck in a core at shutdown | SIGKILL 5 s after the SIGTERM. The save RAM since the last flush is lost. | None needed. The shutdown goes on. |
 | Kernel panic | The machine restarts after 10 s. | None needed. |
