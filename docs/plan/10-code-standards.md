@@ -50,7 +50,6 @@ These rules are binding for every task. The code is written without human review
 ### Safety-critical code
 
 - Safety-critical code stays small and plain: `neptron-safety`, the hard rails, and the commit path in `neptron-kms`. No macros, no clever generics, no hidden defaults. Every limit is a named constant with its unit in the name.
-- `neptron-safety` must be readable end to end in one sitting: a budget of about 500 lines, tests excluded. Growing past it needs the owner's approval.
 
 ### User data
 

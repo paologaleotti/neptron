@@ -139,7 +139,7 @@ The short form of `docs/plan/10-code-standards.md`. The full text is binding.
 
 ## Other rules
 
-- Safety-critical code stays small and plain: `neptron-safety`, the hard rails, the commit path in `neptron-kms`. Every limit is a named constant with its unit in the name. `neptron-safety` stays near 500 lines, tests excluded.
+- Safety-critical code stays small and plain: `neptron-safety`, the hard rails, the commit path in `neptron-kms`. Every limit is a named constant with its unit in the name.
 - Integers for every contract value: frequencies in millihertz, times in nanoseconds.
 - Hardware backends are Cargo features and stay off by default. `xtask/README.md` lists the feature names.
 - No em dashes. Prose is simple technical English: short sentences, active voice, present tense.

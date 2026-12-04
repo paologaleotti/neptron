@@ -82,7 +82,6 @@ A preset range belongs to every class whose line rates it touches, both ends inc
 
 - `unsafe` is forbidden: the crate root carries `#![forbid(unsafe_code)]`. No features.
 - Every limit is a named constant with its unit in the name.
-- The crate stays near 500 lines, tests excluded.
 - A change to a preset that moves a rail fails `rails_match_the_presets` in `src/rails.rs`, which pins each value with the preset it comes from. The new value needs a review against the presets.
 
 ## Tests
