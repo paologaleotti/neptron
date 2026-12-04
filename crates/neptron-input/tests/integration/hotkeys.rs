@@ -213,7 +213,9 @@ fn a_release_of_one_button_and_a_new_press_give_a_new_hold() {
             (4 * SECOND + QUICK_MENU_HOLD_NS, 0),
         ]
     );
-    assert_eq!(fe.recoveries(), []);
+    // With the sdl3 feature, sdl3-sys adds PartialEq impls to u64, so a
+    // bare `[]` has no single type here.
+    assert_eq!(fe.recoveries(), Vec::<u64>::new());
 }
 
 #[test]
