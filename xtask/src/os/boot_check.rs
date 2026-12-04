@@ -1114,7 +1114,6 @@ mod tests {
     /// Runs the shell function `name` of the guest script with `args`, with
     /// `iptables-legacy` on the PATH printing `rules`, in the folder `dir`.
     fn run_guest_function(dir: &Path, name: &str, args: &[&str], rules: &str) -> (bool, String) {
-        use std::os::unix::fs::PermissionsExt;
         let script = guest_script(900, Arch::X86_64);
         let body = script
             .split(&format!("{name}() {{"))
@@ -1123,9 +1122,10 @@ mod tests {
             .expect("the function");
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        let fake = bin.join("iptables-legacy");
-        std::fs::write(&fake, format!("#!/bin/sh\nprintf '%s' '{rules}'\n")).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::os::fake_command::install(
+            &bin.join("iptables-legacy"),
+            &format!("#!/bin/sh\nprintf '%s' '{rules}'\n"),
+        );
         let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
         let out = std::process::Command::new("sh")
             .arg("-c")

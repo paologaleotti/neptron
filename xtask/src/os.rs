@@ -13,6 +13,8 @@ mod build;
 mod core_trace;
 mod cross;
 mod defconfig;
+#[cfg(test)]
+mod fake_command;
 mod guest;
 mod host;
 mod image_cores;

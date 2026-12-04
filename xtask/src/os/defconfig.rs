@@ -543,10 +543,7 @@ mod tests {
 
     /// Writes an executable shell script.
     fn script(path: &Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::os::fake_command::install(path, &format!("#!/bin/sh\n{body}\n"));
     }
 
     /// Runs the development launch script on a fake root where the hot

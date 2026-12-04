@@ -314,11 +314,10 @@ impl TempDir {
 
     /// Writes an executable fake command to `bin/<name>`.
     fn fake(&self, name: &str, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        let path = self.path("bin").join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        super::fake_command::install(
+            &self.path("bin").join(name),
+            &format!("#!/bin/sh\n{body}\n"),
+        );
     }
 
     /// Fakes that append their name and arguments to `log`.
