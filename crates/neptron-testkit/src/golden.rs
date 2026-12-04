@@ -1,5 +1,5 @@
-//! Golden images: compare a rendered frame with a binary PPM file, and
-//! report the difference. Nothing here writes a golden.
+//! Golden images: compare a rendered frame with a PNG file, and report
+//! the difference. Nothing here writes a golden.
 
 mod diff;
 mod png;
@@ -57,13 +57,13 @@ pub enum GoldenError {
         /// The error of the read.
         source: io::Error,
     },
-    /// The golden file is not a PPM that [`decode_ppm`] reads.
-    #[error("the golden {} is not a valid PPM: {source}", path.display())]
+    /// The golden file is not a PNG that [`decode_png`] reads.
+    #[error("the golden {} is not a valid PNG: {source}", path.display())]
     BadGolden {
         /// The path of the golden.
         path: PathBuf,
         /// What is wrong with the file.
-        source: PpmError,
+        source: PngError,
     },
     /// The actual image differs from the golden.
     #[error(
@@ -79,6 +79,14 @@ pub enum GoldenError {
         actual: PathBuf,
         /// The report of [`difference`].
         report: String,
+    },
+    /// The actual image cannot be encoded as PNG.
+    #[error("cannot encode the actual image {}: {source}", path.display())]
+    EncodeActual {
+        /// The path of the actual image.
+        path: PathBuf,
+        /// The error of the encoder.
+        source: PngError,
     },
     /// The actual image cannot be written.
     #[error("cannot write the actual image {}: {source}", path.display())]
@@ -107,7 +115,7 @@ impl Golden {
         }
     }
 
-    /// The path of the golden `name`: `<dir>/<name>.ppm`.
+    /// The path of the golden `name`: `<dir>/<name>.png`.
     ///
     /// # Errors
     ///
@@ -123,14 +131,14 @@ impl Golden {
     ///
     /// [`GoldenError::Missing`] or [`GoldenError::Mismatch`] when the golden
     /// does not exist or differs. Both write the actual image to
-    /// `<actual_dir>/<name>.ppm` first. The other variants report a bad
+    /// `<actual_dir>/<name>.png` first. The other variants report a bad
     /// name, a golden that cannot be read or decoded, or a failed write.
     pub fn check(&self, name: &str, image: &RgbImage) -> Result<(), GoldenError> {
         let file = file_name(name)?;
         let golden = self.dir.join(&file);
         let actual = self.actual_dir.join(&file);
         let expected = match fs::read(&golden) {
-            Ok(bytes) => decode_ppm(&bytes).map_err(|source| GoldenError::BadGolden {
+            Ok(bytes) => decode_png(&bytes).map_err(|source| GoldenError::BadGolden {
                 path: golden.clone(),
                 source,
             })?,
@@ -180,7 +188,7 @@ fn file_name(name: &str) -> Result<PathBuf, GoldenError> {
             name: name.to_owned(),
         });
     }
-    Ok(PathBuf::from(format!("{name}.ppm")))
+    Ok(PathBuf::from(format!("{name}.png")))
 }
 
 fn write_actual(path: &Path, image: &RgbImage) -> Result<(), GoldenError> {
@@ -191,7 +199,11 @@ fn write_actual(path: &Path, image: &RgbImage) -> Result<(), GoldenError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(fail)?;
     }
-    fs::write(path, encode_ppm(image)).map_err(fail)
+    let png = encode_png(image).map_err(|source| GoldenError::EncodeActual {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    fs::write(path, png).map_err(fail)
 }
 
 #[cfg(test)]
@@ -203,7 +215,7 @@ mod tests {
         let golden = Golden::new("/g", "/a");
         assert_eq!(
             golden.path("session/first_frame-2").unwrap(),
-            PathBuf::from("/g/session/first_frame-2.ppm")
+            PathBuf::from("/g/session/first_frame-2.png")
         );
         for bad in ["", "a//b", "../x", "/abs", "Upper", "a.b", "x/"] {
             assert!(
@@ -217,7 +229,7 @@ mod tests {
     fn the_workspace_goldens_are_under_tests_golden() {
         let golden = Golden::workspace("/a");
         let path = golden.path("x").unwrap();
-        assert!(path.ends_with("tests/golden/x.ppm"));
+        assert!(path.ends_with("tests/golden/x.png"));
         assert!(workspace_root().join("Cargo.toml").is_file());
         assert!(workspace_root().join("crates/neptron-testkit").is_dir());
     }

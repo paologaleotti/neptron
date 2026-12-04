@@ -15,7 +15,7 @@ use super::image::{Rgb, Turn};
 use super::measure::Measures;
 use super::run::{Case, GlassOptions, RunError, Tables, pattern_of, simulate, survey_rows};
 use super::survey::{self, Tile};
-use crate::golden::{Golden, GoldenError, decode_ppm, encode_ppm, workspace_root};
+use crate::golden::{Golden, GoldenError, decode_ppm, encode_png, encode_ppm, workspace_root};
 use crate::{ImageError, RgbImage};
 
 /// The output directory, relative to the workspace root.
@@ -250,6 +250,14 @@ pub enum CliError {
     /// A picture has a size that does not match its pixels.
     #[error(transparent)]
     Image(#[from] ImageError),
+    /// A golden cannot be encoded as PNG.
+    #[error("{path}: {source}")]
+    Png {
+        /// The file.
+        path: PathBuf,
+        /// The error of the encoder.
+        source: crate::golden::PngError,
+    },
     /// A file cannot be written.
     #[error("{path}: {source}")]
     Write {
@@ -493,10 +501,12 @@ fn run_golden(root: &Path, tables: &Tables, args: &[&str]) -> Result<ExitCode, C
         match golden.check(name, &rgb) {
             Ok(()) => println!("same     {name}"),
             Err(_) if bless => {
-                write(
-                    &root.join(GOLDEN_DIR).join(format!("{name}.ppm")),
-                    &encode_ppm(&rgb),
-                )?;
+                let path = root.join(GOLDEN_DIR).join(format!("{name}.png"));
+                let png = encode_png(&rgb).map_err(|source| CliError::Png {
+                    path: path.clone(),
+                    source,
+                })?;
+                write(&path, &png)?;
                 println!("blessed  {name}");
             }
             Err(GoldenError::Missing { .. } | GoldenError::Mismatch { .. }) => {
