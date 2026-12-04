@@ -72,6 +72,30 @@ incremental = true
 [profile.dev.package."*"]
 opt-level = 0
 
+# The tests of these crates run hot loops (the reference renderer, the glass
+# of the screen simulator, the policy solver, the resampler). At opt-level 0
+# they take most of the tier 1 test time.
+[profile.dev.package.neptron-gfx]
+opt-level = 1
+
+[profile.dev.package.neptron-testkit]
+opt-level = 1
+
+[profile.dev.package.neptron-modeline]
+opt-level = 1
+
+[profile.dev.package.neptron-video]
+opt-level = 1
+
+[profile.dev.package.neptron-audio]
+opt-level = 1
+
+[profile.dev.package.neptron-library]
+opt-level = 1
+
+[profile.dev.package.rubato]
+opt-level = 1
+
 # Abort is also the safe behaviour across the libretro FFI: a panic must not
 # unwind into C code.
 [profile.release]
