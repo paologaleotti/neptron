@@ -3153,7 +3153,7 @@ mod tests {
         assert_eq!(
             value_of(entry, UiValue::Choice(3), names, &config),
             Some(Value::Text("fit".to_owned())),
-            "the fourth option of the menu is Fill"
+            "the fourth option of the menu is Fit"
         );
         assert_eq!(
             value_of(entry, UiValue::Choice(5), names, &config),
