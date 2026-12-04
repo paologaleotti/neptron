@@ -2292,22 +2292,28 @@ fn an_old_share_in_the_gap_before_partition_4_is_found() {
     )));
 }
 
+/// The two boots of the 4 GiB scan are two tests: each runs about 4096
+/// processes of dd, so they run in parallel.
+#[test]
+fn the_request_scan_reads_the_last_mib_of_the_4_gib() {
+    request_scan_of_4_gib("scan-request-last", PLANNED + 4095 * MIB_SECTORS, true);
+}
+
 #[test]
 fn the_request_scan_ends_after_4_gib_of_partition_4() {
+    request_scan_of_4_gib("scan-request-after", PLANNED + 4096 * MIB_SECTORS, false);
+}
+
+fn request_scan_of_4_gib(name: &str, at: u64, refused: bool) {
     let sectors = 4097 * MIB_SECTORS;
-    for (name, at, refused) in [
-        ("scan-request-last", PLANNED + 4095 * MIB_SECTORS, true),
-        ("scan-request-after", PLANNED + 4096 * MIB_SECTORS, false),
-    ] {
-        let run = Run::with_large_partition_4(name, sectors);
-        run.exfat_at(at);
-        run.write_request(&run.sda4(), PLANNED, sectors, "7");
-        let out = run.boot(&[]);
-        if refused {
-            out.assert_request_refused(&format!("starts at sector {at} of the disk"));
-        } else {
-            assert_eq!(out.calls("mkfs.exfat"), 1, "{name}: {out:#?}");
-        }
+    let run = Run::with_large_partition_4(name, sectors);
+    run.exfat_at(at);
+    run.write_request(&run.sda4(), PLANNED, sectors, "7");
+    let out = run.boot(&[]);
+    if refused {
+        out.assert_request_refused(&format!("starts at sector {at} of the disk"));
+    } else {
+        assert_eq!(out.calls("mkfs.exfat"), 1, "{name}: {out:#?}");
     }
 }
 
