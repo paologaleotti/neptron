@@ -670,7 +670,7 @@ fn judge<E>(
     let refresh = || refresh_refusal(&plan, &profile.kind, settings.refresh, considered);
     let mode = || match fallback {
         // A picture of another mode: the mode of the settings has none.
-        // Auto has none of its own, and takes the Fill picture.
+        // Auto has none of its own, and takes the Fit picture.
         Some(_) if settings.style != PictureStyle::Auto => Some(DeclineReason::NoPicture),
         Some(_) => None,
         None => mode_refusal(&plan, settings.style, considered),
