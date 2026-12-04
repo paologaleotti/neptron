@@ -2153,6 +2153,47 @@ fn the_address_script_keeps_only_a_wired_port_and_an_ipv4_address() {
     assert!(!ok, "{out}");
 }
 
+/// In en_US.UTF-8 the sh of macOS lets a range such as a-z match accented
+/// letters, so the port check lists its characters one by one.
+#[test]
+fn the_port_check_is_the_same_in_each_locale() {
+    let script = os_dir().join(ADDRESS_SCRIPT);
+    let script = script.to_str().unwrap();
+    for (i, locale) in ["C", "en_US.UTF-8"].into_iter().enumerate() {
+        let dir = address_dir(&format!("address-locale-{i}"));
+        let lease_in = |port: &str| {
+            let env = [
+                ("interface", port),
+                ("ip", "192.168.0.112"),
+                ("NEPTRON_ADDRESS", script),
+                ("LC_ALL", locale),
+            ];
+            let (ok, out) = dir.run_env(ADDRESS_HOOK, &["bound"], &env);
+            assert!(ok, "{port} in {locale}: {out}");
+        };
+        for port in ["eth\u{e9}", "en\u{c9}0"] {
+            lease_in(port);
+            assert_eq!(network_toml(&dir), toml_with(&[]), "{port} in {locale}");
+        }
+        // Together these names hold each permitted character once.
+        let ports = [
+            "enABCDEFGHIJKLMNOPQRSTUVWXYZ",
+            "ethabcdefghijklmnopqrstuvwxyz",
+            "en0123456789_-",
+        ];
+        for port in ports {
+            lease_in(port);
+        }
+        let toml = network_toml(&dir);
+        for port in ports {
+            assert!(
+                toml.contains(&format!("port = \"{port}\"")),
+                "{locale}: {toml}"
+            );
+        }
+    }
+}
+
 /// A write of the run file that fails: the hook still exits 0, so udhcpc
 /// goes on; syslog has the line, and no temp file is left.
 #[test]
