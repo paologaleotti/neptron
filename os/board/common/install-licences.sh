@@ -37,11 +37,14 @@ commit=${NEPTRON_SOURCE_COMMIT:-unknown}
 date=${NEPTRON_SOURCE_DATE:-unknown}
 release=${NEPTRON_SOURCE_RELEASE:-none}
 hash=${commit%-modified}
+# The patterns list the characters one by one: a range such as a-f follows
+# the locale of the shell, and in a UTF-8 locale it can hold capital or
+# accented letters.
 case $commit in
 unknown) ;;
 *)
 	case $hash in
-	*[!0-9a-f]*) fail "NEPTRON_SOURCE_COMMIT is not a commit: $commit" ;;
+	*[!0123456789abcdef]*) fail "NEPTRON_SOURCE_COMMIT is not a commit: $commit" ;;
 	esac
 	[ ${#hash} -eq 40 ] || fail "NEPTRON_SOURCE_COMMIT is not a commit: $commit"
 	;;
@@ -55,7 +58,7 @@ case $release in
 none) ;;
 v[0-9]*.[0-9]*.[0-9]*)
 	case ${release#v} in
-	*[!0-9A-Za-z.-]*) fail "NEPTRON_SOURCE_RELEASE is not a release tag: $release" ;;
+	*[!0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-]*) fail "NEPTRON_SOURCE_RELEASE is not a release tag: $release" ;;
 	esac
 	;;
 *) fail "NEPTRON_SOURCE_RELEASE is not a release tag: $release" ;;

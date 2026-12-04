@@ -378,16 +378,47 @@ fn the_image_names_its_commit_date_release_and_variant() {
         ),
         (
             "NEPTRON_SOURCE_COMMIT",
+            "0123456789abcdeA0123456789abcdef01234567",
+        ),
+        (
+            "NEPTRON_SOURCE_COMMIT",
+            "0123456789abcde\u{e9}0123456789abcdef01234567",
+        ),
+        (
+            "NEPTRON_SOURCE_COMMIT",
             "0123456789abcdef0123456789abcdef0123456/",
         ),
         ("NEPTRON_SOURCE_DATE", "2026-11-23"),
         ("NEPTRON_SOURCE_DATE", "x/y"),
         ("NEPTRON_SOURCE_RELEASE", "v0.1"),
         ("NEPTRON_SOURCE_RELEASE", "v0.1.0/x"),
+        ("NEPTRON_SOURCE_RELEASE", "v0.1.0-r\u{e9}"),
         ("NEPTRON_SOURCE_RELEASE", "main"),
     ] {
-        let out = install_licences(&dir, &[(key, bad)]);
-        assert!(!out.status.success(), "{key}={bad}");
+        // In en_US.UTF-8 the sh of macOS lets a range such as a-f match
+        // capital and accented letters.
+        for locale in ["C", "en_US.UTF-8"] {
+            let out = install_licences(&dir, &[(key, bad), ("LC_ALL", locale)]);
+            assert!(!out.status.success(), "{key}={bad} in {locale}");
+        }
+    }
+    let release_tag = "v1.20.3-rc.1.ABCDEFGHIJKLMNOPQRSTUVWXYZ.abcdefghijklmnopqrstuvwxyz";
+    for locale in ["C", "en_US.UTF-8"] {
+        let out = install_licences(
+            &dir,
+            &[
+                ("NEPTRON_SOURCE_COMMIT", COMMIT),
+                ("NEPTRON_SOURCE_RELEASE", release_tag),
+                ("LC_ALL", locale),
+            ],
+        );
+        assert!(out.status.success(), "{locale}: {out:?}");
+        assert!(
+            release(&dir).0.contains(&format!(
+                "NEPTRON_RELEASE={release_tag}\nNEPTRON_COMMIT={COMMIT}\n"
+            )),
+            "{locale}"
+        );
     }
     dir.write("LICENCES.txt", "@NEPTRON_OTHER@\n");
     assert!(!install_licences(&dir, &[]).status.success());
