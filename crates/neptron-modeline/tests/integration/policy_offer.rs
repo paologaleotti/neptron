@@ -871,7 +871,7 @@ fn presets_run(gpu: &str, part: Part, every_scanline: bool) {
     let run = run(&sources(), &screens, depth, None);
     report(gpu, &run);
     // Every preset shows a picture for every candidate with every GPU of
-    // the matrix, and `auto` never needs the Fill picture there.
+    // the matrix, and `auto` never needs the Fit picture there.
     assert!(run.no_picture.is_empty(), "{gpu}: {:?}", run.no_picture);
     assert!(
         run.fill_fallback.is_empty(),
@@ -1051,11 +1051,11 @@ fn generated_no_picture() -> Vec<Cell> {
     Vec::new()
 }
 
-/// The cells of the generated run where `auto` takes the Fill picture: a
+/// The cells of the generated run where `auto` takes the Fit picture: a
 /// source at 130.001 Hz, one millihertz above the top of a range of
 /// `pc_70_120`, on its ranges moved by the seed. Before the fallback it had
 /// no picture under `auto`, `native`, `sharp` and `speed`; those three now
-/// show the picture of `auto`, which is the Fill picture.
+/// show the picture of `auto`, which is the Fit picture.
 fn generated_fill_fallback() -> Vec<Cell> {
     vec![("pc_70_120~moved".to_owned(), "edge", 130_001, "auto")]
 }
@@ -1516,8 +1516,8 @@ fn the_spec_table_of_offered_combinations_is_the_output_of_the_function() {
 
 /// Where the plan of `auto` has no picture, the decision takes the picture
 /// of `fit`, with the notice of the fallback in place of the soft reason of
-/// the Fill mode; a stored mode with no picture shows the picture of
-/// `auto`, which is then the Fill picture, and is declined with
+/// the Fit mode; a stored mode with no picture shows the picture of
+/// `auto`, which is then the Fit picture, and is declined with
 /// `NoPicture`. A validator that accepts only the modes that the plan of
 /// `fit` has and the plan of `auto` lacks makes the case.
 #[test]
@@ -1595,7 +1595,7 @@ fn auto_with_no_picture_takes_the_fill_picture() {
     let declined = sharp.expect_err("declined");
     assert_eq!(declined.reason, DeclineReason::NoPicture);
     assert_eq!(declined.plan.style, PictureStyle::Fit);
-    assert!(declined.winner.is_some(), "the Fill picture shows");
+    assert!(declined.winner.is_some(), "the Fit picture shows");
     // The notice of that picture names the stored mode, which has no
     // picture, and Auto, which has none either.
     let stored = neptron_modeline::policy::decide_shown(
@@ -1613,7 +1613,7 @@ fn auto_with_no_picture_takes_the_fill_picture() {
         stored.notice().and_then(|n| n.fill_fallback),
         Some(PictureStyle::Sharp)
     );
-    // Where Fill has no picture either, nothing changes: no winner.
+    // Where Fit has no picture either, nothing changes: no winner.
     let none = neptron_modeline::policy::decide_shown(
         &ddonpach,
         &PolicySettings::default(),
