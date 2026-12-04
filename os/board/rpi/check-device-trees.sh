@@ -114,7 +114,7 @@ EOF
 			m = split(nodes, ph, " ")
 			for (i = 1; i <= m; i++) okay[sprintf("0x%02x", ph[i])] = 1
 		}
-		/^[ \t]*fragment@[0-9]+ \{/ {
+		/^[ \t]*fragment@[0123456789]+ \{/ {
 			frag = $1; sub(/fragment@/, "", frag)
 		}
 		{
@@ -136,9 +136,9 @@ EOF
 			for (i = 1; i <= count; i++) {
 				if (!(i in mark)) continue
 				for (j = i; j > 0 && lines[j] !~ /\{$/; j--)
-					if (lines[j] ~ /status = /) sub(/status = "[a-z]*"/, "status = \"okay\"", lines[j])
+					if (lines[j] ~ /status = /) sub(/status = "[abcdefghijklmnopqrstuvwxyz]*"/, "status = \"okay\"", lines[j])
 				for (j = i; j <= count && lines[j] !~ /(\{|\};)$/; j++)
-					if (lines[j] ~ /status = /) sub(/status = "[a-z]*"/, "status = \"okay\"", lines[j])
+					if (lines[j] ~ /status = /) sub(/status = "[abcdefghijklmnopqrstuvwxyz]*"/, "status = \"okay\"", lines[j])
 			}
 			for (i = 1; i <= count; i++) print lines[i]
 		}' "$work/ovl.dts" > "$work/param.dts"

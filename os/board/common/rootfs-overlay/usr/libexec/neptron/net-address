@@ -49,7 +49,7 @@ wired_port() {
 # 0 for a dotted IPv4 address: four groups of 0 to 255.
 ipv4() {
 	case $1 in
-	'' | *[!0-9.]* | .* | *. | *..*) return 1 ;;
+	'' | *[!0123456789.]* | .* | *. | *..*) return 1 ;;
 	esac
 	set -f
 	old_ifs=$IFS

@@ -392,7 +392,7 @@ planned_size() {
 # nothing. sfdisk names it sda4, nvme0n1p4 or mmcblk0p4.
 entry_of_table() {
 	printf '%s\n' "$table" |
-		sed -n 's/^[^ ]*[^0-9]4 : start= *\([0-9]*\), size= *\([0-9]*\), type=\([0-9a-fA-F]*\).*/\1 \2 \3/p'
+		sed -n 's/^[^ ]*[^0123456789]4 : start= *\([0123456789]*\), size= *\([0123456789]*\), type=\([0123456789abcdefABCDEF]*\).*/\1 \2 \3/p'
 }
 
 # Why partition 4 of the table (start $1, size $2, type $3) is not the one
@@ -703,7 +703,7 @@ cached_scan() {
 	result=$(sed -n 3p "$SCAN_CACHE" 2>/dev/null)
 	case $result in
 	result=none) return 0 ;;
-	result=*[!0-9]* | result=) return 1 ;;
+	result=*[!0123456789]* | result=) return 1 ;;
 	result=*) echo "${result#result=}" ;;
 	*) return 1 ;;
 	esac
@@ -775,9 +775,9 @@ user_format_refusal() {
 	# Every other entry of the table, a logical partition too, lies wholly
 	# before or after partition 4.
 	overlap=$(printf '%s\n' "$table" |
-		sed -n 's/^\([^ ]*\) : start= *\([0-9]*\), size= *\([0-9]*\),.*/\1 \2 \3/p' |
+		sed -n 's/^\([^ ]*\) : start= *\([0123456789]*\), size= *\([0123456789]*\),.*/\1 \2 \3/p' |
 		while read -r name from count; do
-			case $name in (*[!0-9]4) continue ;; esac
+			case $name in (*[!0123456789]4) continue ;; esac
 			if [ "$from" -lt $(($2 + $3)) ] && [ $((from + count)) -gt "$2" ]; then
 				echo "$name"
 				break
@@ -957,7 +957,7 @@ note_offer() {
 request_mismatch() {
 	for number in "$req_start" "$req_size"; do
 		case $number in
-		'' | *[!0-9]*)
+		'' | *[!0123456789]*)
 			echo "it names no valid start and size"
 			return
 			;;
@@ -1009,7 +1009,7 @@ boot_code_sum() {
 # everything but the type of partition 4: the label, its id and the other
 # entries. read_table has read the table before.
 set_share_type() {
-	before=$(printf '%s\n' "$table" | sed '/^[^ ]*[^0-9]4 : /s/type=[0-9a-fA-F]*/type=7/')
+	before=$(printf '%s\n' "$table" | sed '/^[^ ]*[^0123456789]4 : /s/type=[0123456789abcdefABCDEF]*/type=7/')
 	boot_code=$(boot_code_sum)
 	if [ -z "$boot_code" ]; then
 		request_refused "the boot code of the MBR of $disk_dev cannot be read, so the type change cannot be checked"

@@ -29,7 +29,7 @@ SETTLE_S=2
 set_card() {
 	card=$1
 	amixer -c "$card" scontrols 2>/dev/null |
-		sed -n "s/^Simple mixer control '\(.*\)',\([0-9]*\)$/\1,\2/p" |
+		sed -n "s/^Simple mixer control '\(.*\)',\([0123456789]*\)$/\1,\2/p" |
 		while IFS= read -r control; do
 			name=${control%,*}
 			wanted=no
@@ -46,7 +46,7 @@ set_card() {
 
 set_all() {
 	tries=0
-	while ! ls -d /proc/asound/card[0-9]* >/dev/null 2>&1; do
+	while ! ls -d /proc/asound/card[0123456789]* >/dev/null 2>&1; do
 		tries=$((tries + 1))
 		[ "$tries" -le "$WAIT_FOR_CARD_S" ] || exit 0
 		sleep 1
@@ -57,7 +57,7 @@ set_all() {
 		tries=$((tries + 1))
 		sleep 1
 	done
-	for dir in /proc/asound/card[0-9]*; do
+	for dir in /proc/asound/card[0123456789]*; do
 		set_card "${dir#/proc/asound/card}"
 	done
 	echo "neptron: the mixer of each sound card is at 0 dB and unmuted"

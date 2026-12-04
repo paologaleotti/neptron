@@ -55,12 +55,12 @@ unknown) ;;
 esac
 case $date in
 unknown) ;;
-[0-9][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z) ;;
+[0123456789][0123456789][0123456789][0123456789]-[01][0123456789]-[0123][0123456789]T[012][0123456789]:[012345][0123456789]:[012345][0123456789]Z) ;;
 *) fail "NEPTRON_SOURCE_DATE is not a UTC date: $date" ;;
 esac
 case $release in
 none) ;;
-v[0-9]*.[0-9]*.[0-9]*)
+v[0123456789]*.[0123456789]*.[0123456789]*)
 	case ${release#v} in
 	*[!0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-]*) fail "NEPTRON_SOURCE_RELEASE is not a release tag: $release" ;;
 	esac
@@ -95,7 +95,7 @@ sed -e "s/@NEPTRON_COMMIT@/$commit/g" -e "s/@NEPTRON_DATE@/$date/g" \
 	-e "s/@NEPTRON_RELEASE@/$release/g" -e "s/@NEPTRON_VARIANT@/$variant/g" \
 	-e "s/@NEPTRON_VERSION@/$version/g" \
 	"$notes" > "$licenses/LICENCES.txt"
-if grep -q '@NEPTRON_[A-Z]*@' "$licenses/LICENCES.txt"; then
+if grep -q '@NEPTRON_[ABCDEFGHIJKLMNOPQRSTUVWXYZ]*@' "$licenses/LICENCES.txt"; then
 	fail "$notes holds a placeholder that this script does not fill"
 fi
 
