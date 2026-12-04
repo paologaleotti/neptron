@@ -788,7 +788,7 @@ The state column is one line. The full entry below is the reference.
 
 - Raised by: the owner, on the first hardware session (2026-11-13)
 - Status: closed by C14; the hardware checks and the later steps stay in this entry
-- Decision: Owner, 2026-11-13: do it now (task C14). Built by C14: a `Rescan games` row reads every folder on a thread; each time the game list opens after a game, only the folders whose time changed are read, and only when a full scan ran in this power cycle; a notice gives the games added and removed. Later steps, not built: a `library rescan` control command; a watch of the folders (inotify) with its limits on exFAT and SMB; a progress count on the row; the home focus kept by system after a scan; a visible report of entries that cannot be read; removal of the unused `ScanWorker` type.
+- Decision: Owner, 2026-11-13: do it now (task C14). Built by C14: a `Rescan games` row reads every folder on a thread; each time the game list opens after a game, only the folders whose time changed are read, and only when a full scan ran in this power cycle; a notice gives the games added and removed. Later steps, not built: a `library rescan` control command; a watch of the folders (inotify) with its limits on exFAT and SMB; a progress count on the row; the home focus kept by system after a scan; a visible report of entries that cannot be read; removal of the unused `ScanWorker` type. Now (2026-12-04): T120 removed the `ScanWorker` type.
 - Where: `apps/neptron` (the library and its background scan), `crates/neptron-library`
 
 ### OP-079: No way to copy games over the network.
@@ -1100,7 +1100,7 @@ The state column is one line. The full entry below is the reference.
   5. A setting file can still name `display.vertical` and `display.panel_scale`; the menus do not show them (expert keys).
 - Where: `docs/taskboard.toml`, `.github/workflows/images.yml`, `crates/neptron-session`, `data/hardware/matrix.toml`
 - How to change: a new release image for the local tier 3 commands; an entry for the Pi HDMI output when its limits are measured on the bench.
-- Decision: Owner, 2026-11-19: the notice texts of M16 are approved ("This game runs at {p}% speed. This machine is too slow for it." and "Sound off: the game runs at less than half speed."); when Auto finds no picture for a game, the Fill picture is the default (built in M08e).
+- Decision: Owner, 2026-11-19: the notice texts of M16 are approved ("This game runs at {p}% speed. This machine is too slow for it." and "Sound off: the game runs at less than half speed."); when Auto finds no picture for a game, the Fill picture is the default (built in M08e). Now (2026-12-04): the option is named Fit.
 
 ### OP-115: Decisions and findings of 2026-11-23.
 
@@ -1108,7 +1108,7 @@ The state column is one line. The full entry below is the reference.
 - Status: open
 - Default:
   1. M16 is merged at the build that the owner tested. On the i3-6100T at 3.2 GHz, Killer Instinct in its attract mode gives 58.6 frames per second over 120 s with 165 missed fields and 27 audio underruns. A dropped later round (a bound of 4 underruns in `a_fast_core_with_a_spike_every_10_frames_is_measured`, where the merged test allows 15, and a changed speed measure at the start of a heavy scene) gave 48.3 frames per second, 1402 missed fields and 76 underruns on the same run, and the simulation did not show the loss. The few audio underruns of a heavy scene stay.
-  2. The picture answers of a menu page are made at 2 decisions per frame. One decision that falls back to Fill on a 31 kHz CRT walks three plans; the estimate for a Pi 3 from the dev profile is 11 ms for that decision, which is more than a frame can give. The work runs only while a menu shows, never during play.
+  2. The picture answers of a menu page are made at 2 decisions per frame. One decision that falls back to Fill on a 31 kHz CRT walks three plans; the estimate for a Pi 3 from the dev profile is 11 ms for that decision, which is more than a frame can give. The work runs only while a menu shows, never during play. Now (2026-12-04): the option is named Fit.
   3. The screensaver of M15 is a black screen with the NEPTRON wordmark that moves and takes the next colour of a fixed palette at each wall (`docs/spec/screensaver.md`).
 - Where: `crates/neptron-session/src/pacing.rs`, `crates/neptron-session/src/speed.rs`, `crates/neptron-video/src/answers.rs`, `docs/hardware-checklist.md`
 - How to change: for (1), first give the fake audio sink the period and the blocking of the real device so the loss shows in a test, then take up the speed measure again; for (2), measure `policy_cost` on a Pi 3, and if needed give the step a budget in plans and make the fallback of `decide_shown` resumable.
@@ -1144,7 +1144,7 @@ The state column is one line. The full entry below is the reference.
 - How to change: a new answer of the owner in section 13 of the spec; a change to the contract needs a new ADR.
 - Decision: Owner, 2026-11-26: Q1 to Q11 as recommended. Beetle PSX HW on the PC and PCSX ReARMed on the Pis; Dreamcast and Naomi hidden on a Pi 3; on a panel the PC takes the largest whole multiple that fits, at most 4x, and a Pi 4 or 5 takes 1x until measured; a CRT and a TV always get 1x; no user setting for internal resolution in 0.2; scanlines force 1x; a system is hidden where no game of it can run; a core with no picture ends after 10 s; one recovery of a lost context; a heartbeat and a kill of a hung core after 15 s, as a package of its own; Naomi and Atomiswave are systems of their own. Milestone 0.3 (wave 17 of the board), Owner, 2026-11-26: a MAME core is important and needs a very good design and research step before any code (task R01); Sega Model 3 gets a feasibility step first (task R03); Vulkan cores are task R04. Facts to verify in R01 and R03, said from memory on 2026-11-26: MAME runs Sega Model 2 and Cave CV1000 in software at a high CPU cost; Supermodel has no maintained libretro core and needs a modern desktop GL; Model 2 and most Model 3 boards ran at 496x384 on a 24 kHz monitor.
 - Not verified, to settle in the task named: the Mesa versions and extensions of `vc4` and `v3d` on the images, a desktop GL library on the PC image, `kmsro` on the Pi 4 and 5 (S02 package W1, S09); the licence and the GLES path of each core (S10, S11); every performance cost (S02 package W6, on hardware); the origin rule and the `context_destroy` order of RetroArch (S02 package W2).
-- Correction of the release review of 2026-11-23: the code has no watchdog for a hung core. The core runs on the main thread, and the only kill is the launcher's, 5 s after a stop. The line "a core that hangs for 10 s is killed" in OP-116 described no code. Q10 adds the watchdog.
+- Correction of the release review of 2026-11-23: the code has no watchdog for a hung core. The core runs on the main thread, and the only kill is the launcher's, 5 s after a stop. The line "a core that hangs for 10 s is killed" in OP-116 described no code. Q10 adds the watchdog. Now (2026-12-04): the launcher kills a core that sends no heartbeat for 15 s.
 
 ### OP-119: Disc games, BIOS files and memory cards.
 
@@ -1270,7 +1270,7 @@ The state column is one line. The full entry below is the reference.
 **As built (S06, merged).** The spec is `docs/spec/save-states.md`.
 
 - **The start rule after a load, by owner decision.** No core is patched. After every load (also "Undo load" and "Resume on start") the first frame of the core is not shown, and the sound is silent for 6 frames and then ramps up in 20 ms. The rule is the same for every core.
-- **What each real core does after a load**, declared in its file in `data/cores` (`states_after_load`) and checked by `cargo xtask core-trace` in both directions: a core that is worse or better than its declaration fails.
+- **What each real core does after a load**, declared in its file in `data/cores` (`states_after_load`) and checked by `cargo xtask core-trace` in both directions: a core that is worse or better than its declaration fails. Now (2026-12-04): T120 removed the table; `cargo xtask core-trace` checks every core against the one rule of the session.
   - FCEUmm, Snes9x, PCSX ReARMed: exact.
   - FinalBurn Neo: no picture on the first frame in a new process.
   - Beetle PSX HW: the first picture of an interlaced game has the lines of the other field stale.
