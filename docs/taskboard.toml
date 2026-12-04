@@ -1377,3 +1377,14 @@ needs = ["S09"]
 gate = "T2"
 status = "pending"
 priority = 11
+
+[[task]]
+id = "T125"
+wave = 17
+release = "0.2"
+name = "A green nightly run: the name check of the machine name script uses the range a-z, which also matches capital letters when the shell runs in a UTF-8 locale, so its test fails on the macOS runner of the nightly run (4 Dec and 2 Dec 2026); the check lists its characters, the test runs it in both locales, and the commit check of install-licences.sh gets the same repair"
+owns = ["os", "xtask"]
+needs = []
+gate = "T1; a manual run of the nightly workflow"
+status = "in_progress"
+priority = 12
