@@ -1,5 +1,6 @@
 //! Checks of the crate boundaries: the dependency rules and the `unsafe`
-//! allow-list of the monorepo layout, and the headless feature set.
+//! allow-list of the monorepo layout, and the headless feature set. `run`
+//! also checks the task board with [`crate::board`].
 //!
 //! The checks run on a [`Workspace`] model built from `cargo metadata`, so
 //! that the tests can build small models by hand.
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::board;
 use crate::load::LoadPolicy;
 use crate::repo::{self, Repo, RepoError};
 
@@ -125,12 +127,20 @@ pub fn unsafe_allowed(name: &str) -> bool {
 /// Reads the workspace, prints every violation and returns how many there are.
 pub fn run(repo: &Repo, policy: &LoadPolicy) -> Result<usize, RulesError> {
     let ws = load(&repo.root, policy)?;
-    let violations = check(&ws, &|p| std::fs::read_to_string(p));
+    let mut violations = check(&ws, &|p| std::fs::read_to_string(p));
+    let board = repo.root.join(board::BOARD_PATH);
+    match std::fs::read_to_string(&board) {
+        Ok(text) => violations.extend(board::check(&text)),
+        Err(e) => violations.push(format!("cannot read {}: {e}", board.display())),
+    }
     for v in &violations {
         eprintln!("rule violation: {v}");
     }
     if violations.is_empty() {
-        eprintln!("rules: {} crates, no violations", ws.members.len());
+        eprintln!(
+            "rules: {} crates and the task board, no violations",
+            ws.members.len()
+        );
     }
     Ok(violations.len())
 }

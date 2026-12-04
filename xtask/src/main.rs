@@ -7,6 +7,7 @@
 
 mod arcade;
 mod bindgen;
+mod board;
 mod load;
 mod monitors;
 mod notices;
