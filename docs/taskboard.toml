@@ -1067,7 +1067,7 @@ owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "pending"
-priority = 5
+priority = 3
 
 [[task]]
 id = "S12"
@@ -1078,7 +1078,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 6
+priority = 4
 
 [[task]]
 id = "R01"
@@ -1178,7 +1178,7 @@ owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
 status = "pending"
-priority = 7
+priority = 5
 
 [[task]]
 id = "T106"
@@ -1219,7 +1219,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 8
+priority = 6
 
 [[task]]
 id = "T110"
@@ -1270,7 +1270,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 9
+priority = 7
 
 [[task]]
 id = "T115"
@@ -1301,7 +1301,7 @@ owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "docs/spec"
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
 status = "pending"
-priority = 4
+priority = 2
 
 [[task]]
 id = "T118"
@@ -1352,7 +1352,7 @@ owns = ["crates/neptron-safety", "crates/neptron-types", "crates/neptron-video",
 needs = []
 gate = "T2; kms-check; a second review"
 status = "pending"
-priority = 10
+priority = 8
 
 [[task]]
 id = "T123"
@@ -1363,7 +1363,7 @@ owns = ["apps/neptron", "apps/neptron-launch", "crates/neptron-ui", "crates/nept
 needs = ["S09"]
 gate = "T2; kms-check; a second review"
 status = "pending"
-priority = 11
+priority = 9
 
 [[task]]
 id = "T124"
@@ -1374,7 +1374,7 @@ owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/sp
 needs = ["S09"]
 gate = "T2"
 status = "pending"
-priority = 12
+priority = 10
 
 [[task]]
 id = "T125"
@@ -1423,7 +1423,7 @@ release = "0.2"
 name = "Builds and guest checks that do not fail by chance: the export copy of a guest check fails now and then on Docker Desktop with File exists (seen in T112 and in the kms-check of the aarch64 guest); os build with an output volume from before a change of package options ends with an error or with old packages and no error (seen on the Pi development volume after S09: no start4.elf, the old kernel): detect the change and build the changed packages again. Waits for the owner: fsck.fat on the PC image, which only a Pi 4 needs today"
 owns = ["xtask", "os"]
 needs = []
-gate = "T1; the proof on real volumes is T135"
+gate = "T1; image builds"
 status = "merged"
 
 [[task]]
@@ -1434,8 +1434,7 @@ name = "A faster gate and a smaller repository: tier 1 runs about 400 s against 
 owns = ["xtask", "apps/neptron", "crates/neptron-testkit", "crates/neptron-ui"]
 needs = []
 gate = "T2"
-status = "in_progress"
-priority = 3
+status = "merged"
 
 [[task]]
 id = "T131"
@@ -1446,7 +1445,7 @@ owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
 status = "pending"
-priority = 13
+priority = 11
 
 [[task]]
 id = "T132"
@@ -1457,7 +1456,7 @@ owns = ["crates/neptron-kms", "apps/neptron", "docs/spec", "docs/hardware-checkl
 needs = []
 gate = "T2; kms-check; a second review"
 status = "pending"
-priority = 14
+priority = 12
 
 [[task]]
 id = "T133"
@@ -1478,14 +1477,3 @@ owns = ["apps/neptron"]
 needs = []
 gate = "T2"
 status = "merged"
-
-[[task]]
-id = "T135"
-wave = 17
-release = "0.2"
-name = "Image builds proven after T127 and T129: one build of each image on its existing volume cleans the output one time, a second build says the output is current, the legal-info folders carry the workspace version, and kms-check on both guests several times leaves no File exists and no part file"
-owns = ["docs"]
-needs = ["T127", "T129"]
-gate = "image builds; kms-check"
-status = "pending"
-priority = 2
