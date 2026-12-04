@@ -53,13 +53,28 @@ impl TempDir {
     /// Runs `script` with `args`, the fakes first on the PATH, `input` on
     /// standard input; returns whether it succeeded and its output.
     fn run(&self, script: &str, args: &[&str], input: &str) -> (bool, String) {
+        self.run_in(None, script, args, input)
+    }
+
+    /// As [`Self::run`], with the locale of the shell set to `locale`.
+    fn run_in(
+        &self,
+        locale: Option<&str>,
+        script: &str,
+        args: &[&str],
+        input: &str,
+    ) -> (bool, String) {
         use std::io::Write;
         let path = format!(
             "{}:{}",
             self.path("bin").display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        let mut child = Command::new("sh")
+        let mut command = Command::new("sh");
+        if let Some(locale) = locale {
+            command.env("LC_ALL", locale);
+        }
+        let mut child = command
             .arg(os_dir().join(script))
             .args(args)
             .env("PATH", path)
@@ -127,6 +142,7 @@ fn a_name_that_fails_the_check_leaves_the_host_name() {
     for (case, name) in [
         ("empty", ""),
         ("upper", "Neptron"),
+        ("accent", "neptr\u{f3}n"),
         ("long", "abcdefghij12345"),
         ("first", "-neptron"),
         ("last", "neptron-"),
@@ -134,17 +150,36 @@ fn a_name_that_fails_the_check_leaves_the_host_name() {
         ("space", "a b"),
         ("two", "a\nb"),
     ] {
-        let dir = TempDir::create(&format!("bad-{case}"));
-        dir.name_fakes(name, 0);
-        let (ok, out) = dir.run(NAME_SCRIPT, &["start"], "");
-        assert!(ok, "{case}: {out}");
-        assert!(out.contains("the host name stays neptron"), "{case}: {out}");
-        assert!(!dir.log().contains("hostname "), "{case}: {}", dir.log());
+        // In en_US.UTF-8 the sh of macOS lets a range such as a-z match
+        // capital and accented letters.
+        for locale in ["C", "en_US.UTF-8"] {
+            let dir = TempDir::create(&format!("bad-{case}-{locale}"));
+            dir.name_fakes(name, 0);
+            let (ok, out) = dir.run_in(Some(locale), NAME_SCRIPT, &["start"], "");
+            assert!(ok, "{case} in {locale}: {out}");
+            assert!(
+                out.contains("the host name stays neptron"),
+                "{case} in {locale}: {out}"
+            );
+            assert!(
+                !dir.log().contains("hostname "),
+                "{case} in {locale}: {}",
+                dir.log()
+            );
+        }
     }
-    let dir = TempDir::create("longest");
-    dir.name_fakes("abcdefghij1234", 0);
-    let (ok, out) = dir.run(NAME_SCRIPT, &["start"], "");
-    assert!(ok && dir.log().contains("hostname abcdefghij1234"), "{out}");
+    // Together these names hold each permitted character once.
+    for name in ["abcdefghijklmn", "opqrstuvwxyz01", "23456789-0"] {
+        for locale in ["C", "en_US.UTF-8"] {
+            let dir = TempDir::create(&format!("good-{name}-{locale}"));
+            dir.name_fakes(name, 0);
+            let (ok, out) = dir.run_in(Some(locale), NAME_SCRIPT, &["start"], "");
+            assert!(
+                ok && dir.log().contains(&format!("hostname {name}\n")),
+                "{name} in {locale}: {out}"
+            );
+        }
+    }
 }
 
 #[test]
