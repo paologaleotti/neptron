@@ -24,6 +24,8 @@ roxmltree.workspace = true
 signal-hook.workspace = true
 # The code standards make each module own a thiserror enum.
 thiserror.workspace = true
+# Reads docs/taskboard.toml for the board rules of tier 0.
+toml.workspace = true
 
 [lints]
 workspace = true
