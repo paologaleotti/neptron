@@ -42,6 +42,7 @@ Build, verification and worktree automation for the NEPTRON workspace. Run it as
   - `--disk FILE` (x86\_64 only): the BIOS boots that disk image as a USB stick, and the writes of the guest stay in the file, so a later run sees them. Give it a copy of the image, never the build output.
   - `--ssh-port PORT` gives the guest an emulated Ethernet card (e1000e) with QEMU user networking and forwards `127.0.0.1:PORT` on the host to port 22 of the guest, for the development variant. A check can ask for the same card with no forwarded port and `restrict=on` (the `nic` field of the QEMU arguments): QEMU's DHCP server still gives 10.0.2.15, and the guest has no route out.
   - `--beside-launcher` runs the command through the boot check entry, beside the launcher and the frontend, instead of before them.
+  - With `--share DIR` and a command or a script, the guest first checks its mount table for the 9p share at `/mnt/host`. When the image has no `/mnt/host` folder or no share is mounted there, the command does not run, and xtask stops with an error that says to build the image again. This covers every guest check with a share (`kms-check`, `gles-compare`, `core-trace`, `os selftest-check`). A program that is missing in a mounted share is not this error: the command runs and fails with its own exit code.
 
 ### Tier 3 and tier 4 checks
 

@@ -172,6 +172,18 @@ pub enum OsError {
         /// The last console lines.
         tail: String,
     },
+    /// The guest of a run with a host share has no share at `/mnt/host`.
+    #[error(
+        "the {arch} image has no /mnt/host share: {}; build the image again \
+         (cargo xtask os build --arch {arch})",
+        fault.text()
+    )]
+    NoShare {
+        /// The guest architecture.
+        arch: &'static str,
+        /// What the share guard found.
+        fault: transcript::ShareFault,
+    },
     /// QEMU exited before the guest reported an exit code.
     #[error("the guest stopped before the command ended; console log in {log}\n{tail}")]
     NoResult {
@@ -291,25 +303,35 @@ fn boot(args: &QemuArgs, out: &mut dyn std::io::Write) -> Result<Option<i32>, Os
     let _lock = MachineLock::take(&cache.qemu_lock(), "QEMU guest")?;
     let run_dir = repo.root.join("target").join("qemu");
     remove_stale_scripts(&run_dir);
+    let nonce = transcript::new_nonce();
+    let share = args.share.is_some();
     let mut written = None;
-    let job = match &args.job {
+    let mut write_script = |body: &str| -> Result<PathBuf, OsError> {
+        let script = RunScript::write(&run_dir, &qemu::guest_script(share, &nonce, body))?;
+        let path = script.path.clone();
+        written = Some(script);
+        Ok(path)
+    };
+    let script = match &args.job {
         Job::Interactive => None,
-        Job::Script(path) => Some(path.clone()),
-        Job::Command(words) => {
-            let script = RunScript::write(&run_dir, &qemu::command_script(words))?;
-            let path = script.path.clone();
-            written = Some(script);
-            Some(path)
+        Job::Script(path) if !share => Some(path.clone()),
+        Job::Script(path) => {
+            let body = std::fs::read_to_string(path).map_err(|source| OsError::Io {
+                path: path.clone(),
+                source,
+            })?;
+            Some(write_script(&body)?)
         }
-    }
-    .map(|script| GuestJob {
+        Job::Command(words) => Some(write_script(&qemu::command_script(words))?),
+    };
+    let job = script.map(|script| GuestJob {
         entry: if args.beside_launcher {
             qemu::CHECK_ENTRY
         } else {
             qemu::RUN_ENTRY
         },
         script,
-        nonce: transcript::new_nonce(),
+        nonce,
         timeout_secs: args.timeout.as_secs(),
     });
     let plan = QemuPlan {

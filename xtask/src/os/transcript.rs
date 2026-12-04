@@ -16,6 +16,42 @@ pub const BEGIN: &str = "NEPTRON-BEGIN";
 /// Marker after the command output. Its arguments are the nonce and the exit
 /// code.
 pub const END: &str = "NEPTRON-END";
+/// Marker of the share guard of [`super::qemu::share_guard`]. Its arguments
+/// are the nonce and the [`ShareFault`] name.
+pub const NO_SHARE: &str = "NEPTRON-NO-SHARE";
+
+/// Why the guest has no host share at `/mnt/host`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShareFault {
+    /// The image has no `/mnt/host` folder.
+    NoMountPoint,
+    /// `/mnt/host` is there, but no 9p share of the host is mounted on it.
+    NotMounted,
+}
+
+impl ShareFault {
+    /// The name in the marker.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::NoMountPoint => "no-mount-point",
+            Self::NotMounted => "not-mounted",
+        }
+    }
+
+    /// What the fault means, for a person.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::NoMountPoint => "the image has no /mnt/host folder",
+            Self::NotMounted => "the 9p share of the host is not mounted at /mnt/host",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Self> {
+        [Self::NoMountPoint, Self::NotMounted]
+            .into_iter()
+            .find(|f| f.name() == name)
+    }
+}
 
 /// The phase of a guest run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +79,8 @@ pub struct Transcript {
     pub guest_uptime_ms: Option<u64>,
     /// The exit code of the command.
     pub exit_code: Option<i32>,
+    /// The share guard found no host share.
+    pub share_fault: Option<ShareFault>,
 }
 
 impl Transcript {
@@ -56,6 +94,7 @@ impl Transcript {
             ready_after: None,
             guest_uptime_ms: None,
             exit_code: None,
+            share_fault: None,
         }
     }
 
@@ -73,14 +112,23 @@ impl Transcript {
                 }
                 None
             }
-            Phase::Command => match self.marker(&line, END).map(|c| c.trim().parse::<i32>()) {
-                Some(Ok(code)) => {
-                    self.phase = Phase::Done;
-                    self.exit_code = Some(code);
-                    None
+            Phase::Command => {
+                if let Some(fault) = self
+                    .marker(&line, NO_SHARE)
+                    .and_then(|name| ShareFault::parse(name.trim()))
+                {
+                    self.share_fault = Some(fault);
+                    return None;
                 }
-                _ => Some(line),
-            },
+                match self.marker(&line, END).map(|c| c.trim().parse::<i32>()) {
+                    Some(Ok(code)) => {
+                        self.phase = Phase::Done;
+                        self.exit_code = Some(code);
+                        None
+                    }
+                    _ => Some(line),
+                }
+            }
             Phase::Done => None,
         }
     }
@@ -202,6 +250,30 @@ mod tests {
         let line = format!("NEPTRON-END {NONCE} later");
         assert_eq!(t.feed(&line, T), Some(line.clone()));
         assert_eq!(t.exit_code, None);
+    }
+
+    #[test]
+    fn a_share_marker_names_the_fault_and_is_not_output() {
+        for fault in [ShareFault::NoMountPoint, ShareFault::NotMounted] {
+            let mut t = running();
+            let line = format!("{NO_SHARE} {NONCE} {}\r", fault.name());
+            assert_eq!(t.feed(&line, T), None);
+            assert_eq!(t.share_fault, Some(fault));
+            t.feed(&format!("NEPTRON-END {NONCE} 1"), T);
+            assert_eq!(t.exit_code, Some(1));
+        }
+    }
+
+    #[test]
+    fn a_share_marker_with_a_wrong_nonce_or_name_is_output() {
+        let mut t = running();
+        for line in [
+            "NEPTRON-NO-SHARE fedcba9876543210 not-mounted".to_owned(),
+            format!("NEPTRON-NO-SHARE {NONCE} gone"),
+        ] {
+            assert_eq!(t.feed(&line, T), Some(line.clone()));
+        }
+        assert_eq!(t.share_fault, None);
     }
 
     #[test]

@@ -343,6 +343,27 @@ pub fn command_script(words: &[String]) -> String {
     format!("{}\n", quoted.join(" "))
 }
 
+/// The guest script of a run with a host share: the share guard of
+/// `nonce` when `share` is set, then `body`.
+pub fn guest_script(share: bool, nonce: &str, body: &str) -> String {
+    if share {
+        format!("{}{body}", share_guard(nonce))
+    } else {
+        body.to_owned()
+    }
+}
+
+/// The lines that stop a guest script before its body when the host share
+/// is not mounted at `/mnt/host`. They print the [`NO_SHARE`] marker with
+/// `nonce` and the fault. The test is on the mount table, not on a path in
+/// the share: a program that is missing in a mounted share is a fault of
+/// the check, not of the image.
+///
+/// [`NO_SHARE`]: super::transcript::NO_SHARE
+pub fn share_guard(nonce: &str) -> String {
+    share_guard_at(nonce, super::trace::GUEST_SHARE, "/proc/mounts")
+}
+
 /// Quotes `word` for a POSIX shell.
 pub fn shell_quote(word: &str) -> String {
     let plain = !word.is_empty()
@@ -361,6 +382,26 @@ pub const ROOTFS: &str = "rootfs.ext4";
 
 /// Long enough for a test program; `--timeout` raises it.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
+
+fn share_guard_at(nonce: &str, mount_point: &str, mounts: &str) -> String {
+    use super::transcript::{NO_SHARE, ShareFault};
+    let dir = shell_quote(mount_point);
+    let mounts = shell_quote(mounts);
+    let tag = shell_quote(SHARE_TAG);
+    let missing = ShareFault::NoMountPoint.name();
+    let unmounted = ShareFault::NotMounted.name();
+    format!(
+        r#"if [ ! -d {dir} ]; then
+	echo "{NO_SHARE} {nonce} {missing}"
+	exit 1
+fi
+if ! awk -v tag={tag} -v dir={dir} '$1 == tag && $2 == dir && $3 == "9p" {{ found = 1 }} END {{ exit !found }}' {mounts} 2>/dev/null; then
+	echo "{NO_SHARE} {nonce} {unmounted}"
+	exit 1
+fi
+"#
+    )
+}
 
 /// QEMU splits option values on commas, so a comma in a path is doubled.
 fn path_str(path: &Path) -> String {
@@ -490,6 +531,86 @@ mod tests {
         assert!(s.contains("-nographic"), "{s}");
         assert!(s.contains("-vga none"), "{s}");
         assert!(!s.contains("-fw_cfg"), "{s}");
+    }
+
+    /// Runs the share guard of a fake mount point and mount table, then
+    /// `body`, under the `sh` of this machine. Returns the exit status and
+    /// the standard output.
+    fn guarded(root: &Path, mounts: &str, body: &str) -> (bool, String) {
+        let table = root.join("mounts");
+        std::fs::write(&table, mounts).unwrap();
+        let share = root.join("host");
+        let mut script = share_guard_at(
+            "0123456789abcdef",
+            &share.display().to_string(),
+            &table.display().to_string(),
+        );
+        script.push_str(&body.replace("SHARE", &share.display().to_string()));
+        let out = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    }
+
+    fn guard_root(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("xtask-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root); // A folder of an earlier run may not exist.
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn the_share_guard_tells_a_missing_mount_point() {
+        let root = guard_root("guard-no-dir");
+        let (ok, out) = guarded(&root, "", "echo body\n");
+        assert!(!ok);
+        assert_eq!(out, "NEPTRON-NO-SHARE 0123456789abcdef no-mount-point\n");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_share_guard_tells_a_folder_with_no_share_mounted() {
+        let root = guard_root("guard-unmounted");
+        std::fs::create_dir(root.join("host")).unwrap();
+        let other = format!(
+            "neptron {} ext4 ro 0 0\nother {} 9p ro 0 0\n",
+            root.join("host").display(),
+            root.join("host").display()
+        );
+        let (ok, out) = guarded(&root, &other, "echo body\n");
+        assert!(!ok);
+        assert_eq!(out, "NEPTRON-NO-SHARE 0123456789abcdef not-mounted\n");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A mounted share passes the guard, and a program missing in it fails
+    /// the body with no share marker.
+    #[test]
+    fn the_share_guard_passes_a_mounted_share_with_a_missing_program() {
+        let root = guard_root("guard-mounted");
+        std::fs::create_dir(root.join("host")).unwrap();
+        let table = format!(
+            "/dev/root / erofs ro 0 0\nneptron {} 9p ro,trans=virtio 0 0\n",
+            root.join("host").display()
+        );
+        let (ok, out) = guarded(&root, &table, "echo body\nSHARE/kms_check\n");
+        assert!(!ok, "the missing program fails the body");
+        assert_eq!(out, "body\n");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn only_a_run_with_a_share_gets_the_guard() {
+        assert_eq!(guest_script(false, "n", "true\n"), "true\n");
+        let guarded = guest_script(true, "n", "true\n");
+        assert!(guarded.starts_with(&share_guard("n")), "{guarded}");
+        assert!(guarded.ends_with("fi\ntrue\n"), "{guarded}");
+        assert!(share_guard("n").contains(" /mnt/host"), "{guarded}");
+        assert!(share_guard("n").contains(" /proc/mounts"), "{guarded}");
     }
 
     #[test]

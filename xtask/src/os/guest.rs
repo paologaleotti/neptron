@@ -133,7 +133,24 @@ pub fn run(
     let _ = reader.join();
     write_log(log, &transcript)?;
     waited.map_err(|source| OsError::Wait { source })?;
+    result(ending, &transcript, plan.arch.name(), deadline, log)
+}
 
+/// The result of a run that ended as `ending`: the exit code of the
+/// command, or the error that the transcript shows. A share fault wins over
+/// the exit code, which is then the one of the share guard.
+fn result(
+    ending: Ending,
+    transcript: &Transcript,
+    arch: &'static str,
+    deadline: Duration,
+    log: &Path,
+) -> Result<i32, OsError> {
+    if ending == Ending::Exited
+        && let Some(fault) = transcript.share_fault
+    {
+        return Err(OsError::NoShare { arch, fault });
+    }
     match (ending, transcript.exit_code) {
         (Ending::Stopped, _) => Err(OsError::Stopped),
         (Ending::TimedOut, _) => Err(OsError::Timeout {
@@ -218,5 +235,40 @@ mod tests {
         assert!(!stop.raised());
         signal_hook::low_level::raise(signal_hook::consts::SIGTERM).unwrap();
         assert!(stop.raised());
+    }
+
+    fn ended(lines: &[&str]) -> Transcript {
+        let mut t = Transcript::new("0123456789abcdef");
+        for line in lines {
+            t.feed(line, Duration::ZERO);
+        }
+        t
+    }
+
+    #[test]
+    fn a_share_fault_is_an_error_that_says_to_build_the_image() {
+        let t = ended(&[
+            "NEPTRON-BEGIN 0123456789abcdef 1.00",
+            "NEPTRON-NO-SHARE 0123456789abcdef no-mount-point",
+            "NEPTRON-END 0123456789abcdef 1",
+        ]);
+        let err = result(Ending::Exited, &t, "x86_64", POLL, Path::new("/log")).unwrap_err();
+        assert!(matches!(err, OsError::NoShare { .. }), "{err:?}");
+        assert_eq!(
+            err.to_string(),
+            "the x86_64 image has no /mnt/host share: the image has no /mnt/host folder; \
+             build the image again (cargo xtask os build --arch x86_64)"
+        );
+    }
+
+    #[test]
+    fn a_missing_program_in_a_mounted_share_keeps_its_exit_code() {
+        let t = ended(&[
+            "NEPTRON-BEGIN 0123456789abcdef 1.00",
+            "sh: line 0: /mnt/host/kms_check: not found",
+            "NEPTRON-END 0123456789abcdef 127",
+        ]);
+        let code = result(Ending::Exited, &t, "x86_64", POLL, Path::new("/log")).unwrap();
+        assert_eq!(code, 127);
     }
 }
