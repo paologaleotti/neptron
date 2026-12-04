@@ -11,10 +11,11 @@ use crate::state_pages::{self, LOAD_STATE_PAGE, SAVE_STATE_PAGE, StateAction};
 
 impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Shell<D, S, I, C> {
     /// Carries out a state action of the slot pages or the quick menu. A
-    /// request the session does not take goes to the log; its row shows
-    /// why it cannot be chosen.
+    /// request the session does not take goes to the log, ends the action
+    /// for the UI, and for a save shows the notice of a save that failed.
     pub(super) fn state_action(&mut self, action: StateAction) {
         let Stage::Game(game) = &mut self.stage else {
+            self.answer_action(action.id());
             return;
         };
         let result = match action {
@@ -23,7 +24,14 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             StateAction::Undo => game.session.undo_load(),
         };
         if let Err(e) = result {
-            self.log(format!("the state action {action:?} was not taken: {e}"));
+            let reason = e.to_string();
+            self.log(format!(
+                "the state action {action:?} was not taken: {reason}"
+            ));
+            if let Some((kind, text)) = state_pages::refused_notice(action, &reason) {
+                self.notice(kind, text);
+            }
+            self.answer_action(action.id());
         }
         self.follow_states();
     }
@@ -71,6 +79,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.log(format!("save state: {event:?}"));
             if let Some((kind, text)) = notice {
                 self.notice(kind, text);
+            }
+            if let Some(id) = state_pages::ended_action(&event) {
+                self.answer_action(id);
             }
             if loaded && !self.screens.leave_menu() {
                 self.log("a state loaded with no quick menu open".to_owned());

@@ -357,6 +357,7 @@ fn a_known_pad_is_remapped_for_both_pads_of_its_model_and_reset() {
         rig.tap(&[Control::A]);
         rig.frames(4);
         assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Known"));
+        assert_eq!(rig.screen(), "page", "the reset closed its box");
         rig.pads.set(first, PadButton::South, true);
         rig.frames(2);
         let ports = rig.shell().ports().expect("ports");

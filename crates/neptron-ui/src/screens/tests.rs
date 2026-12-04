@@ -3638,6 +3638,125 @@ mod states {
         assert!(run.intents().is_empty());
     }
 
+    /// The Save state page, opened from the quick menu, with the focus on
+    /// slot 1.
+    fn save_page() -> (Run, Snapshot) {
+        use crate::screens::scenes::SAVE_STATE_PAGE;
+        let mut run = Run::new();
+        let mut snap = in_game();
+        let mut rows = quick_rows();
+        rows.insert(
+            2,
+            MenuItem::new(
+                SettingKey(0x0600),
+                "Save state",
+                SettingValue::Page(SAVE_STATE_PAGE),
+            ),
+        );
+        snap.settings = SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", rows);
+        run.step(&snap, &[]);
+        run.step(&snap, &[Menu, Down, Down, Accept]);
+        snap.settings = SettingsPage::new(SAVE_STATE_PAGE, "Save state", state_rows(true));
+        run.step(&snap, &[]);
+        assert_eq!(run.focused(), Some("Slot 1"));
+        (run, snap)
+    }
+
+    /// [`save_page`] with the box after the confirm of a replace of slot 1
+    /// on show.
+    fn replacing_slot_1() -> (Run, Snapshot) {
+        let (mut run, snap) = save_page();
+        run.step(&snap, &[Accept]);
+        assert_eq!(run.screen(), "confirm-action");
+        run.step(&snap, &[Right, Accept]);
+        assert_eq!(run.intents(), [Intent::Action(ActionId(0x0301))]);
+        assert_eq!(run.screen(), "confirm-action/working");
+        assert_eq!(run.labels()[..2], ["Slot 1", "Saving..."]);
+        (run, snap)
+    }
+
+    #[test]
+    fn the_replace_box_closes_when_the_app_answers_the_save() {
+        let (mut run, snap) = replacing_slot_1();
+        run.step(&snap, &[]);
+        assert_eq!(
+            run.screen(),
+            "confirm-action/working",
+            "no answer: the box stays over the enabled row"
+        );
+        let mut answered = snap.clone();
+        answered.action_done = vec![ActionId(0x0301)];
+        run.step(&answered, &[]);
+        assert_eq!(run.screen(), "page");
+        assert_eq!(run.focused(), Some("Slot 1"));
+        assert_eq!(run.intents(), []);
+        run.step(&snap, &[]);
+        assert_eq!(run.screen(), "page", "the old box stays closed");
+    }
+
+    #[test]
+    fn the_answer_of_another_action_leaves_the_box() {
+        let (mut run, mut snap) = replacing_slot_1();
+        snap.action_done = vec![ActionId(0x0302)];
+        run.step(&snap, &[]);
+        assert_eq!(run.screen(), "confirm-action/working");
+    }
+
+    /// While the save works, the row of the slot is disabled and has no
+    /// question: the box keeps its texts until the answer.
+    #[test]
+    fn the_box_keeps_its_texts_while_the_row_is_busy() {
+        let (mut run, mut snap) = replacing_slot_1();
+        snap.settings.rows[0] = MenuItem::new(
+            SettingKey(0x0501),
+            "Slot 1",
+            SettingValue::Action(ActionId(0x0301)),
+        )
+        .unavailable("Saving...");
+        run.step(&snap, &[]);
+        assert_eq!(run.screen(), "confirm-action/working");
+        assert_eq!(run.labels()[..2], ["Slot 1", "Saving..."]);
+        snap.settings.rows = state_rows(true);
+        snap.action_done = vec![ActionId(0x0301)];
+        run.step(&snap, &[]);
+        assert_eq!(run.screen(), "page");
+    }
+
+    /// Two actions that end in one frame: the snapshot holds both answers,
+    /// and the box of either closes.
+    #[test]
+    fn two_answers_in_one_snapshot_close_the_box_of_either() {
+        let (mut run, mut snap) = replacing_slot_1();
+        snap.action_done = vec![ActionId(0x0302), ActionId(0x0301)];
+        run.step(&snap, &[]);
+        assert_eq!(run.screen(), "page");
+    }
+
+    /// The answer of an earlier save of slot 1 comes in the update in which
+    /// the player confirms a new replace of slot 1: the new box stays.
+    #[test]
+    fn an_answer_closes_no_box_that_opens_in_the_same_update() {
+        let (mut run, mut snap) = save_page();
+        snap.action_done = vec![ActionId(0x0301)];
+        run.step(&snap, &[Accept, Right, Accept]);
+        assert_eq!(run.intents(), [Intent::Action(ActionId(0x0301))]);
+        assert_eq!(run.screen(), "confirm-action/working");
+        snap.action_done.clear();
+        run.step(&snap, &[]);
+        assert_eq!(run.screen(), "confirm-action/working");
+    }
+
+    /// The page is loaded again while the save works and has no rows yet:
+    /// the box draws its own texts and stays.
+    #[test]
+    fn the_box_draws_and_stays_while_the_page_has_no_rows() {
+        let (mut run, mut snap) = replacing_slot_1();
+        snap.settings.rows.clear();
+        run.step(&snap, &[]);
+        assert_eq!(run.screen(), "confirm-action/working");
+        assert_eq!(run.labels()[..2], ["Slot 1", "Saving..."]);
+    }
+
     #[test]
     fn a_picture_of_a_wrong_size_is_refused() {
         assert!(crate::snapshot::RowPicture::new(65, 1, vec![0; 65]).is_none());

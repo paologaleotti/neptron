@@ -9,6 +9,7 @@ use neptron_settings::{
 };
 use neptron_ui::Intent;
 use neptron_ui::screens::INPUT_PAGE;
+use neptron_ui::snapshot::ActionId;
 use neptron_ui::snapshot::NoticeKind;
 use neptron_video::{DisplayConfig, Phase};
 
@@ -32,6 +33,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.intent(intent, now_ns);
         }
         self.ui.intents = intents;
+    }
+
+    /// Tells the UI in its next frame that the action `id` ended and the
+    /// run goes on, so the box after its confirm closes.
+    pub(super) fn answer_action(&mut self, id: ActionId) {
+        self.snap.action_done.push(id);
     }
 
     fn intent(&mut self, intent: Intent, now_ns: u64) {
@@ -105,9 +112,24 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 }
             }
             Intent::Action(pages::RESCAN_GAMES) => self.rescan_games(),
-            Intent::Action(pages::REBOOT) => self.request_power(PowerRequest::Reboot),
-            Intent::Action(pages::POWER_OFF) => self.request_power(PowerRequest::PowerOff),
-            Intent::Action(pages::FORMAT_SHARE) => self.request_share_format(),
+            Intent::Action(id @ (pages::REBOOT | pages::POWER_OFF)) => {
+                let request = if id == pages::REBOOT {
+                    PowerRequest::Reboot
+                } else {
+                    PowerRequest::PowerOff
+                };
+                self.request_power(request);
+                if self.outcome.is_none() {
+                    self.answer_action(id);
+                }
+            }
+            Intent::Action(pages::FORMAT_SHARE) => {
+                self.request_share_format();
+                // A request in flight answers when the writer ends it.
+                if self.format_request != super::FormatRequest::Waiting {
+                    self.answer_action(pages::FORMAT_SHARE);
+                }
+            }
             Intent::Action(pages::KEEP_PICTURE) => self.keep_picture(now_ns),
             Intent::Action(pages::TRY_SETTINGS) => self.try_settings(now_ns),
             Intent::Action(id) if crate::state_pages::state_action(id).is_some() => {
@@ -127,7 +149,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                         self.log(format!("no guided mapping for port {port}"));
                     }
                 }
-                Some(crate::pad_page::PadAction::Reset(port)) => self.reset_layout(port),
+                Some(crate::pad_page::PadAction::Reset(port)) => {
+                    self.reset_layout(port);
+                    self.answer_action(id);
+                }
                 None => {}
             },
             Intent::SelectProfile(id) => {
@@ -408,6 +433,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                         NoticeKind::Info,
                         pages::FORMAT_NEXT_RESTART_NOTICE.to_owned(),
                     );
+                    self.answer_action(pages::FORMAT_SHARE);
                     self.reload_page();
                 }
             }
@@ -418,6 +444,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     NoticeKind::Warning,
                     pages::FORMAT_NOT_SAVED_NOTICE.to_owned(),
                 );
+                self.answer_action(pages::FORMAT_SHARE);
                 self.reload_page();
             }
         }

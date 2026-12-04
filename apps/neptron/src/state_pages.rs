@@ -113,6 +113,47 @@ pub enum StateAction {
     Undo,
 }
 
+impl StateAction {
+    /// The action of the row that asks for this.
+    pub fn id(self) -> ActionId {
+        match self {
+            Self::Save(slot) => ActionId(SAVE_ACTION_FIRST + u32::from(slot)),
+            Self::Load(slot) => ActionId(LOAD_ACTION_FIRST + u32::from(slot)),
+            Self::Undo => UNDO_LOAD,
+        }
+    }
+}
+
+/// The action of a row that `event` ends, for the answer to the UI. The
+/// save of the resume state at a quit has no row.
+pub fn ended_action(event: &StateEvent) -> Option<ActionId> {
+    let action = match event {
+        StateEvent::Saved { slot, .. } | StateEvent::SaveFailed { slot, .. } => {
+            StateAction::Save(*slot)
+        }
+        StateEvent::Loaded { slot, .. } | StateEvent::LoadFailed { slot, .. } => {
+            slot.map_or(StateAction::Undo, StateAction::Load)
+        }
+    };
+    let id = action.id();
+    state_action(id).is_some().then_some(id)
+}
+
+/// The notice of a state request that the session refused: a save says
+/// that the state was not saved, with `reason`, as a save that failed
+/// does. A load that is refused has no notice.
+pub fn refused_notice(action: StateAction, reason: &str) -> Option<(NoticeKind, String)> {
+    let StateAction::Save(slot) = action else {
+        return None;
+    };
+    let failed = StateEvent::SaveFailed {
+        slot,
+        full: false,
+        reason: reason.to_owned(),
+    };
+    event_notice(&failed, true)
+}
+
 /// The state action of `id`, if it is one.
 pub fn state_action(id: ActionId) -> Option<StateAction> {
     if id == UNDO_LOAD {
@@ -461,6 +502,62 @@ mod tests {
         assert_eq!(state_action(ActionId(0x0400)), None);
         assert_eq!(state_action(ActionId(0x040B)), None);
         assert_eq!(state_action(ActionId(0x0201)), None);
+    }
+
+    #[test]
+    fn each_action_names_its_row() {
+        for slot in 1..=STATE_SLOTS {
+            for action in [StateAction::Save(slot), StateAction::Load(slot)] {
+                assert_eq!(state_action(action.id()), Some(action));
+            }
+        }
+        assert_eq!(StateAction::Save(3).id(), ActionId(0x0403));
+        assert_eq!(StateAction::Undo.id(), UNDO_LOAD);
+    }
+
+    /// A save that ends, saved or failed, answers the row of its slot, so
+    /// the box after the confirm of a replace closes.
+    #[test]
+    fn a_state_event_answers_the_row_it_ends() {
+        let saved = StateEvent::Saved {
+            slot: 3,
+            free_bytes: None,
+        };
+        assert_eq!(ended_action(&saved), Some(ActionId(0x0403)));
+        let failed = StateEvent::SaveFailed {
+            slot: 3,
+            full: true,
+            reason: "no space".to_owned(),
+        };
+        assert_eq!(ended_action(&failed), Some(ActionId(0x0403)));
+        let loaded = StateEvent::Loaded {
+            slot: Some(2),
+            first_with_save_ram: false,
+        };
+        assert_eq!(ended_action(&loaded), Some(ActionId(0x0412)));
+        let undone = StateEvent::LoadFailed {
+            slot: None,
+            fault: LoadFault::NoUndo,
+        };
+        assert_eq!(ended_action(&undone), Some(UNDO_LOAD));
+        let resume = StateEvent::Saved {
+            slot: 0,
+            free_bytes: None,
+        };
+        assert_eq!(ended_action(&resume), None, "the resume state has no row");
+    }
+
+    #[test]
+    fn a_refused_save_says_it_was_not_saved() {
+        assert_eq!(
+            refused_notice(StateAction::Save(3), "another state job is in flight"),
+            Some((
+                NoticeKind::Error,
+                "The state was not saved: another state job is in flight.".to_owned()
+            ))
+        );
+        assert_eq!(refused_notice(StateAction::Load(3), "busy"), None);
+        assert_eq!(refused_notice(StateAction::Undo, "busy"), None);
     }
 
     fn slots(views: Vec<SlotView>, busy: Option<StateBusy>, undo: bool) -> StateSlots {

@@ -293,6 +293,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.refresh_view(now_ns);
         self.sync_form();
         self.screens.update(&self.snap, &self.actions, &mut self.ui);
+        self.snap.action_done.clear();
         if let Some(page) = self.screens.take_open_failure() {
             let label = neptron_ui::screens::SETTINGS_PANELS
                 .iter()
@@ -308,6 +309,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         // again in the new form, so the scene it presents has one form.
         if self.sync_form() {
             self.screens.update(&self.snap, &[], &mut self.ui);
+            self.snap.action_done.clear();
             self.carry_out(now_ns);
         }
         if self.screens.shows_ui() {

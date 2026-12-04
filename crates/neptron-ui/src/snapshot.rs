@@ -118,6 +118,13 @@ pub struct Snapshot {
     /// it shows: the word moves one step in each. It then covers every screen and overlay, and the screens
     /// take no action.
     pub screensaver: Option<u64>,
+    /// The actions that ended in this frame while the run goes on, in the
+    /// order they ended: the app fills it for one
+    /// [`crate::screens::Screens::update`] and then clears it. The box
+    /// after the confirm of each of these actions closes, if it was open
+    /// at the start of that update. An action that ends the run gives no
+    /// answer.
+    pub action_done: Vec<ActionId>,
 }
 
 /// A window of rows of one game list: `rows[0]` is the game at index
@@ -295,7 +302,10 @@ pub struct Confirmation {
     /// What happens after the confirm, for example `Shutting down...`.
     /// The UI shows it in a box with no buttons once it has sent the
     /// action, so the last picture before the end of the run says what
-    /// comes.
+    /// comes. The box closes when [`Snapshot::action_done`] holds the
+    /// action, when the player presses back, or when its page leaves the
+    /// screen. The row can change while the box shows: the box keeps the
+    /// label and the text it opened with.
     pub working: String,
 }
 

@@ -44,3 +44,4 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0026](0026-display-reads-its-output-picture.md) | A display can read the picture it presents | accepted | T115 |
 | [0027](0027-last-resort-of-a-named-25-or-31-khz-preset.md) | The last resort of a named 25 or 31 kHz preset with no usable EDID | accepted | N04 |
 | [0028](0028-launcher-passes-every-display-card.md) | The launcher passes every display card to the frontend | accepted | S09 |
+| [0029](0029-the-app-answers-a-confirmed-action.md) | The app answers a confirmed action that ends while the run goes on | accepted | T134 |

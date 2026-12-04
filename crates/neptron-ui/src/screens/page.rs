@@ -94,9 +94,17 @@ pub(super) struct Page {
 struct Asking {
     dialog: Dialog,
     action: ActionId,
-    /// The action was sent: the box with the text of what happens shows
-    /// in place of the question.
-    sent: bool,
+    /// The action was sent: the box with the label of the row and the
+    /// text of what happens shows in place of the question, until the app
+    /// answers. The row can change or lose its question while the action
+    /// works, so the box keeps its own copy of the texts.
+    sent: Option<Working>,
+}
+
+/// The texts of the box after the confirm.
+struct Working {
+    title: String,
+    text: String,
 }
 
 impl Page {
@@ -206,7 +214,7 @@ impl Page {
                 self.asking = Some(Asking {
                     dialog: Dialog::new(CANCEL),
                     action: id,
-                    sent: false,
+                    sent: None,
                 });
                 PageEvent::Stay
             }
@@ -282,15 +290,12 @@ impl Page {
         let Some(asking) = &self.asking else {
             return;
         };
-        let Some((row, confirmation)) = asked_row(rows, asking.action) else {
-            return;
-        };
-        frame.tree.clear();
-        if asking.sent {
+        if let Some(working) = &asking.sent {
+            frame.tree.clear();
             frame.tree.set_screen(WORKING_SCREEN);
             let content = DialogContent {
-                title: &row.label,
-                message: &confirmation.working,
+                title: &working.title,
+                message: &working.text,
                 buttons: &[],
                 tone: DialogTone::Normal,
             };
@@ -298,6 +303,10 @@ impl Page {
             chrome::hints(frame, theme, metrics, "", "");
             return;
         }
+        let Some((row, confirmation)) = asked_row(rows, asking.action) else {
+            return;
+        };
+        frame.tree.clear();
         frame.tree.set_screen(CONFIRM_ACTION_SCREEN);
         let content = DialogContent {
             title: &confirmation.question,
@@ -312,19 +321,20 @@ impl Page {
     /// Shows the help box while a row of the page in `snap` has a help
     /// line. Closes the confirm question when its row is gone, disabled or
     /// has no question in `snap`, so a row that comes back later does not
-    /// show an old question.
-    pub(super) fn follow(&mut self, snap: &Snapshot, theme: &Theme) {
+    /// show an old question. Closes the box after the confirm when
+    /// `answers` holds its action.
+    pub(super) fn follow(&mut self, snap: &Snapshot, answers: &[ActionId], theme: &Theme) {
         let rows = self.rows(snap);
         let pictured = rows.iter().any(|r| r.picture.is_some());
         let helped = pictured || rows.iter().any(|r| !r.help.is_empty());
         if helped != self.help.is_some() || pictured != self.pictured {
             self.lay_out(theme, helped, pictured);
         }
-        if self
-            .asking
-            .as_ref()
-            .is_some_and(|a| asked_row(rows, a.action).is_none())
-        {
+        let closes = self.asking.as_ref().is_some_and(|a| match a.sent {
+            Some(_) => answers.contains(&a.action),
+            None => asked_row(rows, a.action).is_none(),
+        });
+        if closes {
             self.asking = None;
         }
     }
@@ -338,17 +348,23 @@ impl Page {
         let Some(asking) = &mut self.asking else {
             return PageEvent::Stay;
         };
+        if asking.sent.is_some() {
+            if action == UiAction::Back {
+                self.asking = None;
+            }
+            return PageEvent::Stay;
+        }
         let id = asking.action;
-        if asked_row(rows, id).is_none() || (asking.sent && action == UiAction::Back) {
+        let Some((row, confirmation)) = asked_row(rows, id) else {
             self.asking = None;
             return PageEvent::Stay;
-        }
-        if asking.sent {
-            return PageEvent::Stay;
-        }
+        };
         match asking.dialog.handle(action, GO + 1) {
             DialogEvent::Chosen(GO) => {
-                asking.sent = true;
+                asking.sent = Some(Working {
+                    title: row.label.clone(),
+                    text: confirmation.working.clone(),
+                });
                 PageEvent::Intent(Intent::Action(id))
             }
             DialogEvent::Chosen(_) | DialogEvent::Cancelled => {

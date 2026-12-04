@@ -5,7 +5,7 @@ use crate::frame::UiFrame;
 use crate::input::UiAction;
 use crate::intent::Intent;
 use crate::screensaver;
-use crate::snapshot::{GameSource, Level, PageId, PictureScope, SettingKey, Snapshot};
+use crate::snapshot::{ActionId, GameSource, Level, PageId, PictureScope, SettingKey, Snapshot};
 use crate::theme::Theme;
 
 use super::chrome;
@@ -149,20 +149,23 @@ impl Screens {
         } else {
             actions
         };
-        self.follow(snap);
+        // The answers close only a box that was open at the start of the
+        // update: a box that the actions of this update open waits for
+        // the answers of a later snapshot.
+        self.follow(snap, &snap.action_done);
         if self.open_requested(snap) {
-            self.follow(snap);
+            self.follow(snap, &[]);
         }
         if self.leaving_menu {
             self.leave_requested(snap, &mut out.intents);
-            self.follow(snap);
+            self.follow(snap, &[]);
         }
         self.confirm.begin_frame();
         self.pad_mapping.begin_frame();
         for &action in actions {
             let first_new = out.intents.len();
             self.handle(action, snap, &mut out.intents);
-            self.follow(snap);
+            self.follow(snap, &[]);
             // The snapshot of this frame shows the value from before a
             // change at the game level, and the change may open a confirm
             // dialog in the next frame. A later action of the frame, such
@@ -402,7 +405,8 @@ impl Screens {
         }
     }
 
-    fn follow(&mut self, snap: &Snapshot) {
+    /// `answers` are the actions that ended, for the box after a confirm.
+    fn follow(&mut self, snap: &Snapshot, answers: &[ActionId]) {
         let game = self.stack.iter().position(|s| matches!(s, Screen::Game));
         match (snap.session.is_some(), game) {
             (true, None) => {
@@ -416,7 +420,7 @@ impl Screens {
             Some(Screen::Games(list)) => list.sync(snap, &self.metrics, &self.theme),
             Some(Screen::Options(options)) => options.sync(snap),
             Some(Screen::Display(panel)) => panel.sync(snap, &self.metrics, &self.theme),
-            Some(Screen::Page(panel)) => panel.sync(snap, &self.metrics, &self.theme),
+            Some(Screen::Page(panel)) => panel.sync(snap, answers, &self.metrics, &self.theme),
             _ => {}
         }
         self.confirm.follow(snap.confirm.as_ref());

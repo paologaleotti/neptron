@@ -8,7 +8,7 @@ use crate::geom::Rect;
 use crate::input::UiAction;
 use crate::intent::Intent;
 use crate::metrics::Metrics;
-use crate::snapshot::{Level, PageId, SettingKey, Snapshot};
+use crate::snapshot::{ActionId, Level, PageId, SettingKey, Snapshot};
 use crate::theme::Theme;
 
 use super::chrome::{self, Layout};
@@ -101,8 +101,15 @@ impl PagePanel {
     /// Puts the video block above the rows of a page that shows it, while
     /// the snapshot has a video status and the block leaves room for the
     /// rows, and removes it otherwise.
-    pub(super) fn sync(&mut self, snap: &Snapshot, metrics: &Metrics, theme: &Theme) {
-        self.page.follow(snap, theme);
+    /// `answers` are the actions that ended, for the box after a confirm.
+    pub(super) fn sync(
+        &mut self,
+        snap: &Snapshot,
+        answers: &[ActionId],
+        metrics: &Metrics,
+        theme: &Theme,
+    ) {
+        self.page.follow(snap, answers, theme);
         if let Some(key) = self.focus {
             let rows = self.page.rows(snap);
             if !rows.is_empty() {

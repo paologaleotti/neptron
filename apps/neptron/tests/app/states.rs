@@ -192,6 +192,43 @@ fn a_save_onto_a_used_slot_asks_first() {
     });
 }
 
+/// A replace that the worker cannot write: the box closes, and the notice
+/// of a save that failed says so.
+#[test]
+#[ignore = "tier 2"]
+fn a_replace_that_fails_closes_the_box_and_says_why() {
+    let name = test_name(
+        module_path!(),
+        "a_replace_that_fails_closes_the_box_and_says_why",
+    );
+    in_child(&name, |dir| {
+        let mut rig = Rig::new(dir);
+        in_menu(&mut rig);
+        open(&mut rig, SAVE_STATE_LABEL);
+        rig.focus("Slot 3");
+        rig.tap(&[Control::A]);
+        until_saved(&mut rig, "Slot 3");
+        // A file in place of the folder of the states: every write fails,
+        // also for a user that may write anywhere.
+        let folder = slot_file(&rig, 3).parent().expect("a folder").to_owned();
+        std::fs::rename(&folder, folder.with_extension("moved")).expect("the move");
+        std::fs::write(&folder, b"not a folder").expect("the file");
+        rig.tap(&[Control::A]);
+        rig.tap(&[Control::Right]);
+        rig.tap(&[Control::A]);
+        until_screen(&mut rig, "notice");
+        let notices = rig.shell().snapshot().notices.clone();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert!(
+            notices[0].text.starts_with("The state was not saved"),
+            "{notices:?}"
+        );
+        rig.tap(&[Control::A]);
+        assert_eq!(rig.screen(), "page", "the box closed with the failure");
+        rig.finish();
+    });
+}
+
 #[test]
 #[ignore = "tier 2"]
 fn a_kept_bad_file_shows_damaged_and_cannot_load() {
