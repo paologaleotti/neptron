@@ -25,7 +25,6 @@ version = "0.3"
 state = "planned"
 
 #
-# status: pending | in_progress | in_review | merged | blocked
 
 [[task]]
 id = "T01"
@@ -822,7 +821,7 @@ wave = 14
 release = "0.2"
 name = "Bench session on the images of release 0.1.1: the PC with the CRT and with a flat panel, and the Raspberry Pi 3, by the hardware checklist; with Fit and TATE (holds the former task P09); from S03: diagonal movement on a real stick with the dead zone for each axis, and the 3D pad lines of the hardware checklist; from S10: development images of the PC and the Pi 3 with the PlayStation cores from a clean build output (the PC image did not build from the shared output), then the PlayStation lines of the hardware checklist with a real BIOS and a game; the development images of 2026-12-01 are built for the PC and the Pi 3 with the PlayStation cores (`neptron-pc-dev-216a9dd.img`, `neptron-pi-dev-216a9dd.img`, from `216a9dd1` with the name of the machine of T110); the checklist has 341 open lines, so each bench round takes a short list that the orchestrator makes from the work since the last round; from T110: two machines on one network with a Windows PC, a Mac, a phone and a Linux file manager (the lines of the hardware checklist), with an image that holds T110"
 owns = ["docs/hardware-checklist.md"]
-needs = ["M01", "M04", "M07c", "M08a"]
+needs = ["M01", "M04", "M07", "M08"]
 gate = "Every check of the checklist has a recorded result"
 status = "in_progress"
 priority = 1
