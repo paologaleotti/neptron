@@ -2016,6 +2016,31 @@ fn a_request_whose_numbers_do_not_match_the_disk_formats_nothing() {
 }
 
 #[test]
+fn a_type_that_is_not_hex_is_refused_in_each_locale() {
+    // In en_US.UTF-8 the sh of macOS lets a range such as a-f match
+    // accented letters.
+    for (i, locale) in ["C", "en_US.UTF-8"].into_iter().enumerate() {
+        for (j, kind) in ["\u{e9}", "7\u{e9}"].into_iter().enumerate() {
+            let run = Run::new(&format!("request-type-{i}-{j}"))
+                .set("LC_ALL", locale)
+                .with_partition_4();
+            run.request_planned(kind);
+            let out = run.start();
+            out.assert_request_refused("it names no valid type");
+        }
+        // Each hex digit passes the check, so the type is compared with
+        // the table.
+        let kind = "0123456789abcdefABCDEF";
+        let run = Run::new(&format!("request-type-{i}-hex"))
+            .set("LC_ALL", locale)
+            .with_partition_4();
+        run.request_planned(kind);
+        run.start()
+            .assert_request_refused(&format!("and type {kind}, but the table"));
+    }
+}
+
+#[test]
 fn a_request_with_no_valid_numbers_formats_nothing() {
     let run = Run::new("request-garbage").with_partition_4();
     std::fs::create_dir_all(run.path("state")).unwrap();
