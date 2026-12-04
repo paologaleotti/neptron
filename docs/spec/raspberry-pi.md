@@ -870,7 +870,7 @@ The marks are those of "How to read the marks", read on 2026-12-03. Section 10.1
 
 **Facts.**
 
-- The launcher opens `/dev/dri/card0` unless the command line names a device, and the launch script names none (VERIFIED: `DEFAULT_DEVICE` in `apps/neptron-launch/src/device.rs`, `os/board/common/rootfs-overlay/usr/libexec/neptron/launch`).
+- Before ADR 0028, the launcher opened `/dev/dri/card0` unless the command line named a device, and the launch script names none (VERIFIED: `os/board/common/rootfs-overlay/usr/libexec/neptron/launch`). The launcher now opens every card that has a connector (`Held::every_display_card` in `apps/neptron-launch/src/device.rs`).
 - On a Pi 4 and 5, `v3d` (`brcm,2711-v3d`, and the `v3d` node of the Pi 5) is a DRM device of its own with no connector, and `vc4` (`brcm,bcm2711-vc5`, `brcm,bcm2712-vc6`) is the display device (VERIFIED: the device trees). The Pi docs show HDMI on `card1` in an example (VERIFIED: `/sys/class/drm/card1-HDMI-A-1` in `conditional.adoc`). The order of the cards on the NEPTRON kernel is UNVERIFIED. So `card0` can be a card with no connector, and the frontend would find no output.
 - On a Pi 5, HDMI is on the `vc4` card and composite on the `drm-rp1-vec` card. The output rule must see the connectors of both.
 
