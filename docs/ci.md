@@ -211,13 +211,16 @@ Get them on the run page (Summary, Artifacts) or with `gh run download RUN_ID --
 
 The images are built on the Buildroot base of `main` for the same key, as every `main` run is (see "The Buildroot base"); the local packages and the images are always built again.
 
+Between releases, `main` carries the next version with the suffix `-dev` (`0.2.0-dev` before the release 0.2.0). So a build from `main` never names a version that a release has, and `cargo xtask release-version` refuses a tag on a commit with a `-dev` version.
+
 To make a release:
 
-1. On `main`, set the `version` of `[workspace.package]` in the root `Cargo.toml` to the version of the tag (`0.1.0` for `v0.1.0`, `0.2.0-rc.1` for `v0.2.0-rc.1`). It is the one copy of the version: the crates, the Buildroot packages and the notes of the image read it. Change the "Status" section of `README.md` for the release (it says "There is no release yet" until then), and merge with a green CI.
+1. On `main`, set the `version` of `[workspace.package]` in the root `Cargo.toml` to the version of the tag, without `-dev` (`0.2.0` for `v0.2.0`, `0.2.0-rc.1` for `v0.2.0-rc.1`). It is the one copy of the version: the crates, the Buildroot packages and the notes of the image read it. Change the "Status" section of `README.md` for the release (it says "There is no release yet" until then), and merge with a green CI.
 2. Tag that commit and push the tag: `git tag -a v0.1.0 -m "NEPTRON 0.1.0" <commit>`, then `git push origin v0.1.0`.
 3. Follow the run: `gh run list --workflow release.yml`, then `gh run watch RUN_ID`. A cold build of the PC image takes about 4 hours; with the base of `main` the run takes about an hour.
 4. Read the draft on the releases page (`gh release view v0.1.0`): the four files and `SHA256SUMS`, and the notes. Download one image and its sources archive and check them as `os/README.md` ("Check a release") describes.
 5. Publish it: `gh release edit v0.1.0 --draft=false`, or "Publish release" on the page.
+6. On `main`, set the `version` to the next version with `-dev` (`0.3.0-dev` after `v0.2.0`), in the next commit after the tag.
 
 A failed run makes no release. Re-run the failed jobs (`gh run rerun RUN_ID --failed`). If a draft of the tag exists already, `publish` fails; delete the draft first (`gh release delete v0.1.0`, which keeps the tag). Never move a tag that a published release uses.
 
