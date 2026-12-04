@@ -2,9 +2,11 @@
 //! report the difference. Nothing here writes a golden.
 
 mod diff;
+mod png;
 mod ppm;
 
 pub use diff::difference;
+pub use png::{MAX_CHUNK_BYTES, PngError, decode_png, encode_png};
 pub use ppm::{PpmError, decode_ppm, encode_ppm};
 
 use std::path::{Path, PathBuf};

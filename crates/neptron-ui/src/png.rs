@@ -3,9 +3,11 @@
 //! The pictures are flat areas and repeated rows, which this compresses
 //! well enough with no compression crate.
 //!
-//! It is the one PNG encoder of the workspace: `xtask` writes its shots
-//! with it, and the frontend of a development build its screenshots. Like
-//! the golden module, it works on bytes only.
+//! `xtask` writes its shots with it, and the frontend of a development
+//! build its screenshots. Like the golden module, it works on bytes only.
+//! `neptron-testkit` has a second PNG codec, with a reader, for its
+//! goldens. There are two because this crate depends on no NEPTRON crate,
+//! and `neptron-testkit` must not depend on `neptron-ui`.
 
 /// The most pixel bytes a picture can have: 1 GiB. A PNG chunk holds at
 /// most 2^31 - 1 bytes, and with this limit the one IDAT chunk stays
