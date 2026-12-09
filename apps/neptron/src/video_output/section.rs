@@ -23,6 +23,9 @@ pub const SECTION_KEYS: [&str; 3] = [OUTPUT_KEY, MONITOR_KEY, CUSTOM_KEY];
 /// The section of the 0.1 key of the output, `[display] output`.
 pub const OLD_SECTION: &str = "display";
 
+/// The name of the 0.1 key of a GPIO DAC in [`OLD_SECTION`].
+pub const PI_DAC_NAME: &str = "pi_dac";
+
 /// The end of every notice of an error in [`SECTION`].
 const AUTO_END: &str = "The video output is auto.";
 
@@ -35,6 +38,8 @@ pub struct Section {
     pub monitor: Option<Located>,
     /// The 0.1 key `[display] output`, when the file has it.
     pub old_output: Option<OldKey>,
+    /// The 0.1 key `[display] pi_dac`, when the file has it.
+    pub pi_dac: Option<OldKey>,
 }
 
 /// A key of 0.1 that the file still has.
@@ -126,6 +131,7 @@ pub fn parse_section(text: &str) -> Result<Section, SectionError> {
     let old = root.get(OLD_SECTION).and_then(Item::as_table_like);
     let mut section = Section {
         old_output: old.and_then(|t| old_key(t, OUTPUT_KEY, &lines)),
+        pi_dac: old.and_then(|t| old_key(t, PI_DAC_NAME, &lines)),
         ..Section::default()
     };
     let Some((key, item)) = root.get_key_value(SECTION) else {
