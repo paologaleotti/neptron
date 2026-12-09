@@ -55,8 +55,13 @@ pub const PLAYSTATION_WIDTHS: [u16; 5] = [320, 256, 640, 512, 368];
 /// 59.940 Hz and a PAL game of 288 lines at 49.761 Hz, and PCSX ReARMed on
 /// a Pi (`_pcsx`, `_pi`) at 59.817 Hz in 240p and 480i and a PAL game of
 /// 256 lines at 49.747 Hz; and a 640x480 progressive VGA frame at 60 Hz
-/// with no widths (DOS, the Dreamcast VGA cable).
-pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 15] = [
+/// with no widths (DOS, the Dreamcast VGA cable); and the Dreamcast as
+/// Flycast sends it (`docs/spec/dreamcast.md`, section 4.5): one full
+/// 640x480 frame at 59.944 Hz, which the cable rule makes interlaced on an
+/// interlaced cable (`dc_480i`) and progressive on VGA (`dc_480p`), and a
+/// 240-line game at 59.830 Hz. The rates are worked from the registers
+/// of the video chip (OP-150) until the GL trace gives the real ones.
+pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 18] = [
     (
         "snes_256",
         &SNES_WIDTHS,
@@ -128,6 +133,51 @@ pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 15] = [
         system_source(320, 256, PCSX_PAL_MHZ, false),
     ),
     ("vga_480p", &[], system_source(640, 480, 60_000, false)),
+    (
+        "dc_480i",
+        &[],
+        system_source(640, 480, DREAMCAST_480_MHZ, true),
+    ),
+    (
+        "dc_480p",
+        &[],
+        system_source(640, 480, DREAMCAST_480_MHZ, false),
+    ),
+    (
+        "dc_240p",
+        &[],
+        system_source(320, 240, DREAMCAST_240_MHZ, false),
+    ),
+];
+
+/// The rate of a 480-line Dreamcast or Naomi frame, in millihertz: 525
+/// lines of 858 pixels at the pixel clock of the video chip. LIKELY.
+pub const DREAMCAST_480_MHZ: u32 = 59_944;
+/// The rate of a 240-line Dreamcast frame, in millihertz: 263 lines of
+/// 858 pixels, rounded. LIKELY.
+pub const DREAMCAST_240_MHZ: u32 = 59_830;
+
+/// The Naomi sources: the frames of the Dreamcast, with the arcade rules
+/// of the policy (`PolicySettings::arcade`, OP-148). A Naomi game on a 15
+/// kHz case takes `naomi_480i` by the cable rule; on 31 kHz and on a panel
+/// it takes `naomi_480p`. `naomi_480p_r270` is a ROT270 set, which the
+/// core turns by asking for a turn of 90 degrees.
+pub const ARCADE_SYSTEM_SOURCES: [(&str, SourceGeometry); 3] = [
+    (
+        "naomi_480i",
+        system_source(640, 480, DREAMCAST_480_MHZ, true),
+    ),
+    (
+        "naomi_480p",
+        system_source(640, 480, DREAMCAST_480_MHZ, false),
+    ),
+    (
+        "naomi_480p_r270",
+        SourceGeometry {
+            rotation: Rotation::R90,
+            ..system_source(640, 480, DREAMCAST_480_MHZ, false)
+        },
+    ),
 ];
 
 /// The rate that PCSX ReARMed reports for an NTSC game, in millihertz,
@@ -531,6 +581,14 @@ impl Source {
                 widths,
             });
         }
+        if let Some((name, geometry)) = ARCADE_SYSTEM_SOURCES.iter().find(|s| s.0 == name) {
+            return Ok(Self {
+                name: (*name).to_owned(),
+                geometry: *geometry,
+                arcade: true,
+                widths: &[],
+            });
+        }
         if let Some(board) = boards.iter().find(|b| b.name == name) {
             return Ok(Self {
                 name: board.name.clone(),
@@ -544,6 +602,7 @@ impl Source {
             references: REFERENCE_NAMES
                 .iter()
                 .chain(SYSTEM_SOURCES.iter().map(|s| &s.0))
+                .chain(ARCADE_SYSTEM_SOURCES.iter().map(|s| &s.0))
                 .copied()
                 .collect::<Vec<_>>()
                 .join(", "),

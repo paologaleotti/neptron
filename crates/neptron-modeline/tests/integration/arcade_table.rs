@@ -161,7 +161,7 @@ const fn other(
 /// policy.toml); a handheld also comes with its own display aspect. A
 /// value marked UNVERIFIED is the common figure of the core, not checked
 /// for this table.
-pub const SOURCES: [Board; 44] = [
+pub const SOURCES: [Board; 50] = [
     other("console", "nes_ntsc", (256, 240, false), 60_099, 1_333),
     other("console", "snes_ntsc", (256, 224, false), 60_099, 1_333),
     // The SNES high-resolution modes: the SNES frame timing (snes9x and
@@ -308,6 +308,26 @@ pub const SOURCES: [Board; 44] = [
         59_940,
         1_333,
     ),
+    // Dreamcast and Naomi through Flycast (LIKELY rates, worked from the
+    // SPG registers: 200 MHz SH4 clock, 858 pixels a line, 525 or 263
+    // lines). The 480i sources are what the cable rule gives on an
+    // interlaced cable. A ROT270 Naomi game asks the frontend for R90.
+    other("console hi-res", "dc_480i", (640, 480, true), 59_944, 1_333),
+    other("console", "dc_480p", (640, 480, false), 59_944, 1_333),
+    other("console", "dc_240p", (320, 240, false), 59_830, 1_333),
+    Board {
+        name: "naomi_480i",
+        width: 640,
+        height: 480,
+        refresh_mhz: 59_944,
+        rotation: Rotation::R0,
+        interlaced: true,
+        aspect_milli: 1_333,
+        arcade: true,
+        class: "horizontal arcade",
+    },
+    board("naomi_480p", 640, 480, 59_944, Rotation::R0),
+    board("naomi_480p_r270", 640, 480, 59_944, Rotation::R90),
 ];
 
 impl Board {

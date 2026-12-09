@@ -62,8 +62,12 @@ pub const SPEED_MATCH_PPM: i64 = 1_000;
 /// cases with the answer 50 Hz, the picture of a PAL TV that did not keep
 /// the 60 Hz picture; a 50 Hz game on a PAL TV; and a PAL PlayStation game
 /// of a Pi, with the full frame of 256 lines of PCSX ReARMed at 50 Hz, on a
-/// PAL TV (OP-127, points 2 and 7).
-pub const GATE_CASES: [GoldenCase; 35] = [
+/// PAL TV (OP-127, points 2 and 7); and the Dreamcast and Naomi frames of
+/// Flycast on each display class (`docs/spec/dreamcast.md`, section 4.5):
+/// 480i at 1:1 where the GPU sends interlace, 480p at 1:1 on a VGA tube,
+/// 240 lines at 1:1 and at 2x, the TV rules, a panel, and a turned Naomi
+/// set on a horizontal and on a turned tube.
+pub const GATE_CASES: [GoldenCase; 57] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
@@ -193,7 +197,86 @@ pub const GATE_CASES: [GoldenCase; 35] = [
         "ps1_320_pal_pi",
         &[],
     ),
+    (
+        "dc_480i-generic_15-pi5",
+        "generic_15",
+        Some(PI5),
+        "dc_480i",
+        &[],
+    ),
+    ("dc_480i-generic_15", "generic_15", None, "dc_480i", &[]),
+    ("dc_480i-arcade_15", "arcade_15", None, "dc_480i", &[]),
+    ("dc_240p-generic_15", "generic_15", None, "dc_240p", &[]),
+    (
+        "naomi_480i-generic_15-pi5",
+        "generic_15",
+        Some(PI5),
+        "naomi_480i",
+        &[],
+    ),
+    (
+        "naomi_480i-generic_15",
+        "generic_15",
+        None,
+        "naomi_480i",
+        &[],
+    ),
+    ("dc_480p-pc_31_120", "pc_31_120", None, "dc_480p", &[]),
+    ("dc_480p-arcade_31", "arcade_31", None, "dc_480p", &[]),
+    ("naomi_480p-arcade_31", "arcade_31", None, "naomi_480p", &[]),
+    ("dc_240p-arcade_31", "arcade_31", None, "dc_240p", &[]),
+    (
+        "dc_480p-arcade_15_25_31",
+        "arcade_15_25_31",
+        None,
+        "dc_480p",
+        &[],
+    ),
+    ("dc_480p-d9800", "d9800", None, "dc_480p", &[]),
+    (
+        "naomi_480p-arcade_15_25_31",
+        "arcade_15_25_31",
+        None,
+        "naomi_480p",
+        &[],
+    ),
+    ("dc_480i-ntsc", "ntsc", None, "dc_480i", &[]),
+    ("dc_480i-pal", "pal", None, "dc_480i", &[]),
+    ("dc_240p-ntsc", "ntsc", None, "dc_240p", &[]),
+    ("dc_480p-panel_1080", "1920x1080@60", None, "dc_480p", &[]),
+    (
+        "naomi_480p-panel_1080",
+        "1920x1080@60",
+        None,
+        "naomi_480p",
+        &[],
+    ),
+    ("dc_240p-panel_1080", "1920x1080@60", None, "dc_240p", &[]),
+    (
+        "naomi_480p_r270-arcade_31",
+        "arcade_31",
+        None,
+        "naomi_480p_r270",
+        &[],
+    ),
+    (
+        "naomi_480p_r270-arcade_31-o90",
+        "arcade_31",
+        None,
+        "naomi_480p_r270",
+        &["orientation=90"],
+    ),
+    (
+        "naomi_480p_r270-generic_15-pi5-o90",
+        "generic_15",
+        Some(PI5),
+        "naomi_480p_r270",
+        &["orientation=90"],
+    ),
 ];
+
+/// The GPU of a Raspberry Pi 5 on its DPI output, which sends interlace.
+const PI5: &str = "pi5_rp1_dpi";
 
 /// The setting of a case on a PAL TV that did not keep the 60 Hz picture.
 const FIFTY_HZ: &str = "tv_60hz_games=50hz";
@@ -244,6 +327,7 @@ const TV_CLAMP: &str =
     "NTSC TV, Auto: a 384-pixel board is clamped to 704 samples and 16 of its 256 lines are cut";
 const PLAYER_WIDTH: &str =
     "the player made the picture 5 width steps wider by the timing of the line (OP-123)";
+const DREAMCAST_NO_TIMING: &str = "the Dreamcast has no console timing in data/timing, so the reference is the 4:3 of the core; 640 pixels of the 13.5 MHz clock fill 640 of the 704 samples of the 4:3 active line";
 const CORE_ASPECT: &str = "on a CRT of 25 kHz or more and on a panel the policy gives the 4:3 of the core, not the width of the real console";
 
 /// An accepted value with no open point.
@@ -297,6 +381,9 @@ pub const ACCEPTED: &[Accepted] = &[
         reason: PLAYER_WIDTH,
         open_point: Some("OP-123"),
     },
+    limit("dc_480i-ntsc", -91, DREAMCAST_NO_TIMING),
+    limit("dc_480i-pal", -91, DREAMCAST_NO_TIMING),
+    limit("dc_240p-ntsc", -91, DREAMCAST_NO_TIMING),
 ];
 
 /// A stored case.
@@ -1069,6 +1156,185 @@ pub const PINNED: &[Pinned] = &[
         [0, 0, 0, 0],
         (979, 889),
         (500, 510),
+        0,
+        false,
+    ),
+    // The Dreamcast and Naomi cases: 480i at 1:1 where the GPU sends
+    // interlace, 480p at 1:1 on 31 kHz, 240 lines doubled on 31 kHz, the
+    // TV rules, a 1080p panel, and a turned Naomi game.
+    pin(
+        "dc_480i-generic_15-pi5",
+        [0, 0, 0, 0],
+        (999, 995),
+        (500, 501),
+        0,
+        false,
+    ),
+    pin(
+        "dc_480i-generic_15",
+        [0, 0, 0, 0],
+        (1000, 997),
+        (500, 499),
+        0,
+        false,
+    ),
+    pin(
+        "dc_480i-arcade_15",
+        [0, 0, 0, 0],
+        (998, 998),
+        (501, 501),
+        0,
+        false,
+    ),
+    pin(
+        "dc_240p-generic_15",
+        [0, 0, 0, 0],
+        (1000, 995),
+        (500, 501),
+        0,
+        false,
+    ),
+    pin(
+        "naomi_480i-generic_15-pi5",
+        [0, 0, 0, 0],
+        (999, 995),
+        (500, 501),
+        0,
+        false,
+    ),
+    pin(
+        "naomi_480i-generic_15",
+        [0, 0, 0, 0],
+        (1000, 997),
+        (500, 499),
+        0,
+        false,
+    ),
+    pin(
+        "dc_480p-pc_31_120",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "dc_480p-arcade_31",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "naomi_480p-arcade_31",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "dc_240p-arcade_31",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "dc_480p-arcade_15_25_31",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "dc_480p-d9800",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "naomi_480p-arcade_15_25_31",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "dc_480i-ntsc",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        -66,
+        false,
+    ),
+    pin(
+        "dc_480i-pal",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        -66,
+        false,
+    ),
+    pin(
+        "dc_240p-ntsc",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        3743,
+        false,
+    ),
+    pin(
+        "dc_480p-panel_1080",
+        [0, 0, 0, 0],
+        (667, 889),
+        (500, 500),
+        934,
+        true,
+    ),
+    pin(
+        "naomi_480p-panel_1080",
+        [0, 0, 0, 0],
+        (667, 889),
+        (500, 500),
+        934,
+        true,
+    ),
+    pin(
+        "dc_240p-panel_1080",
+        [0, 0, 0, 0],
+        (750, 1000),
+        (500, 500),
+        2841,
+        true,
+    ),
+    pin(
+        "naomi_480p_r270-arcade_31",
+        [0, 0, 0, 0],
+        (563, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "naomi_480p_r270-arcade_31-o90",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "naomi_480p_r270-generic_15-pi5-o90",
+        [0, 0, 0, 0],
+        (999, 995),
+        (500, 501),
         0,
         false,
     ),
