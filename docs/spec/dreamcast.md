@@ -78,13 +78,14 @@ The core falls back to the content folder when the frontend gives no folder. Thr
 | 2251 to 2252 | No answer to `GET_SAVE_DIRECTORY`: the card folder becomes `<system>/dc/` | the cards go to the system folder, or to `roms/dc/` with the first fallback |
 | 2391 to 2408 | An arcade game whose save folder is missing or equal to the content folder (`strcmp` with the content folder and its trailing slash) | the NVRAM and EEPROM go next to the zip in `roms` |
 
-So NEPTRON always answers `GET_SYSTEM_DIRECTORY` and `GET_SAVE_DIRECTORY` with an absolute folder under `state/` that exists before `retro_load_game`, and that is never the content folder. The session compares the canonical paths, so a trailing slash or a `..` cannot make them equal. A launch that cannot give such a folder stops with the existing "the game did not start" result, before the core loads.
+So NEPTRON always answers `GET_SYSTEM_DIRECTORY` and `GET_SAVE_DIRECTORY` with an absolute folder that exists before `retro_load_game`, and that is never the content folder. The system folder is `state/system/<system>/`. The save folder is the save place of the game (`docs/spec/saves-on-share.md`): the share folder `share/saves/<system>/` when the share works, else the internal folder under `state/`. The check before the load does not ask for a place: the folder must be absolute, must exist, must not be the content folder or a folder above it, and must not be the `roms` or the `bios` folder or inside one. The session compares folders by device and inode after every link is resolved, so a trailing slash, a `..`, a link or a second mount cannot make them differ. When the folder of the content cannot be resolved, the check refuses, since it cannot prove the rule. A launch that cannot give such a folder stops with the existing "the game did not start" result, before the core loads. The core gets each folder as the check resolved it (every link resolved), not as it was written, so the core writes into the folder that the check proved.
 
 Tests, one for each fallback (step 5):
 
 - The system folder answer exists, is absolute, is under `state/system/<system>/`, and is not the content folder.
-- The save folder answer exists, is absolute, is under `state/saves/`, and is not the content folder.
+- The save folder answer exists, is absolute, and is not the content folder, on the share and inside.
 - For a Naomi set, the save folder is not equal to the content folder in any spelling: with and without a trailing slash, and through a symbolic link. A layout where they would be equal is refused before the core loads.
+- A save folder that links into `bios`, and a folder above the content folder, are refused before the core loads.
 
 Trace step B proves it in the core (section 9).
 
@@ -272,7 +273,7 @@ New cases for `GATE_CASES` (`screen/gate.rs`), named `<source>-<display>[-pi5]` 
 | 31 kHz | `dc_480p-pc_31_120`, `dc_480p-arcade_31`, `naomi_480p-arcade_31`, `dc_240p-arcade_31` | 480p at 1:1; 240 lines at 2x |
 | Multi-sync arcade monitor | `dc_480p-arcade_15_25_31`, `dc_480p-d9800`, `naomi_480p-arcade_15_25_31` | VGA cable, 480p at 1:1 |
 | TV on composite | `dc_480i-ntsc`, `dc_480i-pal`, `dc_240p-ntsc` | 480i on the TV rules; a 60 Hz game on a PAL TV |
-| Panel | `dc_480p-1920x1080@60`, `naomi_480p-1920x1080@60`, `dc_240p-1920x1080@60` | 480p in 960 lines; 240 lines at 4x in 960 lines |
+| Panel | `dc_480p-1920x1080@60`, `naomi_480p-1920x1080@60`, `dc_240p-1920x1080@60` | 480p in 960 lines; 240 lines in all 1080 lines, the rule of every 240-line source on a 1080 panel |
 | TATE | `naomi_480p_r270-arcade_31` on a horizontal tube; the same case with `display.orientation=90`; `naomi_480p_r270-generic_15-pi5` with `display.orientation=90` | A turned game upright on a horizontal tube, and 1:1 on a turned tube |
 
 The `-pi5` cases use `pi5_rp1_dpi` (interlace sent). The other 15 kHz cases use the default GPU `intel_gen9` (no interlace). The TV cases use `pi_vc4_composite`. Every case goes into `PINNED` after the orchestrator looks at its picture (CLAUDE.md rule 21). The same cases get lines in `docs/spec/video-policy-cases.md` and goldens in `crates/neptron-modeline/tests/golden/policy_sources.toml`.
@@ -289,7 +290,7 @@ The `-pi5` cases use `pi5_rp1_dpi` (interlace sent). The other 15 kHz cases use 
 | Naomi EEPROM | beside the NVRAM | the core | in place. LIKELY |
 | Save RAM through libretro | none: `retro_get_memory_data` gives only `RETRO_MEMORY_SYSTEM_RAM` | | |
 
-`<save>` is the save folder that NEPTRON gives: `state/saves/dreamcast/<folders>/` for a Dreamcast disc (per folder, `docs/spec/disc-games.md`, section 8), and `state/saves/naomi/` or `state/saves/atomiswave/` for a set. The core writes into the save folder only because it is not the roms folder (`libretro.cpp`, line 2391).
+`<save>` is the save folder that NEPTRON gives, in the save place of the game (the share or the internal folder): `<place>/dreamcast/<folders>/` for a Dreamcast disc (per folder, `docs/spec/disc-games.md`, section 8), and `<place>/naomi/` or `<place>/atomiswave/` for a set. The core writes into the save folder only because it is not the roms folder (`libretro.cpp`, line 2391).
 
 ### 5.2 The VMU rule
 
@@ -298,11 +299,38 @@ The `-pi5` cases use `pi5_rp1_dpi` (interlace sent). The other 15 kHz cases use 
 - **Before launch** NEPTRON copies each card to a `.bak` beside it, with temp file, fsync, rename. NEPTRON does not know the product id before launch, so it looks at every file of the save folder that matches `*.[A-D][12].bin`. It copies a card that has no `.bak`, or whose content differs from its `.bak`. The decision compares the content, not the time of change. A card of another game of the same folder is copied too. That costs a read of 128 KiB per card at each launch, and a copy once after each change.
 - NEPTRON writes nothing else into a card, and nothing into the roms or BIOS folders.
 
+#### 5.2.1 When a file is trusted: the clean-unload marker
+
+The core writes a card in place (`rb+`). So a power cut during a write can leave a card of full length with damaged content. After a card cut to zero, the core formats a new empty card of full length in the next session. The length of a file cannot show such damage. So the `.bak` rule trusts a file only when the session that wrote it last ended with a clean unload.
+
+- **The marker.** The file `state/clean-unload/<system>` says that the last session of the core folders of this system ended with a clean unload. It holds the save folder and the system folder of that session. It lives under `state/`, never in a folder that the player owns.
+- **At launch**, before the core opens, NEPTRON reads the marker and removes it, and syncs its folder. A launch that cannot remove it stops before the core opens. The marker is trusted only when it names the same save folder and system folder as this launch.
+- **At the end**, the session writes the marker (temp file, fsync, rename, folder sync) after `retro_unload_game` returns, on a normal quit. A launch that fails, a core that crashes, a power cut and a session that ends with no quit write none.
+- **With a trusted marker**, each file is the result of a clean session. A file whose content differs from its `.bak` replaces the `.bak`. The length guard stays: an empty file, or a file shorter than its `.bak`, never replaces a `.bak` that is not empty. The game log names the file and the two lengths, and the file stays as it is.
+- **With no trusted marker** (a first launch, or a last session that did not end clean), a file with no `.bak` gets one. A file whose `.bak` differs leaves the `.bak` as it is, and NEPTRON also stores the content of the `.bak` under a kept name, `<file>.kept-<n>`, the kept names of the save RAM writer. No later launch overwrites a kept name. A kept name that holds the same content is used again, so the same `.bak` never makes a second kept copy.
+- **When the length guard trips**, the content of the `.bak` also goes to a kept name, before a later launch can replace the `.bak`.
+- **The limit** is the one of the kept names, 999 for each file (`KEPT_COPIES_MAX`). The oldest kept copies stay. When all 999 names hold other content, NEPTRON makes no new kept copy, leaves the `.bak` as it is, and names the file in the game log.
+- The game log names each kept copy. A kept name, a `.bak` and a `.tmp` are never copied to a `.bak` of their own.
+
+Two cases show the rule:
+
+- A: a power cut leaves a damaged card of full length. The next launch finds no marker: the `.bak` stays byte for byte, and its content also goes to `<card>.kept-1`.
+- B: a power cut leaves a card cut to zero. The next launch finds no marker: the `.bak` stays, and its content goes to `<card>.kept-1`. In that session the core formats a new empty card of full length, and the session ends clean. The launch after that trusts the new card and replaces the `.bak`, and the good content is still in `<card>.kept-1`.
+
+Other cases:
+
+- A file that becomes shorter for a good reason leaves its `.bak` as it is, with one line in the game log at each launch. No such case is known for Flycast.
+- Flycast copies a legacy card `<content name>.<port>.bin` to the product-id name, then removes the legacy card. The `.bak` of the legacy name then stays as an orphan. NEPTRON does not remove it.
+- A card that is a link, and a `reicast` folder that is a link, are skipped. A `.bak` that is a link is replaced by the rename of the new copy, and nothing is written through the link.
+- A file whose name is not UTF-8 gets no copy, and the game log names it.
+- A save state holds the whole card. After a state load, the next save in the game writes the card of the state into the card file. The `.bak` rule runs only at launch, so a state load can replace the card of the session with an older one, and no copy of the card from before the load is kept. Known limit: the session holds the patterns of the core only at launch, and a kept copy before each state load is not made in this task.
+
 ### 5.3 NVRAM and the flash
 
 - Naomi and Atomiswave: the same `.bak` rule before launch for every regular file of `<save>/reicast/` that is not itself a `.bak`, with no list of suffixes (open point OP-144). The decision compares the content.
 - Dreamcast flash: the same `.bak` rule for `state/system/dreamcast/dc/dc_nvmem.bin` before launch. The file is shared by every Dreamcast game, as on the console. The core cannot be kept from writing it into the system folder (section 1.4). The system folder is NEPTRON's own folder under `state/`, so this is not a write into `share/bios` (open point OP-143).
 - The `.bak` rule uses the existing writer of save RAM, so the code path is one.
+- The rule runs in the system folder only when the core has a system folder of its own (`own_system_folder`). Else the system folder is the shared `bios` folder, and NEPTRON never writes there: the catalog refuses a `system` pattern without `own_system_folder`, and the launch skips the system patterns and names the skip in the game log.
 
 ## 6. Input
 
