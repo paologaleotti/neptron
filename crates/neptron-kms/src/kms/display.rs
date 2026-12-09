@@ -113,11 +113,7 @@ impl KmsDisplay {
     /// does not hold `card`, the descriptor is not a DRM device, or
     /// [`open`](Self::open) fails.
     pub fn from_env_on(card: Option<&str>, config: KmsConfig) -> Result<KmsDisplay, KmsError> {
-        let value = std::env::var(DRM_FD_ENV).unwrap_or_default();
-        let cards = crate::parse_launcher_cards(&value).map_err(|reason| KmsError::Env {
-            value: value.clone(),
-            reason,
-        })?;
+        let (value, cards) = launcher_value()?;
         let plan = crate::card_plan(&cards, card)
             .map_err(|reason| KmsError::CardPlan { value, reason })?;
         let mut steps = LauncherSteps { config };
@@ -134,14 +130,15 @@ impl KmsDisplay {
     /// Pi 4, so no child gets a DRM master, also of a card that the run
     /// never takes.
     ///
+    /// An empty variable is a list of no cards: the launcher found no
+    /// card with a connector.
+    ///
     /// # Errors
     ///
     /// [`KmsError`] when the variable is missing or wrong, a descriptor is
     /// not a DRM device, or the flag cannot be set.
     pub fn launcher_cards() -> Result<Vec<crate::LauncherCard>, KmsError> {
-        let value = std::env::var(DRM_FD_ENV).unwrap_or_default();
-        let cards = crate::parse_launcher_cards(&value)
-            .map_err(|reason| KmsError::Env { value, reason })?;
+        let (_, cards) = launcher_value()?;
         for card in &cards {
             ffi::launcher_fd_close_on_exec(card.fd)?;
         }
@@ -459,4 +456,21 @@ pub(super) fn render_error(e: GlesError) -> DisplayError {
             reason: other.to_string(),
         },
     }
+}
+
+/// The value of `NEPTRON_DRM_FD` and its cards. A missing variable is an
+/// error; an empty one is a list of no cards.
+fn launcher_value() -> Result<(String, Vec<crate::LauncherCard>), KmsError> {
+    let Some(raw) = std::env::var_os(DRM_FD_ENV) else {
+        return Err(KmsError::Env {
+            value: String::new(),
+            reason: crate::CardListError::Missing,
+        });
+    };
+    let value = raw.to_string_lossy().into_owned();
+    let cards = crate::parse_launcher_cards(&value).map_err(|reason| KmsError::Env {
+        value: value.clone(),
+        reason,
+    })?;
+    Ok((value, cards))
 }

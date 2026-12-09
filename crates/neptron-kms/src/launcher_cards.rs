@@ -3,7 +3,9 @@
 //!
 //! The form is `card1:7,card2:8`: the card name, a colon and the
 //! descriptor, for each card in card order. A bare number such as `3` is
-//! a list of one card with no name.
+//! a list of one card with no name. An empty value is a list of no cards:
+//! the launcher found no card with a connector, and the frontend listens
+//! for the recovery hold with no picture (ADR 0032).
 
 /// One card that the launcher holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,9 +20,9 @@ pub struct LauncherCard {
 /// The value of `NEPTRON_DRM_FD` is not a list of cards.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CardListError {
-    /// The value is empty.
-    #[error("the list of display cards is empty; the launcher sets it")]
-    Empty,
+    /// The variable is not set: the frontend runs with no launcher.
+    #[error("the variable is not set; the launcher sets it")]
+    Missing,
     /// One entry is not `cardN:fd` or, alone, a number.
     #[error("{entry:?} is not a card and a descriptor number, such as card1:7")]
     Entry {
@@ -35,7 +37,8 @@ pub enum CardListError {
     },
 }
 
-/// Reads the value of `NEPTRON_DRM_FD`.
+/// Reads the value of `NEPTRON_DRM_FD`. An empty value (or one of white
+/// space only) is a list of no cards.
 ///
 /// # Errors
 ///
@@ -43,7 +46,7 @@ pub enum CardListError {
 pub fn parse_launcher_cards(value: &str) -> Result<Vec<LauncherCard>, CardListError> {
     let value = value.trim();
     if value.is_empty() {
-        return Err(CardListError::Empty);
+        return Ok(Vec::new());
     }
     if let Ok(fd) = value.parse::<i32>() {
         return Ok(vec![LauncherCard { name: None, fd }]);
@@ -314,8 +317,21 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_value_is_a_list_of_no_cards() {
+        assert_eq!(parse_launcher_cards(""), Ok(Vec::new()));
+        assert_eq!(parse_launcher_cards("  "), Ok(Vec::new()));
+        assert_eq!(format_launcher_cards([]), "", "the launcher writes it");
+        assert_eq!(card_plan(&[], None), Err(CardPlanError::Empty));
+    }
+
+    #[test]
     fn a_wrong_list_is_refused() {
-        assert_eq!(parse_launcher_cards(""), Err(CardListError::Empty));
+        assert_eq!(
+            parse_launcher_cards(","),
+            Err(CardListError::Entry {
+                entry: String::new()
+            })
+        );
         for value in ["card1", "card1:x", "v3d:5", "card:5", "card1:7,", "7,8"] {
             assert!(
                 matches!(
