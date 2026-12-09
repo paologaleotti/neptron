@@ -1,6 +1,8 @@
 use std::io;
 use std::path::Path;
 
+use neptron_platform::Platform;
+
 /// The model of the machine, from the root `compatible` of its device
 /// tree. The GPU alone is not enough: the Zero 2 W and the QEMU `virt`
 /// board must never get a board output.
@@ -35,6 +37,13 @@ const MODEL_TABLE: [(&str, Model); 6] = [
 
 /// The file of the root `compatible` property in a device tree folder.
 pub const COMPATIBLE_FILE: &str = "compatible";
+
+/// The device tree of the running kernel. A machine with no such folder
+/// is a PC.
+pub const DEVICE_TREE: &str = "/proc/device-tree";
+
+/// The connector type of a writeback connector, which shows no picture.
+const WRITEBACK_KIND: &str = "Writeback";
 
 impl Model {
     /// Every model.
@@ -137,6 +146,47 @@ impl MachineFacts {
             model,
             cards,
             include: String::new(),
+        }
+    }
+
+    /// The facts of a machine of `model` whose cards show the connectors of
+    /// `platform`, with `include` as the text of its boot include. The
+    /// cards are those of the launcher, in the order of `held` (the order
+    /// of `NEPTRON_DRM_FD`); with no list, every card of `platform` in its
+    /// order. A writeback connector shows no picture and is left out.
+    pub fn of_platform(
+        model: Model,
+        platform: &Platform,
+        held: Option<&[String]>,
+        include: String,
+    ) -> Self {
+        let mut names: Vec<String> = Vec::new();
+        match held {
+            Some(held) => names.extend(held.iter().cloned()),
+            None => {
+                for connector in &platform.connectors {
+                    if !names.contains(&connector.card) {
+                        names.push(connector.card.clone());
+                    }
+                }
+            }
+        }
+        let cards = names
+            .into_iter()
+            .map(|name| Card {
+                connectors: platform
+                    .connectors
+                    .iter()
+                    .filter(|c| c.card == name && c.kind != WRITEBACK_KIND)
+                    .map(|c| c.name.clone())
+                    .collect(),
+                name,
+            })
+            .collect();
+        Self {
+            model,
+            cards,
+            include,
         }
     }
 

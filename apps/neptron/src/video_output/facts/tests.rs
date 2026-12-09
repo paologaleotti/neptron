@@ -147,3 +147,47 @@ fn the_cards_with_a_name_come_in_card_order() {
     assert_eq!(facts.cards_with("DP-1"), ["card0"]);
     assert!(facts.cards_with("VGA-1").is_empty());
 }
+
+fn connector(card: &str, name: &str) -> neptron_platform::Connector {
+    neptron_platform::Connector {
+        card: card.to_owned(),
+        name: name.to_owned(),
+        kind: name.rsplit_once('-').map_or(name, |(k, _)| k).to_owned(),
+        status: neptron_platform::ConnectorStatus::Unknown,
+        edid: None,
+    }
+}
+
+#[test]
+fn the_cards_follow_the_order_of_the_launcher_and_drop_writeback() {
+    let platform = Platform {
+        gpus: Vec::new(),
+        connectors: vec![
+            connector("card0", "HDMI-A-1"),
+            connector("card0", "Writeback-1"),
+            connector("card1", "VGA-1"),
+            connector("card2", "DP-1"),
+        ],
+    };
+    let held = ["card1".to_owned(), "card0".to_owned()];
+    let facts = MachineFacts::of_platform(Model::Pc, &platform, Some(&held), String::new());
+    assert_eq!(
+        facts.cards,
+        [
+            Card::new("card1", &["VGA-1"]),
+            Card::new("card0", &["HDMI-A-1"])
+        ],
+        "a card that the launcher does not hold cannot open"
+    );
+    let all = MachineFacts::of_platform(Model::Pi4, &platform, None, "x".to_owned());
+    assert_eq!(
+        all.cards,
+        [
+            Card::new("card0", &["HDMI-A-1"]),
+            Card::new("card1", &["VGA-1"]),
+            Card::new("card2", &["DP-1"])
+        ]
+    );
+    assert_eq!(all.include, "x");
+    assert_eq!(all.model, Model::Pi4);
+}

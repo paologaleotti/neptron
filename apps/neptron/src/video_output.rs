@@ -17,6 +17,7 @@ mod choice;
 mod edit;
 mod facts;
 mod include;
+mod menu;
 mod migrate;
 mod refusal;
 mod section;
@@ -25,8 +26,12 @@ mod write;
 
 pub use choice::{AUTO, CARD_PREFIX, CHOICES, ChoiceRow, ChoiceValue, VideoChoice};
 pub use edit::{EditError, MonitorEdit, VideoEdit, edit};
-pub use facts::{COMPATIBLE_FILE, Card, MachineFacts, Model};
+pub use facts::{COMPATIBLE_FILE, Card, DEVICE_TREE, MachineFacts, Model};
 pub use include::{IncludeForms, directive_lines};
+pub use menu::{
+    APP_RESTART_MESSAGE, CHANGE_QUESTION, MACHINE_RESTART_MESSAGE, MenuEntry, NO_DISPLAY_HELP,
+    in_use, menu_entries,
+};
 pub use migrate::{
     FilesIo, Migrated, MigrationError, MigrationInput, MigrationIo, MigrationPlan, ThisStart,
     execute, migrate, plan,
