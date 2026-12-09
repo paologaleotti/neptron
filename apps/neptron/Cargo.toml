@@ -44,6 +44,9 @@ serde_json.workspace = true
 # The code standards make each crate own a thiserror enum.
 thiserror.workspace = true
 toml = { workspace = true, features = ["display"] }
+# neptron.toml is the user's file: a write keeps its comments and order,
+# and a read gives the line of each error.
+toml_edit.workspace = true
 neptron-window = { path = "../../crates/neptron-window", optional = true }
 
 [dev-dependencies]
