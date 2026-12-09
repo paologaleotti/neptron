@@ -162,15 +162,20 @@ impl Held {
     /// card that does not open is left out: the frontend drives the other
     /// cards, and the next scan ([`Held::scan_again`]) tries it again.
     ///
+    /// With no card that has a connector, the list is empty, with a log
+    /// line: the frontend then gets an empty [`DRM_FD_ENV`] and listens for
+    /// the recovery hold, and each run scans the cards again. So a board
+    /// that keeps the display driver from binding still leaves a way back.
+    ///
     /// # Errors
     ///
-    /// [`DeviceError::NoDisplayCard`] when no card has a connector, else
-    /// the error of the first card when no card opens.
+    /// The error of the first card when cards have a connector and none
+    /// opens.
     pub fn every_display_card(
         class: &Path,
         dri: &Path,
     ) -> Result<(Self, Vec<String>), DeviceError> {
-        Held::opened(class, dri, &display_cards(class), Device::open)
+        Held::opened_or_none(class, dri, &display_cards(class), Device::open)
     }
 
     /// [`Held::scan_again_with`] on the device nodes.
@@ -215,6 +220,33 @@ impl<D: HeldDevice> Held<D> {
         match first_error {
             Some(e) if held.devices.is_empty() => Err(e),
             _ => Ok((held, lines)),
+        }
+    }
+
+    /// As [`Held::opened`], but no card at all gives an empty list with a
+    /// log line, which [`Held::scan_again_with`] fills later.
+    ///
+    /// # Errors
+    ///
+    /// As [`Held::opened`], with cards.
+    pub fn opened_or_none(
+        class: &Path,
+        dri: &Path,
+        names: &[String],
+        open: impl FnMut(&Path) -> Result<D, DeviceError>,
+    ) -> Result<(Self, Vec<String>), DeviceError> {
+        match Held::opened(class, dri, names, open) {
+            Err(DeviceError::NoDisplayCard { class }) => Ok((
+                Self {
+                    devices: Vec::new(),
+                    scan: Some((class.clone(), dri.to_owned())),
+                },
+                vec![format!(
+                    "{}; the frontend starts with no card and listens for the recovery hold",
+                    DeviceError::NoDisplayCard { class }
+                )],
+            )),
+            other => other,
         }
     }
 
@@ -391,16 +423,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&pc);
     }
 
+    /// With no card that has a connector the launcher does not stop: the
+    /// frontend gets an empty list, and a card that binds later is passed
+    /// at the scan of a later run.
     #[test]
-    fn no_card_with_a_connector_is_the_error_of_a_missing_device() {
+    fn no_card_with_a_connector_is_an_empty_list_that_a_later_scan_fills() {
         let gpu_only = fake_class("gpu-only", &["card0", "renderD128"]);
         assert!(display_cards(&gpu_only).is_empty());
-        let result = Held::every_display_card(&gpu_only, Path::new("/dev/dri")).map(|_| ());
-        assert!(
-            matches!(result, Err(DeviceError::NoDisplayCard { .. })),
-            "{result:?}"
-        );
+        let dri = Path::new("/dev/dri");
+        let (mut held, lines) =
+            Held::opened_or_none(&gpu_only, dri, &display_cards(&gpu_only), |_| Ok(Fake(7)))
+                .expect("no card is no error");
+        assert_eq!(held.env_value(), "", "set and empty: a list of no cards");
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("no card"), "{lines:?}");
+        assert!(held.scan_again_with(|_| Ok(Fake(8))).is_empty());
+        assert!(held.scan_again_with(|_| Ok(Fake(8))).is_empty());
+        std::fs::create_dir_all(gpu_only.join("card0-HDMI-A-1")).expect("a connector");
+        let lines = held.scan_again_with(|path| {
+            assert_eq!(path, dri.join("card0"));
+            Ok(Fake(9))
+        });
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(held.env_value(), "card0:9", "the third scan passes it");
         assert!(display_cards(Path::new("/nonexistent/neptron/drm")).is_empty());
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&gpu_only);
+    }
+
+    #[test]
+    fn no_card_through_the_device_nodes_is_an_empty_list_too() {
+        let gpu_only = fake_class("gpu-only-nodes", &["card0", "renderD128"]);
+        let (held, _) = Held::every_display_card(&gpu_only, Path::new("/nonexistent/neptron/dri"))
+            .expect("no card is no error");
+        assert_eq!(held.env_value(), "");
         // The folder is the test's own; a failed removal leaves a temp folder.
         let _ = std::fs::remove_dir_all(&gpu_only);
     }

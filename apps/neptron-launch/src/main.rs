@@ -215,7 +215,8 @@ fn wait_or_stop(ns: u64, stop: &AtomicBool, mut sleep: impl FnMut(u64)) {
 
 /// Opens the DRM devices of `devices`: every display card that the DRM
 /// class folder `class` shows, from the node folder `dri`, or the named
-/// device. A failure is logged in one line and followed by
+/// device. No card with a connector is an empty list, not a failure. A
+/// failure is logged in one line and followed by
 /// [`DEVICE_MISSING_WAIT_NS`] on `time`.
 fn open_device(
     devices: &Devices,
@@ -899,7 +900,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_device_waits_before_the_launcher_exits() {
+    fn a_missing_device_waits_before_the_launcher_exits_and_no_card_does_not() {
         let mut waits = Waits(Vec::new());
         let missing = std::path::Path::new("/nonexistent/neptron/dri/card0");
         let nowhere = std::path::Path::new("/nonexistent/neptron/drm");
@@ -908,14 +909,28 @@ mod tests {
         assert_eq!(waits.0, [DEVICE_MISSING_WAIT_NS]);
         let mut no_card = Waits(Vec::new());
         let every = Devices::EveryDisplayCard;
-        assert!(open_device(&every, nowhere, nowhere, &mut no_card).is_err());
-        assert_eq!(no_card.0, [DEVICE_MISSING_WAIT_NS], "no display card");
+        let held = open_device(&every, nowhere, nowhere, &mut no_card)
+            .expect("no display card is no failure")
+            .expect("an empty list");
+        assert_eq!(held.env_value(), "", "the frontend gets a list of no cards");
+        assert!(no_card.0.is_empty(), "no wait, no exit");
         let mut none = Waits(Vec::new());
         assert!(matches!(
             open_device(&Devices::None, nowhere, nowhere, &mut none),
             Ok(None)
         ));
         assert!(none.0.is_empty());
+    }
+
+    #[test]
+    fn with_no_card_the_child_gets_the_variable_set_and_empty() {
+        let nowhere = std::path::Path::new("/nonexistent/neptron/drm");
+        let (held, _) = device::Held::opened_or_none(nowhere, nowhere, &[], device::Device::open)
+            .expect("an empty list");
+        let script = format!("test \"${{{DRM_FD_ENV}+set}}\" = set && test -z \"${DRM_FD_ENV}\"");
+        let mut child = shell(&script, None);
+        child.held = Some(held);
+        assert_eq!(child.run().expect("run"), Some(0));
     }
 
     #[test]

@@ -157,6 +157,13 @@ pub fn run(
             None
         }
     };
+    // An empty list: the launcher found no card with a connector. No
+    // picture can come in this run; the launcher starts it again after the
+    // no-display exit and scans the cards again.
+    if held.as_ref().is_some_and(Vec::is_empty) {
+        crate::say!("neptron: the launcher passes no display card");
+        return ExitCode::from(NO_DISPLAY_EXIT_CODE);
+    }
     let power =
         neptron::power::control_from(std::env::var_os(neptron::power::POWER_ENV).as_deref());
     let platform = held_only(
