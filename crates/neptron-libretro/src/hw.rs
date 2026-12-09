@@ -45,6 +45,12 @@ pub struct HwRefusal {
     pub minor: u32,
     /// Why the host refused it.
     pub reason: HwRefusalReason,
+    /// The core asked for a depth buffer.
+    pub depth: bool,
+    /// The core asked for a stencil buffer.
+    pub stencil: bool,
+    /// The core draws with the origin at the bottom left.
+    pub bottom_left_origin: bool,
 }
 
 /// The fields of a `retro_hw_render_callback` that the host decides on.

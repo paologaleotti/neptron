@@ -112,7 +112,7 @@ log load Info Core Controller 7: PlayStation Controller
 log load Info Core Controller 8: PlayStation Controller
 log load Info Host environment call 0x38 refused: the display offers no hardware context
 log load Info Core [rhi_gl_open] requesting hardware render context: OpenGL ES 3.x
-log load Info Host hardware context refused: HwRefusal { context_type: 4, api: OpenGles, major: 3, minor: 0, reason: NotOffered }
+log load Info Host hardware context refused: HwRefusal { context_type: 4, api: OpenGles, major: 3, minor: 0, reason: NotOffered, depth: true, stencil: false, bottom_left_origin: true }
 log load Error Core [rhi_gl_open] frontend rejected SET_HW_RENDER for OpenGL ES 3.x
 log load Info Host environment call 0x10024 refused: memory maps are not used
 av base=320x240 max=700x576 aspect_milli=1219 fps_mhz=59940 sample_rate_mhz=44100000

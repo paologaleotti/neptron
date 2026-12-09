@@ -815,6 +815,9 @@ fn a_gl_core_that_the_display_cannot_host_does_not_load() {
             major: 3,
             minor: 0,
             reason: HwRefusalReason::NotOffered,
+            depth: false,
+            stencil: false,
+            bottom_left_origin: false,
         })
     );
     assert!(host.logs().iter().any(|r| r.source == LogSource::Core

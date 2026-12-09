@@ -238,6 +238,9 @@ impl State {
                     major,
                     minor,
                     reason,
+                    depth: raw.depth,
+                    stencil: raw.stencil,
+                    bottom_left_origin: raw.bottom_left_origin,
                 };
                 if self.first_time(cmd) {
                     self.logs.push_fmt(

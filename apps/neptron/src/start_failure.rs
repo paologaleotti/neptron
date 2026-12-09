@@ -260,6 +260,9 @@ mod tests {
                 major: 3,
                 minor: 3,
                 reason,
+                depth: false,
+                stencil: false,
+                bottom_left_origin: false,
             }),
         }
     }
@@ -331,6 +334,9 @@ mod tests {
             major: 3,
             minor: 3,
             reason: HwRefusalReason::NotOffered,
+            depth: false,
+            stencil: false,
+            bottom_left_origin: false,
         };
         assert_eq!(
             fallback_line(Some(refused)).as_deref(),

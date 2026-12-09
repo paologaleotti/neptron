@@ -122,6 +122,9 @@ fn a_context_that_the_offer_lacks_is_refused_and_kept() {
             major: 3,
             minor: 0,
             reason: HwRefusalReason::NotOffered,
+            depth: true,
+            stencil: true,
+            bottom_left_origin: true,
         })
     );
 }
