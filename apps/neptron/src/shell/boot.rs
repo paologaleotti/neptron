@@ -440,6 +440,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             pad_notes: paths.pad_notes(),
             pad_maps: paths.pad_maps(),
             boot: paths.boot.clone(),
+            template: paths.boot_template(),
         })
         .map_err(BootError::Writer)?;
         let share_offer = storage_status
@@ -475,7 +476,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
         };
         let theme = load_theme(&paths.skin(), &mut found);
-        let pi4 = crate::pi_output::run_state(machine, &runtime.output);
+        let video_menu = runtime.video.as_ref().map(|video| crate::pages::VideoMenu {
+            entries: crate::video_output::menu_entries(
+                &video.facts,
+                &video.current,
+                &video.displays,
+            ),
+            power: runtime.power,
+            blocked: video.blocked.clone(),
+        });
         let screensaver =
             super::screensaver::Screensaver::new(now_ns, config.screensaver_timeout_ns());
         let mut shell = Shell {
@@ -544,9 +553,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             screensaver,
             game_mhz,
             sixty_hz_asking: false,
-            pi4,
             first_run_ns: next.is_none().then_some(now_ns),
             video_change: None,
+            video_menu,
             outcome: None,
         };
         shell.first_snapshot();
@@ -561,8 +570,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         // problems already.
         if next.is_none() {
             found.warn_all(imported.problems);
+            for text in imported.info {
+                found.issues.push((NoticeKind::Info, text));
+            }
         } else {
-            for problem in imported.problems {
+            for problem in imported.problems.into_iter().chain(imported.info) {
                 shell.log(problem);
             }
         }

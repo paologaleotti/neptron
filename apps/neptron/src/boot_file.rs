@@ -28,8 +28,6 @@ pub const MAX_FILE_BYTES: u64 = 64 * 1024;
 pub const PI_DAC_KEY: &str = "display.pi_dac";
 /// The one value of [`PI_DAC_KEY`] that needs no notice.
 pub const PI_DAC_NONE: &str = "none";
-/// The notice for a [`PI_DAC_KEY`] other than [`PI_DAC_NONE`].
-pub const PI_DAC_NOTICE: &str = "GPIO DACs are not supported by this image; the value is ignored";
 
 /// What the start found at the place of the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,11 +119,7 @@ pub fn decide(schema: &Schema, file: &FileRead, stored: Option<&str>) -> Decisio
             "{FILE_NAME} does not parse ({message}). No setting changes."
         ));
     }
-    let problems = parsed
-        .issues
-        .iter()
-        .filter_map(|issue| problem(issue, text))
-        .collect();
+    let problems = parsed.issues.iter().filter_map(problem).collect();
     let changes: Vec<(&'static str, Value)> = parsed
         .layer
         .iter()
@@ -146,7 +140,7 @@ pub fn decide(schema: &Schema, file: &FileRead, stored: Option<&str>) -> Decisio
 }
 
 /// The text of one problem of the file, or `None` when it needs none.
-fn problem(issue: &Issue, text: &str) -> Option<String> {
+fn problem(issue: &Issue) -> Option<String> {
     let at = match issue.line {
         Some(line) => format!("{FILE_NAME}, line {line}"),
         None => FILE_NAME.to_owned(),
@@ -156,9 +150,8 @@ fn problem(issue: &Issue, text: &str) -> Option<String> {
         return None;
     }
     match &issue.kind {
-        IssueKind::UnknownKey if key == PI_DAC_KEY => (pi_dac(text).as_deref()
-            != Some(PI_DAC_NONE))
-        .then(|| format!("{at}: {key}: {PI_DAC_NOTICE}.")),
+        // The migration of the output gives its own notice for it.
+        IssueKind::UnknownKey if key == PI_DAC_KEY => None,
         IssueKind::UnknownKey => Some(format!("{at}: {key} is not a setting. It is ignored.")),
         IssueKind::Invalid { reason } => {
             Some(format!("{at}: {key}: {reason}. The value is ignored."))
@@ -175,17 +168,6 @@ fn problem(issue: &Issue, text: &str) -> Option<String> {
 /// errors.
 fn is_video_key(key: &str) -> bool {
     key.split('.').next() == Some(crate::video_output::SECTION)
-}
-
-/// The value of [`PI_DAC_KEY`] when it is a string. The settings parser
-/// keeps no value of a key outside the schema, so the text is read again.
-/// An editor on Windows can start the file with a byte order mark; it is
-/// skipped here as the settings parser skips it.
-fn pi_dac(text: &str) -> Option<String> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let table: toml::Table = toml::from_str(text).ok()?;
-    let (section, name) = PI_DAC_KEY.split_once('.')?;
-    table.get(section)?.get(name)?.as_str().map(str::to_owned)
 }
 
 #[cfg(test)]

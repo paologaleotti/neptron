@@ -9,7 +9,6 @@ use std::time::Duration;
 use neptron::devices::{audio_output_setting, open_audio};
 use neptron::logbook::LogLines;
 use neptron::options::Options;
-use neptron::prestart::Prestart;
 use neptron::{Devices, NextRun, Runtime, Shell};
 use neptron_audio::{Resampling, Sdl3Outputs};
 use neptron_backend::{Clock, InputSource};
@@ -46,7 +45,6 @@ impl neptron_input::PadRoster for WindowInput {
 /// Runs the frontend in a desktop window.
 pub fn run(
     options: &Options,
-    prestart: Prestart,
     next: Option<NextRun>,
     quit: Arc<AtomicBool>,
     log: LogLines,
@@ -58,6 +56,12 @@ pub fn run(
             return ExitCode::FAILURE;
         }
     };
+    // A desktop window opens no connector: its facts have no card, so a
+    // connector in `[video]` gives `auto` with the notice of the file.
+    let facts =
+        neptron::video_output::MachineFacts::new(neptron::video_output::Model::Pc, Vec::new());
+    let prestart =
+        neptron::prestart::prepare(&options.paths, facts, &mut neptron::pi_output::SystemMount);
     let mut notices = Vec::new();
     // The device opens here, once per process, before the first frame:
     // every launch and every return to the game list is a new process, so
@@ -100,6 +104,7 @@ pub fn run(
         prompt_hung: false,
         catalog: None,
         machine: None,
+        video: None,
     };
     let devices = Devices {
         display,

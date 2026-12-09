@@ -169,7 +169,7 @@ fn values(schema: &Schema, text: &str) -> Result<(Changes, Vec<String>), String>
         .issues
         .iter()
         .filter(|issue| issue.key.as_deref() != Some(PI_DAC_KEY))
-        .filter_map(|issue| problem(issue, text))
+        .filter_map(problem)
         .collect();
     let changes = parsed
         .layer

@@ -43,8 +43,11 @@ pub trait StartSteps {
 /// What the start knows before it reads the machine.
 #[derive(Debug, Clone, Copy)]
 pub struct StartFacts<'a> {
-    /// `display.output` when it names a connector.
+    /// The connector that the video choice names, already checked
+    /// against the cards of this boot (`video_start::open_plan`).
     pub named: Option<&'a str>,
+    /// The card of `named`. A named connector opens only on its card.
+    pub named_card: Option<&'a str>,
     /// The output of this boot (`None` on the first run of a boot).
     pub kept: Option<&'a KeptOutput>,
     /// True for the first run of a boot: only it switches the output of a
@@ -148,6 +151,9 @@ pub fn start_output(steps: &mut impl StartSteps, facts: &StartFacts<'_>) -> Star
         }
     };
     let card = match (&plan, facts.kept) {
+        (OutputPlan::Named(_), _) if facts.named_card.is_some() => {
+            facts.named_card.map(str::to_owned)
+        }
         (OutputPlan::Kept(_), Some(kept)) if kept.card.is_some() => kept.card.clone(),
         _ => boot_output::card_of(&held_only(steps.platform(), facts.held), output.as_deref()),
     };
@@ -187,8 +193,9 @@ pub fn not_driven_notice(state: Option<PiOutput>, name: &str) -> String {
 }
 
 /// `platform` with only the connectors of the cards in `held`: a card that
-/// sysfs shows but the launcher does not hold cannot be opened.
-fn held_only(mut platform: Platform, held: Option<&[String]>) -> Platform {
+/// sysfs shows but the launcher does not hold cannot be opened. `None`
+/// keeps every connector.
+pub fn held_only(mut platform: Platform, held: Option<&[String]>) -> Platform {
     if let Some(held) = held {
         platform.connectors.retain(|c| held.contains(&c.card));
     }

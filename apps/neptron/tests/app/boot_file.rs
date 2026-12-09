@@ -1,7 +1,6 @@
 //! `neptron.toml` on the boot partition: an import into the global
 //! settings when the file changes, and nothing when it does not.
 
-use neptron::boot_file::PI_DAC_NOTICE;
 use neptron_types::{TV_525_240P, TV_625_288P, TvStandard};
 use neptron_video::Phase;
 
@@ -44,7 +43,7 @@ fn the_file_is_imported_once_per_change_and_a_bad_file_changes_nothing() {
                 rig.state_file("config/global.toml")
                     .contains("tv = \"pal\"")
             );
-            assert_eq!(rig.state_file("neptron.toml.sha256").trim().len(), 64);
+            assert_eq!(rig.state_file("neptron-inbox.sha256").trim().len(), 64);
 
             // A menu change, kept through the guard.
             open_options(&mut rig, "TV standard");
@@ -67,15 +66,16 @@ fn the_file_is_imported_once_per_change_and_a_bad_file_changes_nothing() {
             assert!(
                 lines
                     .iter()
-                    .any(|l| l.contains("neptron.toml has not changed")),
+                    .any(|l| l.contains("the values of neptron.toml have not changed")),
                 "{lines:?}"
             );
             rig.finish();
 
-            // A changed file is imported again; its bad lines are listed.
+            // A file whose values change is imported again; its bad lines
+            // are listed. The import counts the values, not the text.
             write_boot_file(
                 &rig,
-                "[display]\ntv = \"pal\"\nwifi = \"home\"\noutput = 7\npi_dac = \"vga666\"\n",
+                "[display]\ntv = \"pal\"\nwifi = \"home\"\noutput = 7\npi_dac = \"vga666\"\ntv_width = \"fill\"\n",
             );
             rig.boot(None);
             settle(&mut rig);
@@ -97,9 +97,10 @@ fn the_file_is_imported_once_per_change_and_a_bad_file_changes_nothing() {
                 "{notices:?}"
             );
             assert!(
-                notices.contains(&format!(
-                    "neptron.toml, line 5: display.pi_dac: {PI_DAC_NOTICE}."
-                )),
+                notices.contains(
+                    &"neptron.toml, line 5: [display] pi_dac is replaced by [video] output. It is ignored."
+                        .to_owned()
+                ),
                 "{notices:?}"
             );
             dismiss_notices(&mut rig);
@@ -155,7 +156,7 @@ fn a_missing_boot_file_changes_nothing_and_shows_no_notice() {
             );
             rig.finish();
             assert_eq!(rig.state_file("config/global.toml"), "");
-            assert_eq!(rig.state_file("neptron.toml.sha256"), "");
+            assert_eq!(rig.state_file("neptron-inbox.sha256"), "");
         },
     );
 }

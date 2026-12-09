@@ -67,28 +67,6 @@ fn a_file_saved_on_windows_with_a_bom_and_crlf_is_imported() {
 }
 
 #[test]
-fn pi_dac_with_a_bom_and_crlf_gives_the_notice_with_its_line() {
-    let file = "\u{feff}[display]\r\ntv = \"pal\"\r\npi_dac = \"vga666\"\r\n";
-    let decision = decide_text(file, None);
-    assert_eq!(decision.changes, vec![(DISPLAY_TV, text("pal"))]);
-    assert_eq!(
-        decision.problems,
-        [format!(
-            "neptron.toml, line 3: display.pi_dac: {PI_DAC_NOTICE}."
-        )]
-    );
-}
-
-#[test]
-fn the_raw_read_of_pi_dac_takes_a_bom_and_crlf() {
-    assert_eq!(
-        pi_dac("\u{feff}[display]\r\npi_dac = \"none\"\r\n").as_deref(),
-        Some(PI_DAC_NONE)
-    );
-    assert_eq!(pi_dac("display.pi_dac = 1\r\n"), None);
-}
-
-#[test]
 fn an_unknown_key_is_ignored_and_listed_with_its_line() {
     let decision = decide_text("[display]\ntv = \"pal\"\nwifi_ssid = \"home\"\n", None);
     assert_eq!(decision.changes, vec![(DISPLAY_TV, text("pal"))]);
@@ -127,8 +105,10 @@ fn pi_dac_none_needs_no_notice() {
     assert!(decision.problems.is_empty(), "{:?}", decision.problems);
 }
 
+/// The import leaves every `pi_dac` to the migration of the output,
+/// which gives the notice of the new place.
 #[test]
-fn another_pi_dac_gives_the_notice_and_is_ignored() {
+fn another_pi_dac_is_ignored_with_no_problem_of_the_import() {
     for file in [
         "[display]\npi_dac = \"vga666\"\n",
         "display.pi_dac = \"vga666\"\n",
@@ -136,10 +116,9 @@ fn another_pi_dac_gives_the_notice_and_is_ignored() {
     ] {
         let decision = decide_text(file, None);
         assert!(decision.changes.is_empty(), "{file}");
-        assert_eq!(decision.problems.len(), 1, "{file}");
         assert!(
-            decision.problems[0].ends_with(&format!("display.pi_dac: {PI_DAC_NOTICE}.")),
-            "{:?}",
+            decision.problems.is_empty(),
+            "{file}: {:?}",
             decision.problems
         );
     }

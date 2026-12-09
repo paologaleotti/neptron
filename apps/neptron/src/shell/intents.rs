@@ -73,7 +73,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     scope: pages::Scope::of_level(Level::Game),
                     class: self.display_class(),
                     outputs: &self.runtime.audio_outputs,
-                    pi4: self.pi4_menu(),
+                    video: self.video_menu.as_ref(),
                 };
                 let keep = self.keep_batch.moves(key, level);
                 let found = pages::entry(&self.config, key)

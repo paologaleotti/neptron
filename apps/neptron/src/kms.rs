@@ -9,13 +9,23 @@ use std::time::{Duration, Instant};
 use neptron::boot_output::{self, OutputPlan};
 use neptron::devices::{audio_output_setting, open_audio};
 use neptron::display::{AUTO, Detected, usable_tv_output};
-use neptron::display_wait::{Look, NO_DISPLAY_EXIT_CODE, Waited, wait_line, wait_with_looks};
+use neptron::display_wait::{
+    Look, NO_DISPLAY_EXIT_CODE, OpenFailure, Waited, open_failure_exit_code, wait_line,
+    wait_with_looks,
+};
 use neptron::logbook::LogLines;
 use neptron::options::Options;
-use neptron::output_start::{Opening, Start, StartFacts, StartSteps, start_output};
+use neptron::output_start::{Opening, Start, StartFacts, StartSteps, held_only, start_output};
 use neptron::pi_output::SystemMount;
 use neptron::presets::Presets;
 use neptron::prestart::Prestart;
+use neptron::video_output::{DEVICE_TREE, MachineFacts, Model};
+use neptron::video_restart::{
+    NoInputYet, counter_after_ready, counter_value, include_step, read_counter, write_counter,
+};
+use neptron::video_start::{
+    BootFiles, IncludeOutcome, OpenPlan, RunVideo, carry_out, open_plan, rule_output, run_applied,
+};
 use neptron::{Devices, NextRun, Runtime, Shell};
 use neptron_audio::{Resampling, Sdl3Outputs};
 use neptron_backend::{Clock, Display, InputSource};
@@ -118,17 +128,11 @@ impl neptron_input::PadRoster for Inputs {
 /// Runs the frontend on the DRM device that the launcher holds.
 pub fn run(
     options: &Options,
-    prestart: Prestart,
     next: Option<NextRun>,
     stop: Arc<AtomicBool>,
     log: LogLines,
 ) -> ExitCode {
     let paths = &options.paths;
-    let Prestart {
-        imported,
-        output: named,
-        monitor,
-    } = prestart;
     let clock = Monotonic {
         start: Instant::now(),
     };
@@ -143,9 +147,9 @@ pub fn run(
             None
         }
     };
-    // Every descriptor of the launcher is close-on-exec before the boot
-    // switch of a Pi 4 can start the mount command. A list that does not
-    // read is logged here, and the open below fails with its error.
+    // Every descriptor of the launcher is close-on-exec before a write of
+    // the boot partition can start the mount command. A list that does
+    // not read is logged here, and the open below fails with its error.
     let held: Option<Vec<String>> = match KmsDisplay::launcher_cards() {
         Ok(cards) => cards.into_iter().map(|card| card.name).collect(),
         Err(e) => {
@@ -153,18 +157,94 @@ pub fn run(
             None
         }
     };
+    let power =
+        neptron::power::control_from(std::env::var_os(neptron::power::POWER_ENV).as_deref());
+    let platform = held_only(
+        neptron_platform::detect(&paths.sysfs).unwrap_or_default(),
+        held.as_deref(),
+    );
+    let model = Model::read(std::path::Path::new(DEVICE_TREE));
+    let facts = MachineFacts::of_platform(
+        model,
+        &platform,
+        held.as_deref(),
+        neptron::boot_write::read_include(&paths.boot),
+    );
+    let mut mount = SystemMount;
+    let Prestart {
+        imported,
+        video,
+        mut facts,
+        monitor,
+    } = neptron::prestart::prepare(paths, facts, &mut mount);
+    let rule = rule_output(model, &platform);
+    let counter_path = paths.video_restarts();
+    let counter = counter_value(&read_counter(&counter_path));
+    let file_choice = video.applied.choice.clone();
+    let file_forms = video.applied.include.clone();
+    let mut applied = video.applied;
+    let mut video_notice = None;
+    if next.is_none() {
+        let step = include_step(
+            applied.include.as_ref(),
+            &facts.include,
+            counter,
+            power,
+            &mut NoInputYet,
+        );
+        let marker = neptron::boot_write::BootPlatform::of_model(model).marker();
+        let mut files = BootFiles::new(&paths.boot, marker, counter_path.clone(), &mut mount);
+        let mut lines = Vec::new();
+        let outcome = carry_out(step, applied, &facts, rule, &mut files, &mut lines);
+        for line in files.log.iter().chain(&lines) {
+            crate::say!("neptron: {line}");
+        }
+        match outcome {
+            IncludeOutcome::Restart => return ExitCode::from(neptron::power::REBOOT_EXIT_CODE),
+            IncludeOutcome::Run {
+                applied: run,
+                notice,
+            } => {
+                applied = run;
+                video_notice = notice;
+            }
+        }
+        // A write of the step that failed after its rename leaves another
+        // include than the one the start read.
+        facts.include = neptron::boot_write::read_include(&paths.boot);
+    }
+    let applied = run_applied(applied, &facts);
+    let run_video = RunVideo::new(
+        facts.clone(),
+        file_choice,
+        &neptron::boot_file::read(&paths.boot_file()),
+        &platform,
+    );
+    let (named, named_card) = match open_plan(&applied, &platform, held.as_deref(), rule) {
+        OpenPlan::Named { card, connector } => (Some(connector), Some(card)),
+        OpenPlan::Rule { notice } => {
+            if let Some(text) = notice {
+                crate::say!("neptron: {text}");
+                if next.is_none() {
+                    video_notice.get_or_insert(text);
+                }
+            }
+            (None, None)
+        }
+    };
     // The table is built in, so a failure is a build defect: logged once,
     // and the wait then has no composite to fall back on.
     let matrix = Matrix::builtin()
         .inspect_err(|e| crate::say!("neptron: {e}; no composite fallback"))
         .ok();
-    let facts = StartFacts {
+    let facts_of_start = StartFacts {
         named: named.as_deref(),
+        named_card: named_card.as_deref(),
         kept: kept.as_ref(),
         first_run: next.is_none(),
         arm: cfg!(target_arch = "aarch64"),
         boot: &paths.boot,
-        power: neptron::power::control_from(std::env::var_os(neptron::power::POWER_ENV).as_deref()),
+        power,
         matrix: matrix.as_ref(),
         held: held.as_deref(),
     };
@@ -173,9 +253,9 @@ pub fn run(
         matrix: matrix.as_ref(),
         clock: &clock,
         stop: &stop,
-        mount: SystemMount,
+        mount,
     };
-    let opening = match start_output(&mut steps, &facts) {
+    let opening = match start_output(&mut steps, &facts_of_start) {
         Start::Reboot => return ExitCode::from(neptron::power::REBOOT_EXIT_CODE),
         Start::Stopped => return ExitCode::SUCCESS,
         Start::Open(opening) => opening,
@@ -214,12 +294,12 @@ pub fn run(
         Ok(display) => display,
         Err(e) => {
             crate::say!("neptron: cannot open the display: {e}");
-            return match e {
-                KmsError::Choice(ChoiceError::NoneConnected { .. }) => {
-                    ExitCode::from(NO_DISPLAY_EXIT_CODE)
-                }
-                _ => ExitCode::FAILURE,
+            let failure = match e {
+                KmsError::Choice(ChoiceError::NoneConnected { .. }) => OpenFailure::NoneConnected,
+                KmsError::OtherCrtcs(_) => OpenFailure::OtherCrtcs,
+                _ => OpenFailure::Other,
             };
+            return ExitCode::from(open_failure_exit_code(failure));
         }
     };
     for card in display.cards_left_on() {
@@ -269,6 +349,9 @@ pub fn run(
     // still shows the picture, reads the keyboards and reaches its guard,
     // so a box with no usable audio does not restart forever.
     let mut notices = Vec::new();
+    if let Some(text) = video_notice {
+        notices.push(text);
+    }
     if let Some(text) = start_notice {
         crate::say!("neptron: {text}");
         notices.push(text);
@@ -366,6 +449,7 @@ pub fn run(
         prompt_hung,
         catalog: None,
         machine: None,
+        video: Some(run_video),
     };
     let devices = Devices {
         display,
@@ -380,6 +464,12 @@ pub fn run(
         clock,
     };
     let booted = Shell::boot(paths.clone(), devices, runtime, next);
+    if matches!(booted, Ok(neptron::Booted::Ready(_)))
+        && let Some(value) = counter_after_ready(counter, file_forms.as_ref(), &facts.include)
+        && let Err(e) = write_counter(&counter_path, value)
+    {
+        crate::say!("neptron: cannot reset the restart counter of the video output: {e}");
+    }
     let code = crate::run_booted(options, booted);
     drop(heartbeat);
     code

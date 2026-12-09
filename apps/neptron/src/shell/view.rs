@@ -172,7 +172,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             scope: self.scope_of(level),
             class: self.display_class(),
             outputs: &self.runtime.audio_outputs,
-            pi4: self.pi4_menu(),
+            video: self.video_menu.as_ref(),
         };
         self.snap.settings = match page {
             DISPLAY_PAGE => {

@@ -45,6 +45,29 @@ pub enum FileTarget {
     Monitor(String),
 }
 
+/// The write of `[video]` of a [`Job::VideoOutput`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VideoWrite {
+    /// A pick of the Output row ([`crate::video_output::write`]).
+    Pick(crate::video_output::VideoEdit),
+    /// The recovery hold ([`crate::video_output::write_recovery`]): a
+    /// missing file or a file with an error stays as it is.
+    Recovery,
+}
+
+/// The result of a [`Job::VideoOutput`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VideoWritten {
+    /// The file is written, and the include when the job has one.
+    Done,
+    /// The file is written and the include is not, with the error. The
+    /// file holds the new choice, so the next start takes it and writes
+    /// the include itself.
+    FileOnly(String),
+    /// Nothing is written, with the error. The file holds its old text.
+    NotWritten(String),
+}
+
 /// One write.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Job {
@@ -91,12 +114,26 @@ pub enum Job {
         /// The text of the request file.
         text: String,
     },
-    /// Write the video output file of a Raspberry Pi 4 on the boot
-    /// partition ([`crate::boot_write::write_include`]). Its result comes back
-    /// through [`Outbox::output_result`], not as a failure message.
-    PiOutput {
-        /// The output the file gives.
-        output: crate::pi_output::PiOutput,
+    /// Write a pick of the Output row or the recovery: `[video]` in
+    /// `neptron.toml`, then the boot include when the change restarts the
+    /// machine ([`crate::boot_write::write_include`]). The include is not
+    /// written when the file is not. Its result comes back through
+    /// [`Outbox::output_result`], not as a failure message.
+    VideoOutput {
+        /// The write of `[video]`.
+        write: VideoWrite,
+        /// The marker file of the boot partition of the platform.
+        marker: &'static str,
+        /// The text of the include, for a change that restarts the
+        /// machine.
+        include: Option<String>,
+    },
+    /// Remove the output of this boot ([`crate::boot_output::clear`]),
+    /// so that the relaunch after a new output chooses again. A failure
+    /// comes back as a failure message.
+    ForgetBootOutput {
+        /// The file of the output of this boot.
+        path: PathBuf,
     },
     /// Write the file of the one-time notices shown already, whole.
     Notices {
@@ -126,7 +163,7 @@ pub struct Outbox {
     jobs: Option<SyncSender<Job>>,
     failures: Receiver<String>,
     requests: Receiver<Result<(), String>>,
-    outputs: Receiver<Result<(), String>>,
+    outputs: Receiver<VideoWritten>,
     backlog: VecDeque<Job>,
     thread: Option<JoinHandle<()>>,
 }
@@ -153,6 +190,9 @@ pub struct Places {
     pub pad_maps: PathBuf,
     /// The boot partition.
     pub boot: PathBuf,
+    /// The shipped `neptron.toml`, for a pick with no file on the
+    /// partition.
+    pub template: PathBuf,
 }
 
 /// The suffix of the backup of a file of the controller layouts.
@@ -240,13 +280,15 @@ impl Outbox {
         }
     }
 
-    /// The result of the last [`Job::PiOutput`], as
+    /// The result of the last [`Job::VideoOutput`], as
     /// [`Self::request_result`] gives that of a format request.
-    pub fn output_result(&mut self) -> Option<Result<(), String>> {
+    pub fn output_result(&mut self) -> Option<VideoWritten> {
         match self.outputs.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some(Err("the writer thread stopped".to_owned())),
+            Err(TryRecvError::Disconnected) => Some(VideoWritten::NotWritten(
+                "the writer thread stopped".to_owned(),
+            )),
         }
     }
 
@@ -285,7 +327,7 @@ impl Drop for Outbox {
 struct Replies {
     failures: SyncSender<String>,
     requests: SyncSender<Result<(), String>>,
-    outputs: SyncSender<Result<(), String>>,
+    outputs: SyncSender<VideoWritten>,
 }
 
 fn write_jobs(places: &Places, jobs: &Receiver<Job>, replies: &Replies) {
@@ -345,27 +387,24 @@ fn write_jobs(places: &Places, jobs: &Receiver<Job>, replies: &Replies) {
                 let _ = replies.requests.try_send(result);
                 continue;
             }
-            Job::PiOutput { output } => {
-                let mut mount = crate::boot_write::SystemMount;
-                let result = crate::boot_write::write_include(
-                    &places.boot,
-                    crate::boot_write::PI_MARKER,
-                    output.file_text(),
-                    &mut mount,
-                )
-                .map(|written| {
-                    for note in written.log {
-                        // The file is written, so the result is Ok; the
-                        // log gets the note. A full channel drops the
-                        // line, as for every failure.
-                        let _ = replies.failures.try_send(note);
-                    }
-                })
-                .map_err(|e| e.to_string());
+            Job::VideoOutput {
+                write,
+                marker,
+                include,
+            } => {
+                let mut notes = Vec::new();
+                let result = write_video(places, write, marker, include.as_deref(), &mut notes);
+                for note in notes {
+                    // The note is for the log only. A full channel drops
+                    // the line, as for every failure.
+                    let _ = replies.failures.try_send(note);
+                }
                 // As for the format request: one write, then a wait.
                 let _ = replies.outputs.try_send(result);
                 continue;
             }
+            Job::ForgetBootOutput { path } => crate::boot_output::clear(path)
+                .map_err(|e| format!("cannot clear {}: {e}", path.display())),
             Job::Notices { text } => crate::atomic::write(&places.notices, text.as_bytes())
                 .map_err(|e| {
                     format!(
@@ -467,6 +506,40 @@ impl FileTarget {
     }
 }
 
+/// Writes `[video]` with `write`, then `include` when it is given. The
+/// include follows the file, so a failed write of the file leaves the
+/// include as it is. The recovery keeps a file that gives `auto` already
+/// and still writes the include.
+fn write_video(
+    places: &Places,
+    write: &VideoWrite,
+    marker: &'static str,
+    include: Option<&str>,
+    notes: &mut Vec<String>,
+) -> VideoWritten {
+    let mut mount = crate::boot_write::SystemMount;
+    let written = match write {
+        VideoWrite::Pick(edit) => {
+            crate::video_output::write(&places.boot, marker, &places.template, edit, &mut mount)
+        }
+        VideoWrite::Recovery => {
+            crate::video_output::write_recovery(&places.boot, marker, &mut mount)
+        }
+    };
+    let written = match written {
+        Ok(written) => written,
+        Err(e) => return VideoWritten::NotWritten(e.to_string()),
+    };
+    notes.extend(written.log);
+    if let Some(text) = include {
+        match crate::boot_write::write_include(&places.boot, marker, text, &mut mount) {
+            Ok(written) => notes.extend(written.log),
+            Err(e) => return VideoWritten::FileOnly(e.to_string()),
+        }
+    }
+    VideoWritten::Done
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,6 +548,7 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("neptron-outbox-{}-{name}", std::process::id()));
         Places {
+            template: dir.join("template.toml"),
             config: dir.join("config"),
             record: dir.join("video").join("guard.toml"),
             cache: dir.join("cache").join("library.cache"),
@@ -487,9 +561,9 @@ mod tests {
         }
     }
 
-    /// The result of the last [`Job::PiOutput`], with a blocking receive:
+    /// The result of the last [`Job::VideoOutput`], with a blocking receive:
     /// a writer that gives no result in the limit fails the test.
-    fn output_result(outbox: &mut Outbox) -> Result<(), String> {
+    fn output_result(outbox: &mut Outbox) -> VideoWritten {
         outbox
             .outputs
             .recv_timeout(std::time::Duration::from_secs(OUTPUT_RESULT_LIMIT_S))
@@ -500,27 +574,84 @@ mod tests {
     const OUTPUT_RESULT_LIMIT_S: u64 = 10;
 
     #[test]
-    fn the_pi_output_file_comes_back_as_its_result() {
-        use crate::pi_output::{FIRMWARE_CONFIG, OUTPUT_FILE, PiOutput};
-        let places = places("pi-output");
+    fn a_pick_writes_the_file_then_the_include_and_comes_back_as_its_result() {
+        use crate::boot_write::{INCLUDE_FILE, PI_MARKER};
+        use crate::video_output::{VideoChoice, VideoEdit};
+        let places = places("video-output");
         let mut outbox = Outbox::start(places.clone()).expect("start");
-        outbox.send(Job::PiOutput {
-            output: PiOutput::Composite,
-        });
-        let refused = output_result(&mut outbox).expect_err("no boot partition");
-        assert!(refused.contains(FIRMWARE_CONFIG), "{refused}");
-        std::fs::create_dir_all(&places.boot).expect("boot");
-        std::fs::write(places.boot.join(FIRMWARE_CONFIG), "").expect("config.txt");
-        outbox.send(Job::PiOutput {
-            output: PiOutput::Composite,
-        });
-        assert_eq!(output_result(&mut outbox), Ok(()));
-        assert!(outbox.finish().is_empty());
-        assert_eq!(
-            crate::pi_output::file_output(&places.boot),
-            PiOutput::Composite
+        let job = || Job::VideoOutput {
+            write: VideoWrite::Pick(VideoEdit::pick(
+                &VideoChoice::parse("Composite-1").expect("parse"),
+            )),
+            marker: PI_MARKER,
+            include: Some("enable_tvout=1\ndtparam=composite\n".to_owned()),
+        };
+        outbox.send(job());
+        let VideoWritten::NotWritten(refused) = output_result(&mut outbox) else {
+            panic!("no boot partition");
+        };
+        assert!(refused.contains(PI_MARKER), "{refused}");
+        assert!(
+            !places.boot.join(INCLUDE_FILE).exists(),
+            "no include with no file"
         );
-        assert!(places.boot.join(OUTPUT_FILE).is_file());
+        std::fs::create_dir_all(&places.boot).expect("boot");
+        std::fs::write(places.boot.join(PI_MARKER), "").expect("config.txt");
+        std::fs::write(places.boot.join("neptron.toml"), "# mine\n").expect("neptron.toml");
+        outbox.send(job());
+        assert_eq!(output_result(&mut outbox), VideoWritten::Done);
+        assert!(outbox.finish().iter().all(|m| !m.contains("cannot")));
+        assert_eq!(
+            std::fs::read_to_string(places.boot.join("neptron.toml")).expect("file"),
+            "# mine\n[video]\noutput = \"Composite-1\"\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(places.boot.join(INCLUDE_FILE)).expect("include"),
+            "enable_tvout=1\ndtparam=composite\n"
+        );
+    }
+
+    /// The file is written and the include is not: a result of its own,
+    /// so the run tells of the next start and restarts nothing.
+    #[test]
+    fn a_failed_include_after_a_written_file_has_its_own_result() {
+        use crate::boot_write::{INCLUDE_FILE, PI_MARKER};
+        use crate::video_output::{VideoChoice, VideoEdit};
+        let places = places("video-include-fails");
+        std::fs::create_dir_all(places.boot.join(INCLUDE_FILE)).expect("a folder in its place");
+        std::fs::write(places.boot.join(PI_MARKER), "").expect("config.txt");
+        std::fs::write(places.boot.join("neptron.toml"), "# mine\n").expect("neptron.toml");
+        let mut outbox = Outbox::start(places.clone()).expect("start");
+        outbox.send(Job::VideoOutput {
+            write: VideoWrite::Pick(VideoEdit::pick(
+                &VideoChoice::parse("Composite-1").expect("parse"),
+            )),
+            marker: PI_MARKER,
+            include: Some("enable_tvout=1\n".to_owned()),
+        });
+        let VideoWritten::FileOnly(error) = output_result(&mut outbox) else {
+            panic!("the file only");
+        };
+        assert!(error.contains(INCLUDE_FILE), "{error}");
+        outbox.finish();
+        assert_eq!(
+            std::fs::read_to_string(places.boot.join("neptron.toml")).expect("file"),
+            "# mine\n[video]\noutput = \"Composite-1\"\n"
+        );
+    }
+
+    /// The writer thread, not the frame thread, removes the output of this
+    /// boot before a relaunch for a new output.
+    #[test]
+    fn the_output_of_this_boot_is_forgotten_by_the_writer() {
+        let places = places("forget-boot-output");
+        let kept = places.boot.join("run").join("boot-output");
+        crate::boot_output::write(&kept, "HDMI-A-1", Some("card1")).expect("kept");
+        let mut outbox = Outbox::start(places.clone()).expect("start");
+        outbox.send(Job::ForgetBootOutput { path: kept.clone() });
+        outbox.send(Job::ForgetBootOutput { path: kept.clone() });
+        assert!(outbox.finish().is_empty(), "no file is no error");
+        assert!(!kept.exists());
     }
 
     #[test]

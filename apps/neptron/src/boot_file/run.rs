@@ -17,6 +17,8 @@ pub struct Imported {
     pub problems: Vec<String>,
     /// Lines for the log only.
     pub log: Vec<String>,
+    /// The notes for the player of kind Info, each also a log line.
+    pub info: Vec<String>,
 }
 
 /// Imports `file` into the global settings of `storage` when its hash
@@ -43,7 +45,11 @@ pub fn import(schema: &Schema, file: &Path, hash_file: &Path, storage: &Storage)
     } = decide(schema, &read(file), stored.as_deref());
     log.extend(decided);
     let Some(hash) = hash else {
-        return Imported { problems, log };
+        return Imported {
+            problems,
+            log,
+            info: Vec::new(),
+        };
     };
     if !changes.is_empty() {
         let changes: Vec<Change<'_>> = changes
@@ -57,7 +63,11 @@ pub fn import(schema: &Schema, file: &Path, hash_file: &Path, storage: &Storage)
             problems.push(format!(
                 "The settings of {FILE_NAME} are not copied ({e}). The next start tries again."
             ));
-            return Imported { problems, log };
+            return Imported {
+                problems,
+                log,
+                info: Vec::new(),
+            };
         }
     }
     if let Err(e) = atomic::write(hash_file, format!("{hash}\n").as_bytes()) {
@@ -66,7 +76,11 @@ pub fn import(schema: &Schema, file: &Path, hash_file: &Path, storage: &Storage)
             hash_file.display()
         ));
     }
-    Imported { problems, log }
+    Imported {
+        problems,
+        log,
+        info: Vec::new(),
+    }
 }
 
 /// Reads `neptron.toml` at `path`, up to [`MAX_FILE_BYTES`].

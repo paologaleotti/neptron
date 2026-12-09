@@ -130,6 +130,7 @@ fn pi4_composite() -> Platform {
 fn facts<'a>(boot: &'a Path, named: Option<&'a str>) -> StartFacts<'a> {
     StartFacts {
         named,
+        named_card: None,
         kept: None,
         first_run: true,
         arm: true,
@@ -353,6 +354,7 @@ fn the_rule_sees_only_the_cards_that_the_launcher_holds() {
     assert_eq!(opened.plan, OutputPlan::Rule);
     assert_ne!(opened.card.as_deref(), Some("card1"), "card1 is not held");
     let named = StartFacts {
+        named_card: None,
         named: Some("DP-1"),
         ..facts
     };
@@ -385,4 +387,29 @@ fn a_relaunch_whose_kept_card_is_not_held_takes_the_rule() {
         "{:?}",
         steps.lines
     );
+}
+
+/// A named connector opens on the card that the choice names, also when
+/// another card has a connector of that name with a display on it.
+#[test]
+fn a_named_connector_opens_on_its_own_card() {
+    let boot = boot("named-card");
+    let platform = Platform {
+        gpus: Vec::new(),
+        connectors: vec![
+            connector("card0", "HDMI-A-1", ConnectorStatus::Connected),
+            connector("card1", "HDMI-A-1", ConnectorStatus::Disconnected),
+        ],
+    };
+    let mut steps = Steps::on(platform);
+    let facts = StartFacts {
+        named_card: Some("card1"),
+        arm: false,
+        ..facts(&boot, Some("HDMI-A-1"))
+    };
+    let opened = opening(start_output(&mut steps, &facts));
+    assert_eq!(opened.output.as_deref(), Some("HDMI-A-1"));
+    assert_eq!(opened.card.as_deref(), Some("card1"));
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = fs::remove_dir_all(&boot);
 }

@@ -33,9 +33,12 @@ use neptron_video::{
 use crate::config::{Config, PicturePair};
 use crate::display::{AUTO, Detected, FLAT};
 use crate::network::{NameInfo, NetworkInfo};
-use crate::pi_output::{CHANGE_MESSAGE, CHANGE_QUESTION, PiOutput, RESTARTING};
+use crate::pi_output::RESTARTING;
 use crate::presets::Presets;
 use crate::storage::FormatOffer;
+use crate::video_output::{
+    APP_RESTART_MESSAGE, CHANGE_QUESTION, MACHINE_RESTART_MESSAGE, MenuEntry, RestartKind,
+};
 
 /// The first setting key of an action row. Keys below it are positions in
 /// the schema.
@@ -320,19 +323,23 @@ pub struct Names<'a> {
     /// The playback devices the audio backend listed at start, as menu
     /// options.
     pub outputs: &'a [OutputDevice],
-    /// The Output row of a Raspberry Pi 4. `None` on every other machine,
+    /// The Output row. `None` for a run with no connector of its own,
     /// where the row is read-only.
-    pub pi4: Option<Pi4Menu>,
+    pub video: Option<&'a VideoMenu>,
 }
 
-/// What the Output row of a Raspberry Pi 4 needs: a change of the row
-/// writes the boot file and restarts the Pi (`pi_output`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Pi4Menu {
-    /// The output of this run.
-    pub state: PiOutput,
-    /// The run can restart the Pi: the launcher gives power control.
+/// What the Output row needs: a pick writes `[video]` in `neptron.toml`
+/// and restarts NEPTRON or the machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoMenu {
+    /// The entries, in the order of the menu
+    /// ([`crate::video_output::menu_entries`]).
+    pub entries: Vec<MenuEntry>,
+    /// The run can restart the machine: the launcher gives power control.
     pub power: bool,
+    /// Why a pick cannot write the file, such as `Fix neptron.toml first
+    /// (line 7).`; `None` when it can.
+    pub blocked: Option<String>,
 }
 
 /// The order of the picture modes in the menus. The schema list is
@@ -743,9 +750,9 @@ pub fn display_page(config: &Config, names: Names<'_>, in_game: bool) -> Setting
         .iter()
         .filter_map(|key| {
             let row = row(config, names, key, View::Global)?;
-            Some(match names.pi4 {
+            Some(match names.video {
                 _ if in_game && *key == DISPLAY_ORIENTATION => row.unavailable(ORIENTATION_IN_GAME),
-                Some(pi4) if *key == DISPLAY_OUTPUT => pi4_output_row(row, pi4, in_game),
+                Some(menu) if *key == DISPLAY_OUTPUT => video_output_row(row, menu, in_game),
                 _ => row,
             })
         })
@@ -758,28 +765,49 @@ pub fn display_page(config: &Config, names: Names<'_>, in_game: bool) -> Setting
     SettingsPage::new(DISPLAY_PAGE, "Display", rows)
 }
 
-/// The Output row of a Pi 4: each option but the value in use asks the
-/// confirm of a restart. With no power control or in a game they are
-/// disabled, as the restart rows of the Machine panel.
-pub fn pi4_output_row(mut row: MenuItem, pi4: Pi4Menu, in_game: bool) -> MenuItem {
-    let reason = match (pi4.power, in_game) {
-        (false, _) => Some(POWER_NO_LAUNCHER),
-        (true, true) => Some(POWER_IN_GAME),
-        (true, false) => None,
-    };
-    if let SettingValue::Choice { index, options } = &mut row.value {
-        for (i, option) in options.iter_mut().enumerate() {
-            if i == *index {
-                continue;
+/// The Output row: the entries of the menu, with the entry in use
+/// selected. Each other entry asks the confirm of its restart. An entry is
+/// disabled in a game, when `validate` refuses it, when the file cannot be
+/// written, and, for a machine restart, with no power control.
+pub fn video_output_row(mut row: MenuItem, menu: &VideoMenu, in_game: bool) -> MenuItem {
+    let options = menu
+        .entries
+        .iter()
+        .map(|entry| {
+            let mut option = ChoiceOption::new(entry.label.clone());
+            if let Some(help) = entry.help {
+                option = option.with_detail(help);
             }
-            *option = match reason {
-                Some(reason) => option.clone().unavailable(reason),
-                None => option
-                    .clone()
-                    .with_confirm(CHANGE_QUESTION, CHANGE_MESSAGE, RESTARTING),
+            let Some(kind) = entry.restart else {
+                return match &entry.refused {
+                    Some(reason) => option.unavailable(reason.clone()),
+                    None => option,
+                };
             };
-        }
-    }
+            let reason = if in_game {
+                Some(POWER_IN_GAME.to_owned())
+            } else if let Some(blocked) = &menu.blocked {
+                // The option list ends a reason with its own full stop.
+                Some(blocked.trim_end_matches('.').to_owned())
+            } else if kind == RestartKind::Machine && !menu.power {
+                Some(POWER_NO_LAUNCHER.to_owned())
+            } else {
+                None
+            };
+            let message = match kind {
+                RestartKind::App => APP_RESTART_MESSAGE,
+                RestartKind::Machine => MACHINE_RESTART_MESSAGE,
+            };
+            match reason {
+                Some(reason) => option.unavailable(reason),
+                None => option.with_confirm(CHANGE_QUESTION, message, RESTARTING),
+            }
+        })
+        .collect();
+    row.value = SettingValue::Choice {
+        index: crate::video_output::in_use(&menu.entries),
+        options,
+    };
     row
 }
 
@@ -1515,15 +1543,13 @@ fn row(config: &Config, names: Names<'_>, key: &str, view: View) -> Option<MenuI
         Source::Default => UiLevel::Default,
     };
     item.scopes = match (view, key) {
-        // A Pi 4 writes the boot file and restarts, so the next start opens
-        // the new connector (`pi_output`).
-        (View::Global, DISPLAY_OUTPUT) if names.pi4.is_some() => Scopes {
+        // A pick writes `[video]` and restarts, so the next start opens
+        // the new connector.
+        (View::Global, DISPLAY_OUTPUT) if names.video.is_some() => Scopes {
             global: true,
             ..Scopes::NONE
         },
-        // Elsewhere the connector is not an input of the guard, and a new
-        // connector needs the display opened again, so the menu shows it
-        // and the settings file changes it (open point in the README).
+        // A run with no connector of its own shows the row only.
         (_, DISPLAY_OUTPUT) => Scopes::NONE,
         (View::Global, _) => Scopes {
             global: entry.levels.allows(Level::Global),
@@ -1570,10 +1596,11 @@ fn names_of(key: &str, names: Names<'_>, config: &Config) -> Vec<String> {
             }
             options.extend(names.presets.profiles().iter().map(|p| p.id.clone()));
         }
-        DISPLAY_OUTPUT => options.extend(crate::pi_output::listed_outputs(
-            names.pi4.map(|p| p.state),
-            &names.detected.outputs,
-        )),
+        DISPLAY_OUTPUT => match names.video {
+            // The store of the row is `[video]`, not the settings.
+            Some(menu) => return menu.entries.iter().map(|e| e.label.clone()).collect(),
+            None => options.extend(names.detected.outputs.iter().cloned()),
+        },
         AUDIO_OUTPUT => options.extend(names.outputs.iter().map(|o| o.name.clone())),
         NETWORK_NAME => options.extend(neptron_platform::PICK_LIST.map(str::to_owned)),
         _ => {}
@@ -1888,7 +1915,6 @@ fn action(n: u32, label: &str, id: ActionId) -> MenuItem {
 
 #[cfg(test)]
 mod tests {
-    use neptron_library::MachineClass;
     use neptron_settings::Storage;
 
     use super::*;
@@ -2065,7 +2091,7 @@ mod tests {
             judging: false,
             scope: Scope::ThisGame,
             outputs: &outputs,
-            pi4: None,
+            video: None,
             class: DisplayClass::Crt,
         };
         let page = audio_page(&config, names);
@@ -2136,7 +2162,7 @@ mod tests {
             judging: false,
             scope: Scope::ThisGame,
             outputs: &[],
-            pi4: None,
+            video: None,
             class: DisplayClass::Crt,
         };
         let page = audio_page(&config, names);
@@ -2161,7 +2187,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = display_page(&config, names, false);
         assert!(page.is_for(DISPLAY_PAGE));
@@ -2178,17 +2204,10 @@ mod tests {
         );
     }
 
-    /// The Output row of the Display page with `display.output = output`
-    /// on `machine`. The run found the connector `VGA-1`.
-    fn output_row(machine: MachineClass, output: &str, power: bool, in_game: bool) -> MenuItem {
-        let mut config = config();
-        config
-            .set(
-                Level::Global,
-                DISPLAY_OUTPUT,
-                Value::Text(output.to_owned()),
-            )
-            .expect("set");
+    /// The Output row of the Display page for `menu`, or read-only with
+    /// no menu. The run found the connector `VGA-1`.
+    fn output_row(menu: Option<&VideoMenu>, in_game: bool) -> MenuItem {
+        let config = config();
         let presets = Presets::default();
         let detected = Detected {
             outputs: vec!["VGA-1".to_owned()],
@@ -2202,13 +2221,32 @@ mod tests {
             scope: Scope::EveryGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: crate::pi_output::run_state(machine, output).map(|state| Pi4Menu { state, power }),
+            video: menu,
         };
         let page = display_page(&config, names, in_game);
         page.rows
             .into_iter()
             .find(|r| r.label == "Output")
             .expect("the Output row")
+    }
+
+    fn pi4_menu(current: &str, composite: bool, power: bool) -> VideoMenu {
+        use crate::video_output::{Card, MachineFacts, Model, VideoChoice, menu_entries};
+        let cards = if composite {
+            vec![Card::new("card1", &["Composite-1"])]
+        } else {
+            vec![Card::new("card1", &["HDMI-A-1", "HDMI-A-2"])]
+        };
+        let mut facts = MachineFacts::new(Model::Pi4, cards);
+        if composite {
+            facts.include = "enable_tvout=1\ndtparam=composite\n".to_owned();
+        }
+        let current = VideoChoice::parse(current).expect("a choice");
+        VideoMenu {
+            entries: menu_entries(&facts, &current, &[]),
+            power,
+            blocked: None,
+        }
     }
 
     fn options_of(row: &MenuItem) -> (usize, Vec<&ChoiceOption>) {
@@ -2220,8 +2258,43 @@ mod tests {
 
     #[test]
     fn a_pi_4_lists_auto_and_its_three_outputs_and_asks_before_a_change() {
-        for (output, in_use) in [("auto", 0), ("HDMI-A-2", 2), ("Composite-1", 3)] {
-            let row = output_row(MachineClass::Pi4, output, true, false);
+        for (output, composite, in_use, kinds) in [
+            (
+                "auto",
+                false,
+                0,
+                [
+                    None,
+                    Some(APP_RESTART_MESSAGE),
+                    Some(APP_RESTART_MESSAGE),
+                    Some(MACHINE_RESTART_MESSAGE),
+                ],
+            ),
+            (
+                "HDMI-A-2",
+                false,
+                2,
+                [
+                    Some(APP_RESTART_MESSAGE),
+                    Some(APP_RESTART_MESSAGE),
+                    None,
+                    Some(MACHINE_RESTART_MESSAGE),
+                ],
+            ),
+            (
+                "Composite-1",
+                true,
+                3,
+                [
+                    Some(APP_RESTART_MESSAGE),
+                    Some(MACHINE_RESTART_MESSAGE),
+                    Some(MACHINE_RESTART_MESSAGE),
+                    None,
+                ],
+            ),
+        ] {
+            let menu = pi4_menu(output, composite, true);
+            let row = output_row(Some(&menu), false);
             assert_eq!(
                 row.scopes,
                 Scopes {
@@ -2234,48 +2307,91 @@ mod tests {
             assert_eq!(index, in_use, "{output}");
             let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
             assert_eq!(labels, ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"]);
-            for (i, option) in options.iter().enumerate() {
-                assert_eq!(option.unavailable, None, "{output} {i}");
-                if i == in_use {
-                    assert_eq!(option.confirm, None, "the value in use asks nothing");
-                } else {
-                    let confirm = option.confirm.as_ref().expect("a question");
-                    assert_eq!(confirm.question, CHANGE_QUESTION);
-                    assert_eq!(confirm.message, CHANGE_MESSAGE);
-                    assert_eq!(confirm.working, RESTARTING);
-                }
+            for (option, kind) in options.iter().zip(kinds) {
+                assert_eq!(option.unavailable, None, "{output}");
+                let message = option.confirm.as_ref().map(|c| {
+                    assert_eq!(c.question, CHANGE_QUESTION);
+                    assert_eq!(c.working, RESTARTING);
+                    c.message.as_str()
+                });
+                assert_eq!(message, kind, "{output} {}", option.label);
             }
         }
     }
 
     #[test]
-    fn with_no_power_control_or_in_a_game_a_pi_4_offers_only_the_value_in_use() {
-        for (power, in_game, reason) in [
-            (false, false, POWER_NO_LAUNCHER),
-            (false, true, POWER_NO_LAUNCHER),
-            (true, true, POWER_IN_GAME),
-        ] {
-            let row = output_row(MachineClass::Pi4, "HDMI-A-1", power, in_game);
-            let (index, options) = options_of(&row);
-            assert_eq!(index, 1);
-            for (i, option) in options.iter().enumerate() {
-                assert_eq!(option.confirm, None, "{i}");
-                let want = (i != index).then_some(reason);
-                assert_eq!(option.unavailable.as_deref(), want, "{i}");
-            }
+    fn in_a_game_or_with_no_power_control_the_restarts_are_disabled() {
+        let menu = pi4_menu("HDMI-A-1", false, true);
+        let row = output_row(Some(&menu), true);
+        let (index, options) = options_of(&row);
+        assert_eq!(index, 1);
+        for (i, option) in options.iter().enumerate() {
+            assert_eq!(option.confirm, None, "{i}");
+            let want = (i != index).then_some(POWER_IN_GAME);
+            assert_eq!(option.unavailable.as_deref(), want, "{i}");
+        }
+        let menu = pi4_menu("HDMI-A-1", false, false);
+        let row = output_row(Some(&menu), false);
+        let (_, options) = options_of(&row);
+        let reasons: Vec<_> = options.iter().map(|o| o.unavailable.as_deref()).collect();
+        assert_eq!(
+            reasons,
+            [None, None, None, Some(POWER_NO_LAUNCHER)],
+            "only a machine restart needs the launcher"
+        );
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_disables_every_change_with_its_line() {
+        let mut menu = pi4_menu("auto", false, true);
+        menu.blocked = Some("Fix neptron.toml first (line 7).".to_owned());
+        let row = output_row(Some(&menu), false);
+        let (index, options) = options_of(&row);
+        for (i, option) in options.iter().enumerate() {
+            let want = (i != index).then_some("Fix neptron.toml first (line 7)");
+            assert_eq!(option.unavailable.as_deref(), want, "{i}");
+            assert_eq!(option.confirm, None);
         }
     }
 
     #[test]
-    fn the_output_row_stays_read_only_with_what_the_run_found_on_other_machines() {
-        for machine in [MachineClass::Pc, MachineClass::Pi3, MachineClass::Pi5] {
-            let row = output_row(machine, "auto", true, false);
-            assert_eq!(row.scopes, Scopes::NONE, "{machine:?}");
-            let (_, options) = options_of(&row);
-            let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
-            assert_eq!(labels, ["auto", "VGA-1"], "{machine:?}");
-            assert!(options.iter().all(|o| o.confirm.is_none()), "{machine:?}");
-        }
+    fn a_pc_lists_every_connector_with_the_no_display_detail() {
+        use crate::video_output::{
+            Card, MachineFacts, Model, NO_DISPLAY_HELP, VideoChoice, menu_entries,
+        };
+        let facts = MachineFacts::new(Model::Pc, vec![Card::new("card0", &["VGA-1", "DP-1"])]);
+        let displays = [("card0".to_owned(), "VGA-1".to_owned())];
+        let menu = VideoMenu {
+            entries: menu_entries(&facts, &VideoChoice::Auto, &displays),
+            power: false,
+            blocked: None,
+        };
+        let row = output_row(Some(&menu), false);
+        let (index, options) = options_of(&row);
+        assert_eq!(index, 0);
+        let labels: Vec<_> = options
+            .iter()
+            .map(|o| (o.label.as_str(), o.detail.as_str()))
+            .collect();
+        assert_eq!(
+            labels,
+            [("auto", ""), ("VGA-1", ""), ("DP-1", NO_DISPLAY_HELP)]
+        );
+        assert!(options[1..].iter().all(|o| {
+            o.confirm
+                .as_ref()
+                .is_some_and(|c| c.message == APP_RESTART_MESSAGE)
+        }));
+    }
+
+    #[test]
+    fn with_no_menu_the_output_row_stays_read_only_with_what_the_run_found() {
+        let row = output_row(None, false);
+        assert_eq!(row.scopes, Scopes::NONE);
+        let (_, options) = options_of(&row);
+        let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels, ["auto", "VGA-1"]);
+        assert!(options.iter().all(|o| o.confirm.is_none()));
     }
 
     #[test]
@@ -2291,7 +2407,7 @@ mod tests {
             scope: Scope::EveryGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = display_page(&config, names, false);
         let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
@@ -2363,7 +2479,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = video_page(&config, names);
         let row = &page.rows[0];
@@ -2407,7 +2523,7 @@ mod tests {
             scope: Scope::EveryGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = display_page(&config, names, false);
         let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
@@ -2466,7 +2582,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let style = config.schema().get(DISPLAY_STYLE).expect("style");
         assert_eq!(
@@ -2585,7 +2701,7 @@ mod tests {
                                 scope,
                                 class,
                                 outputs: &[],
-                                pi4: None,
+                                video: None,
                             };
                             let case =
                                 format!("{} {source:?} {style} {refresh} {scope:?}", profile.id);
@@ -2647,7 +2763,7 @@ mod tests {
                     scope: Scope::EveryGame,
                     class,
                     outputs: &[],
-                    pi4: None,
+                    video: None,
                 };
                 let case = format!("{} {style} {refresh}", profile.id);
                 agree(
@@ -2816,7 +2932,7 @@ mod tests {
             scope,
             class,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = build(&config, names);
         let options = |label: &str| {
@@ -3066,7 +3182,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = display_page(&config, names, false);
         for label in ["Picture mode", "Refresh rate"] {
@@ -3102,7 +3218,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::FlatPanel,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         for page in [
             display_page(&config, names, false),
@@ -3185,7 +3301,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = display_page(&config, names, false);
         let monitor = page
@@ -3217,7 +3333,7 @@ mod tests {
                 scope: Scope::ThisGame,
                 class,
                 outputs: &[],
-                pi4: None,
+                video: None,
             };
             let display = display_page(&config, names, false);
             let quick = quick_menu_page(&config, names, None, None, false);
@@ -3269,7 +3385,7 @@ mod tests {
                 scope: Scope::ThisGame,
                 class,
                 outputs: &[],
-                pi4: None,
+                video: None,
             };
             for page in [
                 display_page(&config, names, false),
@@ -3296,7 +3412,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::FlatPanel,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = video_page(&config, names);
         let disabled: Vec<_> = page
@@ -3333,7 +3449,7 @@ mod tests {
             scope: Scope::EveryGame,
             class,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let label = "60 Hz games on a PAL TV";
         let find = |page: &SettingsPage| page.rows.iter().find(|r| r.label == label).cloned();
@@ -3405,7 +3521,7 @@ mod tests {
                 scope: Scope::EveryGame,
                 class,
                 outputs: &[],
-                pi4: None,
+                video: None,
             };
             for page in [
                 display_page(&config, names, false),
@@ -3450,7 +3566,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let mut keys: Vec<_> = [
             quick_menu_page(&config, names, None, None, false),
@@ -3481,7 +3597,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let find = |page: &SettingsPage| {
             page.rows
@@ -3529,7 +3645,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = quick_menu_page(&config, names, None, None, false);
         let rows: Vec<_> = page
@@ -3588,7 +3704,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Tv,
             outputs: &[],
-            pi4: None,
+            video: None,
         };
         let page = display_page(&config, names, false);
         let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
@@ -3746,7 +3862,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         }
     }
 
@@ -4262,7 +4378,7 @@ mod tests {
             scope: Scope::ThisGame,
             class: DisplayClass::Crt,
             outputs: &[],
-            pi4: None,
+            video: None,
         }
     }
 

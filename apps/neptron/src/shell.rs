@@ -147,6 +147,9 @@ pub struct Runtime {
     /// boot detects it from the GPU ([`crate::machine::detect`]); a test
     /// gives one.
     pub machine: Option<neptron_library::MachineClass>,
+    /// What the Output row needs. `None` makes the row read-only: a run
+    /// with no connector of its own, such as a desktop window.
+    pub video: Option<crate::video_start::RunVideo>,
 }
 
 /// How a run ends.
@@ -298,15 +301,14 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// True while the keep prompt of the first 60 Hz picture on a PAL TV
     /// is open.
     sixty_hz_asking: bool,
-    /// The output of this run of a Raspberry Pi 4; `None` on every other
-    /// machine.
-    pi4: Option<crate::pi_output::PiOutput>,
     /// The start of the run on the clock, in nanoseconds, when it is the
     /// first run of a boot; `None` for a relaunch.
     first_run_ns: Option<u64>,
-    /// The pick of the Output row of a Pi 4 whose boot file the writer
-    /// thread writes; the reboot waits for its result.
-    video_change: Option<crate::pi_output::VideoChoice>,
+    /// The restart of a pick of the Output row whose files the writer
+    /// thread writes; the restart waits for its result.
+    video_change: Option<crate::video_output::RestartKind>,
+    /// The Output row, from [`Runtime::video`]; `None` keeps it read-only.
+    video_menu: Option<crate::pages::VideoMenu>,
     outcome: Option<Outcome>,
 }
 

@@ -332,6 +332,39 @@ impl Rig {
         }
     }
 
+    /// The prestart of a run on the machine of the rig: its model from
+    /// [`Self::machine`], and the connectors of the fake sysfs, or the
+    /// output of the rig on its card when sysfs shows none.
+    fn prestart(&self) -> (neptron::prestart::Prestart, neptron::video_start::RunVideo) {
+        use neptron::video_output::{Card, MachineFacts, Model};
+        use neptron_library::MachineClass;
+        let model = match self.machine {
+            Some(MachineClass::Pi3) => Model::Pi3,
+            Some(MachineClass::Pi4) => Model::Pi4,
+            Some(MachineClass::Pi5) => Model::Pi5,
+            Some(MachineClass::Pc) | None => Model::Pc,
+        };
+        let platform = neptron_platform::detect(&self.paths.sysfs).unwrap_or_default();
+        let include = neptron::boot_write::read_include(&self.paths.boot);
+        let mut facts = MachineFacts::of_platform(model, &platform, None, include);
+        if facts.cards.is_empty() {
+            let card = self.card.clone().unwrap_or_else(|| "card0".to_owned());
+            facts.cards = vec![Card::new(&card, &[self.output.as_str()])];
+        }
+        let prestart = neptron::prestart::prepare(
+            &self.paths,
+            facts.clone(),
+            &mut neptron::boot_write::SystemMount,
+        );
+        let video = neptron::video_start::RunVideo::new(
+            facts,
+            prestart.video.applied.choice.clone(),
+            &neptron::boot_file::read(&self.paths.boot_file()),
+            &platform,
+        );
+        (prestart, video)
+    }
+
     /// Starts a run with the relaunch file `next`.
     pub fn boot(&mut self, next: Option<NextRun>) {
         if let Some((next, log)) = self.try_boot(next) {
@@ -344,6 +377,7 @@ impl Rig {
     /// whose game does not start.
     pub fn try_boot(&mut self, next: Option<NextRun>) -> Option<(NextRun, Vec<String>)> {
         let clock = self.clock.clone();
+        let (prestart, video) = self.prestart();
         let runtime = Runtime {
             run_rate: RunRateSource::ReadBack,
             resampling: Resampling::Polynomial,
@@ -359,13 +393,14 @@ impl Rig {
             probe: self.probe.take(),
             tv_standards: self.tv_standards.clone(),
             notices: self.notices.clone(),
-            boot_file: neptron::prestart::prepare(&self.paths).imported,
+            boot_file: prestart.imported,
             audio_outputs: audio_outputs(),
             power: self.power,
             pulse: self.pulse.clone(),
             prompt_hung: self.prompt_hung,
             catalog: self.catalog.clone(),
             machine: self.machine,
+            video: Some(video),
         };
         let rule = match next.as_ref().and_then(|n| n.game.as_ref()) {
             Some(_) => PortRule::Game,

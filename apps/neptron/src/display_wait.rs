@@ -43,6 +43,31 @@ pub const DISPLAY_POLL_NS: u64 = 250_000_000;
 /// of `sysexits.h`.
 pub const NO_DISPLAY_EXIT_CODE: u8 = 69;
 
+/// The exit code of a run whose display failed to open for any other
+/// reason.
+pub const OPEN_FAILED_EXIT_CODE: u8 = 1;
+
+/// Why the display did not open, as the exit code of the run needs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenFailure {
+    /// No connector is connected.
+    NoneConnected,
+    /// Another CRTC of the chosen card could not be turned off.
+    OtherCrtcs,
+    /// Any other failure.
+    Other,
+}
+
+/// The exit code of a run whose display did not open for `failure`. A CRTC
+/// that stays on beside the chosen one takes the no-display path: the run
+/// never commits a mode beside it, and the launcher tries again.
+pub fn open_failure_exit_code(failure: OpenFailure) -> u8 {
+    match failure {
+        OpenFailure::NoneConnected | OpenFailure::OtherCrtcs => NO_DISPLAY_EXIT_CODE,
+        OpenFailure::Other => OPEN_FAILED_EXIT_CODE,
+    }
+}
+
 /// How the wait ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Waited {
@@ -251,6 +276,24 @@ mod tests {
     use neptron_testkit::SimClock;
 
     use super::*;
+
+    /// A CRTC that stays on beside the chosen one is a display that the run
+    /// cannot drive alone: the launcher tries again, as with no display.
+    #[test]
+    fn an_open_that_cannot_turn_off_another_crtc_exits_as_no_display() {
+        assert_eq!(
+            open_failure_exit_code(OpenFailure::NoneConnected),
+            NO_DISPLAY_EXIT_CODE
+        );
+        assert_eq!(
+            open_failure_exit_code(OpenFailure::OtherCrtcs),
+            NO_DISPLAY_EXIT_CODE
+        );
+        assert_eq!(
+            open_failure_exit_code(OpenFailure::Other),
+            OPEN_FAILED_EXIT_CODE
+        );
+    }
 
     /// The shipped capability table, read once per test process.
     fn table() -> Option<&'static Matrix> {

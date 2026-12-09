@@ -6,10 +6,9 @@
 //! for HDMI, or [`COMPOSITE_TEXT`] for the jack. A missing, empty or
 //! damaged file gives HDMI.
 //!
-//! The rules are pure: [`boot_state`], [`boot_switch`],
-//! [`power_on_recovery`], and for the Output row [`listed_outputs`] and
-//! [`output_change`]. The one boot writer ([`crate::boot_write`]) writes
-//! the file.
+//! The rules are pure: [`boot_state`] and [`boot_switch`]. The one boot
+//! writer ([`crate::boot_write`]) writes the file. The Output row is in
+//! [`crate::video_output`].
 
 use std::path::Path;
 
@@ -26,15 +25,9 @@ pub use crate::boot_write::{
 pub const COMPOSITE_TEXT: &str = "enable_tvout=1\ndtparam=composite\n";
 
 /// The time after the start of the first run of a boot in which the blind
-/// recovery hold also resets the output of a Pi 4, in nanoseconds. The
+/// recovery hold also resets the video output, in nanoseconds. The
 /// hold takes 5 s, so a hold from power-on ends well inside it.
 pub const POWER_ON_RECOVERY_WINDOW_NS: u64 = 15_000_000_000;
-
-/// The confirm question of a change of the video output.
-pub const CHANGE_QUESTION: &str = "Change the video output?";
-
-/// The confirm text of a change of the video output.
-pub const CHANGE_MESSAGE: &str = "The Pi restarts to change the video output.";
 
 /// The notice when the boot file was not written: nothing changed.
 pub const NOT_CHANGED_NOTICE: &str =
@@ -94,52 +87,6 @@ impl PiOutput {
     }
 }
 
-/// A value of `display.output` on a Pi 4: `auto` or one of its
-/// connectors, in the order of the Output row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VideoChoice {
-    /// `display.output = "auto"`: HDMI, and composite when no HDMI display
-    /// answers at a boot.
-    Auto,
-    /// `display.output = "HDMI-A-1"`: HDMI0, never switched to composite.
-    Hdmi0,
-    /// `display.output = "HDMI-A-2"`: HDMI1, never switched to composite.
-    Hdmi1,
-    /// `display.output = "Composite-1"`.
-    Composite,
-}
-
-impl VideoChoice {
-    /// The four values, in the order of the Output row.
-    pub const ALL: [Self; 4] = [Self::Auto, Self::Hdmi0, Self::Hdmi1, Self::Composite];
-
-    /// The value of `display.output`.
-    pub fn setting(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Hdmi0 => PI4_HDMI_PORTS[0],
-            Self::Hdmi1 => PI4_HDMI_PORTS[1],
-            Self::Composite => PI4_COMPOSITE,
-        }
-    }
-
-    /// The output that the boot file gives for this value. `Auto` starts
-    /// on HDMI: the boot rule switches to composite when no display
-    /// answers.
-    pub fn output(self) -> PiOutput {
-        match self {
-            Self::Auto | Self::Hdmi0 | Self::Hdmi1 => PiOutput::Hdmi,
-            Self::Composite => PiOutput::Composite,
-        }
-    }
-
-    /// The value that `display.output` holds: `None` for a name that is no
-    /// connector of a Pi 4, such as `VGA-1`.
-    pub fn of_setting(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|c| c.setting() == value)
-    }
-}
-
 /// The state of a boot of a Pi 4: composite when the platform shows a
 /// composite connector, which it does only in that state. `None` on every
 /// other machine.
@@ -165,34 +112,6 @@ pub fn run_state(machine: MachineClass, output: &str) -> Option<PiOutput> {
             PiOutput::Hdmi
         }
     })
-}
-
-/// The connectors that the Output row lists after `auto`. A Pi 4 (`state`
-/// is `Some`) lists its three connectors always: the firmware shows only
-/// the connectors of one state, and the row must offer the other one.
-/// Every other machine lists the connected outputs that the run found.
-pub fn listed_outputs(state: Option<PiOutput>, detected: &[String]) -> Vec<String> {
-    match state {
-        Some(_) => VideoChoice::ALL
-            .iter()
-            .filter(|c| **c != VideoChoice::Auto)
-            .map(|c| c.setting().to_owned())
-            .collect(),
-        None => detected.to_vec(),
-    }
-}
-
-/// The value that a pick of `chosen` on the Output row writes, with a
-/// restart, when `display.output` holds `current`. Every change restarts
-/// a Pi 4, also one on the side in use: the connector opens only at a
-/// start. `None` changes nothing: no Pi 4 (`state` is `None`), the value
-/// already set, or a name that is no value of a Pi 4.
-pub fn output_change(state: Option<PiOutput>, current: &str, chosen: &str) -> Option<VideoChoice> {
-    state?;
-    if chosen == current {
-        return None;
-    }
-    VideoChoice::of_setting(chosen)
 }
 
 /// The output the first run of a boot switches to, with one reboot, or
@@ -222,25 +141,6 @@ pub fn boot_switch(
         None => return None,
     };
     (wanted != state && wanted != file).then_some(wanted)
-}
-
-/// True when the blind recovery hold at `since_start_ns` after the start
-/// of the run resets the output of a Pi 4 to `auto`: in the first run of
-/// a boot, inside [`POWER_ON_RECOVERY_WINDOW_NS`], in the composite state
-/// or with a named output. With `auto` in the HDMI state the menu is on an
-/// HDMI display already, and the hold is the usual recovery.
-pub fn power_on_recovery(
-    state: Option<PiOutput>,
-    first_run: bool,
-    since_start_ns: u64,
-    named: bool,
-) -> bool {
-    let Some(state) = state else {
-        return false;
-    };
-    first_run
-        && since_start_ns <= POWER_ON_RECOVERY_WINDOW_NS
-        && (state == PiOutput::Composite || named)
 }
 
 /// Carries out [`boot_switch`] for the first run of a boot in `state`:

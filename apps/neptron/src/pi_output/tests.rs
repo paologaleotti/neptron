@@ -156,144 +156,6 @@ fn a_name_that_is_no_output_of_a_pi_4_switches_as_auto() {
 }
 
 #[test]
-fn the_power_on_hold_resets_only_early_in_the_first_run_of_a_pi_4() {
-    use PiOutput::{Composite, Hdmi};
-    let w = POWER_ON_RECOVERY_WINDOW_NS;
-    assert!(power_on_recovery(
-        Some(Composite),
-        true,
-        5_000_000_000,
-        false
-    ));
-    assert!(power_on_recovery(Some(Composite), true, w, false));
-    assert!(!power_on_recovery(Some(Composite), true, w + 1, false));
-    assert!(
-        !power_on_recovery(Some(Composite), false, 0, false),
-        "a relaunch"
-    );
-    assert!(
-        power_on_recovery(Some(Hdmi), true, 0, true),
-        "a named output"
-    );
-    assert!(
-        !power_on_recovery(Some(Hdmi), true, 0, false),
-        "auto on HDMI"
-    );
-    assert!(!power_on_recovery(None, true, 0, true), "not a Pi 4");
-}
-
-#[test]
-fn the_choices_map_to_the_setting_and_the_file() {
-    for choice in VideoChoice::ALL {
-        assert_eq!(VideoChoice::of_setting(choice.setting()), Some(choice));
-    }
-    let settings: Vec<&str> = VideoChoice::ALL.iter().map(|c| c.setting()).collect();
-    assert_eq!(settings, ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"]);
-    assert_eq!(VideoChoice::Auto.output(), PiOutput::Hdmi);
-    assert_eq!(VideoChoice::Hdmi0.output(), PiOutput::Hdmi);
-    assert_eq!(VideoChoice::Hdmi1.output(), PiOutput::Hdmi);
-    assert_eq!(VideoChoice::Composite.output(), PiOutput::Composite);
-    for choice in [
-        VideoChoice::Hdmi0,
-        VideoChoice::Hdmi1,
-        VideoChoice::Composite,
-    ] {
-        assert_eq!(
-            PiOutput::of_connector(choice.setting()),
-            Some(choice.output()),
-            "{choice:?}"
-        );
-    }
-    assert_eq!(VideoChoice::of_setting("VGA-1"), None);
-    assert_eq!(VideoChoice::of_setting("HDMI-A-3"), None);
-    assert_eq!(VideoChoice::of_setting(""), None);
-}
-
-/// The state of a run on each machine class: only a Pi 4 has one.
-fn states(output: &str) -> [(MachineClass, Option<PiOutput>); 4] {
-    [
-        MachineClass::Pc,
-        MachineClass::Pi3,
-        MachineClass::Pi4,
-        MachineClass::Pi5,
-    ]
-    .map(|m| (m, run_state(m, output)))
-}
-
-#[test]
-fn a_pi_4_lists_its_three_outputs_in_both_states_and_others_list_what_they_find() {
-    let found = ["VGA-1".to_owned(), "HDMI-A-1".to_owned()];
-    let pi4 = ["HDMI-A-1", "HDMI-A-2", "Composite-1"];
-    for output in ["auto", "HDMI-A-2", "Composite-1"] {
-        for (machine, state) in states(output) {
-            let listed = listed_outputs(state, &found);
-            if machine == MachineClass::Pi4 {
-                assert_eq!(listed, pi4, "{output}");
-            } else {
-                assert_eq!(listed, found, "{machine:?} {output}");
-            }
-        }
-    }
-    assert_eq!(
-        run_state(MachineClass::Pi4, "Composite-1"),
-        Some(PiOutput::Composite)
-    );
-    assert_eq!(listed_outputs(Some(PiOutput::Composite), &[]), pi4);
-    assert_eq!(listed_outputs(Some(PiOutput::Hdmi), &[]), pi4);
-    assert!(listed_outputs(None, &[]).is_empty());
-}
-
-#[test]
-fn every_change_of_the_value_on_a_pi_4_restarts_in_both_states() {
-    for state in [PiOutput::Hdmi, PiOutput::Composite] {
-        for current in VideoChoice::ALL {
-            for chosen in VideoChoice::ALL {
-                let change = output_change(Some(state), current.setting(), chosen.setting());
-                let want = (chosen != current).then_some(chosen);
-                assert_eq!(change, want, "{state:?} {current:?} to {chosen:?}");
-            }
-        }
-    }
-    assert_eq!(
-        output_change(Some(PiOutput::Hdmi), "auto", "HDMI-A-1"),
-        Some(VideoChoice::Hdmi0),
-        "same side"
-    );
-    assert_eq!(
-        output_change(Some(PiOutput::Composite), "Composite-1", "auto"),
-        Some(VideoChoice::Auto),
-        "auto from composite"
-    );
-    assert_eq!(output_change(Some(PiOutput::Hdmi), "auto", "auto"), None);
-}
-
-#[test]
-fn a_name_that_is_no_pi_4_output_or_a_machine_that_is_no_pi_4_changes_nothing() {
-    for name in ["VGA-1", "HDMI-A-3", "DSI-1", ""] {
-        assert_eq!(
-            output_change(Some(PiOutput::Hdmi), "auto", name),
-            None,
-            "{name}"
-        );
-    }
-    assert_eq!(
-        output_change(Some(PiOutput::Hdmi), "VGA-1", "Composite-1"),
-        Some(VideoChoice::Composite),
-        "an old value of another machine"
-    );
-    for (machine, state) in states("HDMI-A-1") {
-        if machine != MachineClass::Pi4 {
-            assert_eq!(state, None, "{machine:?}");
-            assert_eq!(
-                output_change(state, "auto", "Composite-1"),
-                None,
-                "{machine:?}"
-            );
-        }
-    }
-}
-
-#[test]
 fn the_switch_at_boot_writes_the_file_and_asks_for_a_reboot() {
     let dir = boot("switch");
     let mut mount = FakeMount::default();
@@ -365,8 +227,31 @@ fn the_pi_scenes_show_the_texts_of_the_app() {
     use neptron_ui::screens::pi_texts;
 
     assert_eq!(RESTARTING, pi_texts::RESTARTING);
-    assert_eq!(CHANGE_QUESTION, pi_texts::CHANGE_QUESTION);
-    assert_eq!(CHANGE_MESSAGE, pi_texts::CHANGE_MESSAGE);
+    assert_eq!(
+        crate::video_output::CHANGE_QUESTION,
+        pi_texts::CHANGE_QUESTION
+    );
+    assert_eq!(
+        crate::video_output::MACHINE_RESTART_MESSAGE,
+        pi_texts::CHANGE_MESSAGE
+    );
+    assert_eq!(
+        crate::video_output::APP_RESTART_MESSAGE,
+        pi_texts::APP_RESTART_MESSAGE
+    );
+    assert_eq!(crate::video_output::NO_DISPLAY_HELP, pi_texts::NO_DISPLAY);
+    assert_eq!(
+        crate::video_restart::no_effect_notice(crate::video_restart::RuleOutput::Hdmi),
+        pi_texts::NO_EFFECT_HDMI
+    );
+    assert_eq!(
+        crate::video_start::edit_block(&crate::boot_file::FileRead::Read(
+            b"a = 1\n\n\n\n\n\n[video\n".to_vec()
+        ))
+        .as_deref()
+        .map(|t| t.trim_end_matches('.')),
+        Some(pi_texts::FIX_FILE)
+    );
     assert_eq!(NOT_CHANGED_NOTICE, pi_texts::NOT_CHANGED);
     assert_eq!(NEXT_START_NOTICE, pi_texts::NEXT_START);
     assert_eq!(
@@ -387,10 +272,11 @@ fn the_pi_scenes_show_the_texts_of_the_app() {
         pi_texts::NO_BOARD_SOUND
     );
     assert_eq!(crate::pages::NOT_ON_BOARD, pi_texts::NOT_ON_BOARD);
-    let entries: Vec<String> = ["auto"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain(listed_outputs(Some(PiOutput::Hdmi), &[]))
-        .collect();
+    let facts = crate::video_output::MachineFacts::new(crate::video_output::Model::Pi4, Vec::new());
+    let entries: Vec<String> =
+        crate::video_output::menu_entries(&facts, &crate::video_output::VideoChoice::Auto, &[])
+            .into_iter()
+            .map(|e| e.label)
+            .collect();
     assert_eq!(entries, pi_texts::PI4_OUTPUTS);
 }
