@@ -97,10 +97,22 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
     {
         changed |= old.remove(OUTPUT_KEY).is_some();
     }
-    let video = doc.entry(SECTION).or_insert_with(|| {
+    if !doc.contains_key(SECTION) {
+        // toml_edit keeps the lines after the last value as the trailing
+        // text of the document, which it writes after every table. The new
+        // section goes after them, so they become its prefix.
+        let mut table = Table::new();
+        let trailing = doc.trailing().as_str().unwrap_or_default().to_owned();
+        if !trailing.is_empty() {
+            table.decor_mut().set_prefix(trailing);
+            doc.set_trailing("");
+        }
+        doc.insert(SECTION, Item::Table(table));
         changed = true;
-        Item::Table(Table::new())
-    });
+    }
+    let video = doc
+        .entry(SECTION)
+        .or_insert_with(|| Item::Table(Table::new()));
     let table = video.as_table_like_mut().ok_or(EditError::NotASection)?;
     changed |= set(table, OUTPUT_KEY, &edit.output)?;
     changed |= match &edit.monitor {

@@ -81,6 +81,20 @@ fn a_file_with_no_section_gets_it_at_the_end() {
     );
 }
 
+/// A comment at the end of the file stays before the new section: the
+/// section goes at the end, and the order of the user's lines stays.
+#[test]
+fn a_comment_at_the_end_stays_before_the_new_section() {
+    assert_eq!(
+        edit("# mine\n", &pick("auto")).expect("edits"),
+        "# mine\n[video]\noutput = \"auto\"\n"
+    );
+    assert_eq!(
+        edit("[display]\ntv = \"pal\"\n# the end\n", &pick("auto")).expect("edits"),
+        "[display]\ntv = \"pal\"\n# the end\n[video]\noutput = \"auto\"\n"
+    );
+}
+
 #[test]
 fn a_section_with_only_the_custom_table_gets_the_output() {
     let out = edit("[video.custom]\nformat = \"rgb666\"\n", &pick("auto")).expect("edits");
