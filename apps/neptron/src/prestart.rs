@@ -178,6 +178,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A machine moved from 0.1 with `display.output` in `global.toml` and
+    /// no `neptron.toml` (R5): the recovery unsets the old place, creates
+    /// no file, and the next start is `auto`.
+    #[test]
+    fn the_recovery_unsets_the_old_place_so_the_next_start_is_auto() {
+        use neptron_settings::{Change, DISPLAY_OUTPUT, Value};
+
+        use crate::video_restart::{IncludeStep, RuleOutput};
+        use crate::video_start::{BootFiles, IncludeOutcome, carry_out};
+
+        let dir = folder("recover-old-place");
+        let paths = paths(&dir);
+        std::fs::write(paths.boot.join(crate::boot_write::PC_MARKER), "").expect("bzImage");
+        let schema = Schema::builtin();
+        let storage = Storage::new(paths.config());
+        storage
+            .apply(
+                &schema,
+                Target::Global,
+                &[Change::Set {
+                    key: DISPLAY_OUTPUT,
+                    value: Value::Text("VGA-1".to_owned()),
+                }],
+            )
+            .expect("global.toml");
+        let facts = || MachineFacts::new(Model::Pc, vec![Card::new("card0", &["VGA-1", "DP-1"])]);
+        let first = prepare(&paths, facts(), &mut Writable);
+        assert_eq!(
+            first.video.applied.open,
+            Open::Named {
+                card: Some("card0".to_owned()),
+                connector: "VGA-1".to_owned()
+            },
+            "R5 keeps the old place for this start"
+        );
+        let mut mount = Writable;
+        let mut files = BootFiles::new(
+            &paths.boot,
+            crate::boot_write::PC_MARKER,
+            paths.video_restarts(),
+            paths.config(),
+            &mut mount,
+        );
+        let mut log = Vec::new();
+        let outcome = carry_out(
+            IncludeStep::Recover,
+            first.video.applied,
+            &first.facts,
+            RuleOutput::Automatic,
+            &mut files,
+            &mut log,
+        );
+        assert!(
+            matches!(outcome, IncludeOutcome::Recovered { .. }),
+            "{outcome:?} {log:?}"
+        );
+        let global = storage.load(&schema, Target::Global).expect("global.toml");
+        assert_eq!(global.parsed.layer.get(DISPLAY_OUTPUT), None);
+        assert!(!paths.boot_file().exists(), "the recovery creates no file");
+        let next = prepare(&paths, facts(), &mut Writable);
+        assert_eq!(next.video.applied.open, Open::Rule);
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn with_no_file_and_no_settings_both_keys_are_auto() {
         let dir = folder("none");

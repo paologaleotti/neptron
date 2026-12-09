@@ -27,6 +27,7 @@
 use std::path::{Path, PathBuf};
 
 use neptron_platform::Platform;
+use neptron_settings::{Change, DISPLAY_OUTPUT, Schema, Storage, StorageError, Target};
 use neptron_ui::snapshot::NoticeKind;
 
 use crate::boot_file::{FILE_NAME, FileRead};
@@ -36,7 +37,7 @@ use crate::video_output::{
     Applied, MachineFacts, Model, Notice, Open, RestartKind, StartChoice, ThisStart, VideoChoice,
     applied_auto, choose, directive_lines, validate,
 };
-use crate::video_output::{VideoEdit, WriteError, write_recovery};
+use crate::video_output::{FileChange, VideoEdit, WriteError, write_recovery};
 use crate::video_restart::{
     IncludeStep, RuleOutput, Stopped, did_not_change_notice, no_effect_notice, write_counter,
 };
@@ -94,6 +95,10 @@ pub enum IncludeError {
     /// `neptron.toml` was not written. It holds its old text.
     #[error(transparent)]
     File(#[from] WriteError),
+    /// `display.output` of `global.toml` was not unset. The file holds its
+    /// old text.
+    #[error("cannot unset display.output in global.toml: {0}")]
+    Settings(#[source] StorageError),
 }
 
 /// The effects of the include step, so that a test can make each one
@@ -115,12 +120,20 @@ pub trait IncludeIo {
 
     /// Writes the recovery to `neptron.toml`
     /// ([`crate::video_output::write_recovery`]): `auto`, or nothing for a
-    /// file that gives `auto` already.
+    /// file that gives `auto` already. Returns what changed.
     ///
     /// # Errors
     ///
     /// [`IncludeError::File`].
-    fn write_auto(&mut self) -> Result<(), IncludeError>;
+    fn write_auto(&mut self) -> Result<FileChange, IncludeError>;
+
+    /// Unsets `display.output` of `global.toml`, the old place of the
+    /// choice (migration rule R5). Returns true when a value was unset.
+    ///
+    /// # Errors
+    ///
+    /// [`IncludeError::Settings`].
+    fn clear_old_output(&mut self) -> Result<bool, IncludeError>;
 }
 
 /// The files of the include step: the boot partition with its marker,
@@ -132,6 +145,8 @@ pub struct BootFiles<'a, M: Remount> {
     pub marker: &'static str,
     /// The restart counter file.
     pub counter: PathBuf,
+    /// The settings folder, which holds `global.toml`.
+    pub settings: PathBuf,
     /// The mount of the boot partition.
     pub mount: &'a mut M,
     /// Reads the directive lines of the include back after the write.
@@ -142,11 +157,18 @@ pub struct BootFiles<'a, M: Remount> {
 
 impl<'a, M: Remount> BootFiles<'a, M> {
     /// The files of `boot` with the real read back.
-    pub fn new(boot: &'a Path, marker: &'static str, counter: PathBuf, mount: &'a mut M) -> Self {
+    pub fn new(
+        boot: &'a Path,
+        marker: &'static str,
+        counter: PathBuf,
+        settings: PathBuf,
+        mount: &'a mut M,
+    ) -> Self {
         Self {
             boot,
             marker,
             counter,
+            settings,
             mount,
             read_back: boot_write::read_lines,
             log: Vec::new(),
@@ -174,11 +196,47 @@ impl<M: Remount> IncludeIo for BootFiles<'_, M> {
         })
     }
 
-    fn write_auto(&mut self) -> Result<(), IncludeError> {
+    fn write_auto(&mut self) -> Result<FileChange, IncludeError> {
         let written = write_recovery(self.boot, self.marker, self.mount)?;
         self.log.extend(written.log);
-        Ok(())
+        Ok(written.change)
     }
+
+    fn clear_old_output(&mut self) -> Result<bool, IncludeError> {
+        let cleared = unset_old_output(&self.settings).map_err(IncludeError::Settings)?;
+        if cleared {
+            self.log
+                .push("the recovery unsets display.output in global.toml".to_owned());
+        }
+        Ok(cleared)
+    }
+}
+
+/// Unsets `display.output` of `global.toml` in the settings folder
+/// `settings`, the old place of the choice (migration rule R5), with the
+/// atomic write of the settings store. Gives true when a value was unset.
+/// A `global.toml` that does not parse gives no value, so it is not
+/// touched.
+///
+/// # Errors
+///
+/// The [`StorageError`] of the load or of the write. The file then holds
+/// its old text.
+pub fn unset_old_output(settings: &Path) -> Result<bool, StorageError> {
+    let schema = Schema::builtin();
+    let storage = Storage::new(settings);
+    let loaded = storage.load(&schema, Target::Global)?;
+    if loaded.parsed.layer.get(DISPLAY_OUTPUT).is_none() {
+        return Ok(false);
+    }
+    storage.apply(
+        &schema,
+        Target::Global,
+        &[Change::Unset {
+            key: DISPLAY_OUTPUT,
+        }],
+    )?;
+    Ok(true)
 }
 
 /// What the start does after the include step.
@@ -190,6 +248,12 @@ pub enum IncludeOutcome {
         applied: Applied,
         /// The notice of a restart that did not happen.
         notice: Option<String>,
+    },
+    /// The recovery changed `neptron.toml` or `global.toml` and the
+    /// include is right: the run goes on with `applied`, and no restart.
+    Recovered {
+        /// The choice that the run opens: `auto`.
+        applied: Applied,
     },
     /// The include and the counter are written: the machine restarts.
     Restart,
@@ -250,10 +314,11 @@ pub fn carry_out(
     }
 }
 
-/// The recovery at the restart decision: `auto` in the file, and the
-/// `auto` text in the include with a restart that does not count when the
-/// include changes. With the include right already, the start goes on
-/// with `auto` and no restart.
+/// The recovery at the restart decision: `auto` in the file, no
+/// `display.output` in `global.toml`, and the `auto` text in the include
+/// with a restart that does not count when the include changes. With the
+/// include right already, the start goes on with `auto` and no restart;
+/// [`IncludeOutcome::Run`] with no notice says that nothing changed.
 fn recover(
     facts: &MachineFacts,
     rule: RuleOutput,
@@ -262,17 +327,31 @@ fn recover(
 ) -> IncludeOutcome {
     let auto = applied_auto(facts);
     let include = recovery_include(facts);
-    let written = io
-        .write_auto()
-        .and_then(|()| include.as_deref().map_or(Ok(()), |t| io.write_include(t)));
+    // The file first, then the old place, then the include: the old place
+    // is cleared only when the file holds no other choice, and the include
+    // follows the choice (3.6).
+    let written = io.write_auto().and_then(|change| {
+        let cleared = io.clear_old_output()?;
+        if let Some(text) = include.as_deref() {
+            io.write_include(text)?;
+        }
+        Ok(matches!(change, FileChange::Written | FileChange::Created) || cleared)
+    });
     match written {
-        Ok(()) if include.is_some() => {
+        Ok(_) if include.is_some() => {
             log.push("the recovery hold sets the output to auto; the machine restarts".to_owned());
             IncludeOutcome::Restart
         }
-        Ok(()) => {
+        Ok(true) => {
             log.push(
                 "the recovery hold sets the output to auto; the include is auto already, so the start goes on"
+                    .to_owned(),
+            );
+            IncludeOutcome::Recovered { applied: auto }
+        }
+        Ok(false) => {
+            log.push(
+                "the recovery hold finds the output auto already; nothing changes, and the start goes on"
                     .to_owned(),
             );
             IncludeOutcome::Run {

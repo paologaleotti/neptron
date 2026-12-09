@@ -51,7 +51,8 @@ pub enum VideoWrite {
     /// A pick of the Output row ([`crate::video_output::write`]).
     Pick(crate::video_output::VideoEdit),
     /// The recovery hold ([`crate::video_output::write_recovery`]): a
-    /// missing file or a file with an error stays as it is.
+    /// missing file or a file with an error stays as it is, and
+    /// `display.output` of `global.toml` is unset.
     Recovery,
 }
 
@@ -531,6 +532,15 @@ fn write_video(
         Err(e) => return VideoWritten::NotWritten(e.to_string()),
     };
     notes.extend(written.log);
+    // The old place goes after the file and before the include, as in the
+    // recovery of the start: a missing file leaves the choice there (R5).
+    if matches!(write, VideoWrite::Recovery) {
+        match crate::video_start::unset_old_output(&places.config) {
+            Ok(true) => notes.push("the recovery unsets display.output in global.toml".to_owned()),
+            Ok(false) => {}
+            Err(e) => return VideoWritten::NotWritten(e.to_string()),
+        }
+    }
     if let Some(text) = include {
         match crate::boot_write::write_include(&places.boot, marker, text, &mut mount) {
             Ok(written) => notes.extend(written.log),
@@ -637,6 +647,45 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(places.boot.join("neptron.toml")).expect("file"),
             "# mine\n[video]\noutput = \"Composite-1\"\n"
+        );
+    }
+
+    /// A recovery from the menus on a machine moved from 0.1 with no
+    /// `neptron.toml` (R5) unsets `display.output` of `global.toml`, and
+    /// creates no file.
+    #[test]
+    fn a_recovery_from_the_menus_unsets_the_old_place() {
+        use neptron_settings::{Change, DISPLAY_OUTPUT, Schema, Storage, Target, Value};
+
+        use crate::boot_write::PC_MARKER;
+        let places = places("video-recovery-old-place");
+        std::fs::create_dir_all(&places.boot).expect("boot");
+        std::fs::write(places.boot.join(PC_MARKER), "").expect("bzImage");
+        let schema = Schema::builtin();
+        let storage = Storage::new(places.config.clone());
+        storage
+            .apply(
+                &schema,
+                Target::Global,
+                &[Change::Set {
+                    key: DISPLAY_OUTPUT,
+                    value: Value::Text("VGA-1".to_owned()),
+                }],
+            )
+            .expect("global.toml");
+        let mut outbox = Outbox::start(places.clone()).expect("start");
+        outbox.send(Job::VideoOutput {
+            write: VideoWrite::Recovery,
+            marker: PC_MARKER,
+            include: None,
+        });
+        assert_eq!(output_result(&mut outbox), VideoWritten::Done);
+        outbox.finish();
+        let global = storage.load(&schema, Target::Global).expect("global.toml");
+        assert_eq!(global.parsed.layer.get(DISPLAY_OUTPUT), None);
+        assert!(
+            !places.boot.join("neptron.toml").exists(),
+            "no file is made"
         );
     }
 

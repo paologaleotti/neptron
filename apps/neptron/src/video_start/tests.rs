@@ -85,6 +85,7 @@ fn restart_for_composite(
         dir,
         PI_MARKER,
         dir.join("state").join(RESTARTS_FILE),
+        dir.join("state"),
         &mut mount,
     );
     files.read_back = read_back;
@@ -271,7 +272,11 @@ fn a_recovery_writes_auto_and_restarts_and_a_failed_one_runs_auto() {
     let auto_text = applied_auto(&composite).include.expect("a Pi").text;
     assert_eq!(
         ok.calls,
-        ["auto".to_owned(), format!("include {auto_text:?}")]
+        [
+            "auto".to_owned(),
+            "clear".to_owned(),
+            format!("include {auto_text:?}")
+        ]
     );
     assert!(
         crate::video_output::directive_lines(&auto_text).is_empty(),
@@ -291,13 +296,12 @@ fn a_recovery_writes_auto_and_restarts_and_a_failed_one_runs_auto() {
     );
     assert_eq!(
         outcome,
-        IncludeOutcome::Run {
-            applied: applied_auto(&facts),
-            notice: None
+        IncludeOutcome::Recovered {
+            applied: applied_auto(&facts)
         },
         "the include is empty already: no restart"
     );
-    assert_eq!(ok.calls, ["auto"]);
+    assert_eq!(ok.calls, ["auto", "clear"]);
     let outcome = carry_out(
         IncludeStep::Recover,
         applied,
@@ -307,6 +311,36 @@ fn a_recovery_writes_auto_and_restarts_and_a_failed_one_runs_auto() {
         &mut log,
     );
     assert!(matches!(outcome, IncludeOutcome::Run { .. }));
+}
+
+/// A recovery that finds the file, the old place and the include on
+/// `auto` writes nothing more, restarts nothing, and says that nothing
+/// changed.
+#[test]
+fn a_recovery_with_nothing_to_change_restarts_nothing() {
+    let facts = pi4_hdmi();
+    let applied = applied_auto(&facts);
+    let mut io = Records {
+        nothing_to_change: true,
+        ..Records::default()
+    };
+    let mut log = Vec::new();
+    let outcome = carry_out(
+        IncludeStep::Recover,
+        applied,
+        &facts,
+        RuleOutput::Hdmi,
+        &mut io,
+        &mut log,
+    );
+    assert_eq!(
+        outcome,
+        IncludeOutcome::Run {
+            applied: applied_auto(&facts),
+            notice: None
+        }
+    );
+    assert_eq!(io.calls, ["auto", "clear"]);
 }
 
 /// Effects that all fail.
@@ -333,12 +367,19 @@ impl IncludeIo for Refuses {
         })
     }
 
-    fn write_auto(&mut self) -> Result<(), IncludeError> {
+    fn write_auto(&mut self) -> Result<FileChange, IncludeError> {
         Err(WriteError::Write {
             path: PathBuf::from(FILE_NAME),
             source: refused(),
         }
         .into())
+    }
+
+    fn clear_old_output(&mut self) -> Result<bool, IncludeError> {
+        Err(IncludeError::Settings(StorageError::Read {
+            path: PathBuf::from("global.toml"),
+            source: refused(),
+        }))
     }
 }
 
@@ -346,6 +387,8 @@ impl IncludeIo for Refuses {
 #[derive(Default)]
 struct Records {
     calls: Vec<String>,
+    /// The file and the old place give `auto` already.
+    nothing_to_change: bool,
 }
 
 impl IncludeIo for Records {
@@ -359,9 +402,18 @@ impl IncludeIo for Records {
         Ok(())
     }
 
-    fn write_auto(&mut self) -> Result<(), IncludeError> {
+    fn write_auto(&mut self) -> Result<FileChange, IncludeError> {
         self.calls.push("auto".to_owned());
-        Ok(())
+        Ok(if self.nothing_to_change {
+            FileChange::Kept
+        } else {
+            FileChange::Written
+        })
+    }
+
+    fn clear_old_output(&mut self) -> Result<bool, IncludeError> {
+        self.calls.push("clear".to_owned());
+        Ok(!self.nothing_to_change)
     }
 }
 

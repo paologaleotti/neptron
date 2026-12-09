@@ -720,9 +720,12 @@ A recovery that cannot write (the file or the include) restarts nothing: the sta
 
 When the choice is `auto` already and the include has an `auto` form, the hold is the blind recovery of today (the safe default, safe mode `Recovery`), with no write and no restart. Else:
 
-1. `neptron.toml`: `[video] output = "auto"`, `monitor` removed, `[display] output` removed; every other line kept (`toml_edit`, 2.5), after the copy to `neptron.toml.bak`. A file that does not parse is not touched: it gives `auto` already (2.4). A missing file is not created: it means `auto`.
-2. `neptron-output.txt`: the `auto` form of the model (empty on every model), with the writer of 3.6.
-3. The restart: `restart_kind` gives the machine on a Pi with a board or composite include, else NEPTRON.
+1. `neptron.toml`: `[video] output = "auto"`, `monitor` removed, `[display] output` removed; every other line kept (`toml_edit`, 2.5), after the copy to `neptron.toml.bak`. A file that does not parse is not touched: it gives `auto` already (2.4). A missing or empty file is not created: it holds no choice, and the choice comes from the old place (R5, 2.6).
+2. The old place: when `global.toml` has `display.output`, the recovery unsets it, with the normal atomic write of the settings store. So a machine moved from 0.1 with no `neptron.toml` is `auto` at the next start too. A `global.toml` that does not parse is not touched: the start does not read an old place from it.
+3. `neptron-output.txt`: the `auto` form of the model (empty on every model), with the writer of 3.6.
+4. The restart: `restart_kind` gives the machine on a Pi with a board or composite include, else NEPTRON.
+
+A recovery that finds nothing to change (the file, the old place and the include give `auto` already) restarts nothing and shows no light (5.4): the start goes on with `auto`. A light or a restart comes only after a write that changed one of the three.
 
 Each write uses temp file, `fsync`, rename, folder sync. The order is the order of 3.6, so a cut never brings the board back. A write that fails is logged, the run shows the notice of a failed write (3.6), and the run goes on with no restart and no change; the user can try again. This release plays no tone for it: the feedback with no picture (a tone, a light) belongs to the step of the recovery feedback (7c).
 

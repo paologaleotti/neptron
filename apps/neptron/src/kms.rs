@@ -193,7 +193,13 @@ pub fn run(
             &mut NoInputYet,
         );
         let marker = neptron::boot_write::BootPlatform::of_model(model).marker();
-        let mut files = BootFiles::new(&paths.boot, marker, counter_path.clone(), &mut mount);
+        let mut files = BootFiles::new(
+            &paths.boot,
+            marker,
+            counter_path.clone(),
+            paths.config(),
+            &mut mount,
+        );
         let mut lines = Vec::new();
         let outcome = carry_out(step, applied, &facts, rule, &mut files, &mut lines);
         for line in files.log.iter().chain(&lines) {
@@ -208,6 +214,7 @@ pub fn run(
                 applied = run;
                 video_notice = notice;
             }
+            IncludeOutcome::Recovered { applied: run } => applied = run,
         }
         // A write of the step that failed after its rename leaves another
         // include than the one the start read.
