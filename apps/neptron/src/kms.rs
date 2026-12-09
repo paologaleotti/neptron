@@ -17,11 +17,17 @@ use neptron::logbook::LogLines;
 use neptron::options::Options;
 use neptron::output_start::{Opening, Start, StartFacts, StartSteps, held_only, start_output};
 use neptron::pi_output::SystemMount;
+use neptron::power_on::{
+    EarlyFire, FireExit, LedCue, Light, LightError, ListenHold, Listener, StartPlan,
+    WINDOW_MARK_FILE, WindowMark, act_on_early_fire, fire_exit, start_plan, wait_for_hold,
+    wait_for_window, window_mark,
+};
 use neptron::presets::Presets;
 use neptron::prestart::Prestart;
-use neptron::video_output::{DEVICE_TREE, MachineFacts, Model};
+use neptron::video_output::{DEVICE_TREE, MachineFacts, Model, VideoChoice};
 use neptron::video_restart::{
-    NoInputYet, counter_after_ready, counter_value, include_step, read_counter, write_counter,
+    Hold, IncludeStep, NoInputYet, RuleOutput, counter_after_ready, counter_value, include_step,
+    read_counter, write_counter,
 };
 use neptron::video_start::{
     BootFiles, IncludeOutcome, OpenPlan, RunVideo, carry_out, open_plan, rule_output, run_applied,
@@ -55,10 +61,14 @@ struct Inputs {
     /// unique one. Made with room for one queue, so a poll allocates
     /// nothing.
     keyboard_notices: std::cell::RefCell<Vec<neptron_input::InputNotice>>,
+    /// The controls that are down at the end of the power-on listener,
+    /// which read their press: the first poll of the run gives them.
+    replay: Vec<InputEvent>,
 }
 
 impl InputSource for Inputs {
     fn poll(&mut self, out: &mut Vec<InputEvent>) {
+        out.append(&mut self.replay);
         if let Some(pads) = &mut self.pads {
             pads.poll(out);
         }
@@ -159,10 +169,32 @@ pub fn run(
     };
     // An empty list: the launcher found no card with a connector. No
     // picture can come in this run; the launcher starts it again after the
-    // no-display exit and scans the cards again.
-    if held.as_ref().is_some_and(Vec::is_empty) {
+    // no-display exit and scans the cards again. Only the run that opens
+    // the window of the boot listens for the recovery hold.
+    let no_card = held.as_ref().is_some_and(Vec::is_empty);
+    let mark = window_mark(next.is_some(), &paths.run.join(WINDOW_MARK_FILE));
+    if let WindowMark::Failed(e) = &mark {
+        crate::say!("neptron: {e}; this run does not listen for the recovery hold");
+    }
+    let plan = start_plan(no_card, &mark);
+    if plan == StartPlan::NoCardExit {
         crate::say!("neptron: the launcher passes no display card");
         return ExitCode::from(NO_DISPLAY_EXIT_CODE);
+    }
+    let model = Model::read(std::path::Path::new(DEVICE_TREE));
+    let mut input_notices = Vec::new();
+    let mut listener = Listener::new(open_inputs(&next, paths, &mut input_notices));
+    // The thread of the cue turns the light off when the window closes;
+    // the drop of the cue turns it off earlier and joins the thread.
+    let mut led = None;
+    if plan != StartPlan::NoListen {
+        listener.poll(clock.now_ns());
+        if no_card {
+            listener.window().cue(clock.now_ns());
+        }
+        if model == Model::Pc {
+            led = caps_lock_cue(&mut listener, &clock);
+        }
     }
     let power =
         neptron::power::control_from(std::env::var_os(neptron::power::POWER_ENV).as_deref());
@@ -170,7 +202,6 @@ pub fn run(
         neptron_platform::detect(&paths.sysfs).unwrap_or_default(),
         held.as_deref(),
     );
-    let model = Model::read(std::path::Path::new(DEVICE_TREE));
     let facts = MachineFacts::of_platform(
         model,
         &platform,
@@ -187,19 +218,101 @@ pub fn run(
     let rule = rule_output(model, &platform);
     let counter_path = paths.video_restarts();
     let counter = counter_value(&read_counter(&counter_path));
-    let file_choice = video.applied.choice.clone();
+    let mut file_choice = video.applied.choice.clone();
     let file_forms = video.applied.include.clone();
     let mut applied = video.applied;
     let mut video_notice = None;
-    if next.is_none() {
-        let step = include_step(
-            applied.include.as_ref(),
-            &facts.include,
-            counter,
-            power,
-            &mut NoInputYet,
+    // A hold that wrote the recovery is spent: the run must not count it
+    // again. A hold on `auto` is the usual blind recovery of the run.
+    let mut hold_spent = false;
+    let marker = neptron::boot_write::BootPlatform::of_model(model).marker();
+    let pause = |ns: u64| std::thread::sleep(Duration::from_nanos(ns));
+    let stopped = || stop.load(Ordering::Relaxed);
+    if no_card {
+        let hold = wait_for_window(&mut listener, || clock.now_ns(), pause, stopped);
+        drop(led);
+        if hold == Hold::NotSeen {
+            crate::say!("neptron: the launcher passes no display card, and no recovery hold came");
+            return ExitCode::from(NO_DISPLAY_EXIT_CODE);
+        }
+        let mut files = BootFiles::new(
+            &paths.boot,
+            marker,
+            counter_path.clone(),
+            paths.config(),
+            &mut mount,
         );
-        let marker = neptron::boot_write::BootPlatform::of_model(model).marker();
+        let fire = early_fire(&file_choice, applied, &facts, rule, &mut files);
+        return match fire_exit(&fire, true) {
+            FireExit::Reboot => ExitCode::from(neptron::power::REBOOT_EXIT_CODE),
+            FireExit::NoDisplay | FireExit::GoOn => ExitCode::from(NO_DISPLAY_EXIT_CODE),
+        };
+    }
+    if next.is_none() {
+        // A hold from power-on fires here, before the display wait: the
+        // window opens at the first poll when no cue came.
+        if plan == StartPlan::Listen
+            && wait_for_hold(&mut listener, || clock.now_ns(), pause, stopped) == Hold::Fired
+        {
+            hold_spent = true;
+            let mut files = BootFiles::new(
+                &paths.boot,
+                marker,
+                counter_path.clone(),
+                paths.config(),
+                &mut mount,
+            );
+            let fire = early_fire(&file_choice, applied.clone(), &facts, rule, &mut files);
+            drop(led.take());
+            if fire_exit(&fire, false) == FireExit::Reboot {
+                return ExitCode::from(neptron::power::REBOOT_EXIT_CODE);
+            }
+            match fire {
+                EarlyFire::Recovered { applied: run } => {
+                    file_choice = VideoChoice::Auto;
+                    applied = run;
+                }
+                EarlyFire::Run {
+                    applied: run,
+                    notice,
+                } => {
+                    if notice.is_none() {
+                        file_choice = VideoChoice::Auto;
+                    }
+                    applied = run;
+                    video_notice = notice;
+                }
+                // The output is auto: the hold is the usual blind recovery
+                // of the run.
+                EarlyFire::Usual | EarlyFire::Reboot => hold_spent = false,
+            }
+        }
+        // Only the window of the boot reads the hold at the restart
+        // decision, and a hold that wrote the recovery is not read again.
+        let step = if plan == StartPlan::Listen && !hold_spent {
+            include_step(
+                applied.include.as_ref(),
+                &facts.include,
+                counter,
+                power,
+                &mut ListenHold {
+                    listener: &mut listener,
+                    now: || clock.now_ns(),
+                    pause,
+                    stopped,
+                },
+            )
+        } else {
+            include_step(
+                applied.include.as_ref(),
+                &facts.include,
+                counter,
+                power,
+                &mut NoInputYet,
+            )
+        };
+        let recovers = step == IncludeStep::Recover;
+        hold_spent |= recovers;
         let mut files = BootFiles::new(
             &paths.boot,
             marker,
@@ -212,6 +325,15 @@ pub fn run(
         for line in files.log.iter().chain(&lines) {
             crate::say!("neptron: {line}");
         }
+        if recovers {
+            drop(led.take());
+            if matches!(
+                outcome,
+                IncludeOutcome::Run { notice: None, .. } | IncludeOutcome::Recovered { .. }
+            ) {
+                file_choice = VideoChoice::Auto;
+            }
+        }
         match outcome {
             IncludeOutcome::Restart => return ExitCode::from(neptron::power::REBOOT_EXIT_CODE),
             IncludeOutcome::Run {
@@ -219,7 +341,9 @@ pub fn run(
                 notice,
             } => {
                 applied = run;
-                video_notice = notice;
+                if notice.is_some() {
+                    video_notice = notice;
+                }
             }
             IncludeOutcome::Recovered { applied: run } => applied = run,
         }
@@ -393,24 +517,7 @@ pub fn run(
         }
     }
     let audio = opened.sink;
-    let rule = match next.as_ref().and_then(|n| n.game.as_ref()) {
-        Some(_) => neptron_input::PortRule::Game,
-        None => neptron_input::PortRule::Menus,
-    };
-    let earlier = next
-        .as_ref()
-        .map(|n| neptron::relaunch::PadRecord::roster(&n.pads))
-        .unwrap_or_default();
-    let mappings = paths.data.join(neptron_input::MAPPING_FILE);
-    let community = std::path::Path::new(neptron_input::COMMUNITY_MAPPING_FILE);
-    let pads = match neptron_input::SdlGamepads::open(rule, &earlier, &[&mappings, community]) {
-        Ok(pads) => Some(pads),
-        Err(e) => {
-            crate::say!("neptron: cannot open the gamepads, the run reads keyboards only: {e}");
-            notices.push(format!("No gamepads: they did not open ({e})."));
-            None
-        }
-    };
+    notices.extend(input_notices);
     let failed = std::env::var_os(neptron::power::POWER_FAILED_ENV);
     if let Some(text) = neptron::power::failed_notice(failed.as_deref()) {
         crate::say!("neptron: {text}");
@@ -465,19 +572,18 @@ pub fn run(
         machine: None,
         video: Some(run_video),
     };
+    let (mut input, held_down) = listener.into_parts();
+    if !hold_spent {
+        input.replay = held_down;
+    }
     let devices = Devices {
         display,
         audio,
-        input: Inputs {
-            pads,
-            keyboards: neptron_input::EvdevKeyboards::new(),
-            keyboard_notices: std::cell::RefCell::new(Vec::with_capacity(
-                neptron_input::MAX_NOTICES + 1,
-            )),
-        },
+        input,
         clock,
     };
     let booted = Shell::boot(paths.clone(), devices, runtime, next);
+    drop(led);
     if matches!(booted, Ok(neptron::Booted::Ready(_)))
         && let Some(value) = counter_after_ready(counter, file_forms.as_ref(), &facts.include)
         && let Err(e) = write_counter(&counter_path, value)
@@ -487,6 +593,88 @@ pub fn run(
     let code = crate::run_booted(options, booted);
     drop(heartbeat);
     code
+}
+
+/// Opens the gamepads and the keyboards of the run. A failure to open the
+/// gamepads is a notice: the run reads the keyboards.
+fn open_inputs(
+    next: &Option<NextRun>,
+    paths: &neptron::paths::Paths,
+    notices: &mut Vec<String>,
+) -> Inputs {
+    let rule = match next.as_ref().and_then(|n| n.game.as_ref()) {
+        Some(_) => neptron_input::PortRule::Game,
+        None => neptron_input::PortRule::Menus,
+    };
+    let earlier = next
+        .as_ref()
+        .map(|n| neptron::relaunch::PadRecord::roster(&n.pads))
+        .unwrap_or_default();
+    let mappings = paths.data.join(neptron_input::MAPPING_FILE);
+    let community = std::path::Path::new(neptron_input::COMMUNITY_MAPPING_FILE);
+    let pads = match neptron_input::SdlGamepads::open(rule, &earlier, &[&mappings, community]) {
+        Ok(pads) => Some(pads),
+        Err(e) => {
+            crate::say!("neptron: cannot open the gamepads, the run reads keyboards only: {e}");
+            notices.push(format!("No gamepads: they did not open ({e})."));
+            None
+        }
+    };
+    Inputs {
+        pads,
+        keyboards: neptron_input::EvdevKeyboards::new(),
+        keyboard_notices: std::cell::RefCell::new(Vec::with_capacity(
+            neptron_input::MAX_NOTICES + 1,
+        )),
+        replay: Vec::new(),
+    }
+}
+
+/// The Caps Lock light of every keyboard, for the power-on cue.
+struct CapsLock(neptron_input::CapsLockLights);
+
+impl Light for CapsLock {
+    fn set(&mut self, on: bool) -> Result<bool, LightError> {
+        self.0
+            .set(on)
+            .map(|count| count > 0)
+            .map_err(|source| LightError::Device {
+                light: "the Caps Lock light",
+                on,
+                source: Box::new(source),
+            })
+    }
+}
+
+/// Starts the Caps Lock light for the power-on window, and opens the
+/// window when one keyboard shows it. With no light, no cue: the window
+/// opens later.
+fn caps_lock_cue(listener: &mut Listener<Inputs>, clock: &Monotonic) -> Option<LedCue> {
+    let window_ns = neptron::pi_output::POWER_ON_RECOVERY_WINDOW_NS;
+    let (cue, log) = LedCue::start(CapsLock(neptron_input::CapsLockLights::new()), window_ns);
+    for line in log {
+        crate::say!("neptron: {line}");
+    }
+    if cue.is_some() {
+        listener.window().cue(clock.now_ns());
+    }
+    cue
+}
+
+/// The writes of a hold that fired before the picture, with their log.
+fn early_fire(
+    current: &neptron::video_output::VideoChoice,
+    applied: neptron::video_output::Applied,
+    facts: &MachineFacts,
+    rule: RuleOutput,
+    files: &mut BootFiles<'_, SystemMount>,
+) -> EarlyFire {
+    let mut lines = Vec::new();
+    let fire = act_on_early_fire(current, applied, facts, rule, files, &mut lines);
+    for line in files.log.iter().chain(&lines) {
+        crate::say!("neptron: {line}");
+    }
+    fire
 }
 
 /// The steps of the start on the machine: sysfs, the wait with the
