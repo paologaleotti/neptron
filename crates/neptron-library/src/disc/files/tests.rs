@@ -189,3 +189,47 @@ fn a_list_that_names_a_list_names_no_disc() {
         );
     }
 }
+
+#[test]
+fn a_gdi_needs_every_track_it_names() {
+    let dir = TestDir::new("plan-gdi");
+    let gdi = put(
+        &dir,
+        "Game.gdi",
+        "2\n1 0 4 2352 track01.bin 0\n2 756 0 2352 \"track 02.raw\" 0\n",
+    );
+    dir.file("track01.bin");
+    assert_eq!(
+        plan_discs(&gdi, DiscFormat::Gdi),
+        missing("track 02.raw", "Game.gdi")
+    );
+    dir.file("TRACK 02.RAW");
+    assert!(plan_discs(&gdi, DiscFormat::Gdi).is_ok(), "any case");
+}
+
+#[test]
+fn a_cdi_is_one_disc_and_a_tagged_cdi_takes_its_group() {
+    let dir = TestDir::new("plan-cdi");
+    let single = dir.file("Game.cdi");
+    assert_eq!(plan_discs(&single, DiscFormat::Cdi).unwrap().numbers, [1]);
+    let one = dir.file("Epic (Disc 1).cdi");
+    dir.file("Epic (Disc 2).cdi");
+    dir.file("Epic (Disc 3).gdi");
+    let plan = plan_discs(&one, DiscFormat::Cdi).unwrap();
+    assert_eq!(plan.more, [dir.path().join("Epic (Disc 2).cdi")]);
+    assert_eq!(plan.numbers, [1, 2]);
+}
+
+#[test]
+fn an_m3u_checks_the_tracks_of_its_gdi_sheets() {
+    let dir = TestDir::new("plan-m3u-gdi");
+    let m3u = put(&dir, "Game.m3u", "d1/disc.gdi\nGame (Disc 2).cdi\n");
+    put(&dir, "d1/disc.gdi", "1\n1 0 4 2352 track01.bin 0\n");
+    dir.file("Game (Disc 2).cdi");
+    assert_eq!(
+        plan_discs(&m3u, DiscFormat::M3u),
+        missing("track01.bin", "disc.gdi")
+    );
+    dir.file("d1/track01.bin");
+    assert_eq!(plan_discs(&m3u, DiscFormat::M3u).unwrap().numbers, [1, 2]);
+}

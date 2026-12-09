@@ -1,0 +1,232 @@
+# Flycast, the core of the Dreamcast, Naomi and Atomiswave, with its GLES 3
+# renderer. See data/cores/README.md for the sources and
+# docs/spec/dreamcast.md, section 3, for each option: the line of its key
+# in shell/libretro/libretro_core_options.h at the pinned tag, and why
+# NEPTRON sets it.
+format = 1
+id = "flycast"
+name = "Flycast"
+library = "flycast_libretro.so"
+systems = ["dreamcast", "naomi", "atomiswave"]
+# The library as built: xBRZ allows the GPL version 3 and no later
+# version (ADR 0031).
+licence = "GPL-3.0-only"
+machines = ["pc", "pi4", "pi5"]
+stick = true
+shoulder_triggers = true
+# The core opens <system>/dc/dc_boot.bin (core/nvmem.cpp, loadFiles).
+bios_subfolder = "dc"
+# The core writes dc/dc_nvmem.bin and makes dc/data in its system folder
+# for every system, so no system of the core gets share/bios.
+own_system_folder = true
+
+# The height after the `x` over 480 is the scale; the core reads the
+# option at each change.
+[internal_resolution]
+option = "reicast_internal_resolution"
+native_lines = 480
+values = { 1 = "640x480", 2 = "1280x960", 3 = "1920x1440", 4 = "2560x1920" }
+
+[options]
+reicast_allow_service_buttons = "enabled"
+reicast_custom_textures = "disabled"
+reicast_dc_32mb_mod = "disabled"
+reicast_dcnet = "disabled"
+reicast_detect_vsync_swap_interval = "disabled"
+reicast_dump_replaced_textures = "disabled"
+reicast_dump_textures = "disabled"
+reicast_emulate_bba = "disabled"
+reicast_force_freeplay = "disabled"
+reicast_frame_skipping = "disabled"
+reicast_hle_bios = "disabled"
+reicast_language = "English"
+reicast_lightgun1_crosshair = "disabled"
+reicast_lightgun2_crosshair = "disabled"
+reicast_lightgun3_crosshair = "disabled"
+reicast_lightgun4_crosshair = "disabled"
+reicast_linked_vmu_storage = "disabled"
+reicast_network_output = "disabled"
+reicast_per_content_vmus = "All VMUs"
+reicast_preload_custom_textures = "disabled"
+reicast_region = "Default"
+reicast_screen_rotation = "horizontal"
+reicast_sh4clock = "200"
+reicast_show_lightgun_settings = "disabled"
+reicast_show_vmu_screen_settings = "disabled"
+reicast_upnp = "disabled"
+reicast_vmu1_screen_display = "disabled"
+reicast_vmu2_screen_display = "disabled"
+reicast_vmu3_screen_display = "disabled"
+reicast_vmu4_screen_display = "disabled"
+reicast_widescreen_cheats = "disabled"
+reicast_widescreen_hack = "disabled"
+
+[[option]]
+key = "reicast_language"
+class = "shown"
+label = "Game language"
+help = "The language of the console menus, and of a game that holds more than one."
+apply = "restart"
+values = [
+  { value = "English", label = "English" },
+  { value = "Japanese", label = "Japanese" },
+  { value = "German", label = "German" },
+  { value = "French", label = "French" },
+  { value = "Spanish", label = "Spanish" },
+  { value = "Italian", label = "Italian" },
+]
+
+[[option]]
+key = "reicast_region"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_hle_bios"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_screen_rotation"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_per_content_vmus"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_force_freeplay"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_allow_service_buttons"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_upnp"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_dcnet"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_emulate_bba"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_network_output"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_linked_vmu_storage"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_frame_skipping"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_detect_vsync_swap_interval"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_widescreen_hack"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_widescreen_cheats"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_sh4clock"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_dc_32mb_mod"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_custom_textures"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_preload_custom_textures"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_dump_textures"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_dump_replaced_textures"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_show_vmu_screen_settings"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_vmu1_screen_display"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_vmu2_screen_display"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_vmu3_screen_display"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_vmu4_screen_display"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_show_lightgun_settings"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_lightgun1_crosshair"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_lightgun2_crosshair"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_lightgun3_crosshair"
+class = "owned"
+rule = "fixed"
+
+[[option]]
+key = "reicast_lightgun4_crosshair"
+class = "owned"
+rule = "fixed"

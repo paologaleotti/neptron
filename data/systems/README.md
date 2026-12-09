@@ -12,7 +12,7 @@ One TOML file per system. `neptron-library` embeds these files at build time and
 | `name` | string | Display name. |
 | `extensions` | list of strings | File extensions of games, lower case, with no dot. The scan compares them with no regard to ASCII case. |
 | `always_progressive` | boolean, optional, default `false` | Every frame of the system is progressive. The line count of a frame does not make it interlaced. An arcade board draws progressive frames, also tall ones. |
-| `discs` | list of strings, optional, default empty | The disc formats of the system: `chd`, `cue` and `m3u`. Each one is also in `extensions`. `docs/spec/disc-games.md` gives the rules. |
+| `discs` | list of strings, optional, default empty | The disc formats of the system: `chd`, `cue`, `m3u`, `gdi` and `cdi`. Each one is also in `extensions`. A `gdi` sheet names its track files as a `cue` sheet does, and the launch checks them in the same way; a `cdi` file is one disc, as a `chd` file. `docs/spec/disc-games.md` gives the rules. |
 | `bios` | list of tables, optional, default empty | The BIOS files that the core needs. Each table has `file` (the name that the core opens), `region` (optional: `ntsc-j`, `ntsc-u` or `pal`), `size` (bytes, 1 to 16 MiB) and `crc32` (a list of 8 lower-case hex digits). NEPTRON finds a file by its size and CRC-32, not by its name (`docs/spec/disc-games.md`, section 6). |
 | `widths` | list of integers, optional, default empty | The widths in pixels that the games of the system draw in play with no new sync (the same lines and line timing), the most used first. Two to 8 different widths from 1 to 4096. A system with this key gets one wide mode on a CRT, so a change of the width needs no mode change (`docs/spec/interlaced-systems.md`, section 3). A system with no key keeps one mode per width. |
 
@@ -58,6 +58,21 @@ The display names are the RetroPie `_fullname` values, except for `megadrive`, w
 - `mame`, `mame-libretro`, `mame2003` and `mame2003-plus` are not system folders. MAME sets need a MAME core, and NEPTRON has none yet.
 - Both systems set `always_progressive`: an arcade board draws progressive frames, also tall ones.
 - The scan hides a BIOS set of the core (for example `neogeo.zip`). The list is in `crates/neptron-library/src/catalog.rs`.
+
+## Dreamcast, Naomi and Atomiswave
+
+`docs/spec/dreamcast.md` (section 1) gives the decision and its sources. Flycast (`data/cores/flycast.toml`) runs the three systems on the PC and the Raspberry Pi 4 and 5. A Pi 3 does not show them.
+
+| System | Aliases | Extensions | BIOS |
+| --- | --- | --- | --- |
+| `dreamcast` | `dc` | `chd`, `cdi`, `gdi`, `cue`, `m3u` (each a disc format) | `dc_boot.bin`, 2 MiB, CRC-32 `89f2b1a1` |
+| `naomi` | `naomi2`, `naomigd` | `zip` | none: the BIOS sets are zips in the game folder |
+| `atomiswave` | `aw` | `zip` | none: `awbios.zip` in the game folder |
+
+- The extensions are the `valid_extensions` of the core (`chd\|cdi\|elf\|cue\|gdi\|lst\|bin\|dat\|zip\|7z\|m3u`, `shell/libretro/libretro.cpp` at the tag `v2.7`) that NEPTRON reads. `elf` is a development file that runs only with the HLE BIOS. For Naomi and Atomiswave `7z`, `bin`, `dat` and `lst` stay out, as for FinalBurn Neo.
+- The BIOS entry of the Dreamcast is `dc/dc_boot.bin` of `dat/System.dat` of `libretro/libretro-database`, commit `ede7f0e392cc58af98e9755363bafa3e0bc6bc01`, with the MD5 `e10c53c2f8b90bab96ead2d368858623` of the libretro documentation. It has no region: one BIOS serves every region.
+- Naomi 2 and the GD-ROM sets of Naomi are games of `naomi`: the core reads the platform of each set from its own table. A GD-ROM set is a zip and a folder of the same name with its disc. The disc is not a game of its own, because `chd` is not an extension of `naomi`.
+- The scan hides the BIOS sets of the core (`naomi`, `naomi2`, `naomigd`, `naomidev`, `segasp`, `hod2bios`, `f355bios`, `f355dlx`, `airlbios`, `awbios`: `const BIOS_t BIOS[]` of `core/hw/naomi/naomi_roms.cpp`). The list is in `crates/neptron-library/src/catalog.rs`.
 
 ## Widths in play
 

@@ -24,6 +24,10 @@ pub enum DiscFormat {
     Cue,
     /// A list of discs, one path per line.
     M3u,
+    /// A GD-ROM sheet with its track files, as a cue sheet.
+    Gdi,
+    /// A DiscJuggler image: one file. The core reads it.
+    Cdi,
 }
 
 /// The region of a game or a BIOS file.
@@ -49,10 +53,16 @@ pub struct DiscTag {
 impl DiscFormat {
     /// The format of a file extension (no dot), ignoring ASCII case.
     pub fn of_extension(extension: &str) -> Option<Self> {
-        [("chd", Self::Chd), ("cue", Self::Cue), ("m3u", Self::M3u)]
-            .into_iter()
-            .find(|(e, _)| e.eq_ignore_ascii_case(extension))
-            .map(|(_, f)| f)
+        [
+            ("chd", Self::Chd),
+            ("cue", Self::Cue),
+            ("m3u", Self::M3u),
+            ("gdi", Self::Gdi),
+            ("cdi", Self::Cdi),
+        ]
+        .into_iter()
+        .find(|(e, _)| e.eq_ignore_ascii_case(extension))
+        .map(|(_, f)| f)
     }
 }
 
@@ -158,6 +168,30 @@ pub fn cue_files(text: &str) -> Vec<&str> {
             let rest = rest.trim_start();
             let name = match rest.strip_prefix('"') {
                 Some(quoted) => quoted.split('"').next()?,
+                None => rest.split_whitespace().next()?,
+            };
+            (!name.is_empty()).then_some(name)
+        })
+        .collect()
+}
+
+/// The file names of the track lines of a gdi text, in order. The first
+/// line holds the number of tracks. Each track line is `number start type
+/// sector_size name offset`; the name is in double quotes, or is one word.
+pub fn gdi_files(text: &str) -> Vec<&str> {
+    text.lines()
+        .skip(1)
+        .filter_map(|line| {
+            let mut rest = line.trim_start();
+            for _ in 0..4 {
+                let word = rest.split_whitespace().next()?;
+                rest = rest[word.len()..].trim_start();
+            }
+            let name = match rest.strip_prefix('"') {
+                Some(quoted) => {
+                    let (name, after) = quoted.split_once('"')?;
+                    after.starts_with([' ', '\t']).then_some(name)?
+                }
                 None => rest.split_whitespace().next()?,
             };
             (!name.is_empty()).then_some(name)

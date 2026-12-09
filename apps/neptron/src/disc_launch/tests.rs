@@ -10,7 +10,7 @@ fn run(dir: &Dir, content: &Path, game: &str) -> Result<DiscLaunch, Stop> {
         content,
         game,
         (&dir.0.join("bios"), &dir.0.join("state/system/testdisc")),
-        &[],
+        &CoreLayout::default(),
     )
 }
 
@@ -118,7 +118,7 @@ fn a_system_with_no_discs_and_no_bios_keeps_the_bios_folder() {
         &game,
         "Game",
         (&dir.0.join("bios"), &dir.0.join("sys")),
-        &[],
+        &CoreLayout::default(),
     )
     .unwrap();
     assert_eq!(launch.system_dir, dir.0.join("bios"));
@@ -264,7 +264,10 @@ fn the_names_of_the_core_get_the_copies_and_old_copies_go() {
         &game,
         "Quest (Europe)",
         (&dir.0.join("bios"), &dir.0.join("state/system/testdisc")),
-        &names,
+        &CoreLayout {
+            bios_names: &names,
+            ..CoreLayout::default()
+        },
     )
     .expect("a BIOS of another region serves");
     let folder = launch.system_dir;
@@ -278,4 +281,100 @@ fn the_names_of_the_core_get_the_copies_and_old_copies_go() {
         fs::read(folder.join("memcard.bin")).unwrap(),
         b"a file of the core"
     );
+}
+
+/// A core that opens its BIOS in a subfolder of its system folder gets the
+/// copies there, and its system folder is the folder above.
+#[test]
+fn the_copies_go_in_the_bios_subfolder_of_the_core() {
+    let dir = Dir::new("subfolder");
+    dir.put("bios/us.bin", US);
+    let game = dir.put("roms/Quest (USA).chd", b"");
+    let catalog = catalog();
+    let system = catalog.system("testdisc").unwrap().clone();
+    let core_system = dir.0.join("state/system/testdisc");
+    let launch = prepare(
+        &system,
+        &game,
+        "Quest (USA)",
+        (&dir.0.join("bios"), &core_system),
+        &CoreLayout {
+            bios_subfolder: Some("dc"),
+            own_system_folder: true,
+            ..CoreLayout::default()
+        },
+    )
+    .expect("the launch");
+    assert_eq!(launch.system_dir, core_system);
+    assert_eq!(fs::read(core_system.join("dc/td-us.bin")).unwrap(), US);
+    assert!(!core_system.join("td-us.bin").exists());
+}
+
+/// A system with no BIOS files whose core writes into its system folder
+/// gets a folder of its own under the state area, never `share/bios`.
+#[test]
+fn a_core_with_its_own_folder_never_gets_the_bios_folder() {
+    let dir = Dir::new("own-folder");
+    let catalog = neptron_library::Catalog::builtin().unwrap();
+    let naomi = catalog.system("naomi").unwrap();
+    let flycast = catalog.core_for("naomi").unwrap();
+    let game = dir.put("roms/naomi/set.zip", b"");
+    let core_system = dir.0.join("state/system/naomi");
+    let launch = prepare(
+        naomi,
+        &game,
+        "Set",
+        (&dir.0.join("bios"), &core_system),
+        &CoreLayout::of(flycast),
+    )
+    .unwrap();
+    assert_eq!(launch.system_dir, core_system);
+    assert!(core_system.is_dir(), "the folder exists before the load");
+    assert!(!dir.0.join("bios").exists(), "nothing in share/bios");
+    assert_eq!(launch.survey, None);
+
+    let blocked = Dir::new("own-folder-blocked");
+    blocked.put("state/system", b"a file where the folder goes");
+    let (notice, log) = prepare(
+        naomi,
+        &game,
+        "Set",
+        (
+            &blocked.0.join("bios"),
+            &blocked.0.join("state/system/naomi"),
+        ),
+        &CoreLayout::of(flycast),
+    )
+    .unwrap_err();
+    assert_eq!(
+        notice,
+        "Set did not start: the folder of the core could not be made."
+    );
+    assert!(log[0].starts_with("cannot make "), "{log:?}");
+}
+
+/// The Dreamcast BIOS goes to `dc/dc_boot.bin` in the system folder of the
+/// Dreamcast, where Flycast opens it.
+#[test]
+fn the_dreamcast_bios_goes_where_flycast_opens_it() {
+    let dir = Dir::new("dreamcast");
+    let catalog = neptron_library::Catalog::builtin().unwrap();
+    let dreamcast = catalog.system("dreamcast").unwrap();
+    let flycast = catalog.core_for("dreamcast").unwrap();
+    let game = dir.put("roms/dreamcast/Game (USA).gdi", b"1\n1 0 4 2352 t1.bin 0\n");
+    dir.put("roms/dreamcast/t1.bin", b"");
+    let core_system = dir.0.join("state/system/dreamcast");
+    let (notice, _) = prepare(
+        dreamcast,
+        &game,
+        "Game (USA)",
+        (&dir.0.join("bios"), &core_system),
+        &CoreLayout::of(flycast),
+    )
+    .unwrap_err();
+    assert_eq!(
+        notice,
+        "Game (USA) did not start: the Dreamcast BIOS is missing. Put dc_boot.bin in the bios folder."
+    );
+    assert!(!core_system.join("dc").exists());
 }

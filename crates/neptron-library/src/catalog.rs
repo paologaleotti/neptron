@@ -100,6 +100,16 @@ pub struct CoreDef {
     /// `ntsc-j`, `ntsc-u`, `pal`. Empty when the file has none: the core
     /// finds a BIOS in its system folder by its content.
     pub bios_names: Vec<(Region, String)>,
+    /// The folder below the system folder where the core opens its BIOS
+    /// files (the `bios_subfolder` key): NEPTRON puts each copy and each
+    /// name of [`CoreDef::bios_names`] there. `None` when the file has
+    /// none: the copies go in the system folder itself.
+    pub bios_subfolder: Option<String>,
+    /// Every system of the core gets a system folder of its own under the
+    /// state area, with or without BIOS entries (the `own_system_folder`
+    /// key): the core writes into its system folder. False when the file
+    /// has no key: a system with no BIOS entries keeps `share/bios`.
+    pub own_system_folder: bool,
 }
 
 /// The analog pad of a core: a device that the core announces in
@@ -264,15 +274,27 @@ pub enum CatalogError {
 /// file in a game folder does not show as a game that cannot start.
 /// FinalBurn Neo looks for a BIOS set in the folder of the game first, so
 /// users put it there.
-const BIOS_SETS: &[(&str, &[&str])] = &[(
-    "fbneo",
-    // Every set with `isbios="yes"` in the arcade DAT of the commit that
-    // `os/package/libretro-fbneo` pins. A new pin can change the list.
-    &[
-        "atarisy1", "bubsys", "cchip", "decocass", "isgsm", "midssio", "namcoc69", "namcoc70",
-        "namcoc75", "neogeo", "nmk004", "pgm", "skns", "ym2608",
-    ],
-)];
+const BIOS_SETS: &[(&str, &[&str])] = &[
+    (
+        "fbneo",
+        // Every set with `isbios="yes"` in the arcade DAT of the commit that
+        // `os/package/libretro-fbneo` pins. A new pin can change the list.
+        &[
+            "atarisy1", "bubsys", "cchip", "decocass", "isgsm", "midssio", "namcoc69", "namcoc70",
+            "namcoc75", "neogeo", "nmk004", "pgm", "skns", "ym2608",
+        ],
+    ),
+    (
+        "flycast",
+        // The names of `const BIOS_t BIOS[]` in `core/hw/naomi/naomi_roms.cpp`
+        // of the tag that `os/package/libretro-flycast` pins. The core looks
+        // for them in the folder of the game.
+        &[
+            "airlbios", "awbios", "f355bios", "f355dlx", "hod2bios", "naomi", "naomi2", "naomidev",
+            "naomigd", "segasp",
+        ],
+    ),
+];
 
 const BUILTIN_SYSTEMS: &[Source<'static>] = &[
     Source {
@@ -298,6 +320,18 @@ const BUILTIN_SYSTEMS: &[Source<'static>] = &[
     Source {
         name: "psx",
         text: include_str!("../../../data/systems/psx.toml"),
+    },
+    Source {
+        name: "dreamcast",
+        text: include_str!("../../../data/systems/dreamcast.toml"),
+    },
+    Source {
+        name: "naomi",
+        text: include_str!("../../../data/systems/naomi.toml"),
+    },
+    Source {
+        name: "atomiswave",
+        text: include_str!("../../../data/systems/atomiswave.toml"),
     },
 ];
 
@@ -325,6 +359,10 @@ const BUILTIN_CORES: &[Source<'static>] = &[
     Source {
         name: "beetle_psx_hw",
         text: include_str!("../../../data/cores/beetle_psx_hw.toml"),
+    },
+    Source {
+        name: "flycast",
+        text: include_str!("../../../data/cores/flycast.toml"),
     },
 ];
 
@@ -498,6 +536,10 @@ struct CoreFile {
     machines: Option<Vec<String>>,
     #[serde(default)]
     bios_names: BTreeMap<String, String>,
+    #[serde(default)]
+    bios_subfolder: Option<String>,
+    #[serde(default)]
+    own_system_folder: bool,
 }
 
 #[derive(Deserialize)]
@@ -596,7 +638,7 @@ fn parse_discs(
                 bad_name(
                     source,
                     name,
-                    "disc format (chd, cue or m3u, also in extensions)",
+                    "disc format (chd, cue, m3u, gdi or cdi, also in extensions)",
                 )
             })?;
         if discs.contains(&format) {
@@ -708,6 +750,9 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
     let machine_options = parse_machines(source, file.machine, &option_specs)?;
     let machines = parse_machine_list(source, file.machines)?;
     let bios_names = parse_bios_names(source, file.bios_names)?;
+    if let Some(folder) = &file.bios_subfolder {
+        check_token(source, folder, "BIOS subfolder")?;
+    }
     Ok(CoreDef {
         id: file.id,
         name: file.name,
@@ -723,6 +768,8 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         option_specs,
         machines,
         bios_names,
+        bios_subfolder: file.bios_subfolder,
+        own_system_folder: file.own_system_folder,
     })
 }
 

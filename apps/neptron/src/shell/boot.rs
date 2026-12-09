@@ -824,7 +824,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         &content,
         &title,
         (&paths.bios(), &paths.core_system(&system.folder)),
-        &core.bios_names,
+        &crate::disc_launch::CoreLayout::of(core),
     )?;
     let system_dir = discs.system_dir.clone();
     let share_saves = paths.saves(&system.folder);

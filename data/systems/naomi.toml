@@ -1,0 +1,8 @@
+# Sega Naomi, Naomi 2 and the GD-ROM sets of Naomi, with the Flycast core.
+# See data/systems/README.md for the sources and docs/spec/dreamcast.md
+# for the BIOS sets and the picture.
+format = 1
+folder = "naomi"
+aliases = ["naomi2", "naomigd"]
+name = "Naomi"
+extensions = ["zip"]

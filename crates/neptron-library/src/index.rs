@@ -467,12 +467,12 @@ fn names_a_list(path: &str) -> bool {
 /// The folder, the group name and the lower-case extension of a disc file.
 type GroupKey<'a> = (&'a str, String, String);
 
-/// True for a file of a disc format that can carry a disc tag: `.chd` and
-/// `.cue`.
+/// True for a file of a disc format that can carry a disc tag: every
+/// format but `.m3u`.
 fn disc_extension(game: &Game) -> bool {
     matches!(
         DiscFormat::of_extension(extension(game)),
-        Some(DiscFormat::Chd | DiscFormat::Cue)
+        Some(DiscFormat::Chd | DiscFormat::Cue | DiscFormat::Gdi | DiscFormat::Cdi)
     )
 }
 

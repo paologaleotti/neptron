@@ -60,7 +60,17 @@ fn builtin_catalog_has_the_mvp_systems() {
         .collect();
     assert_eq!(
         folders,
-        ["nes", "snes", "megadrive", "arcade", "neogeo", "psx"]
+        [
+            "nes",
+            "snes",
+            "megadrive",
+            "arcade",
+            "neogeo",
+            "psx",
+            "dreamcast",
+            "naomi",
+            "atomiswave"
+        ]
     );
     assert_eq!(catalog.system_for_folder("genesis"), Some(2));
     assert_eq!(
@@ -646,6 +656,10 @@ fn builtin_core_options_are_announced_by_the_cores() {
             "beetle_psx_hw",
             include_str!("../../../../tests/traces/beetle_psx_hw.trace"),
         ),
+        (
+            "flycast",
+            include_str!("../../../../tests/traces/flycast.trace"),
+        ),
     ];
     let catalog = Catalog::builtin().expect("the built-in definitions are valid");
     for core in catalog.cores() {
@@ -757,7 +771,19 @@ fn playstation_runs_one_core_on_each_machine() {
             })
         );
         assert!(def.stick && !def.shoulder_triggers, "{core}");
-        assert_eq!(run.systems().len(), catalog.systems().len());
+        let flycast = ["dreamcast", "naomi", "atomiswave"];
+        let missing: Vec<&str> = catalog
+            .systems()
+            .iter()
+            .map(|s| s.folder.as_str())
+            .filter(|f| run.system(f).is_none())
+            .collect();
+        let expected: &[&str] = if machine == MachineClass::Pi3 {
+            &flycast
+        } else {
+            &[]
+        };
+        assert_eq!(missing, expected, "{machine:?}");
         let mut labels: Vec<&str> = def
             .shown_options("psx")
             .map(|(_, shown)| shown.label.as_str())
@@ -878,7 +904,7 @@ fn catalog_of_nes() -> Catalog {
 fn only_the_disc_systems_have_discs_and_bios_files() {
     let catalog = Catalog::builtin().expect("valid");
     for system in catalog.systems() {
-        let disc = system.folder == "psx";
+        let disc = ["psx", "dreamcast"].contains(&system.folder.as_str());
         assert_eq!(system.has_discs(), disc, "{}", system.folder);
         assert_eq!(!system.bios.is_empty(), disc, "{}", system.folder);
     }
@@ -1052,4 +1078,158 @@ fn a_core_file_has_no_table_for_the_frames_after_a_load() {
         catalog(&systems, &[ok_cores()[0], src(core.name, &text)]).is_err(),
         "the rule after a load is the one of neptron-session"
     );
+}
+
+#[test]
+fn flycast_runs_the_dreamcast_naomi_and_atomiswave_on_the_pc_and_the_pi_4_and_5() {
+    let catalog = Catalog::builtin().expect("the built-in definitions are valid");
+    for (folder, system) in [
+        ("dreamcast", "dreamcast"),
+        ("dc", "dreamcast"),
+        ("naomi", "naomi"),
+        ("naomi2", "naomi"),
+        ("NAOMIGD", "naomi"),
+        ("atomiswave", "atomiswave"),
+        ("aw", "atomiswave"),
+    ] {
+        let i = catalog.system_for_folder(folder).expect(folder);
+        assert_eq!(catalog.systems()[i].folder, system, "{folder}");
+        assert_eq!(
+            catalog.core_for(system).map(|c| c.id.as_str()),
+            Some("flycast")
+        );
+    }
+    let dc = catalog.system("dreamcast").unwrap();
+    assert_eq!(dc.name, "Dreamcast");
+    assert_eq!(dc.extensions, ["chd", "cdi", "gdi", "cue", "m3u"]);
+    assert_eq!(
+        dc.discs,
+        [
+            DiscFormat::Chd,
+            DiscFormat::Cdi,
+            DiscFormat::Gdi,
+            DiscFormat::Cue,
+            DiscFormat::M3u
+        ]
+    );
+    assert_eq!(
+        dc.bios,
+        [BiosFile {
+            file: "dc_boot.bin".to_owned(),
+            region: None,
+            size: 2 * 1024 * 1024,
+            crc32: vec![0x89f2_b1a1],
+        }]
+    );
+    for arcade in ["naomi", "atomiswave"] {
+        let system = catalog.system(arcade).unwrap();
+        assert_eq!(system.extensions, ["zip"], "{arcade}");
+        assert!(system.bios.is_empty() && !system.has_discs(), "{arcade}");
+        assert!(!system.always_progressive, "{arcade}: 480i on 15 kHz");
+    }
+    let core = catalog.core_for("naomi").unwrap();
+    assert_eq!(
+        (
+            core.name.as_str(),
+            core.library.as_str(),
+            core.licence.as_str()
+        ),
+        ("Flycast", "flycast_libretro.so", "GPL-3.0-only")
+    );
+    assert_eq!(
+        core.machines,
+        [MachineClass::Pc, MachineClass::Pi4, MachineClass::Pi5]
+    );
+    assert!(core.stick && core.shoulder_triggers && core.pad_device.is_none());
+    assert_eq!(core.bios_subfolder.as_deref(), Some("dc"));
+    assert!(core.own_system_folder);
+    let scale = core.internal_resolution.as_ref().unwrap();
+    assert_eq!(
+        (scale.option.as_str(), scale.native_lines),
+        ("reicast_internal_resolution", 480)
+    );
+    assert_eq!(
+        scale.values,
+        [
+            (1, "640x480".to_owned()),
+            (2, "1280x960".to_owned()),
+            (3, "1920x1440".to_owned()),
+            (4, "2560x1920".to_owned()),
+        ]
+    );
+    let pi3 = catalog.for_machine(MachineClass::Pi3);
+    for system in ["dreamcast", "naomi", "atomiswave"] {
+        assert!(pi3.system(system).is_none(), "{system} on a Pi 3");
+        for machine in [MachineClass::Pc, MachineClass::Pi4, MachineClass::Pi5] {
+            assert!(catalog.for_machine(machine).system(system).is_some());
+        }
+    }
+}
+
+#[test]
+fn the_network_features_of_flycast_are_owned_off() {
+    let catalog = Catalog::builtin().expect("the built-in definitions are valid");
+    let core = catalog.core_for("dreamcast").unwrap();
+    for key in [
+        "reicast_upnp",
+        "reicast_dcnet",
+        "reicast_emulate_bba",
+        "reicast_network_output",
+        "reicast_linked_vmu_storage",
+    ] {
+        assert!(core.owns(key), "{key}");
+        assert_eq!(core.default_option(key, MachineClass::Pc), Some("disabled"));
+    }
+    assert_eq!(
+        core.default_option("reicast_hle_bios", MachineClass::Pi5),
+        Some("disabled"),
+        "the BIOS is required"
+    );
+    assert!(core.owns("reicast_per_content_vmus"));
+    let shown: Vec<&str> = core.shown_options("naomi").map(|(k, _)| k).collect();
+    assert_eq!(shown, ["reicast_language"]);
+}
+
+#[test]
+fn the_naomi_and_atomiswave_bios_sets_are_hidden() {
+    let catalog = Catalog::builtin().expect("the built-in definitions are valid");
+    for set in [
+        "naomi", "naomi2", "naomigd", "naomidev", "segasp", "hod2bios", "f355bios", "f355dlx",
+        "airlbios", "awbios",
+    ] {
+        assert!(catalog.is_bios_set("naomi", set), "{set}");
+        assert!(catalog.is_bios_set("atomiswave", set), "{set}");
+        assert!(!catalog.is_bios_set("arcade", set), "{set}");
+    }
+    assert!(catalog.is_bios_set("naomi", "AWBIOS"));
+    assert!(!catalog.is_bios_set("naomi", "tallship"));
+}
+
+#[test]
+fn the_bios_subfolder_and_the_own_system_folder_of_a_core_are_read() {
+    let c = catalog(&ok_systems(), &ok_cores()).unwrap();
+    let core = c.core_for("nes").unwrap();
+    assert_eq!(core.bios_subfolder, None);
+    assert!(!core.own_system_folder);
+    let text = format!("{CORE_NES}bios_subfolder = \"dc\"\nown_system_folder = true\n");
+    let c = catalog(&[src("nes", NES)], &[src("nescore", &text)]).unwrap();
+    let core = c.core_for("nes").unwrap();
+    assert_eq!(core.bios_subfolder.as_deref(), Some("dc"));
+    assert!(core.own_system_folder);
+    for value in ["\"\"", "\"../dc\"", "\"dc/x\"", "\".dc\"", "\"DC\"", "1"] {
+        let text = format!("{CORE_NES}bios_subfolder = {value}\n");
+        let result = catalog(&[src("nes", NES)], &[src("nescore", &text)]);
+        assert!(
+            matches!(
+                result,
+                Err(CatalogError::BadName { .. } | CatalogError::Parse { .. })
+            ),
+            "{value}: {result:?}"
+        );
+    }
+    let text = format!("{CORE_NES}own_system_folder = \"yes\"\n");
+    assert!(matches!(
+        catalog(&[src("nes", NES)], &[src("nescore", &text)]),
+        Err(CatalogError::Parse { .. })
+    ));
 }

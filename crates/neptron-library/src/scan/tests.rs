@@ -220,7 +220,10 @@ fn ensure_system_folders_makes_only_missing_folders() {
             roms.join("megadrive"),
             roms.join("arcade"),
             roms.join("neogeo"),
-            roms.join("psx")
+            roms.join("psx"),
+            roms.join("dreamcast"),
+            roms.join("naomi"),
+            roms.join("atomiswave")
         ]
     );
     assert_eq!(fs::read(&rom).expect("read the ROM"), b"ROM");
@@ -1027,4 +1030,33 @@ fn a_kept_folder_keeps_its_hidden_discs() {
         "the files group by name now"
     );
     assert!(second.index.system("psx").unwrap().games()[0].is_group());
+}
+
+/// A Naomi BIOS zip in the game folder is not a game, the disc folder of a
+/// GD-ROM set holds no game, and the track files of a gdi sheet are not
+/// games of the Dreamcast.
+#[test]
+fn the_flycast_folders_show_the_games_only() {
+    let dir = TestDir::new("flycast");
+    for file in [
+        "naomi/naomi.zip",
+        "naomi/gdset.zip",
+        "naomi/gdset/gdl-0001.chd",
+        "naomi2/naomi2.zip",
+        "aw/awbios.zip",
+        "aw/awgame.zip",
+        "dreamcast/Game/Game.gdi",
+        "dreamcast/Game/track01.bin",
+        "dreamcast/Game/track02.raw",
+        "dc/Other.cdi",
+    ] {
+        dir.file(file);
+    }
+    let outcome = run(dir.path()).expect("the scan");
+    let index = &outcome.index;
+    assert_eq!(names(index, "naomi"), ["gdset"]);
+    assert_eq!(names(index, "atomiswave"), ["awgame"]);
+    assert_eq!(names(index, "dreamcast"), ["Game", "Other"]);
+    assert_eq!(outcome.report.bios_sets, 3);
+    assert_eq!(outcome.report.ignored_files, 3);
 }

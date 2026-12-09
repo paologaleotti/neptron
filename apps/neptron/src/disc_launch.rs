@@ -8,9 +8,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use neptron_library::SystemDef;
 use neptron_library::bios::{self, BiosEntry, BiosProblem, BiosStatus, BiosSurvey};
 use neptron_library::disc::{self, DiscProblem, Region};
+use neptron_library::{CoreDef, SystemDef};
 
 /// What the launch of a disc game or a game with BIOS files needs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,6 +26,32 @@ pub struct DiscLaunch {
     /// The BIOS files that the launch found, for the BIOS files page.
     /// `None` when the system has none.
     pub survey: Option<BiosSurvey>,
+}
+
+/// Where the core of a system finds its BIOS files and keeps its own
+/// files, from its core file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CoreLayout<'a> {
+    /// The names that the core opens for each region
+    /// (`CoreDef::bios_names`).
+    pub bios_names: &'a [(Region, String)],
+    /// The folder below the system folder where the core opens its BIOS
+    /// files (`CoreDef::bios_subfolder`).
+    pub bios_subfolder: Option<&'a str>,
+    /// Every system of the core gets its own system folder under the state
+    /// area (`CoreDef::own_system_folder`).
+    pub own_system_folder: bool,
+}
+
+impl<'a> CoreLayout<'a> {
+    /// The layout of `core`.
+    pub fn of(core: &'a CoreDef) -> Self {
+        Self {
+            bios_names: &core.bios_names,
+            bios_subfolder: core.bios_subfolder.as_deref(),
+            own_system_folder: core.own_system_folder,
+        }
+    }
 }
 
 /// Why the game does not start: the notice, and the log lines.
@@ -60,11 +86,18 @@ pub fn disc_notice(game: &str, problem: &DiscProblem) -> String {
     }
 }
 
+/// The notice when the system folder of the core cannot be made.
+pub fn folder_notice(game: &str) -> String {
+    format!("{game} did not start: the folder of the core could not be made.")
+}
+
 /// Checks and prepares the launch of `content`, a game of `system`, named
 /// `game` in the list. `bios_root` is `share/bios`, `core_system` the
-/// folder for the BIOS copies of the system, `bios_names` the names that
-/// the core opens for each region (`CoreDef::bios_names`). A system with
-/// no disc formats and no BIOS files gets `bios_root` and nothing else.
+/// system folder of the core under the state area, `layout` where the core
+/// finds its BIOS files. The copies go in `core_system`, or in its
+/// `bios_subfolder`. A system with no BIOS files gets `bios_root`, unless
+/// its core has a folder of its own: then `core_system`, made here, so that
+/// the core never writes into `share/bios`.
 ///
 /// # Errors
 ///
@@ -75,12 +108,13 @@ pub fn prepare(
     content: &Path,
     game: &str,
     (bios_root, core_system): (&Path, &Path),
-    bios_names: &[(Region, String)],
+    layout: &CoreLayout<'_>,
 ) -> Result<DiscLaunch, Stop> {
     let mut launch = DiscLaunch {
         system_dir: bios_root.to_path_buf(),
         ..DiscLaunch::default()
     };
+    let bios_names = layout.bios_names;
     let format = content
         .extension()
         .and_then(|e| e.to_str())
@@ -92,6 +126,13 @@ pub fn prepare(
         launch.numbers = plan.numbers;
     }
     if system.bios.is_empty() {
+        if layout.own_system_folder {
+            fs::create_dir_all(core_system).map_err(|e| {
+                let line = format!("cannot make {}: {e}", core_system.display());
+                (folder_notice(game), vec![line])
+            })?;
+            launch.system_dir = core_system.to_path_buf();
+        }
         return Ok(launch);
     }
     let survey = bios::survey_systems(bios_root, &[system], &AtomicBool::new(false));
@@ -102,11 +143,14 @@ pub fn prepare(
         return Err((bios_notice(game, &system.name, &problem), log));
     }
     let copies = plan_copies(entries, bios_names, region);
-    if let Err(e) = fill_system_folder(core_system, entries, bios_names, &copies) {
+    let copy_folder = layout
+        .bios_subfolder
+        .map_or_else(|| core_system.to_path_buf(), |sub| core_system.join(sub));
+    if let Err(e) = fill_system_folder(&copy_folder, entries, bios_names, &copies) {
         let mut log = log;
         log.push(format!(
             "cannot write the BIOS copies in {}: {e}",
-            core_system.display()
+            copy_folder.display()
         ));
         return Err((prepare_notice(game), log));
     }

@@ -74,6 +74,8 @@ fn disc_formats_ignore_case() {
     assert_eq!(DiscFormat::of_extension("CHD"), Some(DiscFormat::Chd));
     assert_eq!(DiscFormat::of_extension("cue"), Some(DiscFormat::Cue));
     assert_eq!(DiscFormat::of_extension("m3u"), Some(DiscFormat::M3u));
+    assert_eq!(DiscFormat::of_extension("GDI"), Some(DiscFormat::Gdi));
+    assert_eq!(DiscFormat::of_extension("cdi"), Some(DiscFormat::Cdi));
     assert_eq!(DiscFormat::of_extension("bin"), None);
 }
 
@@ -113,4 +115,21 @@ fn m3u_paths_stay_in_the_folder() {
 fn cue_files_read_quoted_and_plain_names() {
     let text = "REM x\nFILE \"Game (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n\tfile track2.bin BINARY\nFILEX x\nFILE \"\" BINARY\nFILE\n";
     assert_eq!(cue_files(text), ["Game (Track 1).bin", "track2.bin"]);
+}
+
+#[test]
+fn gdi_files_read_the_name_of_each_track_line() {
+    let text = "3\r\n1 0 4 2352 track01.bin 0\r\n2 756 0 2352 \"Game (Track 2).raw\" 0\n  3  45000 4 2352 track03.bin 0\n";
+    assert_eq!(
+        gdi_files(text),
+        ["track01.bin", "Game (Track 2).raw", "track03.bin"]
+    );
+}
+
+#[test]
+fn a_gdi_line_with_no_name_names_no_file() {
+    let text =
+        "4\n1 0 4 2352\n\n2 756 0 2352 \"\" 0\n3 45000 4 2352 \"open 0\n4 9 4 2352 \"t4.bin\"0\n";
+    assert!(gdi_files(text).is_empty(), "{:?}", gdi_files(text));
+    assert!(gdi_files("track01.bin").is_empty(), "the count line");
 }

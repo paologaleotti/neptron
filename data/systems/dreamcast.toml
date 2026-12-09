@@ -1,0 +1,17 @@
+# Sega Dreamcast, with the Flycast core. See data/systems/README.md for the
+# sources and docs/spec/dreamcast.md for the BIOS rule and the picture.
+format = 1
+folder = "dreamcast"
+aliases = ["dc"]
+name = "Dreamcast"
+extensions = ["chd", "cdi", "gdi", "cue", "m3u"]
+discs = ["chd", "cdi", "gdi", "cue", "m3u"]
+
+# The Dreamcast BIOS of dat/System.dat of libretro/libretro-database,
+# commit ede7f0e392cc58af98e9755363bafa3e0bc6bc01 ("dc/dc_boot.bin", MD5
+# e10c53c2f8b90bab96ead2d368858623). It is one world BIOS: the console
+# takes the region from its flash and from the core options.
+[[bios]]
+file = "dc_boot.bin"
+size = 2097152
+crc32 = ["89f2b1a1"]

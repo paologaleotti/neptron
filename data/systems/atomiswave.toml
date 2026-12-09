@@ -1,0 +1,7 @@
+# Sammy Atomiswave, with the Flycast core. See data/systems/README.md for
+# the sources and docs/spec/dreamcast.md for the BIOS set and the picture.
+format = 1
+folder = "atomiswave"
+aliases = ["aw"]
+name = "Atomiswave"
+extensions = ["zip"]

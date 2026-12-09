@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use super::{DiscFormat, LIST_MAX_BYTES, cue_files, disc_tag, m3u_lines};
+use super::{DiscFormat, LIST_MAX_BYTES, cue_files, disc_tag, gdi_files, m3u_lines};
 
 /// The discs of a game, as the launch gives them to the core.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -40,14 +40,14 @@ pub enum DiscProblem {
 }
 
 /// Checks the disc files of the game at `content`, of `format`, and gives
-/// the discs for the launch. A `.chd` or `.cue` file with a disc tag takes
-/// the other files of its group from its folder, by the rules of the game
-/// list. A cue that is larger than [`LIST_MAX_BYTES`] or cannot be read is
-/// not checked: the core decides.
+/// the discs for the launch. A `.chd`, `.cue`, `.gdi` or `.cdi` file with a
+/// disc tag takes the other files of its group from its folder, by the
+/// rules of the game list. A cue or gdi sheet that is larger than
+/// [`LIST_MAX_BYTES`] or cannot be read is not checked: the core decides.
 pub fn plan_discs(content: &Path, format: DiscFormat) -> Result<DiscPlan, DiscProblem> {
     match format {
         DiscFormat::M3u => plan_list(content),
-        DiscFormat::Chd | DiscFormat::Cue => {
+        DiscFormat::Chd | DiscFormat::Cue | DiscFormat::Gdi | DiscFormat::Cdi => {
             // A file that is not the first of its group is a game of its
             // own in the list (an m3u file names the others, or a launch
             // names that disc): it gets one disc, with its own number, so
@@ -74,9 +74,7 @@ pub fn plan_discs(content: &Path, format: DiscFormat) -> Result<DiscPlan, DiscPr
                         list: first.clone(),
                     });
                 }
-                if format == DiscFormat::Cue {
-                    check_cue(disc)?;
-                }
+                check_sheet(disc, format)?;
             }
             Ok(match group {
                 Some(group) => DiscPlan {
@@ -115,13 +113,12 @@ fn plan_list(m3u: &Path) -> Result<DiscPlan, DiscProblem> {
                 list: list.clone(),
             });
         };
-        let is_cue = disc
+        let format = disc
             .extension()
             .and_then(|e| e.to_str())
-            .and_then(DiscFormat::of_extension)
-            == Some(DiscFormat::Cue);
-        if is_cue {
-            check_cue(&disc)?;
+            .and_then(DiscFormat::of_extension);
+        if let Some(format) = format {
+            check_sheet(&disc, format)?;
         }
     }
     let count = u8::try_from(lines.len()).unwrap_or(u8::MAX);
@@ -131,13 +128,19 @@ fn plan_list(m3u: &Path) -> Result<DiscPlan, DiscProblem> {
     })
 }
 
-/// Every `FILE` of the cue exists, relative to the folder of the cue.
-fn check_cue(cue: &Path) -> Result<(), DiscProblem> {
-    let Ok(Some(text)) = read_text(cue) else {
+/// Every file that a cue or gdi sheet names exists, relative to the folder
+/// of the sheet. Another format names no file.
+fn check_sheet(sheet: &Path, format: DiscFormat) -> Result<(), DiscProblem> {
+    let files: fn(&str) -> Vec<&str> = match format {
+        DiscFormat::Cue => cue_files,
+        DiscFormat::Gdi => gdi_files,
+        DiscFormat::Chd | DiscFormat::Cdi | DiscFormat::M3u => return Ok(()),
+    };
+    let Ok(Some(text)) = read_text(sheet) else {
         return Ok(());
     };
-    let folder = cue.parent().unwrap_or(Path::new(""));
-    match cue_files(&text)
+    let folder = sheet.parent().unwrap_or(Path::new(""));
+    match files(&text)
         .into_iter()
         .map(|name| name.replace('\\', "/"))
         .find(|name| resolve(folder, name).is_none())
@@ -145,7 +148,7 @@ fn check_cue(cue: &Path) -> Result<(), DiscProblem> {
     {
         Some(missing) => Err(DiscProblem::Missing {
             file: file_name(&missing),
-            list: file_name(cue),
+            list: file_name(sheet),
         }),
         None => Ok(()),
     }

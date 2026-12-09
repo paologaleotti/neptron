@@ -4549,7 +4549,8 @@ mod tests {
             .map(|r| r.help)
             .collect();
         let missing = |n: usize| format!("{n} versions of this BIOS work. {BIOS_HELP_MISSING}");
-        assert_eq!(helps, [missing(6), missing(4), missing(5)]);
+        let dreamcast = format!("1 version of this BIOS works. {BIOS_HELP_MISSING}");
+        assert_eq!(helps, [missing(6), missing(4), missing(5), dreamcast]);
         assert!(bios_page(None).rows.iter().all(|r| r.help.is_empty()));
     }
 
@@ -4601,8 +4602,9 @@ mod tests {
                 pair("PlayStation (Japan)", "Missing: scph5500.bin"),
                 pair("PlayStation (USA)", "Missing: scph5501.bin"),
                 pair("PlayStation (Europe)", "Missing: scph5502.bin"),
+                pair("Dreamcast", "Missing: dc_boot.bin"),
             ],
-            "one row for each region, with its preferred file"
+            "one row for each region, with its preferred file, and one row for a world BIOS"
         );
         let dir = Dir::new("bios-page");
         dir.put("bios/x/any name.bin", US);
