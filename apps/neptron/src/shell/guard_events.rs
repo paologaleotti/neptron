@@ -13,6 +13,7 @@ use neptron_video::{
 
 use super::{PendingChange, Shell, Stage};
 use crate::display::{Detected, tv_setting, tv_standard};
+use crate::display_watch::{Fallback, RecoveryView};
 use crate::outbox::Job;
 use crate::record;
 
@@ -125,7 +126,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         if self.power_on_recovery(now_ns) {
             return;
         }
-        self.detect_again();
+        self.detect_again(now_ns);
         if let Some(step) = self.with_engine(|guard, engine| guard.recover(engine)) {
             let prompt = matches!(step.event, Some(GuardEvent::PromptOpened(_)));
             self.on_guard(step, now_ns);
@@ -151,26 +152,29 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// Reads the display on the driven connector again, then decides the
     /// safe default again ([`Self::follow_stored_monitor`]). The display
     /// watch reads once per second and cannot see every monitor (a CRT
-    /// with no EDID), so the monitor on the connector can differ from the
+    /// with no EDID, a monitor behind a KVM switch whose status stays
+    /// `connected`), so the monitor on the connector can differ from the
     /// one the run knows, and the safe default it knows can be unsafe for
-    /// it.
-    ///
-    /// This is an exception to the rule that the frame thread does no file
-    /// I/O. Its bound: one read of the small sysfs files of the DRM
-    /// connectors, only in the blind recovery. The recovery is a rare
-    /// action that the user holds for 5 s, and it must set a mode at once:
-    /// a read on another thread would come after that mode, and a second
-    /// thread in the safety path adds a way to fail. A read that fails
-    /// drops the EDID of the detection, so the safe default is that of a
-    /// display with no EDID.
-    fn detect_again(&mut self) {
+    /// it. So the watch probes the connector and reads it at once
+    /// ([`Self::recovery_view`]). A read that fails drops the EDID of the
+    /// detection, so the safe default is that of a display with no EDID.
+    fn detect_again(&mut self, now_ns: u64) {
         let Some(caps) = self.with_engine(|_, engine| *engine.display().caps()) else {
             return;
         };
         // The safe default follows the stored setting, not a change that
         // waits for a Keep: the recovery ends that change.
         self.roll_back();
-        match neptron_platform::detect(&self.paths.sysfs) {
+        let read = match self.recovery_view(now_ns) {
+            RecoveryView::Watch { platform, probe } => {
+                if let Some(probe) = probe {
+                    self.log_probe(&probe, "at the recovery");
+                }
+                Ok(platform)
+            }
+            RecoveryView::ReadHere(fallback) => self.read_here(fallback),
+        };
+        match read {
             Ok(platform) => {
                 let mut detected = Detected::of_on(
                     &platform,
@@ -205,6 +209,45 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
         }
         self.follow_stored_monitor();
+    }
+
+    /// The view of the display for the blind recovery at `now_ns`: the
+    /// probe and the read of the watch, when it answers in
+    /// [`crate::display_watch::RECOVERY_PROBE_WAIT_NS`] of real time.
+    ///
+    /// The frame thread waits for the answer here, an exception to the
+    /// rule that it never blocks on a channel, only in the blind recovery,
+    /// a rare action that the user holds for 5 s because the picture is
+    /// lost. The probe can hang for seconds on a DDC bus, so it runs on
+    /// the watch thread. The bound of the wait on the channel is 1 s of
+    /// real time. A probe that still runs after it holds its kernel locks,
+    /// so the fallback read of the `edid` file and the modeset of the
+    /// recovery can wait in the kernel for the rest of that probe.
+    fn recovery_view(&mut self, now_ns: u64) -> RecoveryView {
+        let Some(watch) = &self.display_watch else {
+            return RecoveryView::ReadHere(Fallback::NoWatch);
+        };
+        let ask = match watch.ask_recovery(now_ns) {
+            Ok(ask) => ask,
+            Err(fallback) => return RecoveryView::ReadHere(fallback),
+        };
+        ask.take(watch.wait_recovery(&ask))
+    }
+
+    /// Reads the connectors on the frame thread, when the watch gave no
+    /// read for the recovery. This is an exception to the rule that the
+    /// frame thread does no file I/O. Its bound: one read of the small
+    /// sysfs files of the DRM connectors, only in the blind recovery.
+    fn read_here(&mut self, fallback: Fallback) -> Result<neptron_platform::Platform, String> {
+        if let Fallback::ReadFailed { probe: Some(probe) } = &fallback {
+            self.log_probe(probe, "at the recovery");
+        }
+        if fallback != Fallback::NoWatch {
+            self.log(format!(
+                "display: {fallback}; the recovery reads the display itself"
+            ));
+        }
+        neptron_platform::detect(&self.paths.sysfs).map_err(|e| e.to_string())
     }
 
     /// Decides the safe default again from the detection and the stored

@@ -28,7 +28,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             return;
         };
         if let Some(probe) = &read.probe {
-            self.log_probe(probe);
+            self.log_probe(probe, "after a change");
         }
         let seen = self.replug.take(
             &read,
@@ -55,11 +55,16 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
     }
 
-    /// Logs the result of a forced probe of the driven connector.
-    fn log_probe(&mut self, probe: &Result<neptron_kms::ProbedStatus, neptron_kms::ProbeError>) {
+    /// Logs the result of a forced probe of the driven connector, which
+    /// ran `when`.
+    pub(super) fn log_probe(
+        &mut self,
+        probe: &Result<neptron_kms::ProbedStatus, neptron_kms::ProbeError>,
+        when: &str,
+    ) {
         let line = match probe {
             Ok(status) => format!(
-                "display: {} probed after a change: {}",
+                "display: {} probed {when}: {}",
                 self.runtime.output,
                 match status {
                     neptron_kms::ProbedStatus::Connected => "connected",

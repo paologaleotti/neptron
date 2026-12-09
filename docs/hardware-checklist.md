@@ -1426,8 +1426,8 @@ Spec: `docs/spec/display-guard.md`, sections "Another display during a run", "A 
   - Record: per Pi, the same as on Intel.
 - [ ] `needs-hardware` **The probe behind a KVM switch.** PC i3-6100T and a KVM switch with two monitors, or a switch that keeps an EDID of its own.
   - Do: switch the KVM to the other port and back during the game list.
-  - Expect: when the `status` file changes, one probe line in the log after it, and the guard decides for the EDID that the probe reads. A KVM that keeps its own EDID and its `connected` status gives no probe and no change: the run keeps its picture.
-  - Record: the `status` and `edid` of the connector before and after each switch, and the log lines.
+  - Expect: when the `status` file changes, one probe line in the log after it, and the guard decides for the EDID that the probe reads. A KVM that keeps its own EDID and its `connected` status gives no probe and no change: the run keeps its picture. Then, with the KVM on the other monitor and the `status` still `connected`, hold Select + Start for 5 s: the log has `display: <connector> probed at the recovery: connected`, and the safe picture is the one of the monitor on the KVM port now (for a 15 kHz tube behind the KVM, never a 31 kHz mode).
+  - Record: the `status` and `edid` of the connector before and after each switch and after the recovery, the log lines, and the time from the end of the hold to the picture.
 - [ ] `needs-hardware` **The probe of a monitor that is off.** PC i3-6100T and the Pi 3, each with a monitor that answers DDC only when it is on.
   - Do: with the picture kept, turn the monitor off with its switch for 10 s, then on again.
   - Expect: if the `status` file changes, at most one probe line per change, and the run takes the monitor back with its settings, with no notice, when it is on again. No modeset while the monitor is off (the `display: another monitor` line does not come for the same monitor). Write down the time of each probe line; a probe that takes more than 1 s shows as a late next read.

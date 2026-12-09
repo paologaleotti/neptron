@@ -10,18 +10,25 @@
 //! per [`DISPLAY_WATCH_PERIOD_NS`] of its clock, takes a read with no
 //! wait, and decides in pure code ([`ReplugFilter`]) whether the monitor
 //! on the driven connector changed.
+//!
+//! The blind recovery asks the thread for a probe and a read at once, and
+//! waits for the answer for at most [`RECOVERY_PROBE_WAIT_NS`]
+//! ([`RecoveryAsk`]).
 
 mod probe_rule;
+mod recovery;
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use neptron_kms::{ConnectorProbe, ProbeError, ProbedStatus};
 use neptron_platform::{Connector, ConnectorStatus, Platform};
 
 pub use probe_rule::{PROBE_BURST_LIMIT_NS, PROBE_EDID_RETRIES, PROBE_SETTLE_NS, ProbeRule};
+pub use recovery::{Fallback, RECOVERY_PROBE_WAIT_NS, RecoveryAsk, RecoveryRead, RecoveryView};
 
 use crate::display::{Detected, NO_EDID_IDENTITY};
 
@@ -156,8 +163,18 @@ impl ReplugFilter {
 pub struct DisplayWatch {
     requests: Option<SyncSender<u64>>,
     results: Receiver<WatchRead>,
+    /// The requests of the recovery: the time of the frame clock, which
+    /// names the request, and the real time of the request, which gives
+    /// its age.
+    recoveries: SyncSender<(u64, Instant)>,
+    recovered: Receiver<RecoveryRead>,
     thread: Option<JoinHandle<()>>,
 }
+
+/// The answers to the recovery that the channel holds: the answer to a
+/// request that the frame thread gave up on can come after its drain, and
+/// before the answer to the next request.
+const RECOVERY_ANSWERS: usize = 2;
 
 impl DisplayWatch {
     /// Starts the thread for the sysfs root `sysfs` and the driven
@@ -188,13 +205,23 @@ impl DisplayWatch {
     ) -> io::Result<Self> {
         let (requests, asked) = mpsc::sync_channel(1);
         let (sender, results) = mpsc::sync_channel(1);
+        let (recoveries, recover_asked) = mpsc::sync_channel(1);
+        let (recover_sender, recovered) = mpsc::sync_channel(RECOVERY_ANSWERS);
         let watcher = Watcher::new(card, output, probe, read);
+        let ends = ThreadEnds {
+            asked,
+            reads: sender,
+            recover_asked,
+            recovered: recover_sender,
+        };
         let thread = thread::Builder::new()
             .name("display-watch".to_owned())
-            .spawn(move || watch(watcher, &asked, &sender))?;
+            .spawn(move || watch(watcher, &ends))?;
         Ok(Self {
             requests: Some(requests),
             results,
+            recoveries,
+            recovered,
             thread: Some(thread),
         })
     }
@@ -214,6 +241,55 @@ impl DisplayWatch {
         // Empty: no new read. Disconnected: the thread has ended, and the
         // run keeps its monitor.
         self.results.try_recv().ok()
+    }
+
+    /// Asks for a probe and a read for the blind recovery at `now_ns` of
+    /// the clock of the frame loop. It never waits. The probe runs even in
+    /// a burst that [`ProbeRule`] would let settle.
+    ///
+    /// # Errors
+    ///
+    /// [`Fallback::Busy`] when an earlier request of the recovery waits
+    /// still, [`Fallback::Ended`] when the thread has ended.
+    pub fn ask_recovery(&self, now_ns: u64) -> Result<RecoveryAsk, Fallback> {
+        // Answers that the frame thread gave up on.
+        while self.recovered.try_recv().is_ok() {}
+        match self.recoveries.try_send((now_ns, Instant::now())) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => return Err(Fallback::Busy),
+            Err(TrySendError::Disconnected(_)) => return Err(Fallback::Ended),
+        }
+        let Some(requests) = &self.requests else {
+            return Err(Fallback::Ended);
+        };
+        // The thread waits on the requests of the reads only, so this one
+        // wakes it. Full: a request waits already and wakes it. The thread
+        // takes the request of the recovery before the read.
+        if let Err(TrySendError::Disconnected(_)) = requests.try_send(now_ns) {
+            return Err(Fallback::Ended);
+        }
+        Ok(RecoveryAsk::new(now_ns))
+    }
+
+    /// Waits for the answer to `ask`, for at most
+    /// [`RECOVERY_PROBE_WAIT_NS`] of real time. This blocks the caller:
+    /// only the blind recovery calls it, when the picture counts as lost.
+    /// An answer to an older request is not taken.
+    pub fn wait_recovery(&self, ask: &RecoveryAsk) -> Option<RecoveryRead> {
+        self.wait_recovery_for(ask, Duration::from_nanos(RECOVERY_PROBE_WAIT_NS))
+    }
+
+    /// [`Self::wait_recovery`] for at most `limit` of real time.
+    fn wait_recovery_for(&self, ask: &RecoveryAsk, limit: Duration) -> Option<RecoveryRead> {
+        let deadline = Instant::now() + limit;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.recovered.recv_timeout(left) {
+                Ok(answer) if ask.answered_by(&answer) => return Some(answer),
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return None,
+            }
+        }
     }
 }
 
@@ -264,22 +340,15 @@ impl<R: FnMut() -> Option<Platform>> Watcher<R> {
         let mut platform = (self.read)()?;
         let mut report = None;
         if self.rule.take(now_ns, self.dedupe.status(&platform)) {
+            report = self.probe_once();
             let mut base = None;
             let mut no_edid = false;
-            if let Some(probe) = &mut self.probe {
-                let result = probe.probe();
-                match &result {
-                    Ok(status) => {
-                        base = Some(connector_status(*status));
-                        if let Some(fresh) = (self.read)() {
-                            no_edid = self.dedupe.has_no_edid(&fresh);
-                            platform = fresh;
-                        }
-                    }
-                    Err(e) if e.is_final() => self.probe = None,
-                    Err(_) => {}
+            if let Some(Ok(status)) = &report {
+                base = Some(connector_status(*status));
+                if let Some(fresh) = (self.read)() {
+                    no_edid = self.dedupe.has_no_edid(&fresh);
+                    platform = fresh;
                 }
-                report = Some(result);
             }
             self.rule.probed(
                 now_ns,
@@ -288,6 +357,44 @@ impl<R: FnMut() -> Option<Platform>> Watcher<R> {
             );
         }
         self.dedupe.next(platform, report)
+    }
+
+    /// The answer to the blind recovery that asked at `asked_ns`: a probe
+    /// now, whatever the rule says, and a read after it. The user holds
+    /// the recovery because the picture is lost, so it does not wait for
+    /// a burst to settle. A probe that works ends the burst, as any probe,
+    /// and asks for the retries of a missing EDID. A request older than
+    /// [`RECOVERY_PROBE_WAIT_NS`] of real time (`age_ns`) gets no probe and
+    /// no answer: the frame thread has given up on it, and a probe would
+    /// only load the DDC bus and the kernel locks again.
+    fn recover(&mut self, asked_ns: u64, age_ns: u64) -> Option<RecoveryRead> {
+        if age_ns > RECOVERY_PROBE_WAIT_NS {
+            return None;
+        }
+        let probe = self.probe_once();
+        let platform = (self.read)();
+        if let Some(Ok(status)) = &probe {
+            let no_edid = platform
+                .as_ref()
+                .is_some_and(|p| self.dedupe.has_no_edid(p));
+            self.rule
+                .probed(asked_ns, Some(connector_status(*status)), no_edid);
+        }
+        Some(RecoveryRead {
+            asked_ns,
+            platform,
+            probe,
+        })
+    }
+
+    /// One probe, when the watch has one. A connector or a device that is
+    /// gone gets no later probe.
+    fn probe_once(&mut self) -> Option<Result<ProbedStatus, ProbeError>> {
+        let result = self.probe.as_mut()?.probe();
+        if result.as_ref().is_err_and(ProbeError::is_final) {
+            self.probe = None;
+        }
+        Some(result)
     }
 
     /// The frame thread did not take the read before, `unread`.
@@ -388,17 +495,33 @@ fn connector_status(probed: ProbedStatus) -> ConnectorStatus {
     }
 }
 
-/// The loop of the thread: one step for each request.
-fn watch<R: FnMut() -> Option<Platform>>(
-    mut watcher: Watcher<R>,
-    asked: &Receiver<u64>,
-    sender: &SyncSender<WatchRead>,
-) {
-    while let Ok(now_ns) = asked.recv() {
+/// The ends of the channels that the thread holds.
+struct ThreadEnds {
+    asked: Receiver<u64>,
+    reads: SyncSender<WatchRead>,
+    recover_asked: Receiver<(u64, Instant)>,
+    recovered: SyncSender<RecoveryRead>,
+}
+
+/// The loop of the thread: for each request, the answer to a waiting
+/// request of the recovery first, then one step.
+fn watch<R: FnMut() -> Option<Platform>>(mut watcher: Watcher<R>, ends: &ThreadEnds) {
+    while let Ok(now_ns) = ends.asked.recv() {
+        if let Ok((asked_ns, asked_at)) = ends.recover_asked.try_recv() {
+            let age_ns = u64::try_from(asked_at.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            if let Some(answer) = watcher.recover(asked_ns, age_ns) {
+                match ends.recovered.try_send(answer) {
+                    // Full: answers that the frame thread gave up on, which
+                    // it drains before its next request.
+                    Ok(()) | Err(TrySendError::Full(_)) => {}
+                    Err(TrySendError::Disconnected(_)) => return,
+                }
+            }
+        }
         let Some(found) = watcher.step(now_ns) else {
             continue;
         };
-        match sender.try_send(found) {
+        match ends.reads.try_send(found) {
             Ok(()) => {}
             Err(TrySendError::Full(unread)) => watcher.dropped(unread),
             Err(TrySendError::Disconnected(_)) => return,
@@ -1258,6 +1381,224 @@ mod tests {
         assert_eq!(next(2).probe, Some(Ok(ProbedStatus::Disconnected)));
         drop(watch);
         assert_eq!(kernel.calls(), 1);
+    }
+
+    /// A KVM switch: the monitor changes and the status stays
+    /// `connected`. The recovery probes at once and reads the new EDID.
+    #[test]
+    fn the_recovery_probes_with_no_change_of_the_status() {
+        let kernel = FakeKernel::new(vga(ConnectorStatus::Connected, Some(edid(1))));
+        let mut watcher = Watcher::new(
+            None,
+            "VGA-1".to_owned(),
+            Some(kernel.probe()),
+            kernel.reader(),
+        );
+        watcher.step(at(0));
+        kernel.change_unseen(vga(ConnectorStatus::Connected, Some(edid(2))));
+        assert!(watcher.step(at(1)).is_none_or(|r| r.probe.is_none()));
+        let answer = watcher.recover(at(2), 0).expect("an answer");
+        assert_eq!(answer.asked_ns, at(2));
+        assert_eq!(answer.probe, Some(Ok(ProbedStatus::Connected)));
+        assert_eq!(
+            answer.platform.map(|p| p.connectors[0].edid.clone()),
+            Some(Some(edid(2)))
+        );
+    }
+
+    /// The recovery comes in a burst that has not settled: it probes at
+    /// once, and the burst ends, so the same change gets no second probe.
+    #[test]
+    fn the_recovery_does_not_wait_for_a_burst() {
+        let kernel = FakeKernel::new(vga(ConnectorStatus::Connected, Some(edid(1))));
+        let mut watcher = Watcher::new(
+            None,
+            "VGA-1".to_owned(),
+            Some(kernel.probe()),
+            kernel.reader(),
+        );
+        watcher.step(at(0));
+        kernel.hot_plug(vga(ConnectorStatus::Disconnected, None));
+        watcher.step(at(1));
+        kernel.hot_plug(vga(ConnectorStatus::Connected, Some(edid(2))));
+        watcher.step(at(1) + PROBE_SETTLE_NS / 2);
+        assert_eq!(kernel.calls(), 0, "the burst has not settled");
+        let answer = watcher
+            .recover(at(1) + PROBE_SETTLE_NS / 2 + 1, 0)
+            .expect("an answer");
+        assert_eq!(answer.probe, Some(Ok(ProbedStatus::Connected)));
+        assert_eq!(kernel.calls(), 1);
+        for period in 2..10 {
+            if let Some(read) = watcher.step(at(period)) {
+                assert_eq!(read.probe, None, "period {period}");
+            }
+        }
+        assert_eq!(kernel.calls(), 1, "one probe for one change");
+    }
+
+    /// A probe that fails at the recovery leaves the burst: the change
+    /// gets its probe when it settles.
+    #[test]
+    fn a_failed_probe_at_the_recovery_keeps_the_burst() {
+        let kernel = FakeKernel::new(vga(ConnectorStatus::Connected, Some(edid(1))));
+        let mut watcher = Watcher::new(
+            None,
+            "VGA-1".to_owned(),
+            Some(kernel.probe()),
+            kernel.reader(),
+        );
+        watcher.step(at(0));
+        kernel.hot_plug(vga(ConnectorStatus::Connected, Some(edid(2))));
+        kernel.hot_plug(vga(ConnectorStatus::Unknown, Some(edid(2))));
+        watcher.step(at(1));
+        let failed = ProbeError::Failed {
+            connector: "VGA-1".to_owned(),
+            reason: "Interrupted system call (os error 4)".to_owned(),
+        };
+        kernel.fail_with(Some(failed.clone()));
+        let answer = watcher.recover(at(1) + 1, 0).expect("an answer");
+        assert_eq!(answer.probe, Some(Err(failed)));
+        assert_eq!(
+            answer.platform.map(|p| p.connectors[0].edid.clone()),
+            Some(Some(edid(1))),
+            "the view of the last probe"
+        );
+        kernel.fail_with(None);
+        let read = watcher.step(at(2)).expect("a read");
+        assert_eq!(read.probe, Some(Ok(ProbedStatus::Unknown)));
+        assert_eq!(kernel.calls(), 2);
+    }
+
+    /// The thread answers the recovery in time, also when it is in a read
+    /// as the recovery asks; a second request before the thread took the
+    /// first is busy.
+    #[test]
+    fn the_thread_answers_the_recovery_after_the_read_in_work() {
+        let kernel = FakeKernel::new(vga(ConnectorStatus::Connected, Some(edid(1))));
+        let (started, calls) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        let mut read = kernel.reader();
+        let watch =
+            DisplayWatch::with_reader(None, "VGA-1".to_owned(), Some(kernel.probe()), move || {
+                // The test waits for this message, and the reader for the
+                // test; a closed channel only ends the wait.
+                let _ = started.send(());
+                let _ = gate.recv_timeout(THREAD_WAIT_MAX);
+                read()
+            })
+            .expect("the thread");
+        watch.request(at(0));
+        calls
+            .recv_timeout(THREAD_WAIT_MAX)
+            .expect("the thread reads");
+        kernel.change_unseen(vga(ConnectorStatus::Connected, Some(edid(2))));
+        let ask = watch.ask_recovery(at(1)).expect("the request goes");
+        assert_eq!(watch.ask_recovery(at(1) + 1), Err(Fallback::Busy));
+        // The read in work, the read of the recovery, and the read of the
+        // request that woke the thread.
+        for _ in 0..3 {
+            go.send(()).expect("the reader waits");
+        }
+        let answer = watch.wait_recovery(&ask).expect("an answer");
+        assert_eq!(
+            ask.take(Some(answer)),
+            RecoveryView::Watch {
+                platform: vga(ConnectorStatus::Connected, Some(edid(2))),
+                probe: Some(Ok(ProbedStatus::Connected)),
+            }
+        );
+        drop(watch);
+        assert_eq!(kernel.calls(), 1);
+    }
+
+    /// A request of the recovery that the frame thread has given up on
+    /// gets no probe and no answer; one at the limit still does.
+    #[test]
+    fn a_request_given_up_on_gets_no_probe() {
+        let kernel = FakeKernel::new(vga(ConnectorStatus::Connected, Some(edid(1))));
+        let mut watcher = Watcher::new(
+            None,
+            "VGA-1".to_owned(),
+            Some(kernel.probe()),
+            kernel.reader(),
+        );
+        watcher.step(at(0));
+        assert_eq!(watcher.recover(at(1), RECOVERY_PROBE_WAIT_NS + 1), None);
+        assert_eq!(kernel.calls(), 0);
+        assert!(watcher.recover(at(2), RECOVERY_PROBE_WAIT_NS).is_some());
+        assert_eq!(kernel.calls(), 1);
+    }
+
+    /// The reader of a test thread that waits for the test at each call,
+    /// and tells it when it starts.
+    fn gated_reader(
+        kernel: &FakeKernel,
+    ) -> (
+        impl FnMut() -> Option<Platform> + Send + 'static,
+        Receiver<()>,
+        mpsc::Sender<()>,
+    ) {
+        let (started, calls) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        let mut read = kernel.reader();
+        let reader = move || {
+            // The test waits for this message, and the reader for the
+            // test; a closed channel only ends the wait.
+            let _ = started.send(());
+            let _ = gate.recv_timeout(THREAD_WAIT_MAX);
+            read()
+        };
+        (reader, calls, go)
+    }
+
+    /// The answer to a request that the frame thread gave up on comes
+    /// after the drain of the next request: the wait skips it and takes
+    /// the answer to its own request. With no answer in the limit, the
+    /// wait gives none.
+    #[test]
+    fn the_wait_takes_the_answer_to_its_own_request() {
+        let kernel = FakeKernel::new(vga(ConnectorStatus::Connected, Some(edid(1))));
+        let (reader, calls, go) = gated_reader(&kernel);
+        let watch =
+            DisplayWatch::with_reader(None, "VGA-1".to_owned(), Some(kernel.probe()), reader)
+                .expect("the thread");
+        let next_call = || {
+            calls
+                .recv_timeout(THREAD_WAIT_MAX)
+                .expect("the thread reads");
+        };
+        let first = watch.ask_recovery(at(1)).expect("the request goes");
+        // The thread is in the read after the probe of the first request.
+        next_call();
+        assert_eq!(
+            watch.wait_recovery_for(&first, Duration::from_millis(1)),
+            None,
+            "no answer in the limit"
+        );
+        kernel.change_unseen(vga(ConnectorStatus::Connected, Some(edid(2))));
+        let second = watch.ask_recovery(at(2)).expect("the request goes");
+        // The first answer, the read of its wake, the second answer and
+        // the read of its wake.
+        for _ in 0..4 {
+            go.send(()).expect("the reader waits");
+        }
+        let answer = watch.wait_recovery(&second).expect("an answer");
+        assert_eq!(answer.asked_ns, at(2));
+        assert_eq!(
+            answer.platform.map(|p| p.connectors[0].edid.clone()),
+            Some(Some(edid(2)))
+        );
+    }
+
+    #[test]
+    fn a_watch_that_has_ended_gives_no_answer() {
+        let mut watch =
+            DisplayWatch::with_reader(None, "VGA-1".to_owned(), None, || None).expect("the thread");
+        watch.requests = None;
+        if let Some(thread) = watch.thread.take() {
+            thread.join().expect("the thread ends");
+        }
+        assert_eq!(watch.ask_recovery(at(1)), Err(Fallback::Ended));
     }
 
     /// Two cards with an `HDMI-A-1` each: the run drives the one of

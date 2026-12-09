@@ -68,26 +68,44 @@ fn unplug_vga(rig: &Rig) {
     .expect("the status");
 }
 
-/// The forced probe of the HDMI connector of `sysfs_with_panel`. It
-/// writes the EDID of the monitor on the connector now into the fake
-/// sysfs, as the kernel does at a probe. Until a probe, the `edid` file
-/// keeps the EDID of the last one.
+/// The forced probe of the connector `name` of a fake sysfs (the HDMI
+/// connector of `sysfs_with_panel`, the VGA connector of
+/// `sysfs_with_vga`). It writes the EDID of the monitor on the connector
+/// now into the fake sysfs, as the kernel does at a probe. Until a probe,
+/// the `edid` file keeps the EDID of the last one.
 #[derive(Debug, Clone)]
 struct SysfsProbe {
+    name: String,
     connector: PathBuf,
     monitor: Arc<Mutex<Vec<u8>>>,
     calls: Arc<AtomicUsize>,
 }
 
+impl SysfsProbe {
+    /// The probe of `name` in the fake sysfs of `rig`, with the monitor
+    /// `edid` on the connector, and its count of calls.
+    fn of(rig: &Rig, name: &str, edid: &[u8]) -> (Self, Arc<Mutex<Vec<u8>>>, Arc<AtomicUsize>) {
+        let monitor = Arc::new(Mutex::new(edid.to_vec()));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let probe = Self {
+            name: name.to_owned(),
+            connector: rig.paths.sysfs.join(format!("class/drm/card0-{name}")),
+            monitor: monitor.clone(),
+            calls: calls.clone(),
+        };
+        (probe, monitor, calls)
+    }
+}
+
 impl ConnectorProbe for SysfsProbe {
     fn connector(&self) -> &str {
-        "HDMI-A-1"
+        &self.name
     }
 
     fn probe(&mut self) -> Result<ProbedStatus, ProbeError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let failed = |e: std::io::Error| ProbeError::Failed {
-            connector: "HDMI-A-1".to_owned(),
+            connector: self.name.clone(),
             reason: e.to_string(),
         };
         let status = std::fs::read_to_string(self.connector.join("status")).map_err(failed)?;
@@ -423,13 +441,8 @@ fn a_monitor_behind_a_stale_edid_is_seen_after_the_probe() {
             rig.output = "HDMI-A-1".to_owned();
             sysfs_with_panel(&rig.paths.sysfs, &[]);
             let connector = rig.paths.sysfs.join("class/drm/card0-HDMI-A-1");
-            let monitor = Arc::new(Mutex::new(Vec::new()));
-            let calls = Arc::new(AtomicUsize::new(0));
-            rig.probe = Some(Box::new(SysfsProbe {
-                connector: connector.clone(),
-                monitor: monitor.clone(),
-                calls: calls.clone(),
-            }));
+            let (probe, monitor, calls) = SysfsProbe::of(&rig, "HDMI-A-1", &[]);
+            rig.probe = Some(Box::new(probe));
             rig.boot(None);
             rig.frames(2);
             assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
@@ -456,6 +469,153 @@ fn a_monitor_behind_a_stale_edid_is_seen_after_the_probe() {
             );
             assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
             assert_eq!(other_display_notices(&mut rig), 0);
+            rig.finish();
+        },
+    );
+}
+
+/// The frames of the hold of the blind recovery at 60 Hz, and a margin.
+const RECOVERY_HOLD_FRAMES: u32 = (neptron_input::BLIND_RECOVERY_HOLD_NS / 16_000_000) as u32 + 30;
+
+/// A KVM switch: the monitor on the HDMI connector changes and the
+/// `status` file stays `connected`, so no read sees a change and the
+/// `edid` file keeps the empty EDID of the monitor before. The blind
+/// recovery asks the watch for a probe, and its safe default is the one of
+/// the panel on the connector now, not the 15 kHz one of the monitor
+/// before.
+#[test]
+#[ignore = "tier 2"]
+fn the_blind_recovery_probes_a_monitor_behind_a_kvm_switch() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "the_blind_recovery_probes_a_monitor_behind_a_kvm_switch",
+        ),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "HDMI-A-1".to_owned();
+            sysfs_with_panel(&rig.paths.sysfs, &[]);
+            let (probe, monitor, calls) = SysfsProbe::of(&rig, "HDMI-A-1", &[]);
+            rig.probe = Some(Box::new(probe));
+            rig.boot(None);
+            rig.frames(2);
+            let before = rig.display.active_mode().expect("a mode");
+            assert!(before.line_rate_mhz() <= 15_750_000, "{before:?}");
+
+            *monitor.lock().unwrap_or_else(PoisonError::into_inner) = PANEL_1080P.to_vec();
+            rig.frames(120);
+            assert_eq!(calls.load(Ordering::SeqCst), 0, "no change of the status");
+            rig.hold(&[Control::Select, Control::Start]);
+            rig.until(RECOVERY_HOLD_FRAMES, "the recovery", |r| {
+                r.shell().guard().phase() == Phase::Safe(SafeReason::Recovery)
+            });
+            rig.release(&[Control::Select, Control::Start]);
+            rig.frames(2);
+            assert_eq!(calls.load(Ordering::SeqCst), 1, "one probe at the recovery");
+            let mode = rig.display.active_mode().expect("a mode");
+            assert_eq!((mode.hactive, mode.vactive), (1920, 1080), "{mode:?}");
+            assert!(
+                rig.shell()
+                    .log_lines(usize::MAX)
+                    .iter()
+                    .any(|l| l.contains("HDMI-A-1 probed at the recovery: connected")),
+                "{:?}",
+                rig.shell().log_lines(usize::MAX)
+            );
+
+            // The watch reads on: the reads after the probe find the panel
+            // that the recovery found, so they start no change.
+            let modes = rig.display.mode_calls().len();
+            rig.frames(WATCH_PERIODS_AFTER * FRAMES_PER_PERIOD);
+            assert_eq!(calls.load(Ordering::SeqCst), 1, "no second probe");
+            assert!(
+                !rig.shell()
+                    .log_lines(usize::MAX)
+                    .iter()
+                    .any(|l| l.contains("another monitor")),
+                "{:?}",
+                rig.shell().log_lines(usize::MAX)
+            );
+            assert_eq!(rig.display.mode_calls().len(), modes, "no other mode");
+            let mode = rig.display.active_mode().expect("a mode");
+            assert_eq!((mode.hactive, mode.vactive), (1920, 1080), "{mode:?}");
+            assert_eq!(
+                rig.shell().guard().phase(),
+                Phase::Safe(SafeReason::Recovery)
+            );
+            rig.finish();
+        },
+    );
+}
+
+/// The periods of the watch that a test runs after the recovery.
+const WATCH_PERIODS_AFTER: u32 = 6;
+
+/// The frames of one period of the watch at 60 Hz, and a margin.
+const FRAMES_PER_PERIOD: u32 = 70;
+
+/// The dangerous direction behind a KVM switch: the `edid` file keeps the
+/// EDID of a 31 kHz PC CRT, and a 15 kHz tube with no EDID is on the
+/// connector now, with the status `connected` all the time. The probe at
+/// the recovery clears the EDID, and the recovery gives the 15 kHz safe
+/// default. No 31 kHz mode reaches the tube.
+#[test]
+#[ignore = "tier 2"]
+fn the_blind_recovery_behind_a_kvm_switch_never_gives_a_tube_31_khz() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "the_blind_recovery_behind_a_kvm_switch_never_gives_a_tube_31_khz",
+        ),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "VGA-1".to_owned();
+            sysfs_with_vga(&rig.paths.sysfs, CRT_ANALOG);
+            let (probe, monitor, calls) = SysfsProbe::of(&rig, "VGA-1", CRT_ANALOG);
+            rig.probe = Some(Box::new(probe));
+            rig.boot(None);
+            rig.frames(2);
+            if rig.screen() == CONFIRM_SCREEN {
+                rig.keep();
+            }
+            let kept = rig.display.active_mode().expect("a mode");
+            assert!(kept.line_rate_mhz() > 28_000_000, "{kept:?}");
+
+            monitor
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
+            rig.frames(120);
+            assert_eq!(calls.load(Ordering::SeqCst), 0, "no change of the status");
+            let modes = rig.display.mode_calls().len();
+            rig.hold(&[Control::Select, Control::Start]);
+            rig.until(RECOVERY_HOLD_FRAMES, "the recovery", |r| {
+                r.shell().guard().phase() == Phase::Safe(SafeReason::Recovery)
+            });
+            rig.release(&[Control::Select, Control::Start]);
+            rig.frames(WATCH_PERIODS_AFTER * FRAMES_PER_PERIOD);
+            assert!(
+                calls.load(Ordering::SeqCst) >= 1,
+                "the probe at the recovery"
+            );
+            assert!(
+                rig.shell()
+                    .log_lines(usize::MAX)
+                    .iter()
+                    .any(|l| l.contains("VGA-1 probed at the recovery: connected")),
+                "{:?}",
+                rig.shell().log_lines(usize::MAX)
+            );
+            let after = rig.display.mode_calls();
+            assert!(after.len() > modes, "the recovery sets a mode");
+            for call in &after[modes..] {
+                assert!(
+                    call.requested.line_rate_mhz() <= 16_000_000,
+                    "a mode above 15 kHz after the recovery: {call:?}"
+                );
+            }
+            let mode = rig.display.active_mode().expect("a mode");
+            assert!(mode.line_rate_mhz() <= 15_750_000, "{mode:?}");
             rig.finish();
         },
     );
