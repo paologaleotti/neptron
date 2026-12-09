@@ -1,8 +1,26 @@
-# NEPTRON first-boot settings. This partition is FAT32: edit it on any PC.
-# Remove the # at the start of a line and set its value. A value here is
-# copied into the settings once, when this file changes.
+# NEPTRON settings on the boot partition. This partition is FAT32: edit it
+# on any PC.
+#
+# [video] is the video output. NEPTRON reads it at every start, and the
+# Video output row of the Display page writes it. Use the same values as
+# the menu.
+#
+# No picture? Turn the PC on. When the Caps Lock light of the keyboard
+# comes on, hold Right Shift and Enter (or Select and Start on a
+# controller) for 5 s, until the Caps Lock light blinks. The output is
+# auto again. NEPTRON starts again when that is necessary.
+# With a controller only: hold Select and Start from power-on until a
+# picture comes. On a slow PC this can take a minute. Or start
+# the hold about 30 s after power-on: this works when NEPTRON starts
+# between 15 s and 30 s after power-on, which is not sure on every PC.
+
+[video]
+# output = "auto"
+#   auto        the first connector with a display, by the output rule
+#   VGA-1       a connector by its name, such as VGA-1, DVI-I-1, HDMI-A-1
+#               or DP-1. The Video output row lists the connectors.
+#   card1/VGA-1 a connector of one card, when two cards have the name
 
 [display]
-# output  = "auto"    # auto | a connector, such as VGA-1, DVI-I-1 or HDMI-A-1
 # monitor = "auto"    # auto | a monitor profile, such as generic_15, arcade_15, ntsc, pal or pc_31_120
 # orientation = "0"   # 0 | 90 | 180 | 270

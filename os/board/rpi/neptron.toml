@@ -1,10 +1,22 @@
-# NEPTRON first-boot settings. This partition is FAT32: edit it on any PC.
-# Remove the # at the start of a line and set its value. A value here is
-# copied into the settings once, when this file changes.
+# NEPTRON settings on the boot partition. This partition is FAT32: edit it
+# on any PC.
+#
+# [video] is the video output. NEPTRON reads it at every start, and the
+# Video output row of the Display page writes it. Use the same values as
+# the menu.
+#
+# No picture? Hold Select and Start on a controller (or Right Shift and
+# Enter on a keyboard) while you turn the machine on. Keep them held
+# until the green LED blinks fast, at most 20 s after the start. The
+# output is auto again. The machine starts again when that is necessary.
+
+[video]
+# output = "auto"
+#   auto        HDMI when a display answers, else composite (Pi)
+#   HDMI-A-1    HDMI0. HDMI-A-2 is HDMI1 (Pi 4 and Pi 5)
+#   Composite-1 the composite output
 
 [display]
-# output   = "auto"     # auto | HDMI-A-1 | Composite-1
 # tv       = "auto"     # auto (NTSC) | ntsc | ntsc_j | ntsc_443 | pal_60 | pal_m | pal | pal_n | secam | mono_60 | mono_50
 # tv_width = "aspect"   # aspect | integer | fill
-# pi_dac   = "none"     # none. GPIO DACs are not supported by this image.
-# orientation = "0"   # 0 | 90 | 180 | 270
+# orientation = "0"     # 0 | 90 | 180 | 270

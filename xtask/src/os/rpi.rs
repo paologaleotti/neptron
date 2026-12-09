@@ -1400,3 +1400,74 @@ fn every_external_path_of_the_pi_image_exists() {
         assert_eq!(mode & 0o111, 0o111, "{script} is not executable");
     }
 }
+
+/// One file of each board is the shipped `neptron.toml`: the build copies
+/// it to the boot partition of a new image and to the template that a
+/// pick copies when the partition has none. No script of a running
+/// machine writes the file, so a user's file is never replaced.
+#[test]
+fn the_shipped_neptron_toml_has_one_source_and_no_script_writes_it() {
+    for (board, source) in [
+        ("rpi", "\"$board/neptron.toml\""),
+        ("pc", "\"$BR2_EXTERNAL_NEPTRON_PATH/board/pc/neptron.toml\""),
+    ] {
+        let post_build = read(&format!("board/{board}/post-build.sh"));
+        assert!(
+            post_build.contains(&format!(
+                "install -D -m 0644 {source} \"$target/usr/share/neptron/neptron.toml\""
+            )),
+            "{board}: the template"
+        );
+        let post_image = read(&format!("board/{board}/post-image.sh"));
+        assert!(
+            post_image.contains("cp \"$board/neptron.toml\" \"$part/neptron.toml\""),
+            "{board}: the boot partition of a new image"
+        );
+        let genimage = read(&format!("board/{board}/genimage.cfg"));
+        assert!(
+            genimage.contains("file neptron.toml {\n\t\t\timage = \"boot-part/neptron.toml\""),
+            "{board}: the partition holds the file"
+        );
+    }
+    let mut files = Vec::new();
+    for dir in [
+        "board/common/rootfs-overlay",
+        "board/pc/rootfs-overlay",
+        "board/pc/dev-overlay",
+        "board/rpi/dev-overlay",
+        "board/qemu/rootfs-overlay",
+    ] {
+        collect_files(&os_dir().join(dir), &mut files);
+    }
+    assert!(!files.is_empty());
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            if line.starts_with('#') || !line.contains("neptron.toml") {
+                continue;
+            }
+            assert!(
+                line.starts_with("LEFTOVERS="),
+                "{}: {line} names neptron.toml",
+                file.display()
+            );
+        }
+    }
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_files(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
+}

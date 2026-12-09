@@ -424,6 +424,35 @@ fn a_missing_file_is_made_from_the_template_with_no_copy() {
     remove(&dir);
 }
 
+/// A user's file is edited in place: the template of the image is only
+/// for a missing or empty file, so a new template never replaces it.
+#[test]
+fn an_existing_file_is_edited_and_the_template_is_never_used() {
+    let dir = boot("existing");
+    let template = dir.join("template.toml");
+    fs::write(
+        &template,
+        include_str!("../../../../../os/board/rpi/neptron.toml"),
+    )
+    .expect("template");
+    fs::write(dir.join(FILE_NAME), USER).expect("the file");
+    let written = write(
+        &dir,
+        MARKER,
+        &template,
+        &pick("Composite-1"),
+        &mut FakeMount::default(),
+    )
+    .expect("written");
+    assert_eq!(written.change, FileChange::Written);
+    assert_eq!(
+        read(&dir.join(FILE_NAME)),
+        "# mine\n[video]\noutput = \"Composite-1\" # first\n"
+    );
+    assert_eq!(read(&dir.join(BAK_FILE)), USER);
+    remove(&dir);
+}
+
 #[test]
 fn a_missing_template_gives_the_section_alone() {
     let dir = boot("no-template");

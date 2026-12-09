@@ -20,6 +20,12 @@ mkdir -p "$target/state" "$target/share" "$target/boot"
 
 "$BR2_EXTERNAL_NEPTRON_PATH/board/common/install-licences.sh" "$target" "$board/LICENCES.txt"
 
+# The template of neptron.toml. A pick of the Video output row makes the
+# file from it when the boot partition has none; post-image.sh puts the
+# same file on the boot partition. The install step of the neptron package
+# makes /usr/share/neptron anew, and this step runs after it.
+install -D -m 0644 "$board/neptron.toml" "$target/usr/share/neptron/neptron.toml"
+
 if grep -qx 'BR2_PACKAGE_DROPBEAR=y' "$BR2_CONFIG"; then
 	# The development variant: SSH with the one public key given to
 	# `cargo xtask os build --dev-key`, and no password login.

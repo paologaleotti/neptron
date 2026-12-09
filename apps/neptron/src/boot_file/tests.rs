@@ -4,6 +4,16 @@ use super::*;
 
 const PI_FILE: &str = include_str!("../../../../os/board/rpi/neptron.toml");
 const PC_FILE: &str = include_str!("../../../../os/board/pc/neptron.toml");
+const SPEC: &str = include_str!("../../../../docs/spec/video-output.md");
+
+/// The TOML block of the spec after the line `heading`.
+fn spec_block(heading: &str) -> &'static str {
+    let at = SPEC.find(heading).expect("the spec has the heading");
+    let rest = &SPEC[at..];
+    let start = rest.find("```toml\n").expect("a TOML block") + "```toml\n".len();
+    let end = rest[start..].find("```\n").expect("the end of the block");
+    &rest[start..start + end]
+}
 
 fn read(text: &str) -> FileRead {
     FileRead::Read(text.as_bytes().to_vec())
@@ -238,12 +248,8 @@ fn choices(comment: &str) -> Vec<String> {
 #[test]
 fn the_shipped_files_set_nothing_until_a_line_is_uncommented() {
     for (name, file, keys) in [
-        (
-            "rpi",
-            PI_FILE,
-            &["output", "tv", "tv_width", "pi_dac", "orientation"][..],
-        ),
-        ("pc", PC_FILE, &["output", "monitor", "orientation"][..]),
+        ("rpi", PI_FILE, &["tv", "tv_width", "orientation"][..]),
+        ("pc", PC_FILE, &["monitor", "orientation"][..]),
     ] {
         let decision = decide_text(file, None);
         assert!(
@@ -305,4 +311,122 @@ fn the_inbox_ignores_the_video_section() {
     let decision = decide_text(file, None);
     assert_eq!(decision.changes, vec![(DISPLAY_TV, text("pal"))]);
     assert!(decision.problems.is_empty(), "{:?}", decision.problems);
+}
+
+/// The image puts `os/board/*/neptron.toml` on the boot partition and in
+/// `/usr/share/neptron` as the template of a pick. Both are the text of
+/// the spec, byte for byte: one source for the image, the app and the
+/// user.
+#[test]
+fn the_shipped_files_are_the_text_of_the_spec() {
+    assert_eq!(PI_FILE, spec_block("The text of the Pi:"));
+    assert_eq!(PC_FILE, spec_block("The text of the PC:"));
+}
+
+#[test]
+fn the_shipped_files_give_auto_with_no_notice() {
+    use crate::video_output::{Card, MachineFacts, Model, VideoChoice, choose};
+    for (file, facts) in [
+        (
+            PI_FILE,
+            MachineFacts::new(
+                Model::Pi4,
+                vec![Card::new("card1", &["HDMI-A-1", "HDMI-A-2", "Composite-1"])],
+            ),
+        ),
+        (
+            PC_FILE,
+            MachineFacts::new(Model::Pc, vec![Card::new("card0", &["VGA-1"])]),
+        ),
+    ] {
+        let start = choose(&read(file), &facts);
+        assert_eq!(start.applied.choice, VideoChoice::Auto);
+        assert!(start.notices.is_empty(), "{:?}", start.notices);
+    }
+}
+
+/// A pick on a file made from the template sets `output` right after the
+/// header of `[video]` and keeps every line of the template.
+#[test]
+fn a_pick_on_a_shipped_file_keeps_every_line_of_it() {
+    use crate::video_output::{VideoChoice, VideoEdit, edit};
+    for (file, name) in [(PI_FILE, "Composite-1"), (PC_FILE, "VGA-1")] {
+        let choice = VideoChoice::Connector {
+            card: None,
+            name: name.to_owned(),
+        };
+        let edited = edit(file, &VideoEdit::pick(&choice)).expect("the template edits");
+        assert_eq!(
+            edited,
+            file.replacen("[video]\n", &format!("[video]\noutput = \"{name}\"\n"), 1)
+        );
+    }
+}
+
+/// The examples of `[video]` in a shipped file: each `# key = "value"`
+/// line, and each value in the first column of the help rows below it.
+fn video_examples(file: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut key = None;
+    let mut in_video = false;
+    for line in file.lines() {
+        if line.starts_with('[') {
+            in_video = line == "[video]";
+            continue;
+        }
+        if !in_video {
+            continue;
+        }
+        if let Some((k, v)) = line
+            .strip_prefix("# ")
+            .and_then(|rest| rest.split_once('='))
+            .filter(|(k, _)| !k.trim().contains(' '))
+        {
+            let k = k.trim().to_owned();
+            out.push((k.clone(), v.trim().trim_matches('"').to_owned()));
+            key = Some(k);
+        } else if let (Some(k), Some(rest)) = (&key, line.strip_prefix("#   "))
+            && let Some((value, help)) = rest.split_once(' ')
+            && !value.is_empty()
+            && help.starts_with(' ')
+        {
+            out.push((k.clone(), value.to_owned()));
+        }
+    }
+    out
+}
+
+/// Each example of `[video]`, set alone, is a value that this version
+/// takes on the machine of the file: the template offers nothing that the
+/// start refuses.
+#[test]
+fn each_example_of_the_shipped_files_is_taken_alone() {
+    use crate::video_output::{Card, MachineFacts, Model, choose};
+    for (name, file, facts) in [
+        (
+            "rpi",
+            PI_FILE,
+            MachineFacts::new(
+                Model::Pi4,
+                vec![Card::new("card1", &["HDMI-A-1", "HDMI-A-2", "Composite-1"])],
+            ),
+        ),
+        (
+            "pc",
+            PC_FILE,
+            MachineFacts::new(Model::Pc, vec![Card::new("card0", &["VGA-1"])]),
+        ),
+    ] {
+        let examples = video_examples(file);
+        assert!(examples.len() > 2, "{name}: {examples:?}");
+        for (key, value) in examples {
+            let text = format!("[video]\n{key} = \"{value}\"\n");
+            let start = choose(&read(&text), &facts);
+            assert!(
+                start.notices.is_empty(),
+                "{name}: {key} = {value}: {:?}",
+                start.notices
+            );
+        }
+    }
 }
