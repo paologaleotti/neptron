@@ -114,6 +114,8 @@ Trace step B proves it in the core (section 9).
 
 The owner decided option B of ADR 0031: NEPTRON builds the tag as upstream ships it and applies no patch. xBRZ, `core/imgread/iso9660.h`, the achievements stub and miniupnpc stay in the library. The library as built is GPL-3.0-only: xBRZ allows the GPL version 3 and no later version, and only the GPL-3.0-only choice of picoTCP combines with it. The frontend stays GPL-3.0-or-later. ADR 0031 lists the parts and the doubts.
 
+The library reports the version `v0.0.0-0-g000000000` (`retro_get_system_info`). `CMakeLists.txt` reads the version with git (lines 135 to 152), and the GitHub archive of the tag has no `.git`, so the build takes this fallback. A change of that value is a patch, so the version stays. The package and `legal/manifest.csv` name the pinned commit.
+
 ### 2.3 The network features are off
 
 The library holds the network code of the core: miniupnpc, picoTCP, asio and the modem and broadband adapter models. NEPTRON turns every network feature off with owned options (orchestrator decision): `reicast_upnp`, `reicast_dcnet`, `reicast_emulate_bba`, `reicast_network_output` and `reicast_linked_vmu_storage` are `disabled` (section 3.2). Two of them, `upnp` and `dcnet`, are `enabled` by default in the core. A player cannot turn them on: an owned option is not in the menu. Trace step A proves that each key exists and takes `disabled`.
@@ -425,6 +427,14 @@ The `.hash` file holds a SHA-256 for the archive of the core, for each of the fi
 
 - `neptron_pc_x86_64_defconfig` and `neptron_rpi_arm64_defconfig` select the package. The Pi image keeps it, and the app hides the systems on a Pi 3 at run time.
 - `neptron_qemu_aarch64_defconfig` selects it for the trace.
+- The size, measured in the images of the S11 builds (pin `5aa091fd`). The disk images have fixed partitions, so the `.img` files do not grow: the PC image stays 739,246,080 bytes and the Pi image 809,500,672 bytes. The core takes room inside the read-only root file system (erofs, lz4hc):
+
+  | Image | `flycast_libretro.so` | Stored in the root file system | `flycast.idx` (stored) | Root file system now |
+  | --- | --- | --- | --- | --- |
+  | PC, x86_64 | 34,191,400 bytes | 5,910,528 bytes | 131,025 bytes (45,056) | 223,014,912 bytes |
+  | Pi, arm64 | 34,395,160 bytes | 5,881,856 bytes | 131,025 bytes (45,056) | 84,008,960 bytes |
+
+  So the core and its index add about 6.0 MB to each root file system. The stored size is the count of compressed blocks of the file in the erofs image.
 - `os/board/pc/LICENCES.txt` and `os/board/rpi/LICENCES.txt` get one line for the core: `flycast_libretro.so`, GPL-3.0-only, the upstream repository `github.com/flyinghead/flycast` and the commit of the pin, then each bundled part with its licence (ADR 0031). They get one more line for the Naomi index, with the licence of `naomi_roms.cpp`: GPL-2.0-or-later, with the MAME data under LGPL-2.1-or-later. A test in `xtask/src/os/licences.rs` checks both lines in both files.
 - The sources are offered as ADR 0018 says: the `legal-info` sources archive beside each image holds the archive of the core and the five submodule archives, and the written offer of `LICENCES.txt` covers the core. The build recipe, `os/package/libretro-flycast/`, is part of the Corresponding Source and reaches users through the NEPTRON tree in the same archive.
 
