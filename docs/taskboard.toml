@@ -1066,7 +1066,7 @@ name = "Dreamcast and Naomi: the core and its licence check, the system in the l
 owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
-status = "pending"
+status = "in_progress"
 priority = 3
 
 [[task]]
@@ -1177,7 +1177,7 @@ name = "A real game launch is checked in the guest: one xtask command boots the 
 owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
-status = "pending"
+status = "in_progress"
 priority = 5
 
 [[task]]
@@ -1300,7 +1300,7 @@ name = "A CRT on the RGB pins of a Raspberry Pi: the GPIO boards VGA666, RGB-Pi 
 owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "docs/spec", "docs/adr"]
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
-status = "pending"
+status = "in_progress"
 priority = 2
 
 [[task]]
@@ -1351,14 +1351,14 @@ name = "No mode larger than the graphics chip can show: the validator refuses a 
 owns = ["crates/neptron-safety", "crates/neptron-types", "crates/neptron-video", "crates/neptron-modeline", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; kms-check; a second review"
-status = "pending"
+status = "in_progress"
 priority = 8
 
 [[task]]
 id = "T123"
 wave = 17
 release = "0.2"
-name = "Choose the output from the menu on every machine: the row Output of the Display page is read-only on a PC, a Pi 3 and a Pi 5, and only the settings file changes it (a Pi 4 changes it with a restart since S09). The owner answers first: a restart of NEPTRON or a live change with keep or revert, and how a choice with no display recovers. Two reviews: monitor safety"
+name = "Choose the output from the menu on every machine: the row Output of the Display page is read-only on a PC, a Pi 3 and a Pi 5, and only the settings file changes it (a Pi 4 changes it with a restart since S09). The owner decided on 2026-12-09: the change restarts NEPTRON. Still open for the owner: how a choice with no display recovers. Two reviews: monitor safety"
 owns = ["apps/neptron", "apps/neptron-launch", "crates/neptron-ui", "crates/neptron-kms", "docs/spec", "docs/adr"]
 needs = ["S09"]
 gate = "T2; kms-check; a second review"
@@ -1373,7 +1373,7 @@ name = "Clear names in the settings: one pass over the name of each row and each
 owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/spec", "docs/flows"]
 needs = ["S09"]
 gate = "T2"
-status = "pending"
+status = "in_progress"
 priority = 10
 
 [[task]]
@@ -1440,7 +1440,7 @@ status = "merged"
 id = "T131"
 wave = 17
 release = "0.2"
-name = "No empty folders after the saves move to the share: the move leaves the empty saves folders of each system in the internal saves folder (seen on the bench PC). The owner answers first: remove them or keep them. Two reviews: user data"
+name = "No empty folders after the saves move to the share: the move leaves the empty saves folders of each system in the internal saves folder (seen on the bench PC). The owner decided on 2026-12-09: the move removes a folder only when it is empty. Two reviews: user data"
 owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
@@ -1455,7 +1455,7 @@ name = "A monitor change is seen at once: a forced probe of the connector after 
 owns = ["crates/neptron-kms", "apps/neptron", "docs/spec", "docs/hardware-checklist.md"]
 needs = []
 gate = "T2; kms-check; a second review"
-status = "pending"
+status = "in_progress"
 priority = 12
 
 [[task]]
