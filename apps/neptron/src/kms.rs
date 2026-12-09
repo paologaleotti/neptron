@@ -256,6 +256,15 @@ pub fn run(
     );
     let policy = driven.policy_caps(display.caps());
     display.lower_caps(&policy);
+    let probe: Option<Box<dyn neptron_kms::ConnectorProbe>> = match display.connector_probe() {
+        Ok(probe) => Some(Box::new(probe)),
+        Err(e) => {
+            crate::say!(
+                "neptron: no probe of {output} after a hot plug, the watch reads sysfs only: {e}"
+            );
+            None
+        }
+    };
     // A missing sound device or gamepad subsystem is a notice: the run
     // still shows the picture, reads the keyboards and reaches its guard,
     // so a box with no usable audio does not restart forever.
@@ -347,6 +356,7 @@ pub fn run(
         output,
         card,
         subconnector,
+        probe,
         tv_standards,
         notices,
         boot_file: imported,

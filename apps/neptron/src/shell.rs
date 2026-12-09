@@ -110,6 +110,11 @@ pub struct Runtime {
     /// The `subconnector` property of the output, when the backend reads
     /// one: `VGA` names a DAC behind a DisplayPort connector.
     pub subconnector: Option<String>,
+    /// The forced probe of the output, when the backend has one. The
+    /// display watch owns it and runs it on its own thread, after the
+    /// status of the output changed
+    /// ([`crate::display_watch::ProbeRule`]).
+    pub probe: Option<Box<dyn neptron_kms::ConnectorProbe>>,
     /// The TV standards of the output, as the backend reads its `TV mode`
     /// property: `None` when it has none (HDMI, VGA, a window). With the
     /// property, every mode of the run comes from a TV profile.
@@ -176,6 +181,12 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     safe: DisplayConfig,
     library: Library,
     guard: Guard,
+    /// The reader of the connectors for another monitor, `None` when its
+    /// thread did not start. It comes before `stage`, so a drop stops and
+    /// joins its thread before the display goes: the probe of the thread
+    /// holds a second descriptor of the display, and with it the DRM
+    /// master.
+    display_watch: Option<crate::display_watch::DisplayWatch>,
     stage: Stage<D, S, I, C>,
     clock: C,
     runtime: Runtime,
@@ -273,9 +284,6 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     network_requests: u64,
     /// The builds of the Network page since the start.
     network_builds: u64,
-    /// The reader of the connectors for another monitor, `None` when its
-    /// thread did not start.
-    display_watch: Option<crate::display_watch::DisplayWatch>,
     /// The decision on the reads of the display watch.
     replug: crate::display_watch::ReplugFilter,
     /// The time of the next read of the connectors, in nanoseconds of the
@@ -678,6 +686,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         if let Some(record) = self.guard.close_run().save {
             self.save_record(record);
         }
+        // The probe of the watch holds a second descriptor of the display,
+        // and with it the DRM master: the thread ends before the display
+        // goes with `stage`. The join waits for at most one probe.
+        self.display_watch = None;
         let Self { stage, outbox, .. } = self;
         let mut messages = Vec::new();
         if let Stage::Game(game) = stage {

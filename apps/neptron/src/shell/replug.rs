@@ -21,12 +21,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             return;
         };
         if now_ns >= self.display_next_ns {
-            watch.request();
+            watch.request(now_ns);
             self.display_next_ns = now_ns.saturating_add(DISPLAY_WATCH_PERIOD_NS);
         }
         let Some(read) = watch.poll() else {
             return;
         };
+        if let Some(probe) = &read.probe {
+            self.log_probe(probe);
+        }
         let seen = self.replug.take(
             &read,
             self.runtime.card.as_deref(),
@@ -50,6 +53,24 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
             Seen::Another(detected) => self.another_display(*detected, now_ns),
         }
+    }
+
+    /// Logs the result of a forced probe of the driven connector.
+    fn log_probe(&mut self, probe: &Result<neptron_kms::ProbedStatus, neptron_kms::ProbeError>) {
+        let line = match probe {
+            Ok(status) => format!(
+                "display: {} probed after a change: {}",
+                self.runtime.output,
+                match status {
+                    neptron_kms::ProbedStatus::Connected => "connected",
+                    neptron_kms::ProbedStatus::Disconnected => "disconnected",
+                    neptron_kms::ProbedStatus::Unknown => "unknown",
+                }
+            ),
+            Err(e) if e.is_final() => format!("display: {e}; no more probes in this run"),
+            Err(e) => format!("display: {e}; the next change probes again"),
+        };
+        self.log(line);
     }
 
     /// The run continues on `detected`, the display that the watch read:

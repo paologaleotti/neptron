@@ -2,11 +2,15 @@
 //! on its own thread, and the guard decides again for the new monitor, as
 //! at a start that never prompts.
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use neptron::NextRun;
 use neptron_video::{Phase, SafeReason};
 
+use neptron_kms::{ConnectorProbe, ProbeError, ProbedStatus};
 use neptron_types::Control;
 
 use crate::output::{CRT_ANALOG, sysfs_with_vga};
@@ -62,6 +66,47 @@ fn unplug_vga(rig: &Rig) {
         "disconnected\n",
     )
     .expect("the status");
+}
+
+/// The forced probe of the HDMI connector of `sysfs_with_panel`. It
+/// writes the EDID of the monitor on the connector now into the fake
+/// sysfs, as the kernel does at a probe. Until a probe, the `edid` file
+/// keeps the EDID of the last one.
+#[derive(Debug, Clone)]
+struct SysfsProbe {
+    connector: PathBuf,
+    monitor: Arc<Mutex<Vec<u8>>>,
+    calls: Arc<AtomicUsize>,
+}
+
+impl ConnectorProbe for SysfsProbe {
+    fn connector(&self) -> &str {
+        "HDMI-A-1"
+    }
+
+    fn probe(&mut self) -> Result<ProbedStatus, ProbeError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let failed = |e: std::io::Error| ProbeError::Failed {
+            connector: "HDMI-A-1".to_owned(),
+            reason: e.to_string(),
+        };
+        let status = std::fs::read_to_string(self.connector.join("status")).map_err(failed)?;
+        let connected = status.trim() == "connected";
+        let edid = if connected {
+            self.monitor
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        } else {
+            Vec::new()
+        };
+        std::fs::write(self.connector.join("edid"), edid).map_err(failed)?;
+        Ok(if connected {
+            ProbedStatus::Connected
+        } else {
+            ProbedStatus::Disconnected
+        })
+    }
 }
 
 fn write_global(rig: &Rig, text: &str) {
@@ -356,6 +401,61 @@ fn a_game_keeps_running_after_a_hot_plug() {
             assert!(rig.shell().in_game(), "the game keeps running");
             assert!(!rig.shell().paused());
             assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            rig.finish();
+        },
+    );
+}
+
+/// An HDMI output with no EDID. The monitor is unplugged and a flat panel
+/// is plugged in: the `status` file follows, and the `edid` file keeps the
+/// empty EDID of the last probe. Only the forced probe after the change
+/// shows the panel, and the run then takes its settings.
+#[test]
+#[ignore = "tier 2"]
+fn a_monitor_behind_a_stale_edid_is_seen_after_the_probe() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_monitor_behind_a_stale_edid_is_seen_after_the_probe",
+        ),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "HDMI-A-1".to_owned();
+            sysfs_with_panel(&rig.paths.sysfs, &[]);
+            let connector = rig.paths.sysfs.join("class/drm/card0-HDMI-A-1");
+            let monitor = Arc::new(Mutex::new(Vec::new()));
+            let calls = Arc::new(AtomicUsize::new(0));
+            rig.probe = Some(Box::new(SysfsProbe {
+                connector: connector.clone(),
+                monitor: monitor.clone(),
+                calls: calls.clone(),
+            }));
+            rig.boot(None);
+            rig.frames(2);
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            let before = rig.display.active_mode().expect("a mode");
+            assert!(before.line_rate_mhz() <= 15_750_000, "{before:?}");
+
+            std::fs::write(connector.join("status"), "disconnected\n").expect("the status");
+            until_logged(&mut rig, "HDMI-A-1 reads disconnected");
+            *monitor.lock().unwrap_or_else(PoisonError::into_inner) = PANEL_1080P.to_vec();
+            std::fs::write(connector.join("status"), "connected\n").expect("the status");
+            until_watch(&mut rig, "the panel mode", |r| {
+                r.display
+                    .active_mode()
+                    .is_some_and(|m| (m.hactive, m.vactive) == (1920, 1080))
+            });
+            assert!(calls.load(Ordering::SeqCst) >= 1);
+            assert!(
+                rig.shell()
+                    .log_lines(usize::MAX)
+                    .iter()
+                    .any(|l| l.contains("HDMI-A-1 probed after a change: connected")),
+                "{:?}",
+                rig.shell().log_lines(usize::MAX)
+            );
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            assert_eq!(other_display_notices(&mut rig), 0);
             rig.finish();
         },
     );

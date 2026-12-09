@@ -464,6 +464,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             paths.sysfs.clone(),
             runtime.card.clone(),
             runtime.output.clone(),
+            runtime.probe.take(),
         ) {
             Ok(watch) => Some(watch),
             Err(e) => {
@@ -485,6 +486,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             safe,
             library,
             guard,
+            display_watch,
             stage,
             clock: devices.clock,
             runtime,
@@ -536,7 +538,6 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             network_shown: false,
             network_requests: 0,
             network_builds: 0,
-            display_watch,
             replug: crate::display_watch::ReplugFilter::default(),
             display_next_ns: 0,
             pad_changes: 0,

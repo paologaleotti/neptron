@@ -88,6 +88,7 @@ pub fn run(
         output: "window".to_owned(),
         card: None,
         subconnector: None,
+        probe: None,
         tv_standards: None,
         notices,
         boot_file: prestart.imported,

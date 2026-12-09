@@ -124,6 +124,9 @@ pub struct Rig {
     /// The TV standards the runtime reports for the output, as the `TV
     /// mode` property of its connector gives them.
     pub tv_standards: Option<Vec<neptron_types::TvStandard>>,
+    /// The forced probe of the output for the next boot, as the KMS
+    /// backend gives it. `None` reads sysfs only.
+    pub probe: Option<Box<dyn neptron_kms::ConnectorProbe>>,
     pub paths: Paths,
     pub clock: SimClock,
     pub display: FakeDisplay,
@@ -310,6 +313,7 @@ impl Rig {
             output: "fake-1".to_owned(),
             card: None,
             tv_standards: None,
+            probe: None,
             display: FakeDisplay::new(clock.clone(), CAPS_LOW_CLOCK),
             audio: FakeAudio::new(clock.clone(), DEVICE_RATE_HZ, SINK_CAPACITY_FRAMES),
             input: ScriptedInput::new(clock.clone(), Vec::new()),
@@ -352,6 +356,7 @@ impl Rig {
             output: self.output.clone(),
             card: self.card.clone(),
             subconnector: None,
+            probe: self.probe.take(),
             tv_standards: self.tv_standards.clone(),
             notices: self.notices.clone(),
             boot_file: neptron::prestart::prepare(&self.paths).imported,
