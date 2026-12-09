@@ -6,6 +6,7 @@
   - Decision 6: `run/output` names the card (`card1`) beside the connector, not the driver: two cards can have the same driver, and the number of a card does not change during a boot.
   - Decision 1, a card that does not open: the launcher skips it with a log line and passes the other cards. It stops only when no card opens.
   - Decision 2, a late card: the launcher scans the cards again before each run of the frontend and passes a card that came after its start, such as the RP1 card of a Pi 5. A card name that the list does not hold is an error of the frontend, not the first card.
+  - Amended by ADR 0032 (proposed), decisions 1 and 7 and the line "It stops only when no card opens": with no card that has a connector, the launcher starts the frontend with `NEPTRON_DRM_FD` set and empty (a list of no cards), and after each exit 69 starts it again every `NO_DISPLAY_WAIT_NS` (1 s), for the whole boot. The error for a missing device stays for a device named on the command line.
 - Date: 2026-12-03
 - Task: S09
 
