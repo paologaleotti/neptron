@@ -193,25 +193,32 @@ pub fn class_of(profile: &MonitorProfile) -> &'static str {
 /// [`RunError`] for a setting value the policy does not know, or an
 /// engine that fails after it set a mode.
 pub fn simulate(case: &Case, frame: &Rgb, options: &GlassOptions) -> Result<Outcome, RunError> {
-    let geometry = case.source.geometry;
+    let wire = wire_of(case, frame)?;
+    let orientation = case.settings.orientation()?;
+    Ok(finish(case, frame, options, orientation, wire))
+}
+
+/// Stage A of `case` with the picture `frame`: the mode and the scene, with
+/// no glass.
+///
+/// # Errors
+///
+/// As [`simulate`].
+pub fn wire_of(case: &Case, frame: &Rgb) -> Result<Wire, RunError> {
     let settings = PolicySettings {
         horizontal: wide_strategy(case.source.widths),
         console: consoles::console_timing_of(&case.source.name),
         ..case.settings.policy(case.source.arcade)?
     };
-    let scanlines = case.settings.scanlines()?;
-    let flicker_filter = case.settings.flicker_filter()?;
-    let orientation = case.settings.orientation()?;
-    let wire = wire::run(
+    Ok(wire::run(
         &case.screen,
-        &geometry,
+        &case.source.geometry,
         settings,
-        scanlines,
-        flicker_filter,
-        orientation,
+        case.settings.scanlines()?,
+        case.settings.flicker_filter()?,
+        case.settings.orientation()?,
         frame,
-    )?;
-    Ok(finish(case, frame, options, orientation, wire))
+    )?)
 }
 
 /// The glass and the measures of `case` at `orientation` for the wire

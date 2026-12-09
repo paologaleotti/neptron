@@ -227,7 +227,8 @@ usage: screen --display D --source S [--gpu ID] [--set KEY=VALUE]... [--aspect A
               [--overscan PERCENT] [--size WxH] [--turn 0|90|180|270] [--exact] [--out NAME]
        screen survey [--display D]... [--source S]...
        screen golden [--bless]
-       screen gate";
+       screen gate
+       screen modeline CASE...";
 
 /// An error of the command line.
 #[derive(Debug, thiserror::Error)]
@@ -239,6 +240,9 @@ pub enum CliError {
     /// A case does not run.
     #[error(transparent)]
     Run(#[from] RunError),
+    /// A stored case gives no mode line.
+    #[error(transparent)]
+    Modeline(#[from] super::modeline::ModelineError),
     /// The frame file is not a PPM of the source size.
     #[error("{path}: {reason}")]
     Frame {
@@ -282,8 +286,24 @@ pub fn run(args: &[&str]) -> Result<ExitCode, CliError> {
         Some((&"survey", rest)) => run_survey(&root, &tables, rest),
         Some((&"golden", rest)) => run_golden(&root, &tables, rest),
         Some((&"gate", rest)) => run_gate_command(&root, &tables, rest),
+        Some((&"modeline", rest)) => run_modeline(&tables, rest),
         _ => run_case(&root, &tables, args),
     }
+}
+
+/// Prints the mode on the wire of each stored case of `names`, one JSON
+/// line each, in the order given.
+fn run_modeline(tables: &Tables, names: &[&str]) -> Result<ExitCode, CliError> {
+    if names.is_empty() {
+        return Err(CliError::Usage("screen modeline needs a case name".into()));
+    }
+    for name in names {
+        println!(
+            "{}",
+            super::modeline::stored_modeline(tables, name)?.compact()
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run_case(root: &Path, tables: &Tables, args: &[&str]) -> Result<ExitCode, CliError> {
@@ -768,6 +788,14 @@ mod tests {
     use super::super::measure::Edges;
     use super::super::survey::Flag;
     use super::*;
+
+    #[test]
+    fn modeline_needs_a_case_name_and_refuses_an_unknown_one() {
+        let err = run(&["modeline"]).unwrap_err();
+        assert!(matches!(err, CliError::Usage(_)), "{err}");
+        let err = run(&["modeline", "no-such-case"]).unwrap_err();
+        assert!(matches!(err, CliError::Modeline(_)), "{err}");
+    }
 
     #[test]
     fn the_arguments_parse() {

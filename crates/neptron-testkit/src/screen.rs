@@ -22,6 +22,7 @@ mod glass;
 mod image;
 mod json;
 mod measure;
+mod modeline;
 mod options;
 mod pattern;
 mod redraw;
@@ -65,13 +66,14 @@ pub use measure::{
     Edges, Measures, ModeFacts, Names, Picture, Player, View, measure, milli_text, notice_parts,
     scan_letter, turned,
 };
+pub use modeline::{ModelineError, stored_modeline};
 pub use options::{OPTION_SOURCES, OptionCell, TvOption, option_cells, option_lines, option_sheet};
 pub use pattern::{test_pattern, test_pattern_for};
 pub use redraw::draw;
 pub use run::{
     ARCADE_TABLE, CARD_MEASURE_SIZE, Case, GlassOptions, Outcome, RunError, SurveyRun, Tables,
     card_of, class_of, console_pixel_shape, finish, measure_card, pattern_of, player_turn,
-    simulate, simulate_with_reference_card, survey_rows,
+    simulate, simulate_with_reference_card, survey_rows, wire_of,
 };
 pub use sequence::{SEQUENCES, Sequence, SequenceSpec, Shot, run_sequence, sequence_text, strip};
 pub use sheet::{Cell, card_legend, sheet};

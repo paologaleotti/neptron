@@ -11,9 +11,10 @@ cargo xtask screen --display D --source S [--set KEY=VALUE]... [options]
 cargo xtask screen survey [--display D]... [--source S]...
 cargo xtask screen golden [--bless]
 cargo xtask screen gate
+cargo xtask screen modeline CASE...
 ```
 
-The simulator is `neptron_testkit::screen`, run by the example `screen` of `neptron-testkit`. It writes PPM and JSON files; `cargo xtask screen` starts it with the same arguments and turns the PPM files into PNG files. One case writes `target/screen/<case>/`: `frame.png` (the source picture), `wire.png`, `glass.png` and `measures.json`. It prints the measures as one row of a table. The survey writes `target/screen/survey/`: one contact sheet per display (`<display>.png`), `survey.md`, `survey.json`, and the glass of each row to look at in `look/<display>/`. `golden` compares the reference cases with `crates/neptron-testkit/tests/golden/screen/`.
+The simulator is `neptron_testkit::screen`, run by the example `screen` of `neptron-testkit`. It writes PPM and JSON files; `cargo xtask screen` starts it with the same arguments and turns the PPM files into PNG files. One case writes `target/screen/<case>/`: `frame.png` (the source picture), `wire.png`, `glass.png` and `measures.json`. It prints the measures as one row of a table. The survey writes `target/screen/survey/`: one contact sheet per display (`<display>.png`), `survey.md`, `survey.json`, and the glass of each row to look at in `look/<display>/`. `golden` compares the reference cases with `crates/neptron-testkit/tests/golden/screen/`. `modeline` prints the mode on the wire of each named stored case as one JSON line (`case`, `display`, `mode` with the fields of `Modeline`), for `cargo xtask os game-mode-check` (`docs/spec/game-mode-check.md`).
 
 ## A case
 
