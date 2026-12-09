@@ -22,6 +22,8 @@ mod launcher_cards;
 mod layout;
 #[forbid(unsafe_code)]
 mod mode_record;
+#[forbid(unsafe_code)]
+mod probe;
 // Only the Linux backend sends a request; the tests run on every host.
 #[cfg_attr(not(all(feature = "kms", target_os = "linux")), allow(dead_code))]
 #[forbid(unsafe_code)]
@@ -41,7 +43,7 @@ pub use device_node::{DRM_MAJOR, STANDARD_FD_MAX, is_drm_node, major};
 pub use flip_state::FlipState;
 #[cfg(all(feature = "kms", target_os = "linux"))]
 pub use kms::{
-    Capture, DRM_FD_ENV, FLIP_WAIT_LIMIT_MS, KmsConfig, KmsDisplay, KmsError,
+    Capture, DRM_FD_ENV, FLIP_WAIT_LIMIT_MS, KmsConfig, KmsConnectorProbe, KmsDisplay, KmsError,
     WRITEBACK_WAIT_LIMIT_MS,
 };
 pub use launcher_cards::{
@@ -51,5 +53,6 @@ pub use launcher_cards::{
 };
 pub use layout::{PlaneRect, TooLarge};
 pub use mode_record::{ModeRecord, ModeRecordError};
+pub use probe::{ConnectorProbe, ERRNO_NO_DEVICE, ERRNO_NO_ENTRY, ProbeError, ProbedStatus};
 pub use sequence::VblankCounter;
 pub use wire_mode::{NextStep, WireMode};

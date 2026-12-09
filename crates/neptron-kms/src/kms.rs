@@ -18,6 +18,8 @@ mod mode;
 #[forbid(unsafe_code)]
 mod others;
 #[forbid(unsafe_code)]
+mod probe;
+#[forbid(unsafe_code)]
 mod request;
 #[forbid(unsafe_code)]
 mod restore;
@@ -25,3 +27,4 @@ mod restore;
 pub use capture::{Capture, WRITEBACK_WAIT_LIMIT_MS};
 pub use display::{DRM_FD_ENV, FLIP_WAIT_LIMIT_MS, KmsConfig, KmsDisplay};
 pub use error::KmsError;
+pub use probe::KmsConnectorProbe;

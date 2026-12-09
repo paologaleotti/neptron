@@ -159,7 +159,8 @@ Timing check 7 runs in the aarch64 QEMU guest on `vkms`, with Mesa softpipe for 
 6. `set_mode` with the mode that is on the wire makes no commit: the CRTC's `MODE_ID` blob id stays the same, while every modeset makes a new blob. The errors of the contract: `present` and `set_mode` while a flip is pending, `wait_flip` with no flip queued, `present` and `wait_flip` before the first mode, a mode larger than the buffers, all as the fake display.
 7. TV: the `vkms` connector is digital and has no `TV mode` property. The four TV table modes (`TV_525_240P`, `TV_525_480I`, `TV_625_288P`, `TV_625_576I`), validated as plain modes, commit, and each reads back equal to the request field by field, also through a second descriptor. For each of the ten standards and each of its two modes, `set_mode` gives `ModeRefused`, and the CRTC's `MODE_ID`, its mode, the plane's framebuffer and the connector's CRTC stay the same.
 8. Blank: with a flip pending it is a device error. Then it succeeds, and a second descriptor sees the CRTC with `ACTIVE` 0, `MODE_ID` 0, no mode and no plane, and the connector with `CRTC_ID` 0. `present` and `wait_flip` give `NoMode`, and a second blank succeeds. `set_mode` of the mode set before the blank commits (a blob in `MODE_ID` again), its read back equals the request field by field, a second descriptor reads the same mode, and a flip completes.
-9. Drop: after the display drops, the CRTC keeps the last mode with no plane, or is off.
+9. The forced probe (`KmsDisplay::connector_probe`, `docs/spec/display-guard.md`, "The probe after a hot plug"): it names the connector in use; with a flip pending, a probe on another thread reads `Virtual-1` as connected (the program prints the time it took); the pending flip then completes; and a second descriptor reads the same mode on the CRTC as before the probe.
+10. Drop: after the display drops, the CRTC keeps the last mode with no plane, or is off.
 
 What the run showed (aarch64 guest, Mesa softpipe, kernel 6.18): every check passes. Mesa's GBM on `vkms` takes no modifiers, so the buffers are linear through the usage flag. The flip period equals the period of each progressive mode to 0 ppm; 480i gives one vblank per 8.33 ms, twice the field rate (OP-030). The dev build draws about four frames per second with software GL, so most vblanks have no flip; the check counts them and does not fail on them. The kernel logs "Overflow of CRC buffer" while the CRC file is open and not read; the check reads the newest entries after the picture settles.
 
@@ -170,6 +171,7 @@ What the run showed (aarch64 guest, Mesa softpipe, kernel 6.18): every check pas
 - What a real driver does at the last close (the CRTC off or on), and the console takeover: `vkms` has no console.
 - The modifier path: Mesa's GBM on `vkms` takes no modifiers, so only the fallback with the linear usage flag runs there. The program prints which path ran.
 - Real-time behaviour: QEMU on a loaded host misses vblanks.
+- What a forced probe reads on a real connector: `vkms` reports `Virtual-1` connected at every detect and has no EDID, so the check proves the call path and that the probe keeps the mode and the flips, not that a new EDID comes (`docs/hardware-checklist.md`).
 - Setting a TV standard: `vkms` has no `TV mode` property, and no virtual driver of kernel 6.18 has one. Setting a standard and reading it back need a Raspberry Pi (`docs/hardware-checklist.md`).
 
 The hardware checks go to `docs/hardware-checklist.md`.

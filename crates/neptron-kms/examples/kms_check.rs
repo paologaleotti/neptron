@@ -83,7 +83,10 @@ mod linux {
     use neptron_backend::{ContextRequest, Display, DisplayError, GlApi, GlVersion};
     use neptron_gfx::gles::{GlesError, GlesRenderer};
     use neptron_gfx::{OutputBuffer, ReferenceRenderer};
-    use neptron_kms::{ConnectorClass, KmsConfig, KmsDisplay, KmsError, ModeRecord};
+    use neptron_kms::{
+        ConnectorClass, ConnectorProbe as _, KmsConfig, KmsDisplay, KmsError, ModeRecord,
+        ProbedStatus,
+    };
     use neptron_safety::{ValidatedMode, validate};
 
     use crate::core_card::{CoreCard, Leave, card_pixel};
@@ -395,6 +398,7 @@ mod linux {
                     }
                 }),
             );
+            probe_cases(&mut check, &mut display, &probe, &scene);
             blank_contract(&mut check, &mut display, &probe, &scene, &first);
         }
 
@@ -839,6 +843,54 @@ mod linux {
                 );
             }
         }
+    }
+
+    /// The forced probe of the connector in use, on another thread while a
+    /// flip is pending, as the display watch runs it: `vkms` reports its
+    /// connector connected, the flip still completes, and the mode on the
+    /// CRTC stays.
+    fn probe_cases(check: &mut Check, display: &mut KmsDisplay, probe: &Probe, scene: &Scene<'_>) {
+        let crtc = display.crtc_id();
+        let before = probe.mode_of(crtc);
+        let mut connector_probe = match display.connector_probe() {
+            Ok(p) => p,
+            Err(e) => {
+                check.report("the connector probe opens", Err(e.to_string()));
+                return;
+            }
+        };
+        check.report(
+            "the connector probe names the connector in use",
+            expect_eq(connector_probe.connector(), display.connector_name()),
+        );
+        if let Err(e) = display.present(scene) {
+            check.report("probe: present", Err(e.to_string()));
+            return;
+        }
+        let started = std::time::Instant::now();
+        let probed = std::thread::spawn(move || connector_probe.probe()).join();
+        let took_us = started.elapsed().as_micros();
+        check.report(
+            "a forced probe on another thread reads the connector connected",
+            match probed {
+                Ok(Ok(ProbedStatus::Connected)) => Ok(format!("{took_us} us")),
+                other => Err(format!("{other:?}")),
+            },
+        );
+        check.report(
+            "the flip pending during the probe completes",
+            display
+                .wait_flip()
+                .map(|_| String::new())
+                .map_err(|e| e.to_string()),
+        );
+        check.report(
+            "a probe keeps the mode on the wire",
+            match (before, probe.mode_of(crtc)) {
+                (Ok(Some(a)), Ok(Some(b))) if a == b => Ok(String::new()),
+                other => Err(format!("{other:?}")),
+            },
+        );
     }
 
     /// `blank` with a flip pending is busy. Then it turns the output off,

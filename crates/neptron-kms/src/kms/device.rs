@@ -54,6 +54,13 @@ impl Card {
         Ok(card)
     }
 
+    /// A card on `fd`, a duplicate of the descriptor of a card that
+    /// [`Card::new`] checked: the open file is the same, so its client
+    /// capabilities are set already.
+    pub(super) fn shared(fd: OwnedFd) -> Card {
+        Card(fd)
+    }
+
     /// A second descriptor on the same open file description.
     pub(super) fn duplicate(&self) -> Result<OwnedFd, KmsError> {
         self.0
