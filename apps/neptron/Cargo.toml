@@ -58,6 +58,8 @@ neptron = { path = ".", features = ["control"] }
 neptron-testcore = { path = "../../crates/neptron-testcore" }
 # The fake display, fake audio, scripted input and simulated clock.
 neptron-testkit = { path = "../../crates/neptron-testkit" }
+# The GL core trace example drives a core through the real host.
+neptron-libretro = { path = "../../crates/neptron-libretro" }
 
 [lints]
 workspace = true

@@ -356,6 +356,7 @@ dependencies = [
  "neptron-ipc",
  "neptron-kms",
  "neptron-library",
+ "neptron-libretro",
  "neptron-platform",
  "neptron-session",
  "neptron-settings",
