@@ -55,6 +55,20 @@ define NEPTRON_INSTALL_ARCADE_INDEX
 endef
 endif
 
+# The index of the Naomi and Atomiswave sets comes from the game table in
+# the source of the Flycast package in the same way, so the two agree. The
+# table is GPL source with MAME data, so the repository holds none of it.
+ifeq ($(BR2_PACKAGE_LIBRETRO_FLYCAST),y)
+NEPTRON_DEPENDENCIES += libretro-flycast
+define NEPTRON_INSTALL_NAOMI_INDEX
+	cd $(@D) && $(HOST_MAKE_ENV) CARGO_HOME=$(BR_CARGO_HOME) \
+		cargo run --offline --locked --quiet --package xtask -- naomi-index \
+			--commit $(LIBRETRO_FLYCAST_VERSION) \
+			$(LIBRETRO_FLYCAST_DIR)/core/hw/naomi/naomi_roms.cpp \
+			$(TARGET_DIR)/usr/share/neptron/arcade/flycast.idx
+endef
+endif
+
 # The frontend reads the monitor presets, the skin and the gamepad
 # mapping file at run time (Paths::image); the binary embeds no GPL data.
 # The other folders are there for the tools and the person who reads the
@@ -68,6 +82,7 @@ define NEPTRON_INSTALL_TARGET_CMDS
 		cp -r $(@D)/data/$$dir $(TARGET_DIR)/usr/share/neptron/$$dir || exit 1; \
 	done
 	$(NEPTRON_INSTALL_ARCADE_INDEX)
+	$(NEPTRON_INSTALL_NAOMI_INDEX)
 	$(call NEPTRON_WORKSPACE_NOTICES,neptron,--package neptron --features $(NEPTRON_FEATURES))
 endef
 

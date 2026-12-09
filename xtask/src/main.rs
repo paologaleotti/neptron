@@ -11,6 +11,7 @@ mod board;
 mod doctests;
 mod load;
 mod monitors;
+mod naomi;
 mod notices;
 mod os;
 mod release;
@@ -47,6 +48,10 @@ commands:
   arcade-index --commit <hex> <dat> <out>
                        write the arcade index of neptron-library from the
                        ClrMamePro XML DAT of FinalBurn Neo at that commit
+  naomi-index --commit <hex> <naomi_roms.cpp> <out>
+                       write the arcade index of the Naomi and Atomiswave
+                       sets from the table of the Flycast source at that
+                       commit (run by the image build)
   rust-notices --program NAME --crates FILE --vendor DIR --std DIR...
                --out FILE
                        write the licence notices of the crates in a Rust
@@ -165,6 +170,8 @@ enum Error {
     #[error(transparent)]
     Monitors(#[from] monitors::MonitorsError),
     #[error(transparent)]
+    Naomi(#[from] naomi::NaomiError),
+    #[error(transparent)]
     Notices(#[from] notices::NoticesError),
     #[error(transparent)]
     Os(#[from] os::OsError),
@@ -214,6 +221,10 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
         }
         "arcade-index" => {
             arcade::run(&rest)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "naomi-index" => {
+            naomi::run(&rest)?;
             Ok(ExitCode::SUCCESS)
         }
         "rust-notices" => {
