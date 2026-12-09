@@ -28,8 +28,8 @@ pub use edit::{EditError, MonitorEdit, VideoEdit, edit};
 pub use facts::{COMPATIBLE_FILE, Card, MachineFacts, Model};
 pub use include::{IncludeForms, directive_lines};
 pub use migrate::{
-    FilesIo, Migrated, MigrationInput, MigrationIo, MigrationPlan, ThisStart, execute, migrate,
-    plan,
+    FilesIo, Migrated, MigrationError, MigrationInput, MigrationIo, MigrationPlan, ThisStart,
+    execute, migrate, plan,
 };
 pub use refusal::{OUTPUT_KEY, Reason, Refusal};
 pub use section::{

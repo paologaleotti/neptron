@@ -5,7 +5,7 @@ use std::path::Path;
 
 use neptron_settings::{Change, DISPLAY_OUTPUT, Schema, Storage, Target, Value};
 
-use super::{Migrated, MigrationInput, MigrationIo, execute, plan};
+use super::{Migrated, MigrationError, MigrationInput, MigrationIo, execute, plan};
 use crate::atomic;
 use crate::boot_file::{self, InboxState};
 use crate::boot_write::Remount;
@@ -33,7 +33,7 @@ pub struct FilesIo<'a, M: Remount> {
 }
 
 impl<M: Remount> MigrationIo for FilesIo<'_, M> {
-    fn copy_inbox(&mut self, changes: &[(&'static str, Value)]) -> Result<(), String> {
+    fn copy_inbox(&mut self, changes: &[(&'static str, Value)]) -> Result<(), MigrationError> {
         let changes: Vec<Change<'_>> = changes
             .iter()
             .map(|(key, value)| Change::Set {
@@ -43,21 +43,23 @@ impl<M: Remount> MigrationIo for FilesIo<'_, M> {
             .collect();
         self.storage
             .apply(self.schema, Target::Global, &changes)
-            .map_err(|e| e.to_string())
+            .map_err(MigrationError::Settings)
     }
 
-    fn store_fingerprint(&mut self, fingerprint: &str) -> Result<(), String> {
-        atomic::write(self.fingerprint_file, format!("{fingerprint}\n").as_bytes())
-            .map_err(|e| format!("{}: {e}", self.fingerprint_file.display()))
+    fn store_fingerprint(&mut self, fingerprint: &str) -> Result<(), MigrationError> {
+        atomic::write(self.fingerprint_file, format!("{fingerprint}\n").as_bytes()).map_err(
+            |source| MigrationError::Fingerprint {
+                path: self.fingerprint_file.to_owned(),
+                source,
+            },
+        )
     }
 
-    fn write_file(&mut self, edit: &VideoEdit) -> Result<String, String> {
-        write(self.boot, self.marker, self.template, edit, self.mount)
-            .map(|written| written.text)
-            .map_err(|e| e.to_string())
+    fn write_file(&mut self, edit: &VideoEdit) -> Result<String, MigrationError> {
+        Ok(write(self.boot, self.marker, self.template, edit, self.mount)?.text)
     }
 
-    fn unset_global_output(&mut self) -> Result<(), String> {
+    fn unset_global_output(&mut self) -> Result<(), MigrationError> {
         self.storage
             .apply(
                 self.schema,
@@ -66,7 +68,7 @@ impl<M: Remount> MigrationIo for FilesIo<'_, M> {
                     key: DISPLAY_OUTPUT,
                 }],
             )
-            .map_err(|e| e.to_string())
+            .map_err(MigrationError::Settings)
     }
 }
 

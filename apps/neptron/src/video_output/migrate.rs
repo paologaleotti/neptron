@@ -1,4 +1,7 @@
-use neptron_settings::{DISPLAY_OUTPUT, Schema, Value};
+use std::io;
+use std::path::PathBuf;
+
+use neptron_settings::{DISPLAY_OUTPUT, Schema, StorageError, Value};
 use neptron_ui::snapshot::NoticeKind;
 
 use crate::boot_file::{FILE_NAME, FileRead, Inbox, InboxState, PI_DAC_NONE, decide_inbox};
@@ -8,6 +11,7 @@ use super::facts::MachineFacts;
 use super::refusal::OUTPUT_KEY;
 use super::section::{OLD_SECTION, PI_DAC_NAME, SECTION, checked, parse_section};
 use super::validate::Notice;
+use super::write::WriteError;
 
 /// What the start read before the migration.
 #[derive(Debug, Clone, Copy)]
@@ -49,35 +53,55 @@ pub enum ThisStart {
     Value(String),
 }
 
+/// Why an effect of the migration failed.
+#[derive(Debug, thiserror::Error)]
+pub enum MigrationError {
+    /// `global.toml` cannot be changed.
+    #[error("cannot change global.toml: {0}")]
+    Settings(#[source] StorageError),
+    /// The inbox fingerprint cannot be stored.
+    #[error("cannot store {}: {source}", path.display())]
+    Fingerprint {
+        /// The fingerprint file.
+        path: PathBuf,
+        /// The error of the write.
+        #[source]
+        source: io::Error,
+    },
+    /// `neptron.toml` cannot be written. It holds its old text.
+    #[error(transparent)]
+    File(#[from] WriteError),
+}
+
 /// The effects of the migration, so that a test can cut it at any step.
 pub trait MigrationIo {
     /// Copies the inbox values into `global.toml`.
     ///
     /// # Errors
     ///
-    /// The text of the failure.
-    fn copy_inbox(&mut self, changes: &[(&'static str, Value)]) -> Result<(), String>;
+    /// [`MigrationError::Settings`].
+    fn copy_inbox(&mut self, changes: &[(&'static str, Value)]) -> Result<(), MigrationError>;
 
     /// Stores the inbox fingerprint.
     ///
     /// # Errors
     ///
-    /// The text of the failure.
-    fn store_fingerprint(&mut self, fingerprint: &str) -> Result<(), String>;
+    /// [`MigrationError::Fingerprint`].
+    fn store_fingerprint(&mut self, fingerprint: &str) -> Result<(), MigrationError>;
 
     /// Writes `edit` into `neptron.toml` and returns its new text.
     ///
     /// # Errors
     ///
-    /// The text of the failure. The file then holds its old text.
-    fn write_file(&mut self, edit: &VideoEdit) -> Result<String, String>;
+    /// [`MigrationError::File`]. The file then holds its old text.
+    fn write_file(&mut self, edit: &VideoEdit) -> Result<String, MigrationError>;
 
     /// Unsets `display.output` in `global.toml`.
     ///
     /// # Errors
     ///
-    /// The text of the failure.
-    fn unset_global_output(&mut self) -> Result<(), String>;
+    /// [`MigrationError::Settings`].
+    fn unset_global_output(&mut self) -> Result<(), MigrationError>;
 }
 
 /// What the migration did, for the start.

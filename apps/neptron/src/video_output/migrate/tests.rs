@@ -25,9 +25,9 @@ struct Machine {
 }
 
 impl Machine {
-    fn step(&mut self) -> Result<(), String> {
+    fn step(&mut self) -> std::io::Result<()> {
         match &mut self.cut {
-            Some(0) => Err("cut".to_owned()),
+            Some(0) => Err(std::io::Error::other("cut")),
             Some(n) => {
                 *n -= 1;
                 Ok(())
@@ -63,33 +63,74 @@ impl Machine {
 }
 
 impl MigrationIo for Machine {
-    fn copy_inbox(&mut self, changes: &[(&'static str, Value)]) -> Result<(), String> {
-        self.step()?;
+    fn copy_inbox(&mut self, changes: &[(&'static str, Value)]) -> Result<(), MigrationError> {
+        self.step().map_err(settings_cut)?;
         for (key, value) in changes {
             self.global.insert(key, value.to_string());
         }
         Ok(())
     }
 
-    fn store_fingerprint(&mut self, fingerprint: &str) -> Result<(), String> {
-        self.step()?;
+    fn store_fingerprint(&mut self, fingerprint: &str) -> Result<(), MigrationError> {
+        self.step().map_err(|source| MigrationError::Fingerprint {
+            path: PathBuf::from("neptron-inbox.sha256"),
+            source,
+        })?;
         self.fingerprint = Some(fingerprint.to_owned());
         Ok(())
     }
 
-    fn write_file(&mut self, video: &VideoEdit) -> Result<String, String> {
-        self.step()?;
-        let text = self.file.clone().ok_or("no file")?;
-        let text = edit(&text, video).map_err(|e| e.to_string())?;
+    fn write_file(&mut self, video: &VideoEdit) -> Result<String, MigrationError> {
+        let path = PathBuf::from(FILE_NAME);
+        self.step().map_err(|source| WriteError::Write {
+            path: path.clone(),
+            source,
+        })?;
+        let text = self.file.clone().ok_or_else(|| WriteError::Read {
+            path,
+            source: std::io::ErrorKind::NotFound.into(),
+        })?;
+        let text = edit(&text, video).map_err(WriteError::from)?;
         self.file = Some(text.clone());
         Ok(text)
     }
 
-    fn unset_global_output(&mut self) -> Result<(), String> {
-        self.step()?;
+    fn unset_global_output(&mut self) -> Result<(), MigrationError> {
+        self.step().map_err(settings_cut)?;
         self.global.remove(DISPLAY_OUTPUT);
         Ok(())
     }
+}
+
+/// The error of a cut while `global.toml` changes.
+fn settings_cut(source: std::io::Error) -> MigrationError {
+    MigrationError::Settings(StorageError::Read {
+        path: PathBuf::from("global.toml"),
+        source,
+    })
+}
+
+/// Each error names the file and keeps the cause.
+#[test]
+fn an_error_of_the_migration_names_its_file() {
+    let cut = || std::io::Error::other("cut");
+    assert_eq!(
+        settings_cut(cut()).to_string(),
+        "cannot change global.toml: cannot read global.toml: cut"
+    );
+    let fingerprint = MigrationError::Fingerprint {
+        path: PathBuf::from("/state/neptron-inbox.sha256"),
+        source: cut(),
+    };
+    assert_eq!(
+        fingerprint.to_string(),
+        "cannot store /state/neptron-inbox.sha256: cut"
+    );
+    let file = MigrationError::from(WriteError::Write {
+        path: PathBuf::from("/boot/neptron.toml"),
+        source: cut(),
+    });
+    assert_eq!(file.to_string(), "cannot write /boot/neptron.toml: cut");
 }
 
 /// A PC with every connector name of these tests on one card.
