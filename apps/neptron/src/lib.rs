@@ -55,6 +55,7 @@ pub mod storage;
 mod test_disc;
 pub mod tv;
 pub mod video_output;
+pub mod video_restart;
 
 pub use paths::Paths;
 pub use relaunch::{NextRun, RELAUNCH_EXIT_CODE};

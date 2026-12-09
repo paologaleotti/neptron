@@ -54,6 +54,12 @@ impl Paths {
         self.state.join(crate::boot_file::FINGERPRINT_FILE)
     }
 
+    /// `state/video-restarts`, the machine restarts that the start made
+    /// in a row for the boot include ([`crate::video_restart`]).
+    pub fn video_restarts(&self) -> PathBuf {
+        self.state.join(crate::video_restart::RESTARTS_FILE)
+    }
+
     /// `data/neptron.toml`, the shipped file that a pick copies when the
     /// boot partition has no `neptron.toml`.
     pub fn boot_template(&self) -> PathBuf {
