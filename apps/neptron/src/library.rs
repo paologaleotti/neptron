@@ -37,8 +37,13 @@ pub struct Library {
     index: Arc<Index>,
     ids: GameIds,
     scan: Option<Running>,
+    /// `data/arcade/fbneo.idx`, which the set check reads too.
     arcade_file: PathBuf,
     arcade: ArcadeState,
+    /// `data/arcade/flycast.idx`, the index of the Naomi and Atomiswave
+    /// sets. The scan reads it; no set check reads it (OP-146).
+    naomi_file: PathBuf,
+    naomi: ArcadeState,
     check: Option<Checking>,
     /// `share/bios`, which each scan surveys after the games; empty for no
     /// survey.
@@ -82,29 +87,38 @@ pub enum CheckStart {
     Running,
 }
 
-/// The core whose sets the arcade index lists.
+/// The core whose sets the arcade index lists, and whose sets the set
+/// check reads before a launch.
 pub const ARCADE_CORE: &str = "fbneo";
 
+/// The core of the Naomi and Atomiswave sets. Its index comes from the
+/// table of the core (`cargo xtask naomi-index`); no set check reads it.
+pub const NAOMI_CORE: &str = "flycast";
+
+/// The index file of `core` in `folder` (`data/arcade`).
+pub fn index_file(folder: &Path, core: &str) -> PathBuf {
+    folder.join(format!("{core}.idx"))
+}
+
 /// True when the games of `system` are arcade boards: the system data
-/// gives the system the core of the arcade index (`arcade` and `neogeo`).
-/// A board fills its monitor, so the video policy takes the arcade rules
-/// for it (`PolicySettings::arcade`).
+/// sets `arcade_sets` (`arcade`, `neogeo`, `naomi`, `atomiswave`). A board
+/// fills its monitor, so the video policy takes the arcade rules for it
+/// (`PolicySettings::arcade`).
 pub fn runs_arcade_boards(catalog: &Catalog, system: &str) -> bool {
-    catalog
-        .core_for(system)
-        .is_some_and(|core| core.id == ARCADE_CORE)
+    catalog.system(system).is_some_and(|s| s.arcade_sets)
 }
 
 /// The console timing of a game (`data/timing`): the board of the set in
-/// a folder of arcade boards, read from the arcade index at `index`, else
-/// the system. The video policy gives the picture its active time on a
-/// 15 kHz CRT. `None` with a log line when the index or the timing data
-/// cannot be read: the game then keeps the width of the preset.
+/// a folder of arcade boards, read from the index of its core in
+/// `arcade_folder`, else the system. The video policy gives the picture
+/// its active time on a 15 kHz CRT. `None` with a log line when the index
+/// or the timing data cannot be read: the game then keeps the width of
+/// the preset.
 pub fn console_timing(
     catalog: &Catalog,
     system: &str,
     stem: &str,
-    index: &Path,
+    arcade_folder: &Path,
 ) -> (Option<&'static ConsoleTiming>, Option<String>) {
     let timings = match Timings::shared() {
         Ok(timings) => timings,
@@ -116,8 +130,9 @@ pub fn console_timing(
         }
     };
     let boards = runs_arcade_boards(catalog, system);
+    let core = catalog.core_for(system).map_or("", |core| core.id.as_str());
     let (board, issue) = if boards {
-        match arcade::board_of(index, stem) {
+        match arcade::board_of(&index_file(arcade_folder, core), stem) {
             Ok(board) => (board, None),
             Err(e) => (None, Some(format!("the board of {stem} is unknown: {e}"))),
         }
@@ -201,6 +216,7 @@ struct Prepared {
     ids: GameIds,
     changes: Changes,
     arcade: ArcadeState,
+    naomi: ArcadeState,
     bios: Option<BiosSurvey>,
 }
 
@@ -243,11 +259,12 @@ impl Library {
     /// cache, or one of an older format, gives an empty index; a damaged
     /// one gives an empty index and the reason. The scan then fills it.
     /// The cache load reads a file, so it runs at start, before the frame
-    /// loop. `arcade_file` is the arcade index, which the first scan reads.
+    /// loop. `arcade_folder` holds the index of each core of arcade sets,
+    /// which the first scan reads.
     pub fn load(
         catalog: Catalog,
         cache_path: &Path,
-        arcade_file: PathBuf,
+        arcade_folder: &Path,
     ) -> (Self, Option<String>) {
         let (index, issue) = match cache::load(cache_path, &catalog) {
             CacheLoad::Loaded(index) => (index, None),
@@ -260,7 +277,8 @@ impl Library {
             CacheLoad::Discarded(e) => (Index::new(), Some(format!("library cache: {e}"))),
         };
         let mut library = Self::with_index(catalog, index);
-        library.arcade_file = arcade_file;
+        library.arcade_file = index_file(arcade_folder, ARCADE_CORE);
+        library.naomi_file = index_file(arcade_folder, NAOMI_CORE);
         (library, issue)
     }
 
@@ -273,6 +291,8 @@ impl Library {
             scan: None,
             arcade_file: PathBuf::new(),
             arcade: ArcadeState::Unread,
+            naomi_file: PathBuf::new(),
+            naomi: ArcadeState::Unread,
             check: None,
             bios_folder: PathBuf::new(),
             bios: None,
@@ -372,12 +392,14 @@ impl Library {
         let cancel = Arc::new(AtomicBool::new(false));
         let theirs = Arc::clone(&cancel);
         let arcade = (self.arcade.clone(), self.arcade_file.clone());
+        let naomi = (self.naomi.clone(), self.naomi_file.clone());
         let bios = self.bios_folder.clone();
         let thread = thread::Builder::new()
             .name("neptron-scan".into())
             .spawn(move || {
-                let arcade = arcade.0.or_read(&arcade.1);
-                let mut prepared = prepare(&roms, &catalog, arcade, &previous, kind, now, &theirs)?;
+                let indexes = [arcade.0.or_read(&arcade.1), naomi.0.or_read(&naomi.1)];
+                let mut prepared =
+                    prepare(&roms, &catalog, indexes, &previous, kind, now, &theirs)?;
                 if !bios.as_os_str().is_empty() {
                     prepared.bios = Some(neptron_library::bios::survey(&bios, &catalog, &theirs));
                 }
@@ -434,6 +456,7 @@ impl Library {
         self.index = prepared.index;
         self.ids = prepared.ids;
         self.arcade = prepared.arcade;
+        self.naomi = prepared.naomi;
         if prepared.bios.is_some() {
             self.bios = prepared.bios;
             self.bios_changes += 1;
@@ -444,6 +467,12 @@ impl Library {
     /// The arcade index, as the last scan or check left it.
     pub fn arcade(&self) -> &ArcadeState {
         &self.arcade
+    }
+
+    /// The index of the Naomi and Atomiswave sets, as the last scan left
+    /// it.
+    pub fn naomi(&self) -> &ArcadeState {
+        &self.naomi
     }
 
     /// Starts the set check of `game` on the thread `neptron-set-check`,
@@ -710,7 +739,7 @@ impl Drop for Running {
 fn prepare(
     roms: &Path,
     catalog: &Catalog,
-    arcade: ArcadeState,
+    [arcade, naomi]: [ArcadeState; 2],
     previous: &Index,
     kind: ScanKind,
     now: SystemTime,
@@ -721,7 +750,8 @@ fn prepare(
         ScanKind::Check => previous,
         ScanKind::Boot | ScanKind::Rescan => &none,
     };
-    let indexes = arcade.indexes();
+    let mut indexes = arcade.indexes();
+    indexes.extend(naomi.indexes());
     let outcome = refresh(roms, catalog, &indexes, base, now, cancel, &mut |_| {})
         .map_err(|e| e.to_string())?;
     Ok(Prepared {
@@ -729,6 +759,7 @@ fn prepare(
         ids: GameIds::of(catalog, &outcome.index),
         index: Arc::new(outcome.index),
         arcade,
+        naomi,
         bios: None,
     })
 }
@@ -1016,13 +1047,13 @@ mod tests {
         assert!(lib.poll().is_none());
     }
 
-    /// An index file of the `fbneo` core with one invented set.
     #[test]
-    fn the_systems_of_the_arcade_core_run_arcade_boards() {
+    fn the_systems_of_arcade_sets_run_arcade_boards() {
         let catalog = Catalog::builtin().expect("catalog");
-        assert!(runs_arcade_boards(&catalog, "arcade"));
-        assert!(runs_arcade_boards(&catalog, "neogeo"));
-        for console in ["nes", "snes", "megadrive", "unknown"] {
+        for boards in ["arcade", "neogeo", "naomi", "atomiswave"] {
+            assert!(runs_arcade_boards(&catalog, boards), "{boards}");
+        }
+        for console in ["nes", "snes", "megadrive", "dreamcast", "unknown"] {
             assert!(!runs_arcade_boards(&catalog, console), "{console}");
         }
     }
@@ -1064,13 +1095,13 @@ mod tests {
             .timing;
         for stem in ["mslug", "KOF98A", "ms5pcb"] {
             for system in ["neogeo", "arcade"] {
-                let (got, issue) = console_timing(&catalog, system, stem, &path);
+                let (got, issue) = console_timing(&catalog, system, stem, &dir);
                 assert_eq!(got, Some(neogeo), "{system}/{stem}");
                 assert_eq!(issue, None);
             }
         }
         for stem in ["sf2", "ssf2t"] {
-            let (got, _) = console_timing(&catalog, "arcade", stem, &path);
+            let (got, _) = console_timing(&catalog, "arcade", stem, &dir);
             assert_eq!(
                 got.and_then(|t| t.time_for(384, 59_637)),
                 Some(neptron_types::ActiveTime::DotClockHz(8_000_000)),
@@ -1078,16 +1109,16 @@ mod tests {
             );
         }
         assert_eq!(
-            console_timing(&catalog, "arcade", "rtype", &path),
+            console_timing(&catalog, "arcade", "rtype", &dir),
             (None, None)
         );
         assert_eq!(
-            console_timing(&catalog, "arcade", "nothere", &path),
+            console_timing(&catalog, "arcade", "nothere", &dir),
             (None, None)
         );
-        let (snes, _) = console_timing(&catalog, "snes", "mslug", &path);
+        let (snes, _) = console_timing(&catalog, "snes", "mslug", &dir);
         assert_eq!(snes, timings.for_system("snes").map(|f| &f.timing));
-        let (none, issue) = console_timing(&catalog, "neogeo", "mslug", &dir.join("missing.idx"));
+        let (none, issue) = console_timing(&catalog, "neogeo", "mslug", &dir.join("missing"));
         assert_eq!(none, None);
         assert!(issue.is_some_and(|i| i.contains("mslug")));
         // The folder is the test's own; a failed removal leaves a temp folder.
@@ -1117,7 +1148,7 @@ mod tests {
         let (mut lib, _) = Library::load(
             Catalog::builtin().expect("catalog"),
             &roms.0.join("library.cache"),
-            file.clone(),
+            &roms.0,
         );
         assert!(matches!(lib.arcade(), ArcadeState::Unread));
         let now = SystemTime::now();
@@ -1140,6 +1171,87 @@ mod tests {
         );
     }
 
+    /// An index of the `flycast` core with invented sets: a BIOS set, a
+    /// vertical game of that BIOS and a clone.
+    fn write_naomi_index(path: &Path) {
+        use neptron_library::arcade::{IndexSource, SetRecord};
+        let mut bios = SetRecord::new("zbios".to_owned(), "Zed BIOS".to_owned());
+        bios.flags.bios = true;
+        let mut game = SetRecord::new("tallship".to_owned(), "Tall Ship".to_owned());
+        game.flags.vertical = true;
+        game.romof = Some("zbios".to_owned());
+        game.board = "zbios".to_owned();
+        let mut clone = SetRecord::new("tallshipj".to_owned(), "Tall Ship".to_owned());
+        clone.parent = Some("tallship".to_owned());
+        clone.romof = Some("tallship".to_owned());
+        clone.details = "Japan".to_owned();
+        let source = IndexSource {
+            core: NAOMI_CORE.to_owned(),
+            ..IndexSource::default()
+        };
+        let index = ArcadeIndex::from_sets(source, vec![bios, game, clone]).expect("valid");
+        std::fs::write(path, arcade::encode(&index).expect("encodes")).expect("index file");
+    }
+
+    #[test]
+    fn the_naomi_and_atomiswave_sets_come_from_the_index_of_flycast() {
+        let roms = Roms::new(
+            "naomi",
+            &[
+                "roms/naomi/tallship.zip",
+                "roms/naomi/tallshipj.zip",
+                "roms/naomi/zbios.zip",
+                "roms/naomi/mystery.zip",
+                "roms/atomiswave/tallship.zip",
+                "roms/dreamcast/tallship.cdi",
+            ],
+        );
+        write_naomi_index(&roms.0.join("flycast.idx"));
+        let (mut lib, _) = Library::load(
+            Catalog::builtin().expect("catalog"),
+            &roms.0.join("library.cache"),
+            &roms.0,
+        );
+        lib.start_scan(roms.0.join("roms"), ScanKind::Boot, SystemTime::now())
+            .expect("the thread starts");
+        wait(&mut lib).expect("the scan");
+        let ArcadeState::Ready(index) = lib.naomi() else {
+            panic!("the index of flycast is read: {:?}", lib.naomi());
+        };
+        assert!(
+            matches!(lib.arcade(), ArcadeState::Failed(_)),
+            "no fbneo.idx in the folder"
+        );
+
+        let naomi = lib.index().system("naomi").expect("naomi");
+        let names: Vec<&str> = naomi.games().iter().map(Game::name).collect();
+        assert_eq!(names, ["mystery", "Tall Ship"], "the BIOS set is hidden");
+        assert!(naomi.games()[0].marks().unknown_set);
+        let ship = &naomi.games()[1];
+        assert!(ship.marks().vertical, "the turn is known before the launch");
+        assert_eq!(naomi.versions(ship.stem()).len(), 1, "the clone is folded");
+        let set = index.find(ship.stem()).expect("the set");
+        assert_eq!(
+            index.bios_of(set).map(|b| b.name.as_str()),
+            Some("zbios"),
+            "the BIOS of the game is known"
+        );
+
+        let aw = lib.index().system("atomiswave").expect("atomiswave");
+        assert_eq!(aw.games()[0].name(), "Tall Ship");
+        let dc = lib.index().system("dreamcast").expect("dreamcast");
+        assert_eq!(dc.games()[0].name(), "tallship", "a disc keeps its name");
+        assert!(!dc.games()[0].marks().unknown_set);
+
+        let catalog = lib.catalog().clone();
+        let (timing, issue) = console_timing(&catalog, "naomi", "tallship", &roms.0);
+        assert_eq!(
+            (timing, issue),
+            (None, None),
+            "a Naomi board has no console timing, and its index is read"
+        );
+    }
+
     #[test]
     fn a_missing_arcade_index_lists_each_zip_by_its_name() {
         let roms = Roms::new(
@@ -1149,13 +1261,13 @@ mod tests {
         let (mut lib, _) = Library::load(
             Catalog::builtin().expect("catalog"),
             &roms.0.join("library.cache"),
-            roms.0.join("missing.idx"),
+            &roms.0.join("missing"),
         );
         lib.start_scan(roms.0.join("roms"), ScanKind::Boot, SystemTime::now())
             .expect("the thread starts");
         wait(&mut lib).expect("the scan");
         match lib.arcade() {
-            ArcadeState::Failed(why) => assert!(why.contains("missing.idx"), "{why}"),
+            ArcadeState::Failed(why) => assert!(why.contains("fbneo.idx"), "{why}"),
             other => panic!("expected a failed read, got {other:?}"),
         }
         let arcade = lib.index().system("arcade").expect("arcade");
@@ -1166,6 +1278,45 @@ mod tests {
             "the BIOS table of the catalog still hides neogeo"
         );
         assert_eq!(arcade.games()[0].marks(), neptron_library::Marks::default());
+    }
+
+    #[test]
+    fn a_missing_flycast_index_lists_each_naomi_zip_by_its_name() {
+        let roms = Roms::new(
+            "no-flycast",
+            &[
+                "roms/naomi/tallship.zip",
+                "roms/naomi/naomi.zip",
+                "roms/atomiswave/wavegame.zip",
+                "roms/atomiswave/awbios.zip",
+            ],
+        );
+        let (mut lib, _) = Library::load(
+            Catalog::builtin().expect("catalog"),
+            &roms.0.join("library.cache"),
+            &roms.0.join("missing"),
+        );
+        lib.start_scan(roms.0.join("roms"), ScanKind::Boot, SystemTime::now())
+            .expect("the thread starts");
+        wait(&mut lib).expect("the scan");
+        match lib.naomi() {
+            ArcadeState::Failed(why) => assert!(why.contains("flycast.idx"), "{why}"),
+            other => panic!("expected a failed read, got {other:?}"),
+        }
+        for (system, game) in [("naomi", "tallship"), ("atomiswave", "wavegame")] {
+            let games = lib.index().system(system).expect(system).games();
+            let names: Vec<&str> = games.iter().map(Game::name).collect();
+            assert_eq!(
+                names,
+                [game],
+                "the BIOS table of the catalog still hides the BIOS"
+            );
+            assert_eq!(
+                games[0].marks(),
+                neptron_library::Marks::default(),
+                "{game}"
+            );
+        }
     }
 
     #[test]
@@ -1290,14 +1441,14 @@ mod tests {
         bytes[8..12].copy_from_slice(&(cache::CACHE_VERSION - 1).to_le_bytes());
         std::fs::write(&path, &bytes).expect("old cache");
         let (lib, issue) =
-            Library::load(Catalog::builtin().expect("catalog"), &path, PathBuf::new());
+            Library::load(Catalog::builtin().expect("catalog"), &path, Path::new(""));
         assert_eq!(issue, None);
         assert_eq!(lib.index().total(), 0);
         assert!(!path.exists(), "the old file is gone");
 
         bytes[8..12].copy_from_slice(&(cache::CACHE_VERSION + 1).to_le_bytes());
         std::fs::write(&path, &bytes).expect("newer cache");
-        let (_, issue) = Library::load(Catalog::builtin().expect("catalog"), &path, PathBuf::new());
+        let (_, issue) = Library::load(Catalog::builtin().expect("catalog"), &path, Path::new(""));
         assert!(
             issue.is_some_and(|i| i.contains("version")),
             "a newer file warns"
@@ -1332,6 +1483,7 @@ mod tests {
                 ids: GameIds::of(&catalog, &next),
                 index: Arc::new(next),
                 arcade: ArcadeState::Unread,
+                naomi: ArcadeState::Unread,
                 bios: None,
             };
             let t = std::time::Instant::now();

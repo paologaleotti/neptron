@@ -32,7 +32,7 @@ use crate::display::{Detected, MonitorError};
 use crate::display_watch::DisplayWatch;
 use crate::game_files::{self, GameFiles};
 use crate::heartbeat::PROMPT_HUNG_NOTICE;
-use crate::library::{ARCADE_CORE, Library, ScanKind, console_timing, runs_arcade_boards};
+use crate::library::{Library, ScanKind, console_timing, runs_arcade_boards};
 use crate::nav::Navigator;
 use crate::network::{NetworkInfo, NetworkWatch};
 use crate::notices::ShownNotices;
@@ -141,12 +141,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             files
         });
         let context = game.as_ref().zip(files.as_ref()).map(|(g, f)| {
-            let (console, issue) = console_timing(
-                &catalog,
-                &g.system,
-                &f.stem,
-                &paths.arcade_index(ARCADE_CORE),
-            );
+            let (console, issue) =
+                console_timing(&catalog, &g.system, &f.stem, &paths.arcade_folder());
             found.warn_all(issue);
             GameContext {
                 system: g.system.clone(),
@@ -295,7 +291,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 let (mut library, issue) = Library::load(
                     catalog.clone(),
                     &paths.library_cache(),
-                    paths.arcade_index(ARCADE_CORE),
+                    &paths.arcade_folder(),
                 );
                 found.warn_all(issue);
                 // The BIOS files page of the quick menu surveys the folder
@@ -408,11 +404,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         let library = match library {
             Some(library) => library,
             None => {
-                let (mut library, issue) = Library::load(
-                    catalog,
-                    &paths.library_cache(),
-                    paths.arcade_index(ARCADE_CORE),
-                );
+                let (mut library, issue) =
+                    Library::load(catalog, &paths.library_cache(), &paths.arcade_folder());
                 found.warn_all(issue);
                 // A relaunch file and the marker of a full scan mean that
                 // the cache comes from this power cycle: every change since

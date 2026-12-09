@@ -157,10 +157,11 @@ impl Paths {
         self.data.join("monitors")
     }
 
-    /// `data/arcade/<core>.idx`, the arcade index of a core, made from the
-    /// DAT of the core in the image build.
-    pub fn arcade_index(&self, core: &str) -> PathBuf {
-        self.data.join("arcade").join(format!("{core}.idx"))
+    /// `data/arcade`, the folder of the arcade index of each core
+    /// (`<core>.idx`), made in the image build: from the DAT of FinalBurn
+    /// Neo, and from the table of Flycast.
+    pub fn arcade_folder(&self) -> PathBuf {
+        self.data.join("arcade")
     }
 
     /// `data/skins/default/skin.toml`.
