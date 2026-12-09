@@ -12,7 +12,7 @@ use neptron_input::PadRoster;
 use neptron_input::{Hotkeys, PortStates};
 use neptron_library::disc::{self, Region};
 use neptron_library::{Catalog, CoreDef, MachineClass, OptionRule, TallFrameScan};
-use neptron_session::saves::SaveRoots;
+use neptron_session::saves::{KeptFiles, SaveRoots};
 use neptron_session::{
     Devices as SessionDevices, GameLaunch, InternalScale, Machine, PadSetup, RuleOption, Session,
     SessionOptions, StateSetup, VideoSetup,
@@ -845,6 +845,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
     let share_saves = paths.saves(&system.folder);
     let internal_saves = paths.internal_saves().join(&system.folder);
     let last_good = paths.last_good().join(&system.folder);
+    let clean_marker = paths.clean_unload(&system.folder);
     let state_game = format!("{}/{}", system.folder, files.key());
     let rule_options = rule_options(core);
     let (roms, bios) = (paths.roms(), paths.bios());
@@ -877,6 +878,11 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         core_saves_in_game_folder: system.has_discs(),
         own_core_folders: core.own_system_folder,
         player_folders: &player_folders,
+        kept_files: KeptFiles {
+            save: &core.in_place_files.save,
+            system: &core.in_place_files.system,
+            clean_marker: Some(&clean_marker),
+        },
         pad: pad_setup(core, config.analog_pad()),
         states: Some(StateSetup {
             game: &state_game,

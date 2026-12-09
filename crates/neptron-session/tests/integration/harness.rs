@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use neptron_audio::Resampling;
 use neptron_backend::{AudioSink, Clock, InputSource};
-use neptron_session::saves::SaveRoots;
+use neptron_session::saves::{KeptFiles, SaveRoots};
 use neptron_session::{
     Devices, GameLaunch, InternalScale, LaunchError, Machine, PadSetup, RuleOption, RunRateSource,
     Session, SessionOptions, StateSetup, VideoSetup,
@@ -24,6 +24,7 @@ use neptron_testkit::preset::{CAPS_LOW_CLOCK, monitor_preset};
 use neptron_testkit::{
     AudioOptions, DisplayOptions, FakeAudio, FakeDisplay, ScriptedInput, SimClock,
 };
+use neptron_types::InPlacePattern;
 use neptron_types::{Control, Frame, GpuCaps, InputEvent, MonitorProfile, PixelFormat};
 use neptron_video::{Monitor, PolicySettings, ScanlineSettings};
 
@@ -140,11 +141,71 @@ pub fn in_child(test: &str, script: &str, body: impl FnOnce(&Path)) {
 /// The file a child writes when its body has returned.
 const DONE_MARKER: &str = "done";
 
+/// The variable that names the step of a test in steps for its child.
+const STEP_ENV: &str = "NEPTRON_SESSION_TEST_STEP";
+
+/// Runs `body` once for each step from 0 to `steps - 1`, each in a child
+/// process of its own and all in one folder. A process opens the test core
+/// once, so a test of several launches, as several starts of the app,
+/// runs each launch in a step.
+pub fn in_child_steps(test: &str, script: &str, steps: usize, body: impl Fn(&Path, usize)) {
+    if let Some(path) = std::env::var_os(SCRIPT_ENV) {
+        let dir = PathBuf::from(path)
+            .parent()
+            .expect("the script folder")
+            .to_owned();
+        let step = std::env::var(STEP_ENV)
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .expect("the step of the child");
+        body(&dir, step);
+        std::fs::write(dir.join(DONE_MARKER), test).expect("write the marker");
+        return;
+    }
+    let dir = temp_dir(test);
+    let path = dir.join("game.ntc");
+    std::fs::write(&path, script).expect("write the script");
+    for step in 0..steps {
+        // The marker of the step before; absence is fine.
+        let _ = std::fs::remove_file(dir.join(DONE_MARKER));
+        let status = Command::new(std::env::current_exe().expect("the test binary"))
+            .args([
+                test,
+                "--exact",
+                "--include-ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(SCRIPT_ENV, &path)
+            .env(STEP_ENV, step.to_string())
+            .status()
+            .expect("start the child");
+        assert!(status.success(), "step {step} of {test} failed");
+        assert!(
+            dir.join(DONE_MARKER).exists(),
+            "the child process ran no test named {test}"
+        );
+    }
+}
+
 /// The test's path in the binary, from `module_path!()` and the function
 /// name: the binary's own name is not part of it.
 pub fn test_name(module: &str, function: &str) -> String {
     let module = module.split_once("::").map_or("", |(_, rest)| rest);
     format!("{module}::{function}")
+}
+
+/// [`in_child_steps`] for the test function `$function` of this module.
+#[macro_export]
+macro_rules! with_steps {
+    ($function:expr, $script:expr, $steps:expr, $body:expr) => {
+        $crate::harness::in_child_steps(
+            &$crate::harness::test_name(module_path!(), $function),
+            $script,
+            $steps,
+            $body,
+        )
+    };
 }
 
 /// Runs the body in a child process with the script set, as
@@ -228,6 +289,12 @@ pub struct Setup {
     pub own_core_folders: bool,
     /// The folders of the player's games and BIOS files.
     pub player_folders: Vec<PathBuf>,
+    /// The files that the core writes in place in its save folder.
+    pub kept_save: Vec<InPlacePattern>,
+    /// The files that the core writes in place in its system folder.
+    pub kept_system: Vec<InPlacePattern>,
+    /// The clean-unload marker of the core folders.
+    pub clean_marker: Option<PathBuf>,
     /// The system folder in place of `<dir>/bios`.
     pub system_dir: Option<PathBuf>,
     /// The share works: the saves go to `<dir>/saves`, the share folder.
@@ -316,6 +383,9 @@ impl Default for Setup {
             core_saves_in_game_folder: false,
             own_core_folders: false,
             player_folders: Vec::new(),
+            kept_save: Vec::new(),
+            kept_system: Vec::new(),
+            clean_marker: None,
             system_dir: None,
             share_works: true,
             pad: PadSetup::default(),
@@ -392,6 +462,11 @@ pub fn launch_on<S: AudioSink>(
         core_saves_in_game_folder: setup.core_saves_in_game_folder,
         own_core_folders: setup.own_core_folders,
         player_folders: &player_folders,
+        kept_files: KeptFiles {
+            save: &setup.kept_save,
+            system: &setup.kept_system,
+            clean_marker: setup.clean_marker.as_deref(),
+        },
         pad: setup.pad,
         states: None,
     };
@@ -494,6 +569,11 @@ impl Rig {
             core_saves_in_game_folder: setup.core_saves_in_game_folder,
             own_core_folders: setup.own_core_folders,
             player_folders: &player_folders,
+            kept_files: KeptFiles {
+                save: &setup.kept_save,
+                system: &setup.kept_system,
+                clean_marker: setup.clean_marker.as_deref(),
+            },
             pad: setup.pad,
             states: setup.states.as_ref().map(|(game, resume)| StateSetup {
                 game,

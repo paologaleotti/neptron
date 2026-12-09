@@ -19,7 +19,10 @@ use crate::pads::PadMask;
 use crate::picture::Picture;
 use crate::rules::LaunchRules;
 use crate::save::{SAVE_RAM_FLUSH_INTERVAL_NS, SaveRamWriter};
-use crate::saves::{DiskFs, Place, SavePaths, SaveTarget, game_place, prepare};
+use crate::saves::{
+    CleanUnload, DiskFs, KEPT_COPY_SUFFIX, KeptFiles, KeptReport, LastEnd, Place, SavePaths,
+    SaveTarget, game_place, keep_copies, prepare,
+};
 use crate::source::{FrameRules, LaunchSettle, source_geometry};
 use crate::speed::Speed;
 use crate::start::{START_ERRORS_MAX, StartFacts, collect_errors};
@@ -103,6 +106,11 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                 save_dir: core_save_dir,
             }
         };
+        let (clean_unload, last_end) = take_clean_unload(&game.kept_files, &config)?;
+        let mut save_notes = kept_notes(&[
+            keep_copies(&DiskFs, &config.save_dir, game.kept_files.save, last_end),
+            keep_system_copies(game, &config.system_dir, last_end),
+        ]);
         let mut display = video.display;
         let offer = video.core_offer.unwrap_or_else(|| {
             display
@@ -157,7 +165,6 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         };
         let refused_options = host.held_option_report().len();
         let disc_issues = add_discs(&mut host, game.more_discs);
-        let mut save_notes = Vec::new();
         let save = load_save_file(&mut host, game, save_root, &mut save_notes)?;
         let save_root = save
             .as_ref()
@@ -246,6 +253,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             after_load: crate::after_load::AfterLoad::default(),
             after_load_buffer: vec![0; crate::after_load::AFTER_LOAD_CHUNK_SAMPLES],
             hidden_in_image: false,
+            clean_unload,
             counters: Counters {
                 refused_options: refused_options as u64,
                 ..Counters::default()
@@ -445,3 +453,71 @@ fn adopt_flat_save(flat: Option<PathBuf>, path: &std::path::Path) -> Result<(), 
 /// The suffix of the empty file beside a save that records that its game
 /// took, or did not need, the flat save once.
 const ADOPTED_SUFFIX: &str = ".adopted";
+
+/// The lines of the game log for the `.bak` copies of the files that the
+/// core writes in place: each copy written and each one that failed.
+fn kept_notes(reports: &[KeptReport]) -> Vec<String> {
+    let mut notes = Vec::new();
+    for report in reports {
+        notes.extend(report.copied.iter().map(|path| {
+            format!(
+                "kept a copy of {} as {}{KEPT_COPY_SUFFIX}",
+                path.display(),
+                path.display()
+            )
+        }));
+        notes.extend(report.failed.iter().map(|(path, why)| {
+            format!(
+                "no copy of {}: {why}; the file is as it was",
+                path.display()
+            )
+        }));
+        notes.extend(report.kept.iter().map(|(path, kept)| {
+            format!(
+                "the copy {}{KEPT_COPY_SUFFIX} stays, and its content is kept as {}",
+                path.display(),
+                kept.display()
+            )
+        }));
+    }
+    notes
+}
+
+/// The `.bak` rule in the system folder. It runs only on a system folder
+/// that passed the check of the core's own folders: any other system
+/// folder is the shared `bios` folder, and NEPTRON never writes there.
+fn keep_system_copies(game: &GameLaunch<'_>, system_dir: &Path, last_end: LastEnd) -> KeptReport {
+    if game.own_core_folders {
+        return keep_copies(&DiskFs, system_dir, game.kept_files.system, last_end);
+    }
+    let mut report = KeptReport::default();
+    if !game.kept_files.system.is_empty() {
+        report.failed.push((
+            system_dir.to_owned(),
+            "the system folder is not the core's own, so the core files in it get no copy"
+                .to_owned(),
+        ));
+    }
+    report
+}
+
+/// Takes the clean-unload marker of the core folders before the core
+/// opens. A core with no file written in place, or a launch with no
+/// marker path, has none, and its last end is never known to be clean.
+fn take_clean_unload(
+    kept: &KeptFiles<'_>,
+    config: &HostConfig,
+) -> Result<(CleanUnload, LastEnd), LaunchError> {
+    let Some(path) = kept.clean_marker else {
+        return Ok((CleanUnload::none(), LastEnd::Unknown));
+    };
+    if kept.save.is_empty() && kept.system.is_empty() {
+        return Ok((CleanUnload::none(), LastEnd::Unknown));
+    }
+    CleanUnload::take(&DiskFs, path, &config.save_dir, &config.system_dir).map_err(|source| {
+        LaunchError::CleanMarker {
+            path: path.to_owned(),
+            source,
+        }
+    })
+}

@@ -4,7 +4,7 @@ use neptron_audio::Resampling;
 use neptron_backend::ContextOffer;
 
 use crate::rules::RuleOption;
-use crate::saves::SaveRoots;
+use crate::saves::{KeptFiles, SaveRoots};
 use crate::{InternalScale, Machine};
 use neptron_video::{Monitor, PolicySettings, ScanlineSettings};
 
@@ -94,6 +94,10 @@ pub struct GameLaunch<'a> {
     /// before the load when the system or the save folder of the core is
     /// one of them or is inside one.
     pub player_folders: &'a [&'a Path],
+    /// The files that the core writes in place in its save and system
+    /// folders. Before the load, the launch keeps a `.bak` of each one
+    /// whose content differs from its copy.
+    pub kept_files: KeptFiles<'a>,
     /// The pad of the game: the device of its ports and the left stick
     /// as the D-pad.
     pub pad: PadSetup,

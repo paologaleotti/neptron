@@ -129,6 +129,13 @@ impl Paths {
         self.state.join("system").join(system)
     }
 
+    /// `state/clean-unload/<system>`, the marker that the last session of
+    /// the core folders of a system ended with a clean unload. The `.bak`
+    /// rule of a core that writes in place trusts a file only after one.
+    pub fn clean_unload(&self, system: &str) -> PathBuf {
+        self.state.join("clean-unload").join(system)
+    }
+
     /// `state/video/guard.toml`, the guard record.
     pub fn guard_record(&self) -> PathBuf {
         self.state.join("video").join("guard.toml")

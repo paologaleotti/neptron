@@ -23,6 +23,15 @@ pub enum LaunchError {
     /// core would write next to the games.
     #[error("cannot give the core its folder: {0}")]
     CoreFolder(#[source] crate::CoreFolderFault),
+    /// The clean-unload marker of the core folders could not be taken
+    /// before the core opens.
+    #[error("cannot take the clean-unload marker {path}: {source}")]
+    CleanMarker {
+        /// The marker.
+        path: PathBuf,
+        /// The error of the file system.
+        source: std::io::Error,
+    },
     /// The core could not be opened.
     #[error("cannot open the core: {0}")]
     Open(#[from] OpenError),

@@ -1,5 +1,5 @@
 //! Shared plain data: modeline, CRT range, monitor profile, GPU capabilities,
-//! output kind, TV standard, source geometry, console timing, frame, game picture, scene and backend events. Plain data with serde,
+//! output kind, TV standard, source geometry, console timing, frame, game picture, scene, backend events and the pattern of a file that a core writes in place. Plain data with serde,
 //! no I/O.
 //!
 //! Every contract value is an integer: frequencies in millihertz (or hertz
@@ -10,6 +10,7 @@
 mod event;
 mod form;
 mod gpu;
+mod in_place;
 mod modeline;
 mod monitor;
 mod orientation;
@@ -25,6 +26,7 @@ mod tv;
 pub use event::{Control, FlipEvent, InputEvent};
 pub use form::Form;
 pub use gpu::GpuCaps;
+pub use in_place::{InPlacePattern, InPlacePatternError};
 pub use modeline::Modeline;
 pub use monitor::{CrtRange, MonitorKind, MonitorProfile};
 pub use orientation::{Orientation, PictureSize, Turns};

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use neptron_types::InPlacePattern;
 use serde::Deserialize;
 
 use crate::bios::{BIOS_MAX_BYTES, BiosFile};
@@ -125,6 +126,21 @@ pub struct CoreDef {
     /// key): the core writes into its system folder. False when the file
     /// has no key: a system with no BIOS entries keeps `share/bios`.
     pub own_system_folder: bool,
+    /// The files that the core writes in place in its save and system
+    /// folders (the `in_place_files` table). Before each launch NEPTRON
+    /// keeps a `.bak` of each one whose content differs from its copy.
+    /// Empty when the file has no table.
+    pub in_place_files: InPlaceFiles,
+}
+
+/// The patterns of the files that a core writes in place, relative to its
+/// save folder and to its system folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InPlaceFiles {
+    /// The patterns under the save folder.
+    pub save: Vec<InPlacePattern>,
+    /// The patterns under the system folder.
+    pub system: Vec<InPlacePattern>,
 }
 
 /// The analog pad of a core: a device that the core announces in
@@ -262,6 +278,18 @@ pub enum CatalogError {
         widths: Vec<u16>,
         /// What is wrong with it.
         reason: &'static str,
+    },
+    /// A core names files in its system folder but has no system folder of
+    /// its own: the folder is the shared `bios` folder, and NEPTRON never
+    /// writes there.
+    #[error(
+        "{source_name}: the in place file pattern `{pattern}` is in the system folder, but the core has no system folder of its own (own_system_folder)"
+    )]
+    SharedSystemFolder {
+        /// File name of the definition.
+        source_name: String,
+        /// The first pattern under the system folder.
+        pattern: String,
     },
     /// A system has no core, or more than one.
     #[error("the system `{system}` has {cores} cores, expected exactly 1")]
@@ -557,6 +585,17 @@ struct CoreFile {
     bios_subfolder: Option<String>,
     #[serde(default)]
     own_system_folder: bool,
+    #[serde(default)]
+    in_place_files: InPlaceFilesFile,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InPlaceFilesFile {
+    #[serde(default)]
+    save: Vec<String>,
+    #[serde(default)]
+    system: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -778,6 +817,16 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
     if let Some(folder) = &file.bios_subfolder {
         check_token(source, folder, "BIOS subfolder")?;
     }
+    let in_place_files = InPlaceFiles {
+        save: parse_patterns(source, &file.in_place_files.save)?,
+        system: parse_patterns(source, &file.in_place_files.system)?,
+    };
+    if let (false, Some(pattern)) = (file.own_system_folder, in_place_files.system.first()) {
+        return Err(CatalogError::SharedSystemFolder {
+            source_name: source.name.to_owned(),
+            pattern: pattern.as_str().to_owned(),
+        });
+    }
     Ok(CoreDef {
         id: file.id,
         name: file.name,
@@ -795,7 +844,22 @@ fn parse_core(source: &Source<'_>) -> Result<CoreDef, CatalogError> {
         bios_names,
         bios_subfolder: file.bios_subfolder,
         own_system_folder: file.own_system_folder,
+        in_place_files,
     })
+}
+
+/// The patterns of one list of the `in_place_files` table.
+fn parse_patterns(
+    source: &Source<'_>,
+    patterns: &[String],
+) -> Result<Vec<InPlacePattern>, CatalogError> {
+    patterns
+        .iter()
+        .map(|p| {
+            InPlacePattern::parse(p)
+                .map_err(|e| bad_name(source, &e.pattern, "in place file pattern"))
+        })
+        .collect()
 }
 
 /// The `bios_names` table: each key a region (`ntsc-j`, `ntsc-u`, `pal`),

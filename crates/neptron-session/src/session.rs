@@ -174,6 +174,10 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     /// runs its next frame.
     hidden_in_image: bool,
     counters: Counters,
+    /// The clean-unload marker. It writes itself when it drops after a
+    /// quit, so it must stay the last field: fields drop in order, and the
+    /// host before it unloads the game.
+    clean_unload: crate::saves::CleanUnload,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,6 +244,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
     /// Ends the session: the last save RAM flush, then the writer thread
     /// stops and joins. Dropping the session unloads the core.
     pub fn quit(mut self) -> ExitReport {
+        self.clean_unload.quit();
         let resume = self.write_resume();
         let (save, save_stats) = self.finish_writer();
         ExitReport {

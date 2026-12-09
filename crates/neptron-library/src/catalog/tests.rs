@@ -1,4 +1,5 @@
 use super::*;
+use neptron_types::InPlacePattern;
 
 const NES: &str = r#"
 format = 1
@@ -1233,6 +1234,68 @@ fn the_bios_subfolder_and_the_own_system_folder_of_a_core_are_read() {
         );
     }
     let text = format!("{CORE_NES}own_system_folder = \"yes\"\n");
+    assert!(matches!(
+        catalog(&[src("nes", NES)], &[src("nescore", &text)]),
+        Err(CatalogError::Parse { .. })
+    ));
+}
+
+#[test]
+fn the_files_that_a_core_writes_in_place_are_read() {
+    let c = catalog(&ok_systems(), &ok_cores()).unwrap();
+    assert_eq!(
+        c.core_for("nes").unwrap().in_place_files,
+        InPlaceFiles::default()
+    );
+    let text = format!(
+        "{CORE_NES}own_system_folder = true\n[in_place_files]\nsave = [\"*.[A-D][12].bin\", \"reicast/*\"]\nsystem = [\"dc/dc_nvmem.bin\"]\n"
+    );
+    let c = catalog(&[src("nes", NES)], &[src("nescore", &text)]).unwrap();
+    let files = &c.core_for("nes").unwrap().in_place_files;
+    let text = |list: &[InPlacePattern]| -> Vec<String> {
+        list.iter().map(|p| p.as_str().to_owned()).collect()
+    };
+    assert_eq!(text(&files.save), ["*.[A-D][12].bin", "reicast/*"]);
+    assert_eq!(text(&files.system), ["dc/dc_nvmem.bin"]);
+}
+
+/// Without a system folder of its own, the core shares `bios`, and
+/// NEPTRON never writes there.
+#[test]
+fn a_system_pattern_needs_a_system_folder_of_the_core() {
+    let text = format!("{CORE_NES}[in_place_files]\nsystem = [\"dc/dc_nvmem.bin\"]\n");
+    let result = catalog(&[src("nes", NES)], &[src("nescore", &text)]);
+    assert!(
+        matches!(
+            &result,
+            Err(CatalogError::SharedSystemFolder { pattern, .. }) if pattern == "dc/dc_nvmem.bin"
+        ),
+        "{result:?}"
+    );
+    let text = format!("{CORE_NES}[in_place_files]\nsave = [\"x.bin\"]\n");
+    assert!(catalog(&[src("nes", NES)], &[src("nescore", &text)]).is_ok());
+}
+
+/// The form of a pattern is checked by `InPlacePattern`; the catalog
+/// names the pattern and the file.
+#[test]
+fn a_bad_pattern_is_refused_with_its_name() {
+    for bad in ["../x", "x]"] {
+        let text = format!("{CORE_NES}[in_place_files]\nsave = [\"{bad}\"]\n");
+        let result = catalog(&[src("nes", NES)], &[src("nescore", &text)]);
+        assert!(
+            matches!(
+                result,
+                Err(CatalogError::BadName {
+                    what: "in place file pattern",
+                    ref value,
+                    ..
+                }) if value == bad
+            ),
+            "{bad}: {result:?}"
+        );
+    }
+    let text = format!("{CORE_NES}[in_place_files]\nsave = []\nother = []\n");
     assert!(matches!(
         catalog(&[src("nes", NES)], &[src("nescore", &text)]),
         Err(CatalogError::Parse { .. })

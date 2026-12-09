@@ -20,6 +20,14 @@ bios_subfolder = "dc"
 # for every system, so no system of the core gets share/bios.
 own_system_folder = true
 
+# The core writes these files in place, so NEPTRON keeps a .bak of each
+# one before the launch: the memory card of each game and port
+# (core/hw/maple/maple_devs.cpp), the NVRAM and EEPROM of a Naomi or
+# Atomiswave set in reicast/, and the flash of the console.
+[in_place_files]
+save = ["*.[A-D][12].bin", "reicast/*"]
+system = ["dc/dc_nvmem.bin"]
+
 # The height after the `x` over 480 is the scale; the core reads the
 # option at each change.
 [internal_resolution]
