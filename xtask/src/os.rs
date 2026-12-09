@@ -9,6 +9,8 @@ mod arch;
 mod bench;
 mod board;
 mod boot_check;
+#[cfg(test)]
+mod boot_script;
 mod build;
 mod core_trace;
 mod cross;

@@ -68,8 +68,10 @@ BR2_PACKAGE_HOST_DOSFSTOOLS=y
 BR2_PACKAGE_HOST_MTOOLS=y
 BR2_PACKAGE_HOST_E2FSPROGS=y
 BR2_PACKAGE_E2FSPROGS=y
-# fsck.fat for S07neptron-boot: it checks the boot partition before the
-# mount, after a power cut in a write of neptron-output.txt.
+# fsck.fat for S07neptron-boot. When the read-only mount finds a leftover
+# temp file of a write of the frontend, the script unmounts the boot
+# partition, runs fsck.fat -a and then fsck.fat -n, mounts it read-only
+# again, and removes the leftovers only after a clean check.
 BR2_PACKAGE_DOSFSTOOLS=y
 BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
 BR2_PACKAGE_EXFATPROGS=y

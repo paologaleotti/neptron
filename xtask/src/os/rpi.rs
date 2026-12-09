@@ -149,14 +149,18 @@ fn the_pi_image_makes_the_os_decisions_of_the_pc_image() {
     }
 }
 
-/// A power cut in a write of the output file of a Pi 4 can leave its
-/// temporary file on the clusters of the file. Only a check of the boot
-/// partition makes the removal of that leftover safe.
+/// A power cut in a write of the boot partition can leave a temporary
+/// file on the clusters of the file. Only a check of the boot partition
+/// makes the removal of that leftover safe. Both images write the
+/// partition, so both have fsck.fat.
 #[test]
 fn the_pi_image_checks_its_boot_partition_before_it_removes_a_leftover() {
     let pi = defconfig();
-    assert_eq!(pi["BR2_PACKAGE_DOSFSTOOLS"], "y");
-    assert_eq!(pi["BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT"], "y");
+    let pc = parse(&read(&format!("configs/{}", Board::Pc.defconfig())));
+    for image in [&pi, &pc] {
+        assert_eq!(image["BR2_PACKAGE_DOSFSTOOLS"], "y");
+        assert_eq!(image["BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT"], "y");
+    }
     let script = read("board/common/rootfs-overlay/etc/init.d/S07neptron-boot");
     let at = |text: &str| {
         script
@@ -167,14 +171,14 @@ fn the_pi_image_checks_its_boot_partition_before_it_removes_a_leftover() {
     // only a clean second check lets the removal run.
     let steps = [
         "mount -t vfat -o \"ro,$OPTIONS\" \"$boot\" \"$BOOT\"; then\n\tlog \"$boot does not mount at /boot; the settings stand\"",
-        "[ -e \"$LEFTOVER\" ] || exit 0",
+        "[ -n \"$found\" ] || exit 0",
         "umount \"$BOOT\"",
         "fsck.fat -a \"$boot\"",
         "fsck.fat -n \"$boot\"",
         "does not mount at /boot after its check",
         "if [ \"$check\" -ne 0 ]; then",
         "mount -o \"remount,rw,$OPTIONS\" \"$BOOT\"",
-        "rm -f \"$LEFTOVER\"",
+        "rm -f \"$leftover\"",
     ];
     for pair in steps.windows(2) {
         assert!(
@@ -184,7 +188,6 @@ fn the_pi_image_checks_its_boot_partition_before_it_removes_a_leftover() {
             pair[1]
         );
     }
-    assert!(script.contains("LEFTOVER=$BOOT/neptron-output.txt.tmp"));
 }
 
 #[test]

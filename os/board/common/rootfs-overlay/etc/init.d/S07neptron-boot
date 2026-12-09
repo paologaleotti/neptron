@@ -7,22 +7,27 @@
 # frontend finds no file.
 #
 # Read-only, because the firmware and the kernel are on the partition: a
-# power cut during a write could damage them. The frontend of a Pi 4
-# remounts it read-write only to write neptron-output.txt, and read-only
-# again at once.
+# power cut during a write could damage them. The frontend remounts it
+# read-write only to write neptron.toml, its copy neptron.toml.bak or the
+# video output include neptron-output.txt, and read-only again at once.
 #
-# A power cut in that write can leave neptron-output.txt.tmp. On FAT that
-# file can share its clusters with neptron-output.txt after a cut in the
-# rename, so the frontend never removes it. Only when that leftover is
-# there does this script check the partition: it unmounts it, repairs it
-# with fsck.fat -a, and checks it again with fsck.fat -n. A repair runs
-# only with no mount, because the kernel keeps its own copy of the FAT and
-# the folders, and a repair under a mount, also a read-only one, makes
-# that copy wrong. Exit 1 of fsck.fat can also be an error of fsck.fat
-# itself, so only exit 0 of the second check lets the script remove the
-# leftover, with a short read-write mount. On any other result, or with
-# no fsck.fat (the PC image), the leftover stays, and the frontend refuses
-# the next write of the file while it is there.
+# A power cut in such a write can leave its temporary file:
+# neptron.toml.tmp, neptron.toml.bak.tmp or neptron-output.txt.tmp. On
+# FAT that file can share its clusters with the file after a cut in the
+# rename, so the frontend never removes it. Only when a leftover is there
+# does this script check the partition: it unmounts it, repairs it with
+# fsck.fat -a, and checks it again with fsck.fat -n. A repair runs only
+# with no mount, because the kernel keeps its own copy of the FAT and the
+# folders, and a repair under a mount, also a read-only one, makes that
+# copy wrong. Exit 1 of fsck.fat can also be an error of fsck.fat itself,
+# so only exit 0 of the second check lets the script remove the
+# leftovers, with a short read-write mount. On any other result, or with
+# no fsck.fat, the leftovers stay, and the frontend refuses every write of
+# the partition while one is there.
+#
+# The script never writes neptron.toml. A missing neptron.toml stays
+# missing: it means the automatic output, and the frontend makes it from
+# its template only for a choice from the menu.
 #
 # Every line goes to the console and to syslog with the tag neptron-boot.
 # A failure never stops the boot: the frontend starts with its settings.
@@ -69,14 +74,26 @@ if ! mount -t vfat -o "ro,$OPTIONS" "$boot" "$BOOT"; then
 	exit 0
 fi
 log "$boot mounted read-only at /boot"
-LEFTOVER=$BOOT/neptron-output.txt.tmp
-[ -e "$LEFTOVER" ] || exit 0
+# The temporary names of the writes of the frontend (boot_write::LEFTOVERS).
+LEFTOVERS="neptron.toml.tmp neptron.toml.bak.tmp neptron-output.txt.tmp"
+
+# Prints the leftovers that are there, one path per line.
+present() {
+	for name in $LEFTOVERS; do
+		[ -e "$BOOT/$name" ] && echo "$BOOT/$name"
+	done
+	return 0
+}
+
+found=$(present)
+[ -n "$found" ] || exit 0
+names=$(echo $found)
 if ! command -v fsck.fat >/dev/null 2>&1; then
-	log "$LEFTOVER is a leftover of a power cut; no fsck.fat checks the partition, so it stays"
+	log "$names: leftovers of a power cut; no fsck.fat checks the partition, so they stay"
 	exit 0
 fi
 if ! umount "$BOOT"; then
-	log "cannot unmount /boot to check it; $LEFTOVER stays"
+	log "cannot unmount /boot to check it; $names stay"
 	exit 0
 fi
 fsck.fat -a "$boot" >/dev/null 2>&1
@@ -88,19 +105,22 @@ if ! mount -t vfat -o "ro,$OPTIONS" "$boot" "$BOOT"; then
 	exit 0
 fi
 if [ "$check" -ne 0 ]; then
-	log "fsck.fat -a $boot ended with exit $repair and fsck.fat -n with exit $check; $LEFTOVER stays"
+	log "fsck.fat -a $boot ended with exit $repair and fsck.fat -n with exit $check; $names stay"
 	exit 0
 fi
 log "fsck.fat -a $boot ended with exit $repair, and fsck.fat -n finds no error"
-[ -e "$LEFTOVER" ] || exit 0
+found=$(present)
+[ -n "$found" ] || exit 0
 if mount -o "remount,rw,$OPTIONS" "$BOOT"; then
-	if rm -f "$LEFTOVER"; then
-		log "removed $LEFTOVER, a leftover of a power cut"
-	else
-		log "cannot remove $LEFTOVER"
-	fi
+	for leftover in $found; do
+		if rm -f "$leftover"; then
+			log "removed $leftover, a leftover of a power cut"
+		else
+			log "cannot remove $leftover"
+		fi
+	done
 	mount -o "remount,ro,$OPTIONS" "$BOOT" || log "cannot mount /boot read-only again"
 else
-	log "cannot mount /boot read-write to remove $LEFTOVER"
+	log "cannot mount /boot read-write to remove $(echo $found)"
 fi
 exit 0
