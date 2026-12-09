@@ -61,5 +61,11 @@ neptron-testkit = { path = "../../crates/neptron-testkit" }
 # The GL core trace example drives a core through the real host.
 neptron-libretro = { path = "../../crates/neptron-libretro" }
 
+# The GL trace of `cargo xtask core-trace`. It hosts a core on a DRM
+# device, so it builds only for the guest, with the display.
+[[example]]
+name = "core_trace_gl"
+required-features = ["kms"]
+
 [lints]
 workspace = true
