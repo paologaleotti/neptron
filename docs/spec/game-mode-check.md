@@ -28,20 +28,20 @@ The table is in `xtask/src/os/game_mode.rs`, a pure module. Each case has:
 | `game` | The file name of the game, as the frontend starts it: `<system>/<game>` under the ROM folder. |
 | `files` | Every file the case needs, each with its place: the ROM folder of the system (the game, a parent set such as `neogeo.zip`, the `.bin` of a `.cue`) or the BIOS folder. |
 | `frame` | The frame of the game at which the command reads the mode: 120 for an arcade set, 300 for a disc game. A core can change its geometry in its first frames, and a disc game shows the console logo first. In the `aarch64` guest a disc game runs at about 4 frames a second, so frame 300 comes after about 80 s. |
-| `screen_case` | The name of the stored case of the screen simulator, for example `neogeo-generic_15`. |
+| `screens` | For each guest (`aarch64`, `x86_64`), the name of the stored case of the screen simulator, for example `neogeo-generic_15`. The two guests can run different cores, so each guest has its own screen case. A guest with no entry has no screen case. |
 
 A case names its set by file name only. It holds no checksum and no other value of the file.
 
 The first cases:
 
-| Id | System | Game | Other files | Screen case |
-| --- | --- | --- | --- | --- |
-| `neogeo-mslugx` | `neogeo` | `mslugx.zip` | `neogeo.zip` (ROM folder) | `neogeo-generic_15` |
-| `arcade-mslugx` | `arcade` | `mslugx.zip` | `neogeo.zip` (ROM folder) | `neogeo_in_arcade-generic_15` |
-| `arcade-ddonpach` | `arcade` | `ddonpach.zip` | none | `ddonpach-generic_15-auto` |
-| `psx-rtype-delta` | `psx` | `R-Type Delta (USA).cue` | `R-Type Delta (USA).bin` (ROM folder), `SCPH1001.BIN` (BIOS folder) | `ps1_320-generic_15` |
+| Id | System | Game | Other files | Screen case, `aarch64` | Screen case, `x86_64` |
+| --- | --- | --- | --- | --- | --- |
+| `neogeo-mslugx` | `neogeo` | `mslugx.zip` | `neogeo.zip` (ROM folder) | `neogeo-generic_15` | `neogeo-generic_15` |
+| `arcade-mslugx` | `arcade` | `mslugx.zip` | `neogeo.zip` (ROM folder) | `neogeo_in_arcade-generic_15` | `neogeo_in_arcade-generic_15` |
+| `arcade-ddonpach` | `arcade` | `ddonpach.zip` | none | `ddonpach-generic_15-auto` | `ddonpach-generic_15-auto` |
+| `psx-rtype-delta` | `psx` | `R-Type Delta (USA).cue` | `R-Type Delta (USA).bin` (ROM folder), `SCPH1001.BIN` (BIOS folder) | `ps1_320_pcsx-generic_15` | `ps1_320-generic_15` |
 
-The first two prove that a Neo Geo set gets one mode from both folders (OP-122, T104). The third is an arcade board with no timing, the fall-back of Switchres. The fourth is the PlayStation run of OP-127. A new case is a new row and, if the simulator has no case for it, a new stored case of the simulator first.
+The first two prove that a Neo Geo set gets one mode from both folders (OP-122, T104). The third is an arcade board with no timing, the fall-back of Switchres. The fourth is the PlayStation run of OP-127. The `aarch64` guest runs PCSX ReARMed, so its screen case has the source of that core, with the rate it reports (59.817 Hz). The `x86_64` guest runs Beetle PSX HW, so its screen case has the source of the PC (59.826 Hz). A new case is a new row and, if the simulator has no case for it, a new stored case of the simulator first.
 
 ## 3. Where the sets come from, and where they never go
 
@@ -75,19 +75,21 @@ The mode on the wire is `mode` of `video state`: the mode that the display backe
 
 A case passes when all of these hold:
 
-1. `session state` is `running`, with the ROM `<system>/<game>`.
+1. `session state` is `running`, with the ROM `<system>/<game>`, at the frame of the case or later.
 2. `profile` equals `display` of the screen case.
-3. The mode on the wire equals the mode of the screen case in every field of `Modeline`: `pclock_hz`, `hactive`, `hsync_start`, `hsync_end`, `htotal`, `vactive`, `vsync_start`, `vsync_end`, `vtotal`, `interlace`, `doublescan`, `hsync_positive`, `vsync_positive`. The values are integers and booleans. There is no tolerance.
+3. The mode on the wire equals the mode of the screen case in every field of `Modeline`: `pclock_hz`, `hactive`, `hsync_start`, `hsync_end`, `htotal`, `vactive`, `vsync_start`, `vsync_end`, `vtotal`, `interlace`, `doublescan`, `hsync_positive`, `vsync_positive`. The values are integers and booleans. There is no tolerance. A field that is missing on either side fails.
 
 A failure prints each field that differs with both values, both modelines in full, and the `mode set:` lines of the frontend. A failure is a finding: the fix is in the product, the simulator or the case table, after a person looks at it. The command never writes a stored case.
 
 ## 7. Skip, summary and exit status
 
+- A case with no screen case for the guest of the run is skipped, with a line that names the guest. It needs no set.
 - A case whose files are not all in the sets folder is skipped. The line names the case and each missing file. A sets folder that does not exist skips every case, with one line that names it.
-- A case that fails to boot, to start its game or to reach its frame fails, with the reason and the end of the console log.
+- A case that fails to boot, to start its game or to reach its frame fails, with the reason and the end of the console log. A guest that gives no exit code fails.
+- A skip is printed and never counts as a pass.
 - With `--case`, the other cases are not counted.
 
-The command prints one line per case (`PASS`, `FAIL` or `SKIP`, the id, the game file name and the screen case) and one summary line: `game-mode-check on <arch>: <n> cases, <p> passed, <f> failed, <s> skipped`. When every case is skipped, the command boots no guest and builds nothing.
+The command prints one line per case (`PASS`, `FAIL` or `SKIP`, the id, the game file name and the screen case of the guest, or `none`) and one summary line: `game-mode-check on <arch>: <n> cases, <p> passed, <f> failed, <s> skipped`. When every case is skipped, the command boots no guest and builds nothing.
 
 The exit status is 0 when no case failed, also when every case was skipped. It is 1 when a case failed. An error of the command line, of the stage or of the simulator is an error of xtask, with exit status 1 and its message.
 
@@ -97,11 +99,11 @@ Tier 1, with no guest and no real set:
 
 - the case table: ids unique, every file name a plain name, a frame for each case (a screen case that is not stored stops the run before the first boot, with the error of the simulator);
 - the search of files: the folder first, then one level of folders in name order, no deeper, a missing file;
-- the plan of a run: a missing set skips its case, `--case` selects, an unknown id is refused;
+- the plan of a run: each guest gets the screen case of its core, a guest with no screen case skips the case with the reason, a missing set skips its case, `--case` selects, an unknown id is refused;
 - the stage: the layout, the relaunch file, a stage or a sets folder inside the repository is refused, and the stage is removed when it drops;
 - the guest script: the bind mounts before the launcher, the waits, the markers;
 - the parse of the guest output and of the simulator lines;
-- the comparison: equal, each field that differs, a wrong profile, a game that does not run, no mode;
+- the comparison: equal, each field that differs, a field missing on either side, a wrong profile, a game that does not run, a game before the frame of the case, no mode;
 - the summary and the exit status, with every case skipped;
 - in `neptron-testkit`: `screen modeline` gives the mode of a stored case and refuses an unknown name.
 

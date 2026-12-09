@@ -110,6 +110,11 @@ commands:
                        request; with a network card, the address file of a
                        lease and of a late port; and the move of the saves
                        to the share and a game save there (tier T3)
+  os game-mode-check [--sets DIR] [--arch A] [--timeout SECS] [--case ID]...
+                       start real games from a sets folder outside the
+                       repository in QEMU and compare the mode on the wire
+                       with the stored screen case; a missing set skips
+                       its case
   os push --host H [--arch x86_64|rpi-arm64] [--output NAME]
           [--user U] [--port P] [--data] [--no-restart]
                        build the frontend, the launcher and neptronctl in the

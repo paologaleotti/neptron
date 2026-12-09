@@ -56,6 +56,17 @@ pub enum ScreenError {
         /// The file.
         path: PathBuf,
     },
+    /// Cargo cannot start the simulator.
+    #[error("cannot start the screen simulator: {0}")]
+    Start(#[source] io::Error),
+    /// The simulator failed.
+    #[error("the screen simulator failed with {status}: {stderr}")]
+    Failed {
+        /// The exit status.
+        status: std::process::ExitStatus,
+        /// Its standard error.
+        stderr: String,
+    },
 }
 
 /// Runs `cargo xtask screen ...`: the example `screen` of
@@ -73,16 +84,7 @@ pub fn run(args: &[&str]) -> Result<ExitCode, ScreenError> {
         if let Some(slot) = &slot {
             eprintln!("xtask: holding build slot {}", slot.slot);
         }
-        let base = [
-            "run",
-            "--quiet",
-            "-p",
-            "neptron-testkit",
-            "--example",
-            "screen",
-            "--",
-        ];
-        let cargo_args: Vec<&str> = base.iter().chain(args).copied().collect();
+        let cargo_args = simulator_args(args);
         repo::status(policy.cargo(&cargo_args).current_dir(&repo.root))?.success()
     };
     let converted = convert_tree(&repo.root.join(OUT_DIR))?;
@@ -94,6 +96,48 @@ pub fn run(args: &[&str]) -> Result<ExitCode, ScreenError> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// The output of `screen modeline` for the stored cases `names`: one JSON
+/// line each. The simulator runs under the build slot, as [`run`] does.
+///
+/// # Errors
+///
+/// [`ScreenError`] when cargo cannot start or the simulator fails, for
+/// example on a name that is not a stored case.
+pub fn modelines(repo: &Repo, names: &[&str]) -> Result<String, ScreenError> {
+    let policy = LoadPolicy::from_env()?;
+    let _slot = policy.acquire(&lock_dir(&repo.git_common_dir))?;
+    let args: Vec<&str> = std::iter::once("modeline")
+        .chain(names.iter().copied())
+        .collect();
+    let output = policy
+        .cargo(&simulator_args(&args))
+        .current_dir(&repo.root)
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .map_err(ScreenError::Start)?;
+    if !output.status.success() {
+        return Err(ScreenError::Failed {
+            status: output.status,
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The cargo arguments that run the example `screen` with `args`.
+fn simulator_args<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let base = [
+        "run",
+        "--quiet",
+        "-p",
+        "neptron-testkit",
+        "--example",
+        "screen",
+        "--",
+    ];
+    base.iter().chain(args).copied().collect()
 }
 
 /// Turns every PPM file under `dir` into a PNG file and removes the PPM;

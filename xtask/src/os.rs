@@ -15,6 +15,7 @@ mod cross;
 mod defconfig;
 #[cfg(test)]
 mod fake_command;
+mod game_mode;
 mod guest;
 mod host;
 mod image_cores;
@@ -201,6 +202,9 @@ pub enum OsError {
     /// A picture cannot be a PNG file.
     #[error("{0}")]
     Png(#[from] neptron_ui::png::PngError),
+    /// The screen simulator gives no expected mode.
+    #[error(transparent)]
+    Screen(#[from] crate::screen::ScreenError),
 }
 
 /// The usage text of `os build`, `qemu`, `gles-compare`, `kms-check` and
@@ -218,6 +222,7 @@ usage: cargo xtask os build [--arch aarch64|x86_64|rpi-arm64] [--jobs N] [--dev-
                                  [--images DIR] [--bless]
        cargo xtask os share-check [--arch x86_64] [--timeout SECS] [--images DIR]
                                   [--case rewrite|offer|retype|reused|address|saves]...
+       cargo xtask os game-mode-check [--sets DIR] [--arch A] [--timeout SECS] [--case ID]...
        cargo xtask os push --host H [--arch x86_64|rpi-arm64] [--output NAME]
                            [--user U] [--port P] [--data] [--no-restart]
        cargo xtask os logs --host H [--user U] [--port P] [--follow]
@@ -235,6 +240,7 @@ pub fn run_os(args: &[&str]) -> Result<ExitCode, OsError> {
         Some((&"selftest-check", rest)) => selftest_check::run(rest),
         Some((&"boot-check", rest)) => boot_check::run(rest),
         Some((&"share-check", rest)) => share_check::run(rest),
+        Some((&"game-mode-check", rest)) => game_mode::run(rest),
         Some((&sub @ ("push" | "logs" | "ssh" | "shot"), rest)) => bench::run(sub, rest),
         _ => Err(OsError::Usage("unknown os subcommand".to_owned())),
     }
