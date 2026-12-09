@@ -53,6 +53,7 @@ pub mod storage;
 #[cfg(test)]
 mod test_disc;
 pub mod tv;
+pub mod video_output;
 
 pub use paths::Paths;
 pub use relaunch::{NextRun, RELAUNCH_EXIT_CODE};
