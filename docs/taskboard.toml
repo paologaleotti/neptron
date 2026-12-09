@@ -1453,8 +1453,7 @@ name = "A monitor change is seen at once: a forced probe of the connector after 
 owns = ["crates/neptron-kms", "apps/neptron", "docs/spec", "docs/hardware-checklist.md"]
 needs = []
 gate = "T2; kms-check; a second review"
-status = "in_progress"
-priority = 10
+status = "merged"
 
 [[task]]
 id = "T133"
@@ -1496,4 +1495,4 @@ owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/s
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
 status = "pending"
-priority = 11
+priority = 10
