@@ -28,7 +28,7 @@ The core's `valid_extensions` are `chd|cdi|elf|cue|gdi|lst|bin|dat|zip|7z|m3u`, 
 
 ### 1.2 The game index of Naomi and Atomiswave
 
-The core's table holds about 340 sets: name, parent, description, size, BIOS, cart type, rotation and the list of ROMs with offset, length and CRC-32. At build time NEPTRON makes an index from it, as from the FBNeo DAT (`docs/spec/arcade.md`, section 3): set name, title, parent, BIOS set, rotation (`ROT0` or `ROT270`) and platform. The index gives the list its titles, hides the BIOS sets and gives the picture policy the rotation before launch. The index ships in the image only, under the licence of `naomi_roms.cpp` (GPL-2.0-or-later, with the MAME data under LGPL-2.1-or-later), with its line in `LICENCES.txt`. The repository holds no excerpt of the table: test fixtures use invented sets.
+The core's table holds 360 sets in the libretro build, 12 of them BIOS sets (a count of `naomi_roms.cpp` at the pinned commit): name, parent, description, size, BIOS, cart type, rotation and the list of ROMs with offset, length and CRC-32. At build time NEPTRON makes an index from it, as from the FBNeo DAT (`docs/spec/arcade.md`, section 3): set name, title, parent, BIOS set, rotation (`ROT0` or `ROT270`) and platform. The index gives the list its titles, hides the BIOS sets and gives the picture policy the rotation before launch. The index ships in the image only, under the licence of `naomi_roms.cpp` (GPL-2.0-or-later, with the MAME data under LGPL-2.1-or-later), with its line in `LICENCES.txt`. The repository holds no excerpt of the table: test fixtures use invented sets. Two facts of the table shape the index. The sets of the linked cabinets are under `#ifdef NAOMI_MULTIBOARD`, which `core/build.h` defines only without `LIBRETRO`, so they are not in the core and not in the index. And one name (`shors2k2`) has two entries; the core takes the first entry of a name (`naomi_cart.cpp`), so the index keeps the first.
 
 ### 1.3 BIOS rules
 
@@ -247,7 +247,7 @@ The internal resolution rule of `docs/spec/hw-render.md` applies: 1x on a CRT an
 
 ### 4.4 Turned Naomi games
 
-23 of about 340 sets are `ROT270` (a count of `naomi_roms.cpp`). With `screen_rotation = horizontal` the core asks `SET_ROTATION` 1 (R90). The scene turns the frame, by the TATE rules of `docs/spec/tate.md` and R6. The index gives the rotation before launch, so the policy picks the mode before the first frame.
+23 of the 360 sets are `ROT270` (a count of `naomi_roms.cpp`). With `screen_rotation = horizontal` the core asks `SET_ROTATION` 1 (R90). The scene turns the frame, by the TATE rules of `docs/spec/tate.md` and R6. The index gives the rotation before launch, so the policy picks the mode before the first frame.
 
 ### 4.5 The simulator cases to add
 
@@ -275,7 +275,7 @@ New cases for `GATE_CASES` (`screen/gate.rs`), named `<source>-<display>[-pi5]` 
 | Panel | `dc_480p-1920x1080@60`, `naomi_480p-1920x1080@60`, `dc_240p-1920x1080@60` | 480p in 960 lines; 240 lines at 4x in 960 lines |
 | TATE | `naomi_480p_r270-arcade_31` on a horizontal tube; the same case with `display.orientation=90`; `naomi_480p_r270-generic_15-pi5` with `display.orientation=90` | A turned game upright on a horizontal tube, and 1:1 on a turned tube |
 
-The `-pi5` cases use `pi5_rp1_dpi` (interlace sent). The other 15 kHz cases use the default GPU `intel_gen9` (no interlace). The TV cases use `pi_vc4_composite`. Every case goes into `PINNED` after the orchestrator looks at its picture (CLAUDE.md rule 21). The same cases get lines in `docs/spec/video-policy-cases.md` and goldens in `tests/golden/policy_sources.toml`.
+The `-pi5` cases use `pi5_rp1_dpi` (interlace sent). The other 15 kHz cases use the default GPU `intel_gen9` (no interlace). The TV cases use `pi_vc4_composite`. Every case goes into `PINNED` after the orchestrator looks at its picture (CLAUDE.md rule 21). The same cases get lines in `docs/spec/video-policy-cases.md` and goldens in `crates/neptron-modeline/tests/golden/policy_sources.toml`.
 
 ## 5. Saves
 
@@ -413,7 +413,7 @@ S11 owns `os`, `crates/neptron-library`, `apps/neptron` and `docs/spec`. The "Ow
 | 4b | The rules `cable` and `region`, and the key `tall_frame_scan` | `crates/neptron-library` (the parser); `crates/neptron-session`, `crates/neptron-settings`, `data/systems/README.md`, `data/cores/README.md` (outside) | `cargo xtask test -p neptron-library`, `-p neptron-session`, `-p neptron-settings`; the pure tests of section 4.2 |
 | 4c | The Naomi index: the `xtask` command and the `neptron.mk` hook | `os/package/neptron/neptron.mk`, `crates/neptron-library` (the reader); `xtask/src/main.rs` and the module of the index command (outside) | `cargo xtask test -p xtask`, `-p neptron-library`; tests on invented sets only |
 | 5 | Saves and folders: the `.bak` rule for the cards, the NVRAM and the flash; the folder answers of section 1.5; "not for this game" over 64 MiB | `crates/neptron-session`, `crates/neptron-libretro` (outside) | `cargo xtask test -p neptron-session`, `-p neptron-libretro`; tests with a fake core that writes the files; one test for each fallback of section 1.5 |
-| 6 | Picture: the sources and cases of section 4.5, the goldens | `docs/spec/video-policy-cases.md`; `crates/neptron-testkit/src/screen/`, `crates/neptron-modeline/tests`, `tests/golden/policy_sources.toml` (outside) | `cargo xtask screen gate`; `cargo xtask test -p neptron-testkit`, `-p neptron-modeline`; the orchestrator looks at every new picture |
+| 6 | Picture: the sources and cases of section 4.5, the goldens | `docs/spec/video-policy-cases.md`; `crates/neptron-testkit/src/screen/`, `crates/neptron-modeline/tests` (with `tests/golden/policy_sources.toml`) | `cargo xtask screen gate`; `cargo xtask test -p neptron-testkit`, `-p neptron-modeline`; the orchestrator looks at every new picture |
 | 7 | Trace step B (GL): the example `core_trace_gl`, the shared trace writer, the SH4 ELF writer | `apps/neptron/examples/`, `apps/neptron/Cargo.toml`; `crates/neptron-libretro/examples/core_trace.rs` and its shared module, `xtask/src/os/trace.rs`, `xtask/src/os/dc_elf.rs`, `tests/traces/` (outside) | image build: `cargo xtask os build --arch aarch64`; `cargo xtask core-trace` with GL; the trace gives the facts of section 9, step B, and fails on any change in the content and BIOS folders |
 | 8 | The full gate; the hardware lines of section 13 | `docs/hardware-checklist.md` (outside) | `cargo xtask verify --tier 2`; `cargo xtask core-trace`; image builds of the PC and the Pi, one after the other |
 
