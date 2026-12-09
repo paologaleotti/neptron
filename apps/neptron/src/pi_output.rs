@@ -8,66 +8,22 @@
 //!
 //! The rules are pure: [`boot_state`], [`boot_switch`],
 //! [`power_on_recovery`], and for the Output row [`listed_outputs`] and
-//! [`output_change`]. [`write`] writes the file.
-//!
-//! The boot partition is FAT. A rename over a file on FAT is not one step
-//! on the disk: Linux writes the new cluster into the entry of the file,
-//! then removes the entry of the temporary name. So [`write`] never
-//! removes a [`TEMP_FILE`] that it did not make: after a cut in the rename
-//! that file and [`OUTPUT_FILE`] can share their clusters, and a removal
-//! would free the clusters of the live file. At the next start, only when
-//! a leftover [`TEMP_FILE`] is there, `S07neptron-boot` unmounts the
-//! partition, repairs it with `fsck.fat -a`, and removes the leftover only
-//! when a second check, `fsck.fat -n`, finds no error.
-//!
-//! What a power cut leaves at each step of [`write`], and each state
-//! boots:
-//!
-//! 1. The remount read-write: the old file. FAT marks the volume dirty; the
-//!    firmware and Linux read a dirty volume.
-//! 2. [`TEMP_FILE`], written and synced: the old file, and a temporary
-//!    file, whole or in part, on clusters of its own. Nothing reads it. The
-//!    next start removes it after the check; until then a write is
-//!    refused ([`PiOutputError::Leftover`]).
-//! 3. The rename: the old file and the temporary file; or the new file and
-//!    the temporary name on the same clusters, with the clusters of the old
-//!    file lost; or the new file. The new content is on the disk before the
-//!    rename, so the file never holds part of each. The check repairs the
-//!    shared clusters: it can cut [`OUTPUT_FILE`] to nothing, which gives
-//!    HDMI. A missing, empty or damaged file gives HDMI.
-//! 4. The sync of the folder and the remount read-only: the new file.
-//!
-//! A cut that tears a sector of the FAT or of the root folder in a write
-//! can damage another entry. That depends on how the card writes a
-//! sector, which only hardware can show.
-//!
-//! The write touches no other file: `config.txt`, the kernel and the
-//! device trees stay as they are.
+//! [`output_change`]. The one boot writer ([`crate::boot_write`]) writes
+//! the file.
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write as _};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 use neptron_library::MachineClass;
 use neptron_platform::Platform;
 
-/// The file on the boot partition that `config.txt` includes in its
-/// `[pi4]` section.
-pub const OUTPUT_FILE: &str = "neptron-output.txt";
-
-/// The temporary file of a write of [`OUTPUT_FILE`]. `S07neptron-boot`
-/// removes a leftover after the check of the partition.
-pub const TEMP_FILE: &str = "neptron-output.txt.tmp";
+pub use crate::boot_write::{
+    INCLUDE_FILE as OUTPUT_FILE, INCLUDE_TEMP as TEMP_FILE, PI_MARKER as FIRMWARE_CONFIG, Remount,
+    SystemMount, Writable, mounted_read_only,
+};
 
 /// The content of [`OUTPUT_FILE`] for composite. The `dtparam` line sets a
 /// parameter of the display overlay that comes before the include.
 pub const COMPOSITE_TEXT: &str = "enable_tvout=1\ndtparam=composite\n";
-
-/// The file that tells that the folder is the boot partition of the
-/// image. The write refuses a folder without it: with the partition not
-/// mounted, the file would go to the root file system and change nothing.
-pub const FIRMWARE_CONFIG: &str = "config.txt";
 
 /// The time after the start of the first run of a boot in which the blind
 /// recovery hold also resets the output of a Pi 4, in nanoseconds. The
@@ -319,9 +275,9 @@ pub fn switch_at_boot(
         ));
         return false;
     }
-    match write(boot, wanted, mount) {
-        Ok((_, notes)) => {
-            for note in notes {
+    match crate::boot_write::write_include(boot, FIRMWARE_CONFIG, wanted.file_text(), mount) {
+        Ok(written) => {
+            for note in written.log {
                 log(note);
             }
             log(format!(
@@ -334,266 +290,6 @@ pub fn switch_at_boot(
             false
         }
     }
-}
-
-/// What [`write`] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Written {
-    /// The file gives that output already: no write.
-    Unchanged,
-    /// The file is written.
-    Written,
-}
-
-/// Why the boot file was not written.
-#[derive(Debug, thiserror::Error)]
-pub enum PiOutputError {
-    /// The folder has no [`FIRMWARE_CONFIG`]: the boot partition is not
-    /// mounted there.
-    #[error("{} has no {FIRMWARE_CONFIG}: the boot partition is not mounted", boot.display())]
-    NotBootPartition {
-        /// The folder.
-        boot: PathBuf,
-    },
-    /// The mount table cannot be read, so it is not known whether the
-    /// partition is read-only.
-    #[error("cannot read the mount table for {}: {source}", boot.display())]
-    MountTable {
-        /// The folder.
-        boot: PathBuf,
-        /// The error of the read.
-        source: io::Error,
-    },
-    /// A [`TEMP_FILE`] of an earlier write is there: a power cut stopped
-    /// that write. It can share its clusters with the file, so only the
-    /// check of the partition at the next start removes it.
-    #[error("{} is a leftover of a power cut; the check at the next start removes it", path.display())]
-    Leftover {
-        /// The leftover.
-        path: PathBuf,
-    },
-    /// The partition could not be made writable.
-    #[error("cannot mount {} read-write: {source}", boot.display())]
-    Remount {
-        /// The folder.
-        boot: PathBuf,
-        /// The error of the mount.
-        source: io::Error,
-    },
-    /// The write failed. The file holds its old content.
-    #[error("cannot write {}: {source}", path.display())]
-    Write {
-        /// The file.
-        path: PathBuf,
-        /// The error of the write.
-        source: io::Error,
-    },
-}
-
-/// Reads and changes how the boot partition is mounted.
-pub trait Remount {
-    /// True when `boot` is mounted read-only.
-    ///
-    /// # Errors
-    ///
-    /// The mount table cannot be read.
-    fn read_only(&self, boot: &Path) -> io::Result<bool>;
-
-    /// Mounts `boot` again, writable when `writable` is true.
-    ///
-    /// # Errors
-    ///
-    /// The mount failed.
-    fn remount(&mut self, boot: &Path, writable: bool) -> io::Result<()>;
-}
-
-/// [`Remount`] through the mount table of the kernel and the `mount`
-/// command of the system.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SystemMount;
-
-/// The mount table of the process.
-const MOUNTS: &str = "/proc/self/mounts";
-
-impl Remount for SystemMount {
-    fn read_only(&self, boot: &Path) -> io::Result<bool> {
-        match std::fs::read_to_string(MOUNTS) {
-            Ok(table) => Ok(mounted_read_only(&table, boot)),
-            // A system with no mount table of Linux (a desktop run) has no
-            // read-only boot partition to remount: the write tells.
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(e),
-        }
-    }
-
-    fn remount(&mut self, boot: &Path, writable: bool) -> io::Result<()> {
-        let option = if writable { "remount,rw" } else { "remount,ro" };
-        let status = Command::new("/bin/mount")
-            .arg("-o")
-            .arg(option)
-            .arg(boot)
-            .status()?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(io::Error::other(format!("mount -o {option} gave {status}")))
-        }
-    }
-}
-
-/// True when the last mount of `boot` in `table` (the format of
-/// `/proc/self/mounts`) has the option `ro`. A folder that is no mount
-/// point is not read-only by this table.
-pub fn mounted_read_only(table: &str, boot: &Path) -> bool {
-    table
-        .lines()
-        .rev()
-        .find_map(|line| {
-            let mut fields = line.split_whitespace();
-            let point = fields.nth(1)?;
-            let options = fields.nth(1)?;
-            (Path::new(point) == boot).then_some(options)
-        })
-        .is_some_and(|options| options.split(',').any(|o| o == "ro"))
-}
-
-/// Writes [`OUTPUT_FILE`] in `boot` for `output` with the steps of the
-/// module documentation. A file that gives `output` already, or no file
-/// for HDMI, is not written. On a read-only partition the write mounts it read-write,
-/// writes, and mounts it read-only again on every path after the first
-/// remount, a panic included ([`Writable`]). The second field holds lines
-/// for the log of a written file: a folder that could not be synced, or
-/// a partition that stays writable until the reboot.
-///
-/// # Errors
-///
-/// [`PiOutputError`]: the file then holds its old content.
-pub fn write(
-    boot: &Path,
-    output: PiOutput,
-    mount: &mut impl Remount,
-) -> Result<(Written, Vec<String>), PiOutputError> {
-    if !boot.join(FIRMWARE_CONFIG).is_file() {
-        return Err(PiOutputError::NotBootPartition {
-            boot: boot.to_owned(),
-        });
-    }
-    let path = boot.join(OUTPUT_FILE);
-    // A missing file gives HDMI as an empty one does: the firmware skips
-    // an include that is not there.
-    if file_output(boot) == output {
-        return Ok((Written::Unchanged, Vec::new()));
-    }
-    let bytes = output.file_text().as_bytes();
-    let read_only = mount
-        .read_only(boot)
-        .map_err(|source| PiOutputError::MountTable {
-            boot: boot.to_owned(),
-            source,
-        })?;
-    let sync = |dir: &Path| File::open(dir)?.sync_all();
-    if !read_only {
-        return replace(&path, bytes, sync).map(|notes| (Written::Written, notes));
-    }
-    let writable = Writable::open(mount, boot).map_err(|source| PiOutputError::Remount {
-        boot: boot.to_owned(),
-        source,
-    })?;
-    let written = replace(&path, bytes, sync);
-    let left_writable = writable.close();
-    written.map(|mut notes| {
-        if let Some(e) = left_writable {
-            notes.push(format!(
-                "cannot mount {} read-only again: {e}",
-                boot.display()
-            ));
-        }
-        (Written::Written, notes)
-    })
-}
-
-/// The boot partition, mounted read-write until [`Writable::close`] or a
-/// drop, a panic included.
-pub struct Writable<'a, M: Remount> {
-    mount: &'a mut M,
-    boot: &'a Path,
-    open: bool,
-}
-
-impl<'a, M: Remount> Writable<'a, M> {
-    /// Mounts `boot` read-write.
-    ///
-    /// # Errors
-    ///
-    /// The error of the mount: the partition stays as it was.
-    pub fn open(mount: &'a mut M, boot: &'a Path) -> io::Result<Self> {
-        mount.remount(boot, true)?;
-        Ok(Self {
-            mount,
-            boot,
-            open: true,
-        })
-    }
-
-    /// Mounts the partition read-only again: the error when it stays
-    /// writable.
-    pub fn close(mut self) -> Option<io::Error> {
-        self.open = false;
-        self.mount.remount(self.boot, false).err()
-    }
-}
-
-impl<M: Remount> Drop for Writable<'_, M> {
-    fn drop(&mut self) {
-        if self.open {
-            // A drop has no caller to tell: the partition stays writable
-            // until the reboot, as after a failed close.
-            let _ = self.mount.remount(self.boot, false);
-        }
-    }
-}
-
-/// Replaces the file at `path` with `bytes` through [`TEMP_FILE`] in its
-/// folder, and syncs the folder with `sync`. An error after the rename
-/// leaves the new file: it is a line of the result, not an error.
-fn replace(
-    path: &Path,
-    bytes: &[u8],
-    sync: impl FnOnce(&Path) -> io::Result<()>,
-) -> Result<Vec<String>, PiOutputError> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let temp = dir.join(TEMP_FILE);
-    if temp.symlink_metadata().is_ok() {
-        return Err(PiOutputError::Leftover { path: temp });
-    }
-    let failed = |source| PiOutputError::Write {
-        path: path.to_owned(),
-        source,
-    };
-    let made = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .map_err(failed)?;
-    if let Err(e) = fill(made, bytes).and_then(|()| fs::rename(&temp, path)) {
-        // The file of this write: no rename moved it, so it shares no
-        // cluster. A failed removal leaves a leftover for the check.
-        let _ = fs::remove_file(&temp);
-        return Err(failed(e));
-    }
-    Ok(match sync(dir) {
-        Ok(()) => Vec::new(),
-        Err(e) => vec![format!(
-            "{} is written, but its folder did not sync: {e}",
-            path.display()
-        )],
-    })
-}
-
-/// Writes `bytes` to `file` and syncs it.
-fn fill(mut file: File, bytes: &[u8]) -> io::Result<()> {
-    file.write_all(bytes)?;
-    file.sync_all()
 }
 
 /// The output that the boot file in `boot` gives: HDMI for a missing or

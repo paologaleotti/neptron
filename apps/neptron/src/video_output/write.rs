@@ -1,9 +1,9 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write as _};
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::boot_file::{FILE_NAME, MAX_FILE_BYTES};
-use crate::pi_output::{Remount, Writable};
+use crate::boot_write::{self, BootWriteError, Remount, Session};
 
 use super::edit::{EditError, VideoEdit, edit};
 
@@ -42,23 +42,10 @@ pub enum FileChange {
 /// Why `neptron.toml` was not written. The file then holds its old text.
 #[derive(Debug, thiserror::Error)]
 pub enum WriteError {
-    /// The folder has no marker of the boot partition: the partition is
-    /// not mounted there.
-    #[error("{} has no {marker}: the boot partition is not mounted", boot.display())]
-    NotBootPartition {
-        /// The folder.
-        boot: PathBuf,
-        /// The marker file.
-        marker: String,
-    },
-    /// A temporary file of an earlier write is there: a power cut stopped
-    /// that write. On FAT it can share its clusters with the file, so only
-    /// the check of the partition at the next start removes it.
-    #[error("{} is a leftover of a power cut; the check at the next start removes it", path.display())]
-    Leftover {
-        /// The leftover.
-        path: PathBuf,
-    },
+    /// The boot partition is not there, holds a leftover, or cannot be
+    /// made writable.
+    #[error(transparent)]
+    Boot(#[from] BootWriteError),
     /// The file cannot be read, so it cannot be edited.
     #[error("cannot read {}: {source}", path.display())]
     Read {
@@ -78,22 +65,6 @@ pub enum WriteError {
     /// The text of the file cannot be edited.
     #[error(transparent)]
     Edit(#[from] EditError),
-    /// The mount table cannot be read.
-    #[error("cannot read the mount table for {}: {source}", boot.display())]
-    MountTable {
-        /// The folder.
-        boot: PathBuf,
-        /// The error of the read.
-        source: io::Error,
-    },
-    /// The partition could not be made writable.
-    #[error("cannot mount {} read-write: {source}", boot.display())]
-    Remount {
-        /// The folder.
-        boot: PathBuf,
-        /// The error of the mount.
-        source: io::Error,
-    },
     /// The copy to [`BAK_FILE`] failed, so the file is not written.
     #[error("cannot copy {FILE_NAME} to {}: {source}", path.display())]
     Backup {
@@ -147,7 +118,7 @@ pub(super) enum Step {
 /// [`WriteError`]: the file then holds its old text.
 pub fn write(
     boot: &Path,
-    marker: &str,
+    marker: &'static str,
     template: &Path,
     edit: &VideoEdit,
     mount: &mut impl Remount,
@@ -159,24 +130,13 @@ pub fn write(
 /// stops the write there, as a cut does.
 pub(super) fn write_with(
     boot: &Path,
-    marker: &str,
+    marker: &'static str,
     template: &Path,
     video: &VideoEdit,
     mount: &mut impl Remount,
     before: &mut dyn FnMut(Step) -> io::Result<()>,
 ) -> Result<Written, WriteError> {
-    if !boot.join(marker).is_file() {
-        return Err(WriteError::NotBootPartition {
-            boot: boot.to_owned(),
-            marker: marker.to_owned(),
-        });
-    }
-    for name in [FILE_TEMP, BAK_TEMP] {
-        let path = boot.join(name);
-        if path.symlink_metadata().is_ok() {
-            return Err(WriteError::Leftover { path });
-        }
-    }
+    boot_write::check(boot, marker)?;
     let path = boot.join(FILE_NAME);
     let mut log = Vec::new();
     let old = read_text(&path)?;
@@ -191,31 +151,9 @@ pub(super) fn write_with(
             log,
         });
     }
-    let read_only = mount
-        .read_only(boot)
-        .map_err(|source| WriteError::MountTable {
-            boot: boot.to_owned(),
-            source,
-        })?;
-    let writable = if read_only {
-        Some(
-            Writable::open(mount, boot).map_err(|source| WriteError::Remount {
-                boot: boot.to_owned(),
-                source,
-            })?,
-        )
-    } else {
-        None
-    };
+    let session = Session::open(boot, mount)?;
     let written = steps(boot, old.as_deref(), &text, before, &mut log);
-    if let Some(writable) = writable
-        && let Some(e) = writable.close()
-    {
-        log.push(format!(
-            "cannot mount {} read-only again: {e}",
-            boot.display()
-        ));
-    }
+    session.close(&mut log);
     let change = written?;
     Ok(Written { change, text, log })
 }
@@ -228,12 +166,11 @@ fn steps(
     before: &mut dyn FnMut(Step) -> io::Result<()>,
     log: &mut Vec<String>,
 ) -> Result<FileChange, WriteError> {
-    let sync = |dir: &Path| File::open(dir)?.sync_all();
     if let Some(old) = old {
         let path = boot.join(BAK_FILE);
         before(Step::Backup)
             .and_then(|()| {
-                replace(boot, BAK_FILE, BAK_TEMP, old.as_bytes(), sync, log, || {
+                boot_write::replace(boot, BAK_FILE, BAK_TEMP, old.as_bytes(), log, || {
                     before(Step::BackupFilled)
                 })
             })
@@ -242,15 +179,9 @@ fn steps(
     let path = boot.join(FILE_NAME);
     before(Step::File)
         .and_then(|()| {
-            replace(
-                boot,
-                FILE_NAME,
-                FILE_TEMP,
-                text.as_bytes(),
-                sync,
-                log,
-                || before(Step::FileFilled),
-            )
+            boot_write::replace(boot, FILE_NAME, FILE_TEMP, text.as_bytes(), log, || {
+                before(Step::FileFilled)
+            })
         })
         .map_err(|source| WriteError::Write { path, source })?;
     Ok(if old.is_some() {
@@ -311,50 +242,6 @@ fn from_template(
     };
     log.push(format!("{problem}; {FILE_NAME} gets [video] alone"));
     Ok(edit("", video)?)
-}
-
-/// Replaces `name` in `dir` with `bytes` through `temp` and syncs the
-/// folder with `sync`. `filled` runs between the fill and the rename. A
-/// sync that fails after the rename leaves the new file: it is a line of
-/// `log`, not an error.
-fn replace(
-    dir: &Path,
-    name: &str,
-    temp: &str,
-    bytes: &[u8],
-    sync: impl Fn(&Path) -> io::Result<()>,
-    log: &mut Vec<String>,
-    filled: impl FnOnce() -> io::Result<()>,
-) -> io::Result<()> {
-    let path = dir.join(name);
-    let temp = dir.join(temp);
-    let made = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)?;
-    if let Err(e) = fill(made, bytes) {
-        // The file of this write: no rename touched it, so it shares no
-        // cluster. A failed removal leaves a leftover for the check.
-        let _ = fs::remove_file(&temp);
-        return Err(e);
-    }
-    // After a failed rename the FAT can hold both names for one cluster
-    // chain, so the temp file stays for the check of the partition.
-    filled()?;
-    fs::rename(&temp, &path)?;
-    if let Err(e) = sync(dir) {
-        log.push(format!(
-            "{} is written, but its folder did not sync: {e}",
-            path.display()
-        ));
-    }
-    Ok(())
-}
-
-/// Writes `bytes` to `file` and syncs it.
-fn fill(mut file: File, bytes: &[u8]) -> io::Result<()> {
-    file.write_all(bytes)?;
-    file.sync_all()
 }
 
 #[cfg(test)]

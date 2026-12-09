@@ -11,6 +11,7 @@
 pub mod atomic;
 pub mod boot_file;
 pub mod boot_output;
+pub mod boot_write;
 pub mod config;
 pub mod control;
 pub mod core_pages;

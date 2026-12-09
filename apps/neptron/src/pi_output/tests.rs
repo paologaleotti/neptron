@@ -1,4 +1,6 @@
 use std::fs;
+use std::io;
+use std::path::PathBuf;
 
 use neptron_platform::{Connector, ConnectorStatus, Gpu};
 
@@ -15,30 +17,18 @@ fn boot(name: &str) -> PathBuf {
     dir
 }
 
-/// A mount that records its calls. Read-only only blocks the write
-/// through the flag; the folder stays writable for the test.
+/// A writable mount.
 #[derive(Default)]
 struct FakeMount {
     read_only: bool,
-    fail_table: bool,
-    fail_rw: bool,
-    fail_ro: bool,
-    calls: Vec<bool>,
 }
 
 impl Remount for FakeMount {
     fn read_only(&self, _: &Path) -> io::Result<bool> {
-        if self.fail_table {
-            return Err(io::Error::other("no table"));
-        }
         Ok(self.read_only)
     }
 
     fn remount(&mut self, _: &Path, writable: bool) -> io::Result<()> {
-        self.calls.push(writable);
-        if (writable && self.fail_rw) || (!writable && self.fail_ro) {
-            return Err(io::Error::other("refused"));
-        }
         self.read_only = !writable;
         Ok(())
     }
@@ -301,211 +291,6 @@ fn a_name_that_is_no_pi_4_output_or_a_machine_that_is_no_pi_4_changes_nothing() 
             );
         }
     }
-}
-
-#[test]
-fn a_write_on_a_writable_partition_mounts_nothing() {
-    let dir = boot("writable");
-    let mut mount = FakeMount::default();
-    let done = write(&dir, PiOutput::Composite, &mut mount).expect("write");
-    assert_eq!(done.0, Written::Written);
-    assert!(mount.calls.is_empty());
-    assert_eq!(
-        fs::read_to_string(dir.join(OUTPUT_FILE)).expect("file"),
-        COMPOSITE_TEXT
-    );
-    assert_eq!(file_output(&dir), PiOutput::Composite);
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn a_write_on_a_read_only_partition_mounts_it_read_only_again() {
-    let dir = boot("read-only");
-    let mut mount = FakeMount {
-        read_only: true,
-        ..FakeMount::default()
-    };
-    let done = write(&dir, PiOutput::Composite, &mut mount).expect("write");
-    assert_eq!(done.0, Written::Written);
-    assert!(done.1.is_empty());
-    assert_eq!(mount.calls, [true, false]);
-    assert!(mount.read_only);
-    assert!(!dir.join(TEMP_FILE).exists());
-    let back = write(&dir, PiOutput::Hdmi, &mut mount).expect("write back");
-    assert_eq!(back.0, Written::Written);
-    assert_eq!(fs::read_to_string(dir.join(OUTPUT_FILE)).expect("file"), "");
-    assert_eq!(file_output(&dir), PiOutput::Hdmi);
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn a_file_that_gives_the_output_already_is_not_written() {
-    let dir = boot("same");
-    fs::write(
-        dir.join(OUTPUT_FILE),
-        format!("# hand edit\n{COMPOSITE_TEXT}"),
-    )
-    .expect("file");
-    let mut mount = FakeMount {
-        read_only: true,
-        ..FakeMount::default()
-    };
-    let done = write(&dir, PiOutput::Composite, &mut mount).expect("write");
-    assert_eq!(done.0, Written::Unchanged);
-    assert!(mount.calls.is_empty());
-    assert!(
-        fs::read_to_string(dir.join(OUTPUT_FILE))
-            .expect("file")
-            .starts_with("# hand edit")
-    );
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn a_failed_write_keeps_the_old_file_and_mounts_read_only_again() {
-    let dir = boot("failed");
-    fs::write(dir.join(OUTPUT_FILE), "").expect("old file");
-    // A folder in the place of the file: the rename cannot replace it.
-    fs::remove_file(dir.join(OUTPUT_FILE)).expect("old file");
-    fs::create_dir_all(dir.join(OUTPUT_FILE).join("x")).expect("block");
-    let mut mount = FakeMount {
-        read_only: true,
-        ..FakeMount::default()
-    };
-    let error = write(&dir, PiOutput::Composite, &mut mount).expect_err("blocked");
-    assert!(matches!(error, PiOutputError::Write { .. }), "{error}");
-    assert_eq!(mount.calls, [true, false]);
-    assert!(mount.read_only);
-    assert!(
-        !dir.join(TEMP_FILE).exists(),
-        "the temporary file of this write is not on shared clusters: it goes"
-    );
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-/// On FAT a power cut in the rename can leave the temporary name and the
-/// file on the same clusters. A removal would then free the clusters of
-/// the live file, so the write leaves a leftover for the boot check.
-#[test]
-fn a_leftover_temporary_file_is_kept_and_the_write_refused() {
-    let dir = boot("leftover");
-    fs::write(dir.join(OUTPUT_FILE), COMPOSITE_TEXT).expect("live file");
-    fs::write(dir.join(TEMP_FILE), COMPOSITE_TEXT).expect("leftover");
-    let mut mount = FakeMount {
-        read_only: true,
-        ..FakeMount::default()
-    };
-    let error = write(&dir, PiOutput::Hdmi, &mut mount).expect_err("refused");
-    assert!(matches!(error, PiOutputError::Leftover { .. }), "{error}");
-    assert_eq!(
-        fs::read_to_string(dir.join(TEMP_FILE)).expect("leftover"),
-        COMPOSITE_TEXT
-    );
-    assert_eq!(file_output(&dir), PiOutput::Composite);
-    assert_eq!(mount.calls, [true, false]);
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn a_mount_table_that_cannot_be_read_is_its_own_error() {
-    let dir = boot("table");
-    let mut mount = FakeMount {
-        fail_table: true,
-        ..FakeMount::default()
-    };
-    let error = write(&dir, PiOutput::Composite, &mut mount).expect_err("no table");
-    assert!(matches!(error, PiOutputError::MountTable { .. }), "{error}");
-    assert!(mount.calls.is_empty());
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn a_panic_while_the_partition_is_writable_mounts_it_read_only_again() {
-    let dir = boot("panic");
-    let mut mount = FakeMount {
-        read_only: true,
-        ..FakeMount::default()
-    };
-    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _writable = Writable::open(&mut mount, &dir).expect("read-write");
-        panic!("a fault between the two remounts");
-    }));
-    assert!(unwound.is_err());
-    assert_eq!(mount.calls, [true, false]);
-    assert!(mount.read_only);
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn a_folder_sync_that_fails_after_the_rename_is_a_written_file() {
-    let dir = boot("folder-sync");
-    let notes = replace(&dir.join(OUTPUT_FILE), COMPOSITE_TEXT.as_bytes(), |_| {
-        Err(io::Error::other("sync refused"))
-    })
-    .expect("written");
-    assert_eq!(file_output(&dir), PiOutput::Composite);
-    assert_eq!(notes.len(), 1);
-    assert!(notes[0].contains("sync refused"), "{notes:?}");
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn a_refused_remount_writes_nothing() {
-    let dir = boot("refused");
-    let mut mount = FakeMount {
-        read_only: true,
-        fail_rw: true,
-        ..FakeMount::default()
-    };
-    let error = write(&dir, PiOutput::Composite, &mut mount).expect_err("refused");
-    assert!(matches!(error, PiOutputError::Remount { .. }), "{error}");
-    assert_eq!(mount.calls, [true]);
-    assert!(!dir.join(OUTPUT_FILE).exists());
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn a_partition_left_writable_is_reported_with_the_written_file() {
-    let dir = boot("left");
-    let mut mount = FakeMount {
-        read_only: true,
-        fail_ro: true,
-        ..FakeMount::default()
-    };
-    let done = write(&dir, PiOutput::Composite, &mut mount).expect("write");
-    assert_eq!(done.0, Written::Written);
-    assert_eq!(done.1.len(), 1, "{:?}", done.1);
-    assert_eq!(file_output(&dir), PiOutput::Composite);
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn a_folder_with_no_config_txt_is_not_the_boot_partition() {
-    let dir = boot("unmounted");
-    fs::remove_file(dir.join(FIRMWARE_CONFIG)).expect("remove");
-    let mut mount = FakeMount::default();
-    let error = write(&dir, PiOutput::Composite, &mut mount).expect_err("refused");
-    assert!(
-        matches!(error, PiOutputError::NotBootPartition { .. }),
-        "{error}"
-    );
-    assert!(!dir.join(OUTPUT_FILE).exists());
-    fs::remove_dir_all(&dir).expect("clean");
-}
-
-#[test]
-fn the_mount_table_gives_the_options_of_the_last_mount() {
-    let table = "/dev/root / ext4 ro,relatime 0 0\n\
-                 /dev/mmcblk0p1 /boot vfat ro,nodev,noatime,fmask=0133 0 0\n";
-    assert!(mounted_read_only(table, Path::new("/boot")));
-    let again = format!("{table}/dev/mmcblk0p1 /boot vfat rw,nodev,noatime 0 0\n");
-    assert!(!mounted_read_only(&again, Path::new("/boot")));
-    assert!(
-        !mounted_read_only(table, Path::new("/data")),
-        "no mount point"
-    );
-    let roaming = "/dev/sda1 /boot vfat rw,errors=remount-ro 0 0\n";
-    assert!(!mounted_read_only(roaming, Path::new("/boot")));
 }
 
 #[test]

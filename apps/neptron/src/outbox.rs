@@ -92,7 +92,7 @@ pub enum Job {
         text: String,
     },
     /// Write the video output file of a Raspberry Pi 4 on the boot
-    /// partition ([`crate::pi_output::write`]). Its result comes back
+    /// partition ([`crate::boot_write::write_include`]). Its result comes back
     /// through [`Outbox::output_result`], not as a failure message.
     PiOutput {
         /// The output the file gives.
@@ -346,17 +346,22 @@ fn write_jobs(places: &Places, jobs: &Receiver<Job>, replies: &Replies) {
                 continue;
             }
             Job::PiOutput { output } => {
-                let mut mount = crate::pi_output::SystemMount;
-                let result = crate::pi_output::write(&places.boot, *output, &mut mount)
-                    .map(|(_, notes)| {
-                        for note in notes {
-                            // The file is written, so the result is Ok; the
-                            // log gets the note. A full channel drops the
-                            // line, as for every failure.
-                            let _ = replies.failures.try_send(note);
-                        }
-                    })
-                    .map_err(|e| e.to_string());
+                let mut mount = crate::boot_write::SystemMount;
+                let result = crate::boot_write::write_include(
+                    &places.boot,
+                    crate::boot_write::PI_MARKER,
+                    output.file_text(),
+                    &mut mount,
+                )
+                .map(|written| {
+                    for note in written.log {
+                        // The file is written, so the result is Ok; the
+                        // log gets the note. A full channel drops the
+                        // line, as for every failure.
+                        let _ = replies.failures.try_send(note);
+                    }
+                })
+                .map_err(|e| e.to_string());
                 // As for the format request: one write, then a wait.
                 let _ = replies.outputs.try_send(result);
                 continue;

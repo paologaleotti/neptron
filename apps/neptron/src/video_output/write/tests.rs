@@ -1,6 +1,8 @@
 use std::cell::Cell;
+use std::fs;
 
 use super::*;
+use crate::boot_write::INCLUDE_TEMP;
 use crate::video_output::choice::VideoChoice;
 
 const MARKER: &str = "config.txt";
@@ -154,7 +156,10 @@ fn a_failed_remount_writes_nothing() {
     };
     let error =
         write(&dir, MARKER, &no_template(&dir), &pick("VGA-1"), &mut mount).expect_err("refused");
-    assert!(matches!(error, WriteError::Remount { .. }), "{error}");
+    assert!(
+        matches!(error, WriteError::Boot(BootWriteError::Remount { .. })),
+        "{error}"
+    );
     assert_eq!(read(&dir.join(FILE_NAME)), USER);
     assert!(!dir.join(BAK_FILE).exists());
     remove(&dir);
@@ -224,7 +229,7 @@ fn a_file_that_is_not_text_is_never_written() {
 
 #[test]
 fn each_leftover_refuses_the_write_and_is_not_removed() {
-    for leftover in [FILE_TEMP, BAK_TEMP] {
+    for leftover in [FILE_TEMP, BAK_TEMP, INCLUDE_TEMP] {
         let dir = boot("leftover");
         fs::write(dir.join(FILE_NAME), USER).expect("the file");
         fs::write(dir.join(leftover), "part of a cut write").expect("leftover");
@@ -237,7 +242,7 @@ fn each_leftover_refuses_the_write_and_is_not_removed() {
         )
         .expect_err("refused");
         assert!(
-            matches!(error, WriteError::Leftover { .. }),
+            matches!(error, WriteError::Boot(BootWriteError::Leftover { .. })),
             "{leftover}: {error}"
         );
         assert_eq!(read(&dir.join(FILE_NAME)), USER);
@@ -329,7 +334,10 @@ fn a_cut_after_the_fill_leaves_the_temp_file_and_the_old_file() {
         &mut FakeMount::default(),
     )
     .expect_err("the next write waits for the check");
-    assert!(matches!(next, WriteError::Leftover { .. }), "{next}");
+    assert!(
+        matches!(next, WriteError::Boot(BootWriteError::Leftover { .. })),
+        "{next}"
+    );
     assert_eq!(read(&dir.join(FILE_NAME)), USER);
     remove(&dir);
 }

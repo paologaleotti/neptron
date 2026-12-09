@@ -8,8 +8,8 @@ use neptron_settings::{Change, DISPLAY_OUTPUT, Schema, Storage, Target, Value};
 use super::{Migrated, MigrationInput, MigrationIo, execute, plan};
 use crate::atomic;
 use crate::boot_file::{self, InboxState};
+use crate::boot_write::Remount;
 use crate::paths::Paths;
-use crate::pi_output::Remount;
 use crate::video_output::edit::VideoEdit;
 use crate::video_output::facts::MachineFacts;
 use crate::video_output::write::write;
@@ -25,7 +25,7 @@ pub struct FilesIo<'a, M: Remount> {
     /// The boot partition.
     pub boot: &'a Path,
     /// The marker file of the boot partition.
-    pub marker: &'a str,
+    pub marker: &'static str,
     /// The shipped `neptron.toml`.
     pub template: &'a Path,
     /// The mount of the boot partition.
@@ -75,7 +75,7 @@ impl<M: Remount> MigrationIo for FilesIo<'_, M> {
 /// on the machine of `facts`.
 pub fn migrate(
     paths: &Paths,
-    marker: &str,
+    marker: &'static str,
     facts: &MachineFacts,
     mount: &mut impl Remount,
 ) -> Migrated {
