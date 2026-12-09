@@ -720,7 +720,13 @@ pub struct Difference {
     pub actual: Option<String>,
 }
 
-/// The lines that differ, the `arch` line excluded. Empty means equal.
+/// The text that a core log line has before its build time. A core that
+/// logs the time of its build (PCSX ReARMed) gives a new line at each
+/// build of the core with the same source.
+pub const BUILD_TIME_MARK: &str = "Core build time: ";
+
+/// The lines that differ, the `arch` line excluded. Empty means equal. A
+/// build time is compared as [`normalised`] gives it.
 pub fn compare(expected: &str, actual: &[String]) -> Vec<Difference> {
     let keep = |l: &&str| !l.starts_with(ARCH_PREFIX);
     let e: Vec<&str> = expected.lines().filter(keep).collect();
@@ -728,13 +734,22 @@ pub fn compare(expected: &str, actual: &[String]) -> Vec<Difference> {
     (0..e.len().max(a.len()))
         .filter_map(|i| {
             let (x, y) = (e.get(i).copied(), a.get(i).copied());
-            (x != y).then(|| Difference {
+            (x.map(normalised) != y.map(normalised)).then(|| Difference {
                 line: i + 1,
                 expected: x.map(str::to_owned),
                 actual: y.map(str::to_owned),
             })
         })
         .collect()
+}
+
+/// `line` with the text after [`BUILD_TIME_MARK`] removed, so two builds
+/// of one source compare equal; any other line as it is.
+pub fn normalised(line: &str) -> &str {
+    match line.find(BUILD_TIME_MARK) {
+        Some(at) => &line[..at + BUILD_TIME_MARK.len()],
+        None => line,
+    }
 }
 
 /// The lines of a trace that the content path cannot change: the frame
@@ -990,6 +1005,29 @@ mod tests {
                     actual: None,
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_build_time_is_not_compared_and_the_rest_of_its_line_is() {
+        let expected = "log open Info Core build time: Dec  1 2026 09:54:21\nexit 0\n";
+        let rebuilt = lines("log open Info Core build time: Dec  9 2026 17:02:11\nexit 0");
+        assert!(compare(expected, &rebuilt).is_empty());
+        let d = compare(
+            expected,
+            &lines("log load Info Core build time: Dec  1 2026 09:54:21\nexit 0"),
+        );
+        assert_eq!(d.len(), 1, "the text before the time still counts");
+        assert_eq!(d[0].line, 1);
+        assert_eq!(
+            d[0].expected.as_deref(),
+            Some("log open Info Core build time: Dec  1 2026 09:54:21"),
+            "the report shows the lines as they are"
+        );
+        assert_eq!(normalised("hash 29 x 1"), "hash 29 x 1");
+        assert_eq!(
+            normalised("log open Info Core build time: Dec  1 2026"),
+            "log open Info Core build time: "
         );
     }
 
