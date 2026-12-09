@@ -1062,8 +1062,8 @@ status = "merged"
 id = "S11"
 wave = 16
 release = "0.2"
-name = "Dreamcast and Naomi: the core and its licence check, the system in the library and the images of the PC and the Pi 4 and 5, the picture cases; from S05: the option table of Flycast in its core file (the region value and the resolution strings confirmed against the core). The owner decided on 2026-12-09: the build leaves xBRZ out, so the core has no GPL-3.0 part; three systems (Dreamcast, Naomi with Naomi 2 and the GD sets, Atomiswave); a 480-line game follows the cable rule (480i at 1:1 where the GPU sends interlace, 480p on 31 kHz and on a panel); one memory card for each game in the save folder with a safe copy before launch; the Pi 4 is in scope"
-owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec"]
+name = "Dreamcast and Naomi: the core and its licence check, the system in the library and the images of the PC and the Pi 4 and 5, the picture cases; from S05: the option table of Flycast in its core file (the region value and the resolution strings confirmed against the core). The owner decided on 2026-12-09: the core ships as built, with no patch for a licence reason, and is stated as GPL-3.0-only (ADR 0031); three systems (Dreamcast, Naomi with Naomi 2 and the GD sets, Atomiswave); a 480-line game follows the cable rule (480i at 1:1 where the GPU sends interlace, 480p on 31 kHz and on a panel); one memory card for each game in the save folder with a safe copy before launch; the Pi 4 is in scope"
+owns = ["os", "crates/neptron-library", "apps/neptron", "docs/spec", "docs/adr", "docs/hardware-checklist.md", "data/systems", "data/cores", "crates/neptron-session", "crates/neptron-settings", "crates/neptron-libretro", "crates/neptron-testkit", "crates/neptron-modeline", "tests", "xtask"]
 needs = ["S02", "S03", "S04", "S05", "S07", "S09"]
 gate = "T2; core-trace; image builds"
 status = "in_progress"
@@ -1296,8 +1296,8 @@ status = "merged"
 id = "T117"
 wave = 17
 release = "0.2"
-name = "A CRT on the RGB pins of a Raspberry Pi: the GPIO boards VGA666, RGB-Pi and Pi2SCART give a 15 kHz picture with no file edited by hand; research first (the overlay of each board, the interlace limit of the Pi 3 and 4 driver, the Pi 5 path, how NEPTRON knows which board is fitted), then the questions for the owner, then the build. The owner decided on 2026-12-09: all three boards and the Recalbox RGB Dual (found by its EEPROM) on the Pi 3, 4 and 5, untested ones marked so; the board is an entry of the row Output with the confirm and the restart; the board wins over HDMI and composite is off; a VGA666 asks which monitor it drives, with no default; the interlace patch of the Pi 3 and 4 is carried but interlace stays off until the bench proves it; VGA666 and Pi2SCART on a Pi 5 show a notice about the colour depth; a custom pin layout is possible in neptron.toml; the video output is set in one place of neptron.toml with the same choices as the menu, checked with clear errors, and well tested. One spec covers the output choice of T123 and T117"
-owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "docs/spec", "docs/adr"]
+name = "A CRT on the RGB pins of a Raspberry Pi: the GPIO boards VGA666, RGB-Pi and Pi2SCART give a 15 kHz picture with no file edited by hand; research first (the overlay of each board, the interlace limit of the Pi 3 and 4 driver, the Pi 5 path, how NEPTRON knows which board is fitted), then the questions for the owner, then the build. The owner decided on 2026-12-09: all three boards and the Recalbox RGB Dual (found by its EEPROM) on the Pi 3, 4 and 5, untested ones marked so; the board is an entry of the row Output with the confirm and the restart; the board wins over HDMI and composite is off; a VGA666 asks which monitor it drives, with no default; the interlace patch of the Pi 3 and 4 is carried but interlace stays off until the bench proves it; VGA666 and Pi2SCART on a Pi 5 show a notice about the colour depth; a custom pin layout is possible in neptron.toml; the video output is set in one place of neptron.toml with the same choices as the menu, checked with clear errors, and well tested. One spec covers the output choice of T123 and T117. The design is docs/spec/video-output.md and ADR 0032. The owner decided on 2026-12-09, after the review of the design: auto never drives a board, a found RGB Dual shows as found with a notice, and the RGB Dual asks which monitor it drives, as the VGA666 does"
+owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "data/hardware", "crates/neptron-types", "crates/neptron-safety", "crates/neptron-testkit", "xtask", "docs/spec", "docs/adr", "docs/hardware-checklist.md"]
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
 status = "in_progress"
@@ -1351,19 +1351,18 @@ name = "No mode larger than the graphics chip can show: the validator refuses a 
 owns = ["crates/neptron-safety", "crates/neptron-types", "crates/neptron-video", "crates/neptron-modeline", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; kms-check; a second review"
-status = "in_progress"
-priority = 8
+status = "merged"
 
 [[task]]
 id = "T123"
 wave = 17
 release = "0.2"
-name = "Choose the output from the menu on every machine: the row Output of the Display page is read-only on a PC, a Pi 3 and a Pi 5, and only the settings file changes it (a Pi 4 changes it with a restart since S09). The owner decided on 2026-12-09: the change restarts NEPTRON. The owner decided on 2026-12-09: a button held at power-on sets the output back to auto, with no automatic revert. Two reviews: monitor safety"
-owns = ["apps/neptron", "apps/neptron-launch", "crates/neptron-ui", "crates/neptron-kms", "docs/spec", "docs/adr"]
+name = "Choose the output from the menu on every machine: the row Output of the Display page is read-only on a PC, a Pi 3 and a Pi 5, and only the settings file changes it (a Pi 4 changes it with a restart since S09). The owner decided on 2026-12-09: the change restarts NEPTRON. The owner decided on 2026-12-09: a button held at power-on sets the output back to auto, with no automatic revert. Two reviews: monitor safety. The design is docs/spec/video-output.md and ADR 0032: the [video] section of neptron.toml is the one store of the choice, and the menu writes the same section. The owner decided on 2026-12-09: no start tone in this task; the cue for the hold on a PC is the logo, or the Caps Lock light with no picture, until T136"
+owns = ["apps/neptron", "apps/neptron-launch", "crates/neptron-ui", "crates/neptron-kms", "crates/neptron-settings", "crates/neptron-input", "crates/neptron-video", "os", "docs/spec", "docs/adr", "docs/flows", "docs/hardware-checklist.md"]
 needs = ["S09"]
 gate = "T2; kms-check; a second review"
-status = "pending"
-priority = 9
+status = "in_progress"
+priority = 8
 
 [[task]]
 id = "T124"
@@ -1374,7 +1373,7 @@ owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/sp
 needs = ["S09"]
 gate = "T2"
 status = "in_progress"
-priority = 10
+priority = 9
 
 [[task]]
 id = "T125"
@@ -1445,7 +1444,7 @@ owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
 status = "pending"
-priority = 11
+priority = 10
 
 [[task]]
 id = "T132"
@@ -1456,7 +1455,7 @@ owns = ["crates/neptron-kms", "apps/neptron", "docs/spec", "docs/hardware-checkl
 needs = []
 gate = "T2; kms-check; a second review"
 status = "in_progress"
-priority = 12
+priority = 11
 
 [[task]]
 id = "T133"
@@ -1477,3 +1476,14 @@ owns = ["apps/neptron"]
 needs = []
 gate = "T2"
 status = "merged"
+
+
+[[task]]
+id = "T136"
+wave = 17
+release = "later"
+name = "A boot splash with a startup sound: NEPTRON shows a splash picture and plays a short sound when it starts. The sound is then the cue for the recovery hold on a PC with no picture (docs/spec/video-output.md)"
+owns = ["apps/neptron", "crates/neptron-ui", "crates/neptron-audio", "docs/spec"]
+needs = ["T123"]
+gate = "T2"
+status = "pending"
