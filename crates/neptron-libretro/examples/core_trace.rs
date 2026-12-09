@@ -33,22 +33,18 @@
 
 #![forbid(unsafe_code)]
 
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use neptron_libretro::{
-    Backup, ContentRequest, CoreOption, Event, Host, HostConfig, LogRecord, Pad, Video,
-    read_save_file, save_file_path, write_save_file,
+use neptron_libretro::trace::{
+    AudioWindow, Fnv, TRACE_FORMAT, TraceOut, av_text, escape, event_text, file_name, frame_hash,
+    rotation_text,
 };
-use neptron_types::{Control, Frame, Rotation};
-
-/// The version of the trace text. A change to the lines adds a version.
-const TRACE_FORMAT: u32 = 1;
-/// Hex digits of a frame dump on one console line. Long lines survive the
-/// serial console, but a short line limits the damage of a kernel message
-/// in the middle of one.
-const DUMP_HEX_PER_LINE: usize = 4096;
+use neptron_libretro::{
+    Backup, ContentRequest, Host, HostConfig, Pad, Video, read_save_file, save_file_path,
+    write_save_file,
+};
+use neptron_types::{Control, Rotation};
 
 fn main() -> ExitCode {
     let args = match Args::parse(std::env::args().skip(1)) {
@@ -58,7 +54,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let out = Out { case: &args.case };
+    let out = TraceOut::new(&args.case);
     if run(&args, &out) {
         ExitCode::SUCCESS
     } else {
@@ -236,69 +232,8 @@ fn control(name: &str) -> Result<Control, String> {
     })
 }
 
-/// The output of one case.
-struct Out<'a> {
-    case: &'a str,
-}
-
-impl Out<'_> {
-    fn line(&self, text: &str) {
-        println!("TRACE {} {text}", self.case);
-    }
-
-    fn logs(&self, phase: &str, logs: &[LogRecord]) {
-        for record in logs {
-            self.line(&format!(
-                "log {phase} {:?} {:?} {}",
-                record.level,
-                record.source,
-                escape(&record.text)
-            ));
-        }
-    }
-
-    /// `option <key> = "<value>" [<values>] <description>`.
-    fn option(&self, option: &CoreOption) {
-        let values: Vec<&str> = option.values().collect();
-        self.line(&format!(
-            "option {} = {:?} [{}] {}",
-            option.key(),
-            option.value(),
-            values.join("|"),
-            escape(option.description())
-        ));
-    }
-
-    fn dump(&self, frame_no: u32, frame: &Frame<'_>) {
-        let mut hex = String::with_capacity(frame.data.len() * 2);
-        for row in 0..usize::from(frame.height) {
-            let start = row * frame.pitch;
-            let bytes = usize::from(frame.width) * frame.format.bytes_per_pixel();
-            for byte in frame.data.get(start..start + bytes).unwrap_or(&[]) {
-                // Writing to a String cannot fail.
-                let _ = write!(hex, "{byte:02x}");
-            }
-        }
-        let chunks: Vec<&str> = hex
-            .as_bytes()
-            .chunks(DUMP_HEX_PER_LINE)
-            .map(|c| std::str::from_utf8(c).unwrap_or(""))
-            .collect();
-        for (index, chunk) in chunks.iter().enumerate() {
-            println!(
-                "FRAME {} {frame_no} {} {} {:?} {index}/{} {chunk}",
-                self.case,
-                frame.width,
-                frame.height,
-                frame.format,
-                chunks.len()
-            );
-        }
-    }
-}
-
 /// Runs the case. Returns whether the core loaded and ran every frame.
-fn run(args: &Args, out: &Out<'_>) -> bool {
+fn run(args: &Args, out: &TraceOut<'_>) -> bool {
     out.line(&format!("format {TRACE_FORMAT}"));
     out.line(&format!("arch {}", std::env::consts::ARCH));
     out.line(&format!("core {}", file_name(&args.core)));
@@ -335,12 +270,7 @@ fn run(args: &Args, out: &Out<'_>) -> bool {
             return false;
         }
     };
-    let info = host.system_info();
-    out.line(&format!(
-        "system name={:?} version={:?} need_fullpath={} block_extract={}",
-        info.name, info.version, info.need_fullpath, info.block_extract
-    ));
-    out.line(&format!("extensions {}", info.extensions.join("|")));
+    out.system(host.system_info());
     out.logs("open", host.logs());
     for option in host.options() {
         out.option(option);
@@ -370,17 +300,7 @@ fn run(args: &Args, out: &Out<'_>) -> bool {
             return false;
         }
     };
-    let g = av.geometry;
-    out.line(&format!(
-        "av base={}x{} max={}x{} aspect_milli={} fps_mhz={} sample_rate_mhz={}",
-        g.base_width,
-        g.base_height,
-        g.max_width,
-        g.max_height,
-        g.aspect_milli,
-        av.timing.fps_mhz,
-        av.timing.sample_rate_mhz
-    ));
+    out.line(&av_text(&av));
     if host.rotation() != Rotation::R0 {
         out.line(&format!("rotation {}", rotation_text(host.rotation())));
     }
@@ -417,7 +337,7 @@ enum Shown {
     Rejected(String),
 }
 
-fn run_frames(args: &Args, out: &Out<'_>, host: &mut Host) -> bool {
+fn run_frames(args: &Args, out: &TraceOut<'_>, host: &mut Host) -> bool {
     let mut audio = AudioWindow::default();
     let mut frames = Fnv::default();
     let mut shown: Option<(u32, Shown)> = None;
@@ -508,100 +428,6 @@ fn video_text(start: u32, end: u32, kind: &Shown) -> String {
     format!("video {start}-{end} {what}")
 }
 
-fn event_text(event: &Event) -> String {
-    match event {
-        Event::Geometry(g) => format!(
-            "geometry base={}x{} max={}x{} aspect_milli={}",
-            g.base_width, g.base_height, g.max_width, g.max_height, g.aspect_milli
-        ),
-        Event::AvInfo(av) => format!(
-            "av_info base={}x{} max={}x{} aspect_milli={} fps_mhz={} sample_rate_mhz={}",
-            av.geometry.base_width,
-            av.geometry.base_height,
-            av.geometry.max_width,
-            av.geometry.max_height,
-            av.geometry.aspect_milli,
-            av.timing.fps_mhz,
-            av.timing.sample_rate_mhz
-        ),
-        Event::Message { text, frames } => format!("message frames={frames} {}", escape(text)),
-        Event::Rotation(rotation) => format!("rotation {}", rotation_text(*rotation)),
-        other => format!("{other:?}"),
-    }
-}
-
-fn rotation_text(rotation: Rotation) -> &'static str {
-    match rotation {
-        Rotation::R0 => "r0",
-        Rotation::R90 => "r90",
-        Rotation::R180 => "r180",
-        Rotation::R270 => "r270",
-    }
-}
-
-/// The audio since the last hash point.
-#[derive(Default)]
-struct AudioWindow {
-    start: u32,
-    stereo_frames: usize,
-    nonzero_samples: usize,
-    hash: Fnv,
-}
-
-impl AudioWindow {
-    fn add(&mut self, samples: &[i16]) {
-        self.stereo_frames += samples.len() / 2;
-        self.nonzero_samples += samples.iter().filter(|s| **s != 0).count();
-        for sample in samples {
-            self.hash.bytes(&sample.to_le_bytes());
-        }
-    }
-
-    /// The count of samples that are not 0 shows silence in the trace,
-    /// which the hash alone does not.
-    fn finish(&mut self, end: u32) -> String {
-        let text = format!(
-            "audio {}-{end} stereo_frames={} nonzero_samples={} {:016x}",
-            self.start, self.stereo_frames, self.nonzero_samples, self.hash.0
-        );
-        *self = Self {
-            start: end + 1,
-            ..Self::default()
-        };
-        text
-    }
-}
-
-/// FNV-1a, 64 bits, the frame hash of `neptron-testcore`.
-struct Fnv(u64);
-
-impl Default for Fnv {
-    fn default() -> Self {
-        Self(0xCBF2_9CE4_8422_2325)
-    }
-}
-
-impl Fnv {
-    fn bytes(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.0 ^= u64::from(byte);
-            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01B3);
-        }
-    }
-}
-
-/// The hash of the visible bytes of each row. Pixels are in the byte order
-/// of the core, which is little-endian on every NEPTRON target.
-fn frame_hash(frame: &Frame<'_>) -> u64 {
-    let mut h = Fnv::default();
-    let row_bytes = usize::from(frame.width) * frame.format.bytes_per_pixel();
-    for row in 0..usize::from(frame.height) {
-        let start = row * frame.pitch;
-        h.bytes(frame.data.get(start..start + row_bytes).unwrap_or(&[]));
-    }
-    h.0
-}
-
 /// What one frame of the core gave: the picture hash, the sound hash, its
 /// stereo frames and the peak of its samples.
 struct FrameMeasure {
@@ -681,7 +507,7 @@ impl SoundStream {
 /// when a frame failed.
 fn hash_frames(
     args: &Args,
-    out: &Out<'_>,
+    out: &TraceOut<'_>,
     host: &mut Host,
     what: &str,
     (from, stream_from): (u32, u32),
@@ -706,7 +532,7 @@ fn hash_frames(
 }
 
 /// The state round trip of `docs/spec/save-states.md`, section 12.
-fn state_round_trip(args: &Args, run: &StateRun, out: &Out<'_>, host: &mut Host) -> bool {
+fn state_round_trip(args: &Args, run: &StateRun, out: &TraceOut<'_>, host: &mut Host) -> bool {
     out.line(&format!(
         "state_run at={} to={} mode={}",
         run.at,
@@ -776,7 +602,7 @@ fn state_round_trip(args: &Args, run: &StateRun, out: &Out<'_>, host: &mut Host)
 
 /// Copies the save RAM out through a file and back in, and loads a pattern
 /// to check the way in.
-fn save_ram(out: &Out<'_>, host: &mut Host, save_dir: &Path, content: &Path) {
+fn save_ram(out: &TraceOut<'_>, host: &mut Host, save_dir: &Path, content: &Path) {
     let mut ram = Vec::new();
     let size = match host.copy_save_ram(&mut ram) {
         Ok(size) => size,
@@ -827,15 +653,4 @@ fn save_ram(out: &Out<'_>, host: &mut Host, save_dir: &Path, content: &Path) {
         }
         Err(e) => out.line(&format!("save_ram error load {e}")),
     }
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
-}
-
-/// One line of text: control characters become escapes, so a log record
-/// with a newline stays one trace line.
-fn escape(text: &str) -> String {
-    text.trim_end().escape_debug().to_string()
 }

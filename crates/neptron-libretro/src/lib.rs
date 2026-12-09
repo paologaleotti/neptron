@@ -26,6 +26,7 @@ mod pad;
 mod save;
 mod serial;
 mod state;
+pub mod trace;
 mod video;
 mod zip;
 
