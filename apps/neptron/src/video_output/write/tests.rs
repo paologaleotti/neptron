@@ -521,3 +521,62 @@ fn the_copy_never_writes_an_empty_bak() {
         remove(&dir);
     }
 }
+
+#[test]
+fn a_file_over_the_limit_is_never_written() {
+    let dir = boot("too-large");
+    let large = format!("# {}\n", "x".repeat(MAX_FILE_BYTES as usize));
+    fs::write(dir.join(FILE_NAME), &large).expect("the file");
+    let error = write(
+        &dir,
+        MARKER,
+        &no_template(&dir),
+        &pick("auto"),
+        &mut FakeMount::default(),
+    )
+    .expect_err("refused");
+    assert!(matches!(error, WriteError::NotText { .. }), "{error}");
+    assert_eq!(read(&dir.join(FILE_NAME)), large);
+    assert!(!dir.join(BAK_FILE).exists());
+    remove(&dir);
+}
+
+/// A cut after the temp copy is full: the temp copy stays, the file and
+/// the old `.bak` are not touched, and the next write waits for the check
+/// of the partition.
+#[test]
+fn a_cut_after_the_copy_is_filled_leaves_the_temp_copy_and_both_files() {
+    let dir = boot("cut-bak-filled");
+    fs::write(dir.join(FILE_NAME), USER).expect("the file");
+    fs::write(dir.join(BAK_FILE), USER_BAK).expect("the bak");
+    let error = write_with(
+        &dir,
+        MARKER,
+        &no_template(&dir),
+        &pick("VGA-1"),
+        &mut FakeMount::default(),
+        &mut |step| match step {
+            Step::BackupFilled => Err(io::Error::other("cut")),
+            _ => Ok(()),
+        },
+    )
+    .expect_err("stopped");
+    assert!(matches!(error, WriteError::Backup { .. }), "{error}");
+    assert_eq!(read(&dir.join(FILE_NAME)), USER);
+    assert_eq!(read(&dir.join(BAK_FILE)), USER_BAK);
+    assert_eq!(read(&dir.join(BAK_TEMP)), USER, "the temp copy stays");
+    let next = write(
+        &dir,
+        MARKER,
+        &no_template(&dir),
+        &pick("VGA-1"),
+        &mut FakeMount::default(),
+    )
+    .expect_err("the next write waits for the check");
+    assert!(
+        matches!(next, WriteError::Boot(BootWriteError::Leftover { .. })),
+        "{next}"
+    );
+    assert_eq!(read(&dir.join(FILE_NAME)), USER);
+    remove(&dir);
+}
