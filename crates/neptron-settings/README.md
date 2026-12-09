@@ -28,7 +28,7 @@ Typed settings schema, resolution over the levels game, system, global and defau
 
 | Key | Type | Levels | Default | Safety | Applies to | Live |
 | --- | --- | --- | --- | --- | --- | --- |
-| `display.output` | name (`auto` or a connector, such as `VGA-1`) | global | `auto` | confirm or revert | every | yes |
+| `display.output` | name (`auto` or a connector, such as `VGA-1`) | global | `auto` | confirm or revert | every | yes. The key of the Output row, kept in the schema because formats are append-only. The frontend reads and writes the value in `[video] output` of `neptron.toml` on the boot partition, not in `global.toml`; the first start of 0.2 moves a value of `global.toml` there and unsets it (`docs/spec/video-output.md`, ADR 0032) |
 | `display.monitor` | name (`auto` or a profile id, such as `generic_15`) | global | `auto` | confirm or revert | not TV | yes |
 | `display.style` (Picture mode) | `auto`, `native`, `2x`, `3x`, `4x`, `sharp`, `speed`, `fit` | game, system, global | `auto` | validated | every | yes |
 | `display.refresh_policy` | `exact`, `exact_x2`, `force_50`, `force_60` | game, system, global | `exact` | validated | CRT, not TV | yes |
