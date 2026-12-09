@@ -1,0 +1,18 @@
+config BR2_PACKAGE_LIBRETRO_FLYCAST
+	bool "libretro-flycast"
+	depends on BR2_x86_64 || BR2_aarch64
+	depends on BR2_PACKAGE_HAS_LIBGLES
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  Flycast, the libretro core for the Sega Dreamcast, Naomi and
+	  Atomiswave, with its OpenGL ES 3 renderer. NEPTRON runs it for
+	  the systems "dreamcast", "naomi" and "atomiswave" on the PC and
+	  the Raspberry Pi 4 and 5. Licence: GNU General Public License
+	  3.0 only, the licence of the library as built.
+
+	  https://github.com/flyinghead/flycast
+
+comment "libretro-flycast needs OpenGL ES and a toolchain w/ C++, threads"
+	depends on BR2_x86_64 || BR2_aarch64
+	depends on !BR2_PACKAGE_HAS_LIBGLES || !BR2_TOOLCHAIN_HAS_THREADS || !BR2_INSTALL_LIBSTDCPP

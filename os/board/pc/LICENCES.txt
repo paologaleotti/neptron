@@ -129,9 +129,60 @@ Libretro cores
   OpenBIOS image of the PCSX-Redux authors and libretro-common, both
   under the MIT licence. Their texts are in the licence folder of the
   image, under `libretro-beetle-psx-hw`.
+- Flycast (`flycast_libretro.so`), for the Dreamcast, Naomi and
+  Atomiswave: GNU General Public License 3.0 only. This is the licence
+  of the library as built: its xBRZ part allows the GPL version 3 and no
+  later version (ADR 0031 of NEPTRON). The source is
+  github.com/flyinghead/flycast, tag v2.7, commit
+  5aa091fde632fb332c8d8c34e280d62dc951954c, with its submodules libchdr,
+  asio, xbyak, tinygettext and tinycmmc at the commits that tag names.
+  The library reports the version "v0.0.0-0-g000000000", because it is
+  built from an archive with no git history. NEPTRON changes no file of
+  the core. The library contains these parts, each under its own
+  licence:
+  - Flycast: the GNU General Public License 2.0 or later. Its files with
+    no notice are under the text of the GNU General Public License 2.0
+    in the file LICENSE, which names no version.
+  - xBRZ: the GNU General Public License 3.0 only.
+  - The ISO 9660 types of libcdio: the GNU General Public License 3.0 or
+    later.
+  - The achievements stub of DuckStation: the GNU General Public License
+    3.0, chosen of "GPL-3.0 OR CC-BY-NC-ND-4.0".
+  - picoTCP: the GNU General Public License 3.0 only, chosen of
+    "GPL-2.0-only OR GPL-3.0-only".
+  - The Naomi ROM table: the GNU General Public License 2.0 or later,
+    with the MAME data in it under the GNU Lesser General Public License
+    2.1 or later.
+  - The Naomi and Atomiswave cartridge code of MAME, miniupnpc, libzip,
+    vixl, libchdr and xbyak: the BSD 3-Clause licence.
+  - libelf and xxHash: the BSD 2-Clause licence.
+  - nowide and asio: the Boost Software License 1.0.
+  - zlib and tinygettext: the zlib licence.
+  - The RTL8139 model of QEMU, md5, nlohmann json, libretro-common and
+    CMakeRC: the MIT licence.
+  - Zstandard: the BSD 3-Clause licence or GPL 2.0, at your choice.
+  - The LZMA SDK: public domain. stb: public domain or MIT. dr_flac:
+    public domain or MIT No Attribution. glm: the Happy Bunny licence or
+    MIT.
+  - The embedded printer and BIOS fonts: made from the Sony 12x24rk font
+    (its own attribution licence), the jiskan fonts (public domain), GNU
+    Unifont 15.0.01 (GPL 2.0 or later with the font embedding exception,
+    or the SIL Open Font License 1.1), Terminus (the SIL Open Font
+    License 1.1) and neep (GPL 2.0 or later).
+  - The Naomi EEPROM and flash data, the translations, the F355 print
+    template, the cartridge decryption, the AICA DSP code and the CDI
+    parser: their files state no licence.
+  The licence folder of the image holds the text of each one, under
+  `libretro-flycast`. The network features of the core are off in
+  NEPTRON.
 - The list of arcade games (`/usr/share/neptron/arcade/fbneo.idx`) is
   made from the game list (DAT) in the source of FinalBurn Neo. It is
   under the FB Neo licence too.
+- The list of Naomi and Atomiswave games
+  (`/usr/share/neptron/arcade/flycast.idx`) is made from the ROM table
+  of Flycast (`core/hw/naomi/naomi_roms.cpp`). It is under the GNU
+  General Public License 2.0 or later, with the MAME data in it under
+  the GNU Lesser General Public License 2.1 or later.
 
 The frontend opens one core at a time in its own process, through the
 libretro API. Each core is a separate library, built from its own

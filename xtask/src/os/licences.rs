@@ -544,3 +544,67 @@ fn the_licence_folder_that_the_notes_name_exists() {
         "{stderr}"
     );
 }
+
+/// The Flycast core is stated as GPL-3.0-only in its package and in the
+/// notes of both images, with its pin, and the Naomi game list with the
+/// licence of the ROM table it comes from (ADR 0031).
+#[test]
+fn the_notes_and_the_package_state_flycast_as_gpl_3_0_only() {
+    let mk = read("os/package/libretro-flycast/libretro-flycast.mk");
+    let licence = mk_value(&mk, "LIBRETRO_FLYCAST", "LICENSE");
+    assert!(licence.starts_with("GPL-3.0-only, "), "{licence}");
+    for part in [
+        "GPL-3.0-only (xBRZ)",
+        "GPL-3.0-or-later (ISO 9660 types from libcdio)",
+        "GPL-3.0-only (picoTCP",
+        "BSD-3-Clause (Naomi and Atomiswave carts from MAME",
+        "OFL-1.1 (Terminus font)",
+        "no licence stated (",
+    ] {
+        assert!(licence.contains(part), "the package misses {part:?}");
+    }
+    let commit = mk_value(&mk, "LIBRETRO_FLYCAST", "VERSION");
+    assert_eq!(commit, "5aa091fde632fb332c8d8c34e280d62dc951954c");
+    for board in ["pc", "rpi"] {
+        let flat = notes(board);
+        for fact in [
+            "Flycast (`flycast_libretro.so`), for the Dreamcast, Naomi and Atomiswave: GNU General Public License 3.0 only.",
+            "github.com/flyinghead/flycast, tag v2.7, commit 5aa091fde632fb332c8d8c34e280d62dc951954c",
+            "NEPTRON changes no file of the core.",
+            "under `libretro-flycast`",
+            "(`/usr/share/neptron/arcade/flycast.idx`) is made from the ROM table of Flycast (`core/hw/naomi/naomi_roms.cpp`). It is under the GNU General Public License 2.0 or later, with the MAME data in it under the GNU Lesser General Public License 2.1 or later.",
+        ] {
+            assert!(flat.contains(fact), "{board}: LICENCES.txt misses {fact:?}");
+        }
+        assert!(
+            !flat.contains("Flycast (`flycast_libretro.so`), for the Dreamcast, Naomi and Atomiswave: GNU General Public License 3.0 or later"),
+            "{board}"
+        );
+    }
+}
+
+/// Each notice file that NEPTRON writes for the Flycast core is a licence
+/// file of the package, and its hash is the hash of the file.
+#[test]
+fn each_flycast_notice_is_a_hashed_licence_file() {
+    let dir = root().join("os/package/libretro-flycast");
+    let mk = read("os/package/libretro-flycast/libretro-flycast.mk");
+    let files = mk_value(&mk, "LIBRETRO_FLYCAST", "LICENSE_FILES");
+    let hashes = read("os/package/libretro-flycast/libretro-flycast.hash");
+    let mut notices: Vec<_> = std::fs::read_dir(dir.join("notices"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    notices.sort();
+    assert_eq!(notices.len(), 7, "{notices:?}");
+    for name in notices {
+        let listed = format!("neptron-notices/{name}");
+        assert!(
+            files.split_whitespace().any(|f| f == listed),
+            "{listed} is not a licence file"
+        );
+        let text = std::fs::read(dir.join("notices").join(&name)).unwrap();
+        let line = format!("sha256  {}  {listed}", crate::sha256::hex(&text));
+        assert!(hashes.lines().any(|l| l == line), "{line}");
+    }
+}

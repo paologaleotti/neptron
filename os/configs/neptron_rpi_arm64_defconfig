@@ -83,6 +83,9 @@ BR2_PACKAGE_LIBRETRO_GENESIS_PLUS_GX=y
 BR2_PACKAGE_LIBRETRO_FBNEO=y
 # PlayStation on a Pi (OP-118): PCSX ReARMed, in software.
 BR2_PACKAGE_LIBRETRO_PCSX_REARMED=y
+# Dreamcast, Naomi and Atomiswave on the Pi 4 and 5: Flycast with its
+# GLES 3 renderer. The frontend hides the three systems on a Pi 3.
+BR2_PACKAGE_LIBRETRO_FLYCAST=y
 # OpenGL ES 2 on the VideoCore IV of the Pi 3 through the Gallium vc4
 # driver, OpenGL ES 3.1 on the V3D of the Pi 4 and 5 through the Gallium
 # v3d driver, and softpipe as the software renderer. None needs LLVM. On

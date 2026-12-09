@@ -831,7 +831,7 @@ mod tests {
 
     /// The core packages, their make prefix, and the core name of their
     /// library `<core>_libretro.so`.
-    const CORE_PACKAGES: [(&str, &str, &str); 6] = [
+    const CORE_PACKAGES: [(&str, &str, &str); 7] = [
         ("libretro-fceumm", "LIBRETRO_FCEUMM", "fceumm"),
         ("libretro-snes9x", "LIBRETRO_SNES9X", "snes9x"),
         (
@@ -850,6 +850,7 @@ mod tests {
             "LIBRETRO_BEETLE_PSX_HW",
             "mednafen_psx_hw",
         ),
+        ("libretro-flycast", "LIBRETRO_FLYCAST", "flycast"),
     ];
 
     /// The cores of one machine only (OP-118), by make prefix, with the
@@ -932,6 +933,56 @@ mod tests {
                 "{package}"
             );
         }
+    }
+
+    /// `text` with each `$(NAME_VERSION)` that `mk` sets on a line
+    /// `NAME_VERSION = value` put in its place.
+    fn expand_versions(mk: &str, text: &str) -> String {
+        mk.lines()
+            .filter_map(|l| l.split_once(" = "))
+            .filter(|(name, _)| name.ends_with("_VERSION"))
+            .fold(text.to_owned(), |out, (name, value)| {
+                out.replace(&format!("$({name})"), value)
+            })
+    }
+
+    #[test]
+    fn each_extra_download_of_a_core_is_pinned_and_hashed() {
+        let mut seen = 0;
+        for (package, prefix, _) in CORE_PACKAGES {
+            let dir = os_dir().join("package").join(package);
+            let mk = std::fs::read_to_string(dir.join(format!("{package}.mk"))).unwrap();
+            let hashes = std::fs::read_to_string(dir.join(format!("{package}.hash"))).unwrap();
+            for url in mk_words(&mk, &format!("{prefix}_EXTRA_DOWNLOADS = ")) {
+                seen += 1;
+                let url = expand_versions(&mk, &url);
+                let file = url.rsplit('/').next().unwrap();
+                let commit = file
+                    .strip_suffix(".tar.gz")
+                    .and_then(|stem| stem.rsplit('-').next())
+                    .unwrap_or_else(|| panic!("{package}: {url} is not a tar.gz"));
+                assert!(
+                    commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
+                    "{package}: {url} is not at a commit"
+                );
+                assert!(url.starts_with("https://github.com/"), "{package}: {url}");
+                assert!(
+                    url.contains(&format!("/archive/{commit}/")),
+                    "{package}: {url}"
+                );
+                let hashed = hashes.lines().any(|l| {
+                    let f: Vec<&str> = l.split_whitespace().collect();
+                    f.len() == 3 && f[0] == "sha256" && f[1].len() == 64 && f[2] == file
+                });
+                assert!(hashed, "{package}: no sha256 for {file}");
+                assert!(
+                    mk.lines().any(|l| l.contains("_EXTRACT_SUBMODULE,")
+                        && expand_versions(&mk, l).contains(file)),
+                    "{package}: no hook extracts {file}"
+                );
+            }
+        }
+        assert!(seen >= 5, "the Flycast submodules are extra downloads");
     }
 
     /// Where the community gamepad database is in the image, as the
@@ -1074,8 +1125,13 @@ mod tests {
     /// The files of `<PREFIX>_LICENSE_FILES`, which may continue over
     /// lines that end with a backslash.
     fn licence_files(mk: &str, prefix: &str) -> Vec<String> {
-        let key = format!("{prefix}_LICENSE_FILES = ");
-        let mut lines = mk.lines().skip_while(|l| !l.starts_with(&key));
+        mk_words(mk, &format!("{prefix}_LICENSE_FILES = "))
+    }
+
+    /// The words of the value that follows `key` at the start of a line,
+    /// which may continue over lines that end with a backslash.
+    fn mk_words(mk: &str, key: &str) -> Vec<String> {
+        let mut lines = mk.lines().skip_while(|l| !l.starts_with(key));
         let mut files = Vec::new();
         let mut line = lines.next().map(|l| &l[key.len()..]);
         while let Some(text) = line {
