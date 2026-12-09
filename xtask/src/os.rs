@@ -12,6 +12,7 @@ mod boot_check;
 mod build;
 mod core_trace;
 mod cross;
+mod dc_elf;
 mod defconfig;
 #[cfg(test)]
 mod fake_command;

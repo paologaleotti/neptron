@@ -1,0 +1,126 @@
+format 1
+arch aarch64
+core flycast_libretro.so
+content neptron-fill.elf
+run frames=240 hash_every=30
+offer ContextOffer { gles: Some(GlVersion { major: 3, minor: 1 }), gl_core: Some(GlVersion { major: 3, minor: 3 }), gl_compatibility: Some(GlVersion { major: 3, minor: 3 }) }
+system name="Flycast" version="v0.0.0-0-g000000000" need_fullpath=true block_extract=true
+extensions chd|cdi|elf|cue|gdi|lst|bin|dat|zip|7z|m3u
+log open Warn Host unknown environment call 0x1002d
+log open Warn Host unknown environment call 0x1002e
+log open Warn Host unknown environment call 0x1c
+log open Warn Host unknown environment call 0xc
+log open Info Core [VMEM] Info: nvmem is enabled
+log open Info Core [VMEM] BASE 0x<address> RAM(16 MB) 0x<address> VRAM64(8 MB) 0x<address> ARAM(2 MB) 0x<address>
+log load Info Core [BOOT] retro_load_game: /tmp/core-trace/flycast-gl/content/neptron-fill.elf
+log load Warn Host unknown environment call 0x17
+log load Warn Host unknown environment call 0x800002
+log load Warn Host unknown environment call 0x800004
+log load Info Core File extension is: .elf
+log load Info Host hardware context accepted: ContextRequest { api: Gles, version: GlVersion { major: 2, minor: 0 }, depth: true, stencil: true, origin: BottomLeft }
+log load Info Core [VMEM] Info: nvmem is enabled
+log load Info Core [VMEM] BASE 0x<address> RAM(16 MB) 0x<address> VRAM64(8 MB) 0x<address> ARAM(2 MB) 0x<address>
+options held=32
+av base=640x480 max=853x853 aspect_milli=1333 fps_mhz=59945 sample_rate_mhz=44100000
+pixel_format Xrgb8888
+controller 0 1 Controller
+controller 0 1025 Arcade Stick
+controller 0 3 Keyboard
+controller 0 2 Mouse
+controller 0 4 Light Gun
+controller 0 513 Twin Stick
+controller 0 769 Saturn Twin-Stick
+controller 0 6 Pointer
+controller 0 1281 Maracas
+controller 0 1537 Fishing Controller
+controller 0 1793 Pop\'n Music
+controller 0 2049 Race Controller
+controller 0 2305 Densha de Go!
+controller 0 2561 Full Controller
+controller 1 1 Controller
+controller 1 1025 Arcade Stick
+controller 1 3 Keyboard
+controller 1 2 Mouse
+controller 1 4 Light Gun
+controller 1 513 Twin Stick
+controller 1 769 Saturn Twin-Stick
+controller 1 6 Pointer
+controller 1 1281 Maracas
+controller 1 1537 Fishing Controller
+controller 1 1793 Pop\'n Music
+controller 1 2049 Race Controller
+controller 1 2305 Densha de Go!
+controller 1 2561 Full Controller
+controller 2 1 Controller
+controller 2 1025 Arcade Stick
+controller 2 3 Keyboard
+controller 2 2 Mouse
+controller 2 4 Light Gun
+controller 2 513 Twin Stick
+controller 2 769 Saturn Twin-Stick
+controller 2 6 Pointer
+controller 2 1281 Maracas
+controller 2 1537 Fishing Controller
+controller 2 1793 Pop\'n Music
+controller 2 2049 Race Controller
+controller 2 2305 Densha de Go!
+controller 2 2561 Full Controller
+controller 3 1 Controller
+controller 3 1025 Arcade Stick
+controller 3 3 Keyboard
+controller 3 2 Mouse
+controller 3 4 Light Gun
+controller 3 513 Twin Stick
+controller 3 769 Saturn Twin-Stick
+controller 3 6 Pointer
+controller 3 1281 Maracas
+controller 3 1537 Fishing Controller
+controller 3 1793 Pop\'n Music
+controller 3 2049 Race Controller
+controller 3 2305 Densha de Go!
+controller 3 2561 Full Controller
+port_devices 1 1 1 1
+hw_request ContextRequest { api: Gles, version: GlVersion { major: 2, minor: 0 }, depth: true, stencil: true, origin: BottomLeft }
+log context_reset Info Core [RENDERER] OpenGL ES version 3.1
+log context_reset Info Core [RENDERER] Vendor \'Mesa\' Renderer \'softpipe\' Version \'OpenGL ES 3.1 Mesa 26.1.8\'
+log context_reset Info Core [RENDERER] glBlitFramebuffer test successful
+log context_reset Info Core [RENDERER] Current renderer does not support \'Per-Pixel\' Alpha Sorting.
+event 0 geometry base=640x480 max=853x853 aspect_milli=1333
+log 0 Warn Host unknown environment call 0x10031
+event 18 geometry base=640x480 max=853x853 aspect_milli=1333
+video 0-17 hardware 640x480
+picture 29 640x240 f521caf6f37eaf25
+audio 0-29 stereo_frames=23868 nonzero_samples=0 e417cc08a56ad5e5
+event 36 geometry base=640x480 max=853x853 aspect_milli=1333
+video 18-35 hardware 640x240
+picture 59 640x480 02120b155dddf45d
+audio 30-59 stereo_frames=22356 nonzero_samples=0 5a84fa3bc20f4d65
+picture 89 640x480 02120b155dddf45d
+audio 60-89 stereo_frames=22071 nonzero_samples=0 84737e0c797920d5
+picture 119 640x480 02120b155dddf45d
+audio 90-119 stereo_frames=22070 nonzero_samples=0 f35541776ea65205
+picture 149 640x480 02120b155dddf45d
+audio 120-149 stereo_frames=22071 nonzero_samples=0 84737e0c797920d5
+picture 179 640x480 02120b155dddf45d
+audio 150-179 stereo_frames=22071 nonzero_samples=0 84737e0c797920d5
+picture 209 640x480 02120b155dddf45d
+audio 180-209 stereo_frames=22071 nonzero_samples=0 84737e0c797920d5
+picture 239 640x480 02120b155dddf45d
+audio 210-239 stereo_frames=22071 nonzero_samples=0 84737e0c797920d5
+video 36-239 hardware 640x480
+gl_errors 0
+host timing frames=240 elapsed_ms=32478
+state_size 28050927
+file content/neptron-fill.elf kept bytes=288
+file system/dc/ kept bytes=0
+file system/dc/data/ new bytes=0
+file system/dc/dc_boot.bin kept bytes=28
+file system/dc/dc_nvmem.bin new bytes=131072
+folder content unchanged=true
+folder bios unchanged=true
+file saves/neptron-fill.A1.bin new bytes=131072
+file saves/neptron-fill.B1.bin new bytes=131072
+file saves/neptron-fill.C1.bin new bytes=131072
+file saves/neptron-fill.D1.bin new bytes=131072
+end
+exit 0

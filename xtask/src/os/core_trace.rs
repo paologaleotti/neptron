@@ -82,6 +82,9 @@ impl TraceArgs {
 /// Mac; the margin covers a slow CI host.
 const DEFAULT_TIMEOUT_SECS: u64 = 600;
 const EXAMPLE: &str = "core_trace";
+/// The package of the GL trace program, and the feature that gives it the
+/// display.
+const GL_PACKAGE: (&str, &str) = ("neptron", "kms");
 
 fn bad_number(flag: &'static str, value: &str) -> OsError {
     OsError::BadNumber {
@@ -126,9 +129,11 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
         eprintln!("xtask: SKIPPED {}: {}", skip.case, skip.reason);
     }
 
-    build_program(&repo.root, &cache, args.arch, &share)?;
+    let gl = cases.iter().any(|c| c.load == Load::RunsWithGl);
+    build_program(&repo.root, &cache, args.arch, &share, gl)?;
     let script = work.join("run.sh");
-    let mut text = trace::guest_script(&cases, &args.dumps);
+    let gl_options = gl_options(&repo.root, &cases)?;
+    let mut text = trace::guest_script(&cases, &args.dumps, &gl_options);
     text.push_str(&trace::state_script(
         &cases,
         trace::STATE_AT + after_load_rule().silent_frames,
@@ -404,8 +409,31 @@ fn stage_content(
     Ok((cases, skipped))
 }
 
-/// Builds the example for the guest and puts it in the shared directory.
-fn build_program(repo: &Path, cache: &Cache, arch: Arch, share: &Path) -> Result<(), OsError> {
+/// The options of the core file of the GL case, which the session holds
+/// for each game of the core. Empty when no GL case runs.
+fn gl_options(repo: &Path, cases: &[Case]) -> Result<Vec<(String, String)>, OsError> {
+    let Some(case) = cases.iter().find(|c| c.load == Load::RunsWithGl) else {
+        return Ok(Vec::new());
+    };
+    let name = case.name.trim_end_matches("-gl");
+    let path = repo.join("data").join("cores").join(format!("{name}.toml"));
+    let text = std::fs::read_to_string(&path).map_err(|source| OsError::Io {
+        path: path.clone(),
+        source,
+    })?;
+    trace::core_options(&text)
+        .map_err(|reason| OsError::Usage(format!("{}: {reason}", path.display())))
+}
+
+/// Builds the example for the guest and puts it in the shared directory;
+/// with `gl`, the GL trace program too.
+fn build_program(
+    repo: &Path,
+    cache: &Cache,
+    arch: Arch,
+    share: &Path,
+    gl: bool,
+) -> Result<(), OsError> {
     let dockerfile = repo.join("Dockerfile");
     let text = std::fs::read_to_string(&dockerfile).map_err(|source| OsError::Io {
         path: dockerfile.clone(),
@@ -431,6 +459,21 @@ fn build_program(repo: &Path, cache: &Cache, arch: Arch, share: &Path) -> Result
     super::prune_cross_targets(&plan)?;
     for step in plan.steps() {
         super::run_step(Command::new("docker").args(step))?;
+    }
+    if gl {
+        // The frontend with the kms feature links SDL3, so it links through
+        // the filter of the image packages.
+        let gl_plan = cross::CrossPlan {
+            package: GL_PACKAGE.0.to_owned(),
+            features: GL_PACKAGE.1.to_owned(),
+            example: trace::PROGRAM_GL.to_owned(),
+            filtered_linker: true,
+            run_id: cross::run_id(),
+            ..plan
+        };
+        for step in gl_plan.steps() {
+            super::run_step(Command::new("docker").args(step))?;
+        }
     }
     Ok(())
 }
@@ -639,7 +682,8 @@ mod tests {
                 "fbneo",
                 "pcsx_rearmed",
                 "beetle_psx_hw",
-                "flycast"
+                "flycast",
+                "flycast-gl"
             ]
         );
         assert_eq!(
@@ -674,7 +718,7 @@ mod tests {
 
         std::fs::remove_dir_all(&rom_cache).unwrap();
         let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &every_core()).unwrap();
-        assert_eq!(cases.len(), 5, "the generated programs need no ROM");
+        assert_eq!(cases.len(), 6, "the generated programs need no ROM");
         assert_eq!(skipped.len(), 5);
         assert!(skipped.iter().all(|s| s.missing));
         assert_eq!(skip_failures(&skipped, cases.len(), false), 5);
@@ -708,7 +752,7 @@ mod tests {
         let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
         assert_eq!(
             names,
-            ["beetle_psx_hw", "flycast"],
+            ["beetle_psx_hw", "flycast", "flycast-gl"],
             "pcsx_rearmed is not on the PC"
         );
         assert!(

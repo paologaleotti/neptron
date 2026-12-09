@@ -17,6 +17,16 @@ pub const CORE_DIR: &str = "/usr/lib/libretro";
 pub const GUEST_SHARE: &str = "/mnt/host";
 /// The program that the guest runs, in the shared directory.
 pub const PROGRAM: &str = "core_trace";
+/// The program that the guest runs for a case with a GL context: the
+/// example `core_trace_gl` of `apps/neptron`, which hosts the core on the
+/// display as the session does.
+pub const PROGRAM_GL: &str = "core_trace_gl";
+/// Frames of a case with a GL context: software GL in the guest draws a
+/// Dreamcast frame in about a tenth of a second.
+pub const GL_FRAMES: u32 = 240;
+/// The trace lines that depend on the machine, as the arch line does: the
+/// time of a run. The comparison skips them.
+pub const HOST_PREFIX: &str = "host ";
 /// The frame of the state of the save state round trip: after the input
 /// of every case.
 pub const STATE_AT: u32 = 450;
@@ -58,6 +68,9 @@ pub enum Load {
     /// offer, and refuses the load: the trace ends with `exit 1` and has
     /// no frames and no save state run.
     RefusedWithNoGl,
+    /// The core draws with GL: [`PROGRAM_GL`] runs it for [`GL_FRAMES`]
+    /// frames on the display of the guest, with no save state run.
+    RunsWithGl,
 }
 
 const NES_PRESSES: &[&str] = &[
@@ -99,7 +112,7 @@ const PSX_PRESSES: &[&str] = &[];
 
 /// Every case. A zip case runs the same script as the plain case of its
 /// core, so its frames and audio must be the same.
-pub const CASES: [Case; 10] = [
+pub const CASES: [Case; 11] = [
     Case {
         name: "fceumm",
         library: "fceumm_libretro.so",
@@ -198,6 +211,17 @@ pub const CASES: [Case; 10] = [
         presses: &[],
         load: Load::RefusedWithNoGl,
     },
+    // The program is written by `xtask` (`dc_elf`). An ELF boots with the
+    // own BIOS of the core, so the case needs no BIOS file.
+    Case {
+        name: "flycast-gl",
+        library: "flycast_libretro.so",
+        rom: super::dc_elf::PATH,
+        extensions: "chd,cdi,gdi,cue,m3u,elf",
+        zip: false,
+        presses: &[],
+        load: Load::RunsWithGl,
+    },
 ];
 
 /// The content of the Flycast case, relative to `tests/roms`: a stub that
@@ -212,6 +236,7 @@ const DREAMCAST_STUB: &[u8] = b"\x7fELF neptron trace stub\n";
 pub fn generated_content(rom: &str) -> Option<Vec<u8>> {
     match rom {
         super::psx_exe::PATH => Some(super::psx_exe::program()),
+        super::dc_elf::PATH => Some(super::dc_elf::program()),
         DREAMCAST_STUB_PATH => Some(DREAMCAST_STUB.to_vec()),
         _ => None,
     }
@@ -243,7 +268,7 @@ impl Case {
     /// The last line of the trace of a run that went as the case expects.
     pub fn exit_line(&self) -> &'static str {
         match self.load {
-            Load::Runs => "exit 0",
+            Load::Runs | Load::RunsWithGl => "exit 0",
             Load::RefusedWithNoGl => "exit 1",
         }
     }
@@ -254,13 +279,46 @@ impl Case {
     }
 }
 
+/// The values of the `[options]` table of a core file of `data/cores`,
+/// which the session holds for every game of the core. A GL case runs
+/// with them, so the files that the core makes are the files of the
+/// product. A value with a single quote cannot go into the guest script
+/// and is an error.
+///
+/// # Errors
+///
+/// The text of the parse error, or the key whose value has a quote.
+pub fn core_options(core_file: &str) -> Result<Vec<(String, String)>, String> {
+    let table: toml::Table = core_file.parse().map_err(|e| format!("{e}"))?;
+    let Some(options) = table.get("options").and_then(toml::Value::as_table) else {
+        return Ok(Vec::new());
+    };
+    options
+        .iter()
+        .map(|(key, value)| {
+            let value = value
+                .as_str()
+                .ok_or_else(|| format!("option {key} is not a string"))?;
+            if key.contains('\'') || value.contains('\'') {
+                return Err(format!("option {key} has a single quote"));
+            }
+            Ok((key.clone(), value.to_owned()))
+        })
+        .collect()
+}
+
 /// The shell script that the guest runs: one process for each case, since
 /// a process hosts one core. Each case ends with its exit code in the trace.
-pub fn guest_script(cases: &[Case], dumps: &[u32]) -> String {
+/// A GL case also holds `gl_options` ([`core_options`]).
+pub fn guest_script(cases: &[Case], dumps: &[u32], gl_options: &[(String, String)]) -> String {
     let mut s = String::from("#!/bin/sh\ncd /\nrm -rf /tmp/core-trace\n");
     for case in cases {
+        let (program, frames) = match case.load {
+            Load::RunsWithGl => (PROGRAM_GL, GL_FRAMES),
+            Load::Runs | Load::RefusedWithNoGl => (PROGRAM, FRAMES),
+        };
         let mut words = vec![
-            format!("{GUEST_SHARE}/{PROGRAM}"),
+            format!("{GUEST_SHARE}/{program}"),
             "--case".to_owned(),
             case.name.to_owned(),
             "--core".to_owned(),
@@ -270,7 +328,7 @@ pub fn guest_script(cases: &[Case], dumps: &[u32]) -> String {
             "--ext".to_owned(),
             case.extensions.to_owned(),
             "--frames".to_owned(),
-            FRAMES.to_string(),
+            frames.to_string(),
             "--hash-every".to_owned(),
             HASH_EVERY.to_string(),
             "--work".to_owned(),
@@ -279,6 +337,12 @@ pub fn guest_script(cases: &[Case], dumps: &[u32]) -> String {
         for press in case.presses {
             words.push("--press".to_owned());
             words.push((*press).to_owned());
+        }
+        if case.load == Load::RunsWithGl {
+            for (key, value) in gl_options {
+                words.push("--option".to_owned());
+                words.push(format!("'{key}={value}'"));
+            }
         }
         if !case.zip {
             for frame in dumps {
@@ -725,10 +789,15 @@ pub struct Difference {
 /// build of the core with the same source.
 pub const BUILD_TIME_MARK: &str = "Core build time: ";
 
-/// The lines that differ, the `arch` line excluded. Empty means equal. A
-/// build time is compared as [`normalised`] gives it.
+/// The text that the Flycast log line of the GL driver has before the
+/// names of the driver. The renderer name of software GL holds the vector
+/// width of the host CPU, which differs between two architectures.
+pub const GL_DRIVER_MARK: &str = "Vendor '";
+
+/// The lines that differ, the `arch` and [`HOST_PREFIX`] lines excluded.
+/// Empty means equal. A line is compared as [`normalised`] gives it.
 pub fn compare(expected: &str, actual: &[String]) -> Vec<Difference> {
-    let keep = |l: &&str| !l.starts_with(ARCH_PREFIX);
+    let keep = |l: &&str| !l.starts_with(ARCH_PREFIX) && !l.starts_with(HOST_PREFIX);
     let e: Vec<&str> = expected.lines().filter(keep).collect();
     let a: Vec<&str> = actual.iter().map(String::as_str).filter(keep).collect();
     (0..e.len().max(a.len()))
@@ -743,13 +812,14 @@ pub fn compare(expected: &str, actual: &[String]) -> Vec<Difference> {
         .collect()
 }
 
-/// `line` with the text after [`BUILD_TIME_MARK`] removed, so two builds
-/// of one source compare equal; any other line as it is.
+/// `line` with the text after [`BUILD_TIME_MARK`] or [`GL_DRIVER_MARK`]
+/// removed, so two builds of one source and two hosts compare equal; any
+/// other line as it is.
 pub fn normalised(line: &str) -> &str {
-    match line.find(BUILD_TIME_MARK) {
-        Some(at) => &line[..at + BUILD_TIME_MARK.len()],
-        None => line,
-    }
+    [BUILD_TIME_MARK, GL_DRIVER_MARK]
+        .into_iter()
+        .find_map(|mark| line.find(mark).map(|at| &line[..at + mark.len()]))
+        .unwrap_or(line)
 }
 
 /// The lines of a trace that the content path cannot change: the frame
@@ -892,11 +962,10 @@ mod tests {
     #[test]
     fn the_cases_match_the_core_and_system_files() {
         for case in CASES {
-            let core = std::fs::read_to_string(
-                repo_dir()
-                    .join("data/cores")
-                    .join(format!("{}.toml", case.name.trim_end_matches("-zip"))),
-            )
+            let core = std::fs::read_to_string(repo_dir().join("data/cores").join(format!(
+                "{}.toml",
+                case.name.trim_end_matches("-zip").trim_end_matches("-gl")
+            )))
             .unwrap();
             assert!(
                 core.contains(&format!("library = \"{}\"", case.library)),
@@ -934,7 +1003,7 @@ mod tests {
             presses: &[],
             ..CASES[1]
         };
-        let script = guest_script(&[case, zip], &[59]);
+        let script = guest_script(&[case, zip], &[59], &[]);
         assert!(script.starts_with("#!/bin/sh\n"));
         assert!(script.contains(
             "/mnt/host/core_trace --case fceumm --core /usr/lib/libretro/fceumm_libretro.so \
@@ -1031,6 +1100,90 @@ mod tests {
         );
     }
 
+    /// The limit of a save state of the session, `MAX_CORE_STATE_BYTES` of
+    /// `neptron-libretro`, which `xtask` does not depend on.
+    const STATE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
+
+    #[test]
+    fn the_gl_trace_agrees_with_the_core_file() {
+        let trace =
+            std::fs::read_to_string(repo_dir().join("tests/traces/flycast-gl.trace")).unwrap();
+        let core = std::fs::read_to_string(repo_dir().join("data/cores/flycast.toml")).unwrap();
+        // The core file names no analog pad, so every port keeps the joypad.
+        assert!(!core.contains("[pad_device]"));
+        assert!(trace.contains("\nport_devices 1 1 1 1\n"));
+        let size: u64 = trace
+            .lines()
+            .find_map(|l| l.strip_prefix("state_size "))
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            size < STATE_LIMIT_BYTES,
+            "a Dreamcast game has save states: {size}"
+        );
+        let held = core_options(&core).unwrap().len();
+        assert!(trace.contains(&format!("\noptions held={held}\n")));
+        assert!(!trace.contains("\noption error "));
+    }
+
+    #[test]
+    fn a_gl_case_holds_the_options_of_the_core_file_in_quotes() {
+        let options =
+            core_options("library = \"x\"\n[options]\na = \"All VMUs\"\nb = \"200\"\n").unwrap();
+        assert_eq!(
+            options,
+            [
+                ("a".to_owned(), "All VMUs".to_owned()),
+                ("b".to_owned(), "200".to_owned())
+            ]
+        );
+        let gl = CASES.iter().find(|c| c.load == Load::RunsWithGl).unwrap();
+        let script = guest_script(&[*gl, CASES[0]], &[], &options);
+        let lines: Vec<&str> = script.lines().collect();
+        let gl_line = lines.iter().find(|l| l.contains(PROGRAM_GL)).unwrap();
+        assert!(gl_line.contains("--frames 240 "), "{gl_line}");
+        assert!(
+            gl_line.ends_with("--option 'a=All VMUs' --option 'b=200'"),
+            "{gl_line}"
+        );
+        let plain = lines.iter().find(|l| l.contains("--case fceumm ")).unwrap();
+        assert!(!plain.contains("--option"), "{plain}");
+        assert!(core_options("[options]\na = \"it's\"\n").is_err());
+        assert!(core_options("[options]\na = 1\n").is_err());
+        assert_eq!(core_options("library = \"x\"\n").unwrap(), []);
+        let flycast = std::fs::read_to_string(repo_dir().join("data/cores/flycast.toml")).unwrap();
+        assert!(
+            core_options(&flycast)
+                .unwrap()
+                .contains(&("reicast_per_content_vmus".to_owned(), "All VMUs".to_owned()))
+        );
+    }
+
+    #[test]
+    fn compare_skips_the_host_lines_and_the_names_of_the_gl_driver() {
+        let expected = "format 1\nhost timing frames=240 elapsed_ms=9\n\
+                        log load Notice Core Vendor 'Mesa' Renderer 'llvmpipe (128 bits)'\nend\n";
+        let other_host = lines(
+            "format 1\nhost timing frames=240 elapsed_ms=31\n\
+             log load Notice Core Vendor 'Mesa' Renderer 'llvmpipe (256 bits)'\nend",
+        );
+        assert!(compare(expected, &other_host).is_empty());
+        assert_eq!(
+            compare(
+                expected,
+                &lines("format 1\nlog load Notice Core Vendor 'x'\nend")
+            )
+            .len(),
+            0,
+            "the host line is not counted on either side"
+        );
+        assert_eq!(
+            compare(expected, &lines("format 1\nlog other\nend")).len(),
+            1
+        );
+    }
+
     #[test]
     fn a_zip_trace_must_show_the_same_emulation() {
         let plain = "content a.nes\nhash 29 x 1\naudio 0-29 2\nexit 0\n";
@@ -1101,6 +1254,13 @@ mod tests {
                 continue;
             }
             assert!(text.ends_with("end\nexit 0\n"), "{}", case.name);
+            if case.load == Load::RunsWithGl {
+                let pictures = text.lines().filter(|l| l.starts_with("picture ")).count();
+                assert_eq!(pictures, usize::try_from(GL_FRAMES / HASH_EVERY).unwrap());
+                assert!(text.contains("\nfolder content unchanged=true\n"));
+                assert!(text.contains("\nfolder bios unchanged=true\n"));
+                continue;
+            }
             let hashes = text.lines().filter(|l| l.starts_with("hash ")).count();
             assert_eq!(
                 hashes,

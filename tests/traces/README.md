@@ -35,7 +35,17 @@ The traces run the defaults of each core, not the values of `data/cores`; the da
 
 ## The Flycast case
 
-The `flycast` case is step A of the Dreamcast trace (`docs/spec/dreamcast.md`, section 9): the trace host offers no GL context. Flycast reads only the extension of the content, then asks for a GLES 2 context with depth, stencil and the bottom-left origin, and refuses the load when the host refuses the context. So the content is a stub that `xtask` writes (`dreamcast/neptron-stub.elf`, an ELF magic and no program), and the trace ends with the refusal, `load error` and `exit 1`: it has no frames, no AV info and no save state run. It covers the load of the library, the system info, every option that the core declares, and the context request, which the refusal line names. The trace step with GL comes later.
+The `flycast` case is step A of the Dreamcast trace (`docs/spec/dreamcast.md`, section 9): the trace host offers no GL context. Flycast reads only the extension of the content, then asks for a GLES 2 context with depth, stencil and the bottom-left origin, and refuses the load when the host refuses the context. So the content is a stub that `xtask` writes (`dreamcast/neptron-stub.elf`, an ELF magic and no program), and the trace ends with the refusal, `load error` and `exit 1`: it has no frames, no AV info and no save state run. It covers the load of the library, the system info, every option that the core declares, and the context request, which the refusal line names.
+
+The `flycast-gl` case is step B, with GL. The program is `core_trace_gl`, an example of `apps/neptron` that hosts the core as the session does: the offer of the display before the load, the context on `KmsDisplay` (Mesa `softpipe` on the `vkms` device of the guest), and each core call inside it. It runs 240 frames with the options of `data/cores/flycast.toml`, as the session holds them. The content is an SH4 ELF that `xtask` writes (`xtask/src/os/dc_elf.rs`): the core boots it with its own BIOS. The program sets a 640x480 interlaced frame buffer, fills it with blue, and changes to the 263-line progressive timing and back, so the trace shows a 640x240 window. The trace has the same lines as the others, with these changes:
+
+- `offer`, `hw_request` and `options held=<n>` after the load, and the `controller` and `port_devices` lines of `SET_CONTROLLER_INFO`.
+- `picture <frame> <w>x<h> <fnv>` in place of `hash`: the GPU picture is read back only at a hash point, so the hash is that of the one frame, as XRGB8888.
+- `gl_errors`, `state_size`, and a `file` line for each file and each folder of the content folder, of the system folder and of the save folder after the unload, with `kept`, `new`, `changed` or `removed`. The name of a folder ends with `/`, and its line has `bytes=0`.
+- `folder content unchanged=<bool>` and `folder bios unchanged=<bool>`. The run fails when an entry of the content folder changes or goes, or a new file or folder appears there, or when a file of the system folder that was there before (`dc/dc_boot.bin`, an invented stand-in of the BIOS) changes or goes.
+- `host timing ...`: the wall time of the frames. The comparison skips every line that starts with `host `.
+
+The comparison also skips the text after `Vendor '` in a log line: the renderer name of software GL holds the vector width of the CPU, which differs between architectures.
 
 ## The SNES and Mega Drive ROMs
 

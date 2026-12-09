@@ -1511,7 +1511,7 @@ The checks of `docs/spec/raspberry-pi.md`, section 10.13. The image builds with 
 
 ## Dreamcast, Naomi and Atomiswave (S11)
 
-The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a BIOS file and a real game can prove. The trace of `cargo xtask core-trace` runs Flycast with a stub and no GL; it proves no game and no picture. Use the owner's own discs, sets and BIOS files, outside the repository. Each check names its machine.
+The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a BIOS file and a real game can prove. `cargo xtask core-trace` runs two Flycast traces in QEMU. The case `flycast` loads a stub with no GL and expects the refusal. The case `flycast-gl` runs a small SH4 program that `xtask` writes, on the software GL of the guest, with an invented stand-in of the BIOS. Neither trace proves a game, a GD-ROM, the real BIOS or the picture of a real GPU. Use the owner's own discs, sets and BIOS files, outside the repository. Each check names its machine.
 
 - [ ] `needs-hardware` **480i on a 15 kHz CRT on the Pi 5.** A Dreamcast game, `reicast_cable_type` set to the RGB cable by the monitor. Expect: 480i at 1:1, with no flicker beyond the interlace of the game. Record: a photo and the mode line of the log.
 - [ ] `needs-hardware` **The same game on Intel at 15 kHz.** PC i3-6100T. Expect: the notice "interlace not sent" shows, and the picture is soft but stable.
