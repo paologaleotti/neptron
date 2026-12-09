@@ -83,6 +83,17 @@ pub struct GameLaunch<'a> {
     /// disc core that writes its own memory card files puts them with the
     /// saves of the game.
     pub core_saves_in_game_folder: bool,
+    /// The core falls back to the folder of the content when its system
+    /// or save folder is missing or is that folder, and then writes next
+    /// to the games. With this, the launch stops before the load unless
+    /// both folders are absolute, exist and are not the content folder
+    /// ([`check_core_folder`](crate::check_core_folder)).
+    pub own_core_folders: bool,
+    /// The folders of the player's games and BIOS files (`roms` and
+    /// `bios`). With [`GameLaunch::own_core_folders`], the launch stops
+    /// before the load when the system or the save folder of the core is
+    /// one of them or is inside one.
+    pub player_folders: &'a [&'a Path],
     /// The pad of the game: the device of its ports and the left stick
     /// as the D-pad.
     pub pad: PadSetup,

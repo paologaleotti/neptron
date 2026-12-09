@@ -224,6 +224,12 @@ pub struct Setup {
     pub save_name: Option<String>,
     /// The core gets the save folder of the game as its save directory.
     pub core_saves_in_game_folder: bool,
+    /// The launch checks the system and the save folder of the core.
+    pub own_core_folders: bool,
+    /// The folders of the player's games and BIOS files.
+    pub player_folders: Vec<PathBuf>,
+    /// The system folder in place of `<dir>/bios`.
+    pub system_dir: Option<PathBuf>,
     /// The share works: the saves go to `<dir>/saves`, the share folder.
     /// Else they go to `<dir>/internal-saves`.
     pub share_works: bool,
@@ -308,6 +314,9 @@ impl Default for Setup {
             more_discs: Vec::new(),
             save_name: None,
             core_saves_in_game_folder: false,
+            own_core_folders: false,
+            player_folders: Vec::new(),
+            system_dir: None,
             share_works: true,
             pad: PadSetup::default(),
             monitor_profile: None,
@@ -357,7 +366,8 @@ pub fn launch_on<S: AudioSink>(
     let content = dir.join("game.ntc");
     let extensions = ["ntc".to_owned()];
     let core = core_path();
-    let system_dir = dir.join("bios");
+    let system_dir = setup.system_dir.clone().unwrap_or_else(|| dir.join("bios"));
+    let player_folders: Vec<&Path> = setup.player_folders.iter().map(PathBuf::as_path).collect();
     let game = GameLaunch {
         core: &core,
         content: Some(&content),
@@ -380,6 +390,8 @@ pub fn launch_on<S: AudioSink>(
         more_discs: &setup.more_discs,
         save_name: setup.save_name.as_deref(),
         core_saves_in_game_folder: setup.core_saves_in_game_folder,
+        own_core_folders: setup.own_core_folders,
+        player_folders: &player_folders,
         pad: setup.pad,
         states: None,
     };
@@ -455,7 +467,9 @@ impl Rig {
         let content = dir.join("game.ntc");
         let extensions = ["ntc".to_owned()];
         let core = core_path();
-        let system_dir = dir.join("bios");
+        let system_dir = setup.system_dir.clone().unwrap_or_else(|| dir.join("bios"));
+        let player_folders: Vec<&Path> =
+            setup.player_folders.iter().map(PathBuf::as_path).collect();
         let game = GameLaunch {
             core: &core,
             content: Some(&content),
@@ -478,6 +492,8 @@ impl Rig {
             more_discs: &setup.more_discs,
             save_name: setup.save_name.as_deref(),
             core_saves_in_game_folder: setup.core_saves_in_game_folder,
+            own_core_folders: setup.own_core_folders,
+            player_folders: &player_folders,
             pad: setup.pad,
             states: setup.states.as_ref().map(|(game, resume)| StateSetup {
                 game,

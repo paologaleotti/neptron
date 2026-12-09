@@ -19,6 +19,10 @@ pub enum LaunchError {
         #[source]
         source: std::io::Error,
     },
+    /// The system or the save folder of the core is not safe to give: the
+    /// core would write next to the games.
+    #[error("cannot give the core its folder: {0}")]
+    CoreFolder(#[source] crate::CoreFolderFault),
     /// The core could not be opened.
     #[error("cannot open the core: {0}")]
     Open(#[from] OpenError),

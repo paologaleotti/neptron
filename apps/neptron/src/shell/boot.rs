@@ -847,6 +847,8 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
     let last_good = paths.last_good().join(&system.folder);
     let state_game = format!("{}/{}", system.folder, files.key());
     let rule_options = rule_options(core);
+    let (roms, bios) = (paths.roms(), paths.bios());
+    let player_folders = [roms.as_path(), bios.as_path()];
     let game = GameLaunch {
         core: &core_path,
         content: Some(&content),
@@ -873,6 +875,8 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         more_discs: &discs.more_discs,
         save_name: system.has_discs().then_some(files.stem.as_str()),
         core_saves_in_game_folder: system.has_discs(),
+        own_core_folders: core.own_system_folder,
+        player_folders: &player_folders,
         pad: pad_setup(core, config.analog_pad()),
         states: Some(StateSetup {
             game: &state_game,

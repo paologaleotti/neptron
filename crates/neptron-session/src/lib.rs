@@ -11,6 +11,7 @@
 
 mod after_load;
 mod config;
+mod core_folders;
 mod error;
 mod pacing;
 mod pads;
@@ -33,6 +34,7 @@ pub use after_load::{
 pub use config::{
     Devices, GameLaunch, PadSetup, RunRateSource, SessionOptions, StateSetup, VideoSetup,
 };
+pub use core_folders::{CoreFolder, CoreFolderFault, check_core_folder};
 pub use error::{LaunchError, SessionError};
 /// The error of a state call of the core host.
 pub use neptron_libretro::StateError;

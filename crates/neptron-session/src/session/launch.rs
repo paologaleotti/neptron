@@ -23,7 +23,10 @@ use crate::saves::{DiskFs, Place, SavePaths, SaveTarget, game_place, prepare};
 use crate::source::{FrameRules, LaunchSettle, source_geometry};
 use crate::speed::Speed;
 use crate::start::{START_ERRORS_MAX, StartFacts, collect_errors};
-use crate::{Counters, Devices, GameLaunch, LaunchError, SessionOptions, VideoSetup};
+use crate::{
+    CoreFolder, Counters, Devices, GameLaunch, LaunchError, SessionOptions, VideoSetup,
+    check_core_folder,
+};
 
 /// The save file of a game and what it held at launch.
 struct SaveFile {
@@ -85,9 +88,20 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         } else {
             save_root.to_owned()
         };
-        let config = HostConfig {
-            system_dir: game.system_dir.to_owned(),
-            save_dir: core_save_dir,
+        let config = if game.own_core_folders {
+            let check = |which, folder: &Path| {
+                check_core_folder(which, folder, game.content, game.player_folders)
+                    .map_err(LaunchError::CoreFolder)
+            };
+            HostConfig {
+                system_dir: check(CoreFolder::System, game.system_dir)?,
+                save_dir: check(CoreFolder::Save, &core_save_dir)?,
+            }
+        } else {
+            HostConfig {
+                system_dir: game.system_dir.to_owned(),
+                save_dir: core_save_dir,
+            }
         };
         let mut display = video.display;
         let offer = video.core_offer.unwrap_or_else(|| {
