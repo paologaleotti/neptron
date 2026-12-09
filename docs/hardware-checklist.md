@@ -1508,3 +1508,27 @@ The checks of `docs/spec/raspberry-pi.md`, section 10.13. The image builds with 
 - [ ] `needs-hardware` **The power button and the fan.** Do: press the button in the game list and in a game with save RAM. Expect: the launcher logs the button, the frontend ends, the save RAM is on disk after the next start, the board powers off, and a press starts it again (Q8, second run). Record: the node of `pwr_button` in the launcher log. The fan runs under load (`pwm-fan` is built in).
 - [ ] `needs-hardware` **GLES 3.1 through `kmsro`.** On the `vc4` card and on the `drm-rp1-vec` card.
 - [ ] `needs-hardware` **USB boot with a 5 A supply.**
+
+## Dreamcast, Naomi and Atomiswave (S11)
+
+The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a BIOS file and a real game can prove. The trace of `cargo xtask core-trace` runs Flycast with a stub and no GL; it proves no game and no picture. Use the owner's own discs, sets and BIOS files, outside the repository. Each check names its machine.
+
+- [ ] `needs-hardware` **480i on a 15 kHz CRT on the Pi 5.** A Dreamcast game, `reicast_cable_type` set to the RGB cable by the monitor. Expect: 480i at 1:1, with no flicker beyond the interlace of the game. Record: a photo and the mode line of the log.
+- [ ] `needs-hardware` **The same game on Intel at 15 kHz.** PC i3-6100T. Expect: the notice "interlace not sent" shows, and the picture is soft but stable.
+- [ ] `needs-hardware` **480p on a 31 kHz monitor.** Any machine. Expect: 480p at 1:1. A game that refuses the VGA cable runs, with no notice.
+- [ ] `needs-hardware` **A 240p Dreamcast game on 15 kHz.** Any machine with a 15 kHz output. Expect: 240p at 1:1.
+- [ ] `needs-hardware` **A Naomi game on a multi-sync arcade monitor.** Expect: 480p at 1:1, with the arcade rules of the policy (OP-148).
+- [ ] `needs-hardware` **A vertical Naomi game.** A `ROT270` set on a horizontal 31 kHz tube, and on a turned tube (`display.orientation`). Expect: upright and the right way round on both. The list marks the set as vertical before the launch.
+- [ ] `needs-hardware` **Composite on a TV.** Pi composite out. Expect: a Dreamcast game in 480i.
+- [ ] `needs-hardware` **A 1080p panel.** Expect: a Dreamcast game at 2x on a Pi, up to 4x on the PC.
+- [ ] `needs-hardware` **Speed on the Pi 4 and the Pi 5.** Do: play a 3D Dreamcast game for 5 minutes at 1x. Expect: full speed. Record: the slow-speed counter, the frame time p50 and p99, and the machine values of `docs/spec/dreamcast.md`, section 3.4, from the bench.
+- [ ] `needs-hardware` **The Pi 4 with 1 GB.** Expect: the core reserves its address space and loads a Naomi game.
+- [ ] `needs-hardware` **A VMU save.** Do: save in a game, quit, start the game again. Expect: the card holds the save, and its `.bak` holds the card as it was before that session.
+- [ ] `needs-hardware` **A save state and the card.** Do: save in a game, make a save state, save again in the game, load the state, then save in the game once more. Expect: the card holds the card of the state with the last save; the save from before the load is gone (`docs/spec/dreamcast.md`, section 5.2.1, a known limit). Record: what the card holds after each step.
+- [ ] `needs-hardware` **A power cut during a card write.** Do: cut the power while the game writes the card, start again and launch the game. Expect: the game log names a kept copy `<card>.kept-<n>`, and the `.bak` holds the card from before the session.
+- [ ] `needs-hardware` **The Naomi controls and the NVRAM.** Expect: coin on Select, test on L3, service on R3. The test menu writes the NVRAM in `reicast/`, and its `.bak` holds the NVRAM before the session.
+- [ ] `needs-hardware` **The state size.** Record: the save state size of a Naomi game and of a Naomi 2 game. Expect: "not for this game" for a state over 64 MiB.
+- [ ] `needs-hardware` **A GD-ROM Naomi game.** Expect: the first frame comes before the 15 s watchdog.
+- [ ] `needs-hardware` **The folders of the core.** Do: play a Dreamcast game and a Naomi game, then list the share and the state area. Expect: no file of the core outside `state/system/<system>/dc/` and the save folder of the game; the content and BIOS folders do not change.
+- [ ] `needs-hardware` **The GL version on the Pi 4 and the Pi 5.** `v3d`. Expect: Flycast sees `GL_VERSION` 3.0 or later and takes the GLES 3 path (OP-149). Record: the log line of the version.
+- [ ] `needs-hardware` **The GL version on the PC.** PC i3-6100T (`iris`). Expect: as on the Pi (OP-149). Record: the log line of the version.
