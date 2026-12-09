@@ -514,7 +514,7 @@ Only the frontend writes `neptron.toml` and `neptron-output.txt`, in three cases
 
 The order of a change is fixed: first `neptron.toml`, then `neptron-output.txt`, then the restart. The file is the source and the include follows it. The reverse order is wrong: a cut after the include would boot the new include, and the start would read the old file and write the old include back.
 
-The steps of a write in a run are on the writer thread; the restart waits for its result. A failed write changes nothing that the next start reads, and shows `The video output was not changed: the boot partition could not be written.`
+The steps of a write in a run are on the writer thread; the restart waits for its result. A failed write changes nothing that the next start reads, and shows `The video output was not changed: the boot partition could not be written.` When `neptron.toml` is written and the include is not, the file holds the new choice: the run makes no restart and shows `The video output changes at the next start.` The first start of the next boot writes the include itself (3.7, 3.9 rule 2).
 
 ### 3.7 What a power cut leaves
 
@@ -706,7 +706,7 @@ When the choice is `auto` already and the include has an `auto` form, the hold i
 2. `neptron-output.txt`: the `auto` form of the model (empty on every model), with the writer of 3.6.
 3. The restart: `restart_kind` gives the machine on a Pi with a board or composite include, else NEPTRON.
 
-Each write uses temp file, `fsync`, rename, folder sync. The order is the order of 3.6, so a cut never brings the board back. A write that fails plays a second, low tone and logs; the run then restarts with no change, and the user can try again.
+Each write uses temp file, `fsync`, rename, folder sync. The order is the order of 3.6, so a cut never brings the board back. A write that fails is logged, the run shows the notice of a failed write (3.6), and the run goes on with no restart and no change; the user can try again. This release plays no tone for it: the feedback with no picture (a tone, a light) belongs to the step of the recovery feedback (7c).
 
 So the hold works:
 
