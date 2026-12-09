@@ -265,7 +265,7 @@ New sources in `SYSTEM_SOURCES` (`crates/neptron-testkit/src/screen/case.rs`):
 | `naomi_480p` | 640x480 | 59_944 | no | none |
 | `naomi_480p_r270` | 640x480 | 59_944 | no | R90 |
 
-The rates are LIKELY, worked from the SPG registers (200 MHz SH4, 858 pixels a line, 525 or 263 lines). 59_830 is rounded. OP-150 holds them until the GL trace gives the real numbers. The GL trace gives the real numbers, and the sources take them. `dc_480i` and `naomi_480i` are the sources that the cable rule makes on an interlaced cable, not frames that the core marks. A Naomi game on a 15 kHz case uses `naomi_480i`; on 31 kHz and on a panel it uses `naomi_480p`.
+The rates are LIKELY, worked from the SPG registers (200 MHz SH4, 858 pixels a line, 525 or 263 lines). 59_830 is rounded. OP-150 holds them until the GL trace gives the real numbers. The GL trace (section 9, results of step B) shows 59.945 Hz at load for 480 lines, and no new rate at a change to 263 lines: the core keeps 59.945 Hz. So the simulator sources keep their values until the owner decides on OP-150; the 240-line rate of the core is not the rate of the SPG registers. `dc_480i` and `naomi_480i` are the sources that the cable rule makes on an interlaced cable, not frames that the core marks. A Naomi game on a 15 kHz case uses `naomi_480i`; on 31 kHz and on a panel it uses `naomi_480p`.
 
 New cases for `GATE_CASES` (`screen/gate.rs`), named `<source>-<display>[-pi5]` as in `docs/spec/interlaced-systems.md`, section 12:
 
@@ -357,7 +357,7 @@ This is the FBNeo layout of coin, test and service (owner decision). With the ow
 - The core serializes under a mutex and asks `SET_SAVE_STATE_IN_BACKGROUND false`.
 - The size, from the memories of each platform (`emulator.cpp`, lines 452 to 490): Dreamcast and Atomiswave more than 26 MiB; Naomi more than 56 MiB; Naomi 2 about 88 MiB. LIKELY.
 - `MAX_STATE_BYTES` is 64 MiB. A game whose state is larger shows "not for this game" for save states in 0.2 (owner decision). The size is the one of `retro_serialize_size` at launch, so the rule needs no list of games.
-- The trace reads the Dreamcast size. A Naomi and a Naomi 2 size need a set: a bench line (section 13).
+- The GL trace reads 28_050_927 bytes (26.75 MiB) for the Dreamcast, under the limit. A Naomi and a Naomi 2 size need a set: a bench line (section 13).
 
 ## 8. The GL context
 
@@ -366,7 +366,7 @@ This is the FBNeo layout of coin, test and service (owner decision). With the ow
 - At `context_reset` it reads `GL_VERSION`. With 3.0 or later it takes the GLES 3 path (`#version 300 es`, OIT, "per-pixel" sorting). With 2.x it takes the GLES 2 path (`gles.cpp`, `findGLVersion`, line 505).
 - `retro_load_game` returns false when no GL render API is found. With no GL offer the load fails.
 
-**Fit with the S10 GL core work.** The host of `docs/spec/hw-render.md` makes an ES 2.0 context for a GLES2 request (`EGL_OPENGL_ES2_BIT`). Mesa then returns its highest compatible version, ES 3.1 on `v3d` and ES 3.2 on `iris`. LIKELY, not proven. The GL trace prints the `GL_VERSION` that the core sees. If it is 2.0, the host must ask for the highest ES version for a GLES2 request, a change in `neptron-gfx` with its own test. The `CoreGl` framebuffer must give depth and stencil. Beetle PSX HW of S10 asks for the same, so S11 adds no new host feature if the S10 work holds.
+**Fit with the S10 GL core work.** The host of `docs/spec/hw-render.md` makes an ES 2.0 context for a GLES2 request (`EGL_OPENGL_ES2_BIT`). Mesa then returns its highest compatible version, ES 3.1 on `v3d` and ES 3.2 on `iris`. LIKELY on hardware, not proven. The GL trace shows ES 3.1 on Mesa `softpipe` in the QEMU guest (section 9). If a GPU gives 2.0, the host must ask for the highest ES version for a GLES2 request, a change in `neptron-gfx` with its own test. The `CoreGl` framebuffer must give depth and stencil. Beetle PSX HW of S10 asks for the same, so S11 adds no new host feature if the S10 work holds.
 
 ## 9. The core trace
 
@@ -380,14 +380,23 @@ The trace runs in the QEMU aarch64 test image, as for the other cores (`tests/tr
 - the load refuses with no GL and returns false, with no crash and a clean unload;
 - `SET_CONTROLLER_INFO` and the port device.
 
-**Step B: GL.** A trace host with a GLES context (EGL on the `virtio-gpu` or `llvmpipe` device of the QEMU guest, or Mesa `surfaceless`). The test file is a small SH4 ELF that `xtask` writes, with a pinned SHA-256, as `xtask/src/os/psx_exe.rs` does for PlayStation. An ELF runs only with the HLE BIOS ("Elf only supported with HLE BIOS"), so the trace sets `reicast_hle_bios = enabled` for the trace only. The product rule (section 1.3) does not change. The trace proves:
+**Step B: GL.** A trace host with a GLES context: `KmsDisplay` on the `vkms` device of the QEMU guest, with Mesa software GL (`softpipe`). The test file is a small SH4 ELF that `xtask` writes, with a pinned SHA-256, as `xtask/src/os/psx_exe.rs` does for PlayStation (`xtask/src/os/dc_elf.rs`). The core boots an ELF with its HLE BIOS whatever the value of `reicast_hle_bios` (`core/emulator.cpp`: "Elf only supported with HLE BIOS"), so the trace needs no BIOS option: it holds `reicast_hle_bios = disabled` of the core file, as the product does. The product rule (section 1.3) does not change. The HLE BIOS sets no video register, and the value of `VO_CONTROL` after a reset (`0x108`) blanks the picture (`core/hw/pvr/pvr_regs.cpp`, `core/rend/gles/gldraw.cpp`), so the program clears it. It sets a 640x480 RGB565 frame buffer and the 525-line interlaced timing, fills the buffer again and again, and changes to the 263-line progressive timing and back after a fixed count of fills. The trace runs with the owned and default options of the core file. The trace proves:
 
 - the `GL_VERSION` that the core sees;
 - the frame size, 640x480 at 1x, and the rate that the core reports;
 - `retro_serialize_size` of a Dreamcast;
 - the frames per second over a fixed run, in the trace log only (no claim of speed on hardware);
 - the files that the core makes: `dc/data`, and no file outside the system and save folders of the trace;
-- the folder rule of section 1.5: the content folder and the BIOS folder of the trace are read-only, and the trace hashes every file in them before and after the run. A write error or a changed, new or removed file fails the run.
+- the folder rule of section 1.5: the content is a copy in a folder of its own, and the system folder holds `dc/dc_boot.bin`, an invented file in place of the BIOS. Both folders stay writable, so a write of the core shows as a change and not as a write error that the core can ignore. The trace hashes every file of both folders before the open and after the unload. In the content folder a changed, new or removed file fails the run. In the system folder a changed or removed file fails the run; a new file is listed, since the core makes `dc_nvmem.bin` and `dc/data` there by design (section 1.4).
+
+**Results of step B** (`tests/traces/flycast-gl.trace`, aarch64 guest):
+
+- The display offers GLES 3.1, GL core 3.3 and GL compatibility 3.3. The core asks for GLES 2.0 with depth, stencil and the bottom-left origin, and logs `OpenGL ES version 3.1` (Mesa `softpipe`). So a GLES 2 request gets the highest ES version of the driver on this guest (OP-149, section 8).
+- The core reports 640x480 at load, `fps_mhz=59945`, 44.1 kHz, and a maximum of 853x853. The 263-line timing gives 640x240 frames, with a `SET_GEOMETRY` and no new rate: the core keeps 59.945 Hz (OP-150, section 4.5).
+- `retro_serialize_size` is 28_050_927 bytes.
+- `SET_CONTROLLER_INFO` lists 14 devices on each of ports 0 to 3. Each port gets device 1, the joypad.
+- No GL error in 240 frames.
+- Files: the core writes `dc/dc_nvmem.bin` (131_072 bytes) into the system folder, and with `per_content_vmus = All VMUs` four cards into the save folder. An ELF has no product id, so a card takes the name of the content (`neptron-fill.A1.bin` to `D1`). The content folder and `dc/dc_boot.bin` do not change. The trace lists files only, so it does not show the empty folder `dc/data`.
 
 **Where the GL trace lives.** `docs/definition/11-monorepo-layout.md` and `xtask/src/rules.rs` name no rule between `neptron-libretro` and `neptron-gfx`. Two rules still apply:
 
@@ -469,7 +478,7 @@ The orchestrator records them in `docs/open-points.md` with their ids.
 | OP-146 | NEPTRON does not check a Naomi BIOS before launch. | The core fails, and the session shows "the game did not start" | section 1.3 | A launch check from the index (BIOS set of each game) |
 | OP-147 | The VMU card name is the product id, not known before launch. | Copy every card of the save folder whose content differs from its `.bak` | section 5.2 | Read the product id from the disc header at scan time |
 | OP-148 | Naomi and Atomiswave take the arcade rules R1 to R10. | On | section 4.2 | A system key, or the arcade flag off for these systems |
-| OP-149 | The GLES2 request gets an ES 2.0 context; Mesa is LIKELY to give more. | The GL trace prints the version. The QEMU trace closes the point for `llvmpipe` only; `v3d` on the Pi 4 and 5 and `iris` on the PC need the hardware lines of section 13 | section 8 | Ask for the highest ES version for a GLES2 request |
+| OP-149 | The GLES2 request gets an ES 2.0 context; Mesa is LIKELY to give more. | The GL trace prints the version. The QEMU trace closes the point for Mesa software GL only (ES 3.1 on `softpipe`); `v3d` on the Pi 4 and 5 and `iris` on the PC need the hardware lines of section 13 | section 8 | Ask for the highest ES version for a GLES2 request |
 | OP-150 | The rates of the new sources are worked from the SPG registers. | 59.944 Hz for 480 lines; 59.83 Hz, rounded, for 240 lines | section 4.5 | The values of the GL trace |
 | OP-151 | The height of a 576-line PAL frame is not known. | No `dc_576i` source until the trace or a game shows it | section 4.1 | Add the source with the measured size |
 | OP-152 | `own_system_folder` changes the system folder of Naomi and Atomiswave from `share/bios` to `state/system/<system>/`. | On for the Flycast core only | section 1.4 | Remove the key |
