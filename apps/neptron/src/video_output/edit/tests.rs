@@ -54,18 +54,31 @@ fn a_pick_of_a_connector_or_auto_removes_the_monitor() {
     }
 }
 
+/// A key that is new in a section comes right after its header; two new
+/// keys of one write keep the order output, monitor.
 #[test]
-fn a_monitor_is_written_after_the_output() {
-    let out = edit(
-        "[video]\noutput = \"auto\"\n",
-        &VideoEdit {
-            output: "vga666".to_owned(),
-            monitor: MonitorEdit::Set("15khz".to_owned()),
-            remove_old_output: false,
-        },
-    )
-    .expect("edits");
-    assert_eq!(out, "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n");
+fn a_new_key_comes_right_after_its_header() {
+    let board = |output: &str| VideoEdit {
+        output: output.to_owned(),
+        monitor: MonitorEdit::Set("15khz".to_owned()),
+        remove_old_output: false,
+    };
+    assert_eq!(
+        edit("[video]\noutput = \"auto\"\n", &board("vga666")).expect("edits"),
+        "[video]\nmonitor = \"15khz\"\noutput = \"vga666\"\n"
+    );
+    assert_eq!(
+        edit("[video]\n# mine\nwidth = 3\n", &board("vga666")).expect("edits"),
+        "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n# mine\nwidth = 3\n"
+    );
+    assert_eq!(
+        edit(
+            "[video]\n# mine\nwidth = 3\n\n[video.custom]\nformat = \"rgb666\"\n",
+            &pick("auto")
+        )
+        .expect("edits"),
+        "[video]\noutput = \"auto\"\n# mine\nwidth = 3\n\n[video.custom]\nformat = \"rgb666\"\n"
+    );
 }
 
 #[test]
@@ -165,7 +178,7 @@ fn keep_leaves_the_monitor_line_as_it_is() {
     .expect("edits");
     assert_eq!(
         out,
-        "[video]\nmonitor = \"15khz\" # mine\noutput = \"HDMI-A-1\"\n"
+        "[video]\noutput = \"HDMI-A-1\"\nmonitor = \"15khz\" # mine\n"
     );
 }
 

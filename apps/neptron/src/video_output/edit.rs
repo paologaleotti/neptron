@@ -112,7 +112,8 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
         .entry(SECTION)
         .or_insert_with(|| Item::Table(Table::new()));
     let table = video.as_table_like_mut().ok_or(EditError::NotASection)?;
-    changed |= set(table, OUTPUT_KEY, &edit.output)?;
+    let mut added = 0;
+    changed |= set(table, OUTPUT_KEY, &edit.output, &mut added)?;
     changed |= match &edit.monitor {
         MonitorEdit::Keep => false,
         MonitorEdit::Remove => remove_key(&mut doc, SECTION, MONITOR_KEY),
@@ -121,7 +122,7 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
                 .get_mut(SECTION)
                 .and_then(Item::as_table_like_mut)
                 .ok_or(EditError::NotASection)?;
-            set(table, MONITOR_KEY, monitor)?
+            set(table, MONITOR_KEY, monitor, &mut added)?
         }
     };
     if !changed {
@@ -144,9 +145,15 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
 
 /// Sets `key` to the text `value`, and tells whether the value changed:
 /// `'auto'` and `"auto"` are the same value. A value that is there keeps
-/// its spaces and its comment. A table under the key is the user's text,
-/// so it is never replaced.
-fn set(table: &mut dyn TableLike, key: &'static str, value: &str) -> Result<bool, EditError> {
+/// its spaces and its comment. A new key comes right after the header of
+/// the section, after the `added` keys that this write made before it. A
+/// table under the key is the user's text, so it is never replaced.
+fn set(
+    table: &mut dyn TableLike,
+    key: &'static str,
+    value: &str,
+    added: &mut usize,
+) -> Result<bool, EditError> {
     match table.get_mut(key) {
         Some(Item::Value(old)) if old.as_str() == Some(value) => return Ok(false),
         Some(Item::Value(old)) => {
@@ -155,11 +162,43 @@ fn set(table: &mut dyn TableLike, key: &'static str, value: &str) -> Result<bool
             *old.decor_mut() = decor;
         }
         Some(Item::None) | None => {
-            table.insert(key, toml_edit::value(value));
+            insert_at(table, *added, key, toml_edit::value(value));
+            *added += 1;
         }
         Some(Item::Table(_) | Item::ArrayOfTables(_)) => return Err(EditError::NotAValue { key }),
     }
     Ok(true)
+}
+
+/// Inserts `key` as the entry number `index` of `table`. toml_edit adds a
+/// new key at the end, so the entries from `index` on are taken out and
+/// put back after it, each with its own decor.
+fn insert_at(table: &mut dyn TableLike, index: usize, key: &str, item: Item) {
+    let names: Vec<String> = table
+        .iter()
+        .skip(index)
+        .map(|(k, _)| k.to_owned())
+        .collect();
+    let mut after = Vec::with_capacity(names.len());
+    for name in &names {
+        let Some(decorated) = table.key(name).cloned() else {
+            continue;
+        };
+        if let Some(old) = table.remove(name) {
+            after.push((decorated, old));
+        }
+    }
+    table.insert(key, item);
+    for (decorated, old) in after {
+        match table.entry_format(&decorated) {
+            toml_edit::Entry::Vacant(entry) => {
+                entry.insert(old);
+            }
+            toml_edit::Entry::Occupied(mut entry) => {
+                entry.insert(old);
+            }
+        }
+    }
 }
 
 /// Removes the value `key` of the section `section` of `doc`, and tells
