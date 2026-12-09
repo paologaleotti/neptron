@@ -148,10 +148,10 @@ pub const INTERLACED_CASES: [GoldenCase; 14] = [
     ("ps1_512-generic_15", "generic_15", None, "ps1_512", &[]),
     ("ps1_480i-generic_15", "generic_15", None, "ps1_480i", &[]),
     (
-        "ps1_480i-generic_15-pi5",
+        "ps1_480i_pcsx-generic_15-pi5",
         "generic_15",
         Some("pi5_rp1_dpi"),
-        "ps1_480i",
+        "ps1_480i_pcsx",
         &[],
     ),
     ("ps1_320-arcade_15", "arcade_15", None, "ps1_320", &[]),
@@ -1307,13 +1307,14 @@ mod tests {
             scanlines: "none",
             notices: &["fitted", "soft=InterlaceNotSent { lines: 480 }"],
         },
-        // The Pi 5 sends interlace: 480i, 1:1.
+        // The Pi 5 sends interlace: 480i, 1:1, at the 59.817 Hz of PCSX
+        // ReARMed.
         Interlaced {
             mode: (1_280, 480, true),
-            field_rate_mhz: 59_940,
+            field_rate_mhz: 59_817,
             dest: (0, 0, 1_280, 480),
             scale_milli: (2_000, 1_000),
-            fill: (971, 995),
+            fill: (973, 993),
             aspect_error_permille: 0,
             scanlines: "none",
             notices: &[],

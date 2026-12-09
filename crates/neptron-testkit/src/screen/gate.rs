@@ -63,16 +63,16 @@ pub const SPEED_MATCH_PPM: i64 = 1_000;
 /// the 60 Hz picture; a 50 Hz game on a PAL TV; and a PAL PlayStation game
 /// of a Pi, with the full frame of 256 lines of PCSX ReARMed at 50 Hz, on a
 /// PAL TV (OP-127, points 2 and 7).
-pub const GATE_CASES: [GoldenCase; 34] = [
+pub const GATE_CASES: [GoldenCase; 35] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
     ("rtype-arcade_25", "arcade_25", None, "rtype", &[]),
     (
-        "ps1_480i-generic_15-pi5-flicker",
+        "ps1_480i_pcsx-generic_15-pi5-flicker",
         "generic_15",
         Some("pi5_rp1_dpi"),
-        "ps1_480i",
+        "ps1_480i_pcsx",
         &[FLICKER_ON],
     ),
     (
@@ -160,6 +160,15 @@ pub const GATE_CASES: [GoldenCase; 34] = [
         &["picture_h=2", "picture_v=3"],
     ),
     ("ps1_320_pal_pi-pal", "pal", None, "ps1_320_pal_pi", &[]),
+    // The game of the guest run of `cargo xtask os game-mode-check`: PCSX
+    // ReARMed on the GPU limits of an unknown GPU.
+    (
+        "ps1_320_pcsx-generic_15",
+        "generic_15",
+        None,
+        "ps1_320_pcsx",
+        &[],
+    ),
     (
         "ps1_320_pal-preset_pal",
         "preset:pal",
@@ -592,10 +601,10 @@ pub const PINNED: &[Pinned] = &[
         false,
     ),
     pin(
-        "ps1_480i-generic_15-pi5",
+        "ps1_480i_pcsx-generic_15-pi5",
         [0, 0, 0, 0],
-        (971, 995),
-        (500, 501),
+        (973, 993),
+        (500, 500),
         0,
         false,
     ),
@@ -840,10 +849,10 @@ pub const PINNED: &[Pinned] = &[
         false,
     ),
     pin(
-        "ps1_480i-generic_15-pi5-flicker",
+        "ps1_480i_pcsx-generic_15-pi5-flicker",
         [0, 0, 0, 0],
-        (971, 995),
-        (500, 501),
+        (973, 993),
+        (500, 500),
         0,
         false,
     ),
@@ -1000,15 +1009,23 @@ pub const PINNED: &[Pinned] = &[
         false,
     ),
     // A PAL PlayStation game on a Pi: the 256 lines of PCSX ReARMed at
-    // 49.761 Hz in the 50.08 Hz mode of the composite output. Accepted
+    // 49.747 Hz in the 50.08 Hz mode of the composite output. Accepted
     // (OP-128): a TV has a fixed field rate, so the game runs at the rate
-    // of the screen, 0.64 % fast, and below 1 % the player is not told.
+    // of the screen, 0.67 % fast, and below 1 % the player is not told.
     pin(
         "ps1_320_pal_pi-pal",
         [0, 0, 0, 0],
         (1000, 988),
         (500, 500),
-        6410,
+        6693,
+        false,
+    ),
+    pin(
+        "ps1_320_pcsx-generic_15",
+        [0, 0, 0, 0],
+        (970, 995),
+        (500, 501),
+        0,
         false,
     ),
     // Accepted (OP-128): the PAL RGB preset has a fixed field rate of
@@ -1035,9 +1052,10 @@ pub const PINNED: &[Pinned] = &[
         6410,
         false,
     ),
-    // 288 and 256 lines at 49.761 Hz on a 15 kHz tube that shows the 288
-    // lines of the 625-line standard: the 256 lines of PCSX ReARMed leave a
-    // border above and below, as on a console.
+    // 288 lines at 49.761 Hz (Beetle PSX HW) and 256 lines at 49.747 Hz
+    // (PCSX ReARMed) on a 15 kHz tube that shows the 288 lines of the
+    // 625-line standard: the 256 lines leave a border above and below, as on
+    // a console.
     pin(
         "ps1_320_pal-generic_15",
         [0, 0, 0, 0],
@@ -1049,8 +1067,8 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "ps1_320_pal_pi-generic_15-pi",
         [0, 0, 0, 0],
-        (980, 889),
-        (501, 510),
+        (979, 889),
+        (500, 510),
         0,
         false,
     ),
@@ -1751,7 +1769,11 @@ mod tests {
         let names: Vec<&str> = interlaced.iter().map(|(n, _)| *n).collect();
         assert_eq!(
             names,
-            ["ps1_480i-generic_15-pi5", "ps1_480i-ntsc", "ps1_480i-pal"]
+            [
+                "ps1_480i_pcsx-generic_15-pi5",
+                "ps1_480i-ntsc",
+                "ps1_480i-pal"
+            ]
         );
         let flicker = [35, 35, 35];
         for ((name, f), flicker) in interlaced.into_iter().zip(flicker) {
@@ -1809,7 +1831,7 @@ mod tests {
             facts,
             [
                 (
-                    "ps1_480i-generic_15-pi5-flicker",
+                    "ps1_480i_pcsx-generic_15-pi5-flicker",
                     "flicker",
                     Some(PI5_ON),
                     Some(35),
@@ -2030,7 +2052,7 @@ mod tests {
     /// fails: the same flicker as with the filter off, or more.
     #[test]
     fn a_filter_that_does_not_lower_the_flicker_fails_the_gate() {
-        let name = "ps1_480i-generic_15-pi5-flicker";
+        let name = "ps1_480i_pcsx-generic_15-pi5-flicker";
         let mut m = flicker_case(name);
         assert!(!matches!(judged(name, &m), Verdict::Fail(_)));
         let on = picture(&m).fields.unwrap().flicker_permille;

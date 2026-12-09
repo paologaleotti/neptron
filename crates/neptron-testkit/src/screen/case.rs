@@ -49,13 +49,14 @@ pub const PLAYSTATION_WIDTHS: [u16; 5] = [320, 256, 640, 512, 368];
 
 /// The sources of a system with the widths that its system data names, as
 /// the app runs a game of that system: the SNES and the Mega Drive at each
-/// width they draw in play, the PlayStation at its five widths in 240p at
-/// 59.826 Hz and in 480i at 59.940 Hz, a PAL PlayStation game at 49.761 Hz
-/// with the full frame of each core (`docs/spec/playstation.md`, section
-/// 5): 288 lines from Beetle PSX HW on the PC, 256 lines from PCSX ReARMed
-/// on a Pi, and a 640x480 progressive VGA frame at 60 Hz with no widths (DOS, the
-/// Dreamcast VGA cable).
-pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 13] = [
+/// width they draw in play; the PlayStation with the frame and the rate
+/// that each core reports (`docs/spec/playstation.md`, section 5): Beetle
+/// PSX HW on the PC at its five widths in 240p at 59.826 Hz, in 480i at
+/// 59.940 Hz and a PAL game of 288 lines at 49.761 Hz, and PCSX ReARMed on
+/// a Pi (`_pcsx`, `_pi`) at 59.817 Hz in 240p and 480i and a PAL game of
+/// 256 lines at 49.747 Hz; and a 640x480 progressive VGA frame at 60 Hz
+/// with no widths (DOS, the Dreamcast VGA cable).
+pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 15] = [
     (
         "snes_256",
         &SNES_WIDTHS,
@@ -107,6 +108,16 @@ pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 13] = [
         system_source(640, 480, 59_940, true),
     ),
     (
+        "ps1_320_pcsx",
+        &PLAYSTATION_WIDTHS,
+        system_source(320, 240, PCSX_NTSC_MHZ, false),
+    ),
+    (
+        "ps1_480i_pcsx",
+        &PLAYSTATION_WIDTHS,
+        system_source(640, 480, PCSX_NTSC_MHZ, true),
+    ),
+    (
         "ps1_320_pal",
         &PLAYSTATION_WIDTHS,
         system_source(320, 288, 49_761, false),
@@ -114,10 +125,20 @@ pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 13] = [
     (
         "ps1_320_pal_pi",
         &PLAYSTATION_WIDTHS,
-        system_source(320, 256, 49_761, false),
+        system_source(320, 256, PCSX_PAL_MHZ, false),
     ),
     ("vga_480p", &[], system_source(640, 480, 60_000, false)),
 ];
+
+/// The rate that PCSX ReARMed reports for an NTSC game, in millihertz,
+/// with `pcsx_rearmed_fractional_framerate = "enabled"` of
+/// `data/cores/pcsx_rearmed.toml`: `53693175 / 263 / 3413` Hz
+/// (`FPS_FRACTIONAL_NTSC`, `libpcsxcore/psxcounters.c` of the pinned
+/// commit), 59.8173 Hz, progressive and interlaced alike.
+pub const PCSX_NTSC_MHZ: u32 = 59_817;
+/// The rate that PCSX ReARMed reports for a PAL game, in millihertz:
+/// `53203425 / 314 / 3406` Hz (`FPS_FRACTIONAL_PAL`), 49.7468 Hz.
+pub const PCSX_PAL_MHZ: u32 = 49_747;
 
 const fn system_source(
     width: u16,

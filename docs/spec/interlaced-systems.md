@@ -180,7 +180,7 @@ The measures of each case are in section 12.
 | `ps1_320-generic_15` | 1280x240p, 59.826 Hz | 1280x240 | 4 / 1 | 1000 / 995 | 0 | none |
 | `ps1_512-generic_15` | 1280x240p | 1280x240 | 2.5 / 1 | 1000 / 995 | 0 | none |
 | `ps1_480i-generic_15` (Intel) | 1280x240p, 59.940 Hz | 1280x240 | 2 / 0.5 | 1000 / 997 | 0 | decision 5 |
-| `ps1_480i-generic_15-pi5` | 1280x480i | 1280x480 | 2 / 1 | 1000 / 995 | 0 | none |
+| `ps1_480i_pcsx-generic_15-pi5` | 1280x480i | 1280x480 | 2 / 1 | 1000 / 995 | 0 | none |
 | `ps1_320-arcade_15` | 1280x240p | 1280x240 | 4 / 1 | 1000 / 995 | 0 | none |
 | `ps1_480i-arcade_15` (Intel) | 1280x248p | 1280x248 | 2 / 0.517 | 1000 / 998 | 0 | decision 5 |
 | `ps1_320-pc_31_120` | 1280x480p, scanlines 75 % | 1280x480 | 4 / 2 | 1000 / 1000 | 0 | none |
