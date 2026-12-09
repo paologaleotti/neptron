@@ -1177,8 +1177,7 @@ name = "A real game launch is checked in the guest: one xtask command boots the 
 owns = ["xtask", "crates/neptron-testkit", "docs/spec"]
 needs = ["T104"]
 gate = "T1; the command passes with the sets present and skips with none"
-status = "in_progress"
-priority = 5
+status = "merged"
 
 [[task]]
 id = "T106"
@@ -1219,7 +1218,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 6
+priority = 5
 
 [[task]]
 id = "T110"
@@ -1270,7 +1269,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 7
+priority = 6
 
 [[task]]
 id = "T115"
@@ -1362,7 +1361,7 @@ owns = ["apps/neptron", "apps/neptron-launch", "crates/neptron-ui", "crates/nept
 needs = ["S09"]
 gate = "T2; kms-check; a second review"
 status = "in_progress"
-priority = 8
+priority = 7
 
 [[task]]
 id = "T124"
@@ -1373,7 +1372,7 @@ owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/sp
 needs = ["S09"]
 gate = "T2"
 status = "in_progress"
-priority = 9
+priority = 8
 
 [[task]]
 id = "T125"
@@ -1444,7 +1443,7 @@ owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
 status = "pending"
-priority = 10
+priority = 9
 
 [[task]]
 id = "T132"
@@ -1455,7 +1454,7 @@ owns = ["crates/neptron-kms", "apps/neptron", "docs/spec", "docs/hardware-checkl
 needs = []
 gate = "T2; kms-check; a second review"
 status = "in_progress"
-priority = 11
+priority = 10
 
 [[task]]
 id = "T133"
@@ -1487,3 +1486,14 @@ owns = ["apps/neptron", "crates/neptron-ui", "crates/neptron-audio", "docs/spec"
 needs = ["T123"]
 gate = "T2"
 status = "pending"
+
+[[task]]
+id = "T137"
+wave = 17
+release = "0.2"
+name = "Choose the Neo Geo BIOS in the game options: the player picks the BIOS of a Neo Geo game (MVS, AES, UniBIOS) in the game options, after a trace of a Neo Geo set confirms the values of the core (from S05 and T105, OP-126). With it, the game mode check gets a case for a Neo Geo picture of 320 pixels (shocktro) and for a set with a disk image (kinst), which have no stored simulator case today"
+owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/spec"]
+needs = ["T105"]
+gate = "T2; core-trace; the game mode check"
+status = "pending"
+priority = 11
