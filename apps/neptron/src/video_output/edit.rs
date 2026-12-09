@@ -31,6 +31,16 @@ impl VideoEdit {
             remove_old_output: false,
         }
     }
+
+    /// The edit of the recovery: `auto`, no `monitor`, and no
+    /// `[display] output`.
+    pub fn recovery() -> Self {
+        Self {
+            output: VideoChoice::Auto.file_value(),
+            monitor: MonitorEdit::Remove,
+            remove_old_output: true,
+        }
+    }
 }
 
 /// What a write does to the `monitor` key of `[video]`.

@@ -37,6 +37,9 @@ pub enum FileChange {
     Written,
     /// There was no file: it is made from the template.
     Created,
+    /// The recovery left the file as it is: a missing file, or a file with
+    /// an error, gives `auto` already.
+    Kept,
 }
 
 /// Why `neptron.toml` was not written. The file then holds its old text.
@@ -146,7 +149,66 @@ pub(super) fn write_with(
         Some(old) => edit(old, video)?,
         None => from_template(template, video, &mut log)?,
     };
-    if old.as_deref() == Some(text.as_str()) {
+    replace_text(boot, old.as_deref(), text, mount, before, log)
+}
+
+/// Writes the recovery into `neptron.toml` in `boot`: `output = "auto"`,
+/// with no `monitor` and no `[display] output`, after the copy to
+/// [`BAK_FILE`], as [`write`] does. A missing or empty file is not made or
+/// written, and a file that does not parse, whose `video` is not a section or that is not a
+/// settings file, is not touched: the start reads `auto` from each of
+/// them already. Both give [`FileChange::Kept`] with a log line.
+///
+/// # Errors
+///
+/// [`WriteError`]: the file then holds its old text.
+pub fn write_recovery(
+    boot: &Path,
+    marker: &'static str,
+    mount: &mut impl Remount,
+) -> Result<Written, WriteError> {
+    boot_write::check(boot, marker)?;
+    let path = boot.join(FILE_NAME);
+    let kept = |reason: String| {
+        Ok(Written {
+            change: FileChange::Kept,
+            text: String::new(),
+            log: vec![format!(
+                "{reason}; the recovery leaves {FILE_NAME} as it is"
+            )],
+        })
+    };
+    let old = match read_text(&path) {
+        Ok(Some(old)) if blank(&old) => {
+            return kept(format!("{FILE_NAME} is empty, which means auto"));
+        }
+        Ok(Some(old)) => old,
+        Ok(None) => return kept(format!("there is no {FILE_NAME}, which means auto")),
+        Err(e @ WriteError::NotText { .. }) => {
+            return kept(format!("{e}, which gives auto"));
+        }
+        Err(e) => return Err(e),
+    };
+    let text = match edit(&old, &VideoEdit::recovery()) {
+        Ok(text) => text,
+        Err(e) => {
+            return kept(format!("{FILE_NAME} has an error, which gives auto ({e})"));
+        }
+    };
+    replace_text(boot, Some(&old), text, mount, &mut |_| Ok(()), Vec::new())
+}
+
+/// Puts `text` in place of `old`, the text of the file or `None` with no
+/// file: no write when they are equal.
+fn replace_text(
+    boot: &Path,
+    old: Option<&str>,
+    text: String,
+    mount: &mut impl Remount,
+    before: &mut dyn FnMut(Step) -> io::Result<()>,
+    mut log: Vec<String>,
+) -> Result<Written, WriteError> {
+    if old == Some(text.as_str()) {
         return Ok(Written {
             change: FileChange::Unchanged,
             text,
@@ -154,7 +216,7 @@ pub(super) fn write_with(
         });
     }
     let session = Session::open(boot, mount)?;
-    let written = steps(boot, old.as_deref(), &text, before, &mut log);
+    let written = steps(boot, old, &text, before, &mut log);
     session.close(&mut log);
     let change = written?;
     Ok(Written { change, text, log })

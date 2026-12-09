@@ -42,4 +42,6 @@ pub use section::{
     Section, SectionError, StartChoice, choose, parse_section,
 };
 pub use validate::{Applied, Notice, Open, RestartKind, applied_auto, restart_kind, validate};
-pub use write::{BAK_FILE, BAK_TEMP, FILE_TEMP, FileChange, WriteError, Written, write};
+pub use write::{
+    BAK_FILE, BAK_TEMP, FILE_TEMP, FileChange, WriteError, Written, write, write_recovery,
+};

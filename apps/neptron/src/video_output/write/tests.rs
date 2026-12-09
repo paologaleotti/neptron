@@ -580,3 +580,80 @@ fn a_cut_after_the_copy_is_filled_leaves_the_temp_copy_and_both_files() {
     assert_eq!(read(&dir.join(FILE_NAME)), USER);
     remove(&dir);
 }
+
+/// The recovery sets `auto`, removes `monitor` and `[display] output`,
+/// and keeps every other line.
+#[test]
+fn the_recovery_writes_auto_with_no_monitor_and_no_old_output() {
+    let dir = boot("recovery");
+    fs::write(
+        dir.join(FILE_NAME),
+        "# mine\n[display]\noutput = \"HDMI-A-1\"\nstyle = \"2x\"\n[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n",
+    )
+    .expect("file");
+    let written = write_recovery(&dir, MARKER, &mut FakeMount::default()).expect("written");
+    assert_eq!(written.change, FileChange::Written);
+    assert_eq!(
+        read(&dir.join(FILE_NAME)),
+        "# mine\n[display]\nstyle = \"2x\"\n[video]\noutput = \"auto\"\n"
+    );
+    remove(&dir);
+}
+
+/// A file with an error and a missing file give `auto` already: the
+/// recovery leaves them as they are, and makes no file.
+#[test]
+fn the_recovery_keeps_a_file_with_an_error_and_makes_no_file() {
+    for (case, text) in [
+        ("recovery-parse", Some("[video\noutput = \"HDMI-A-1\"\n")),
+        ("recovery-section", Some("video = 1\n")),
+        ("recovery-missing", None),
+    ] {
+        let dir = boot(case);
+        if let Some(text) = text {
+            fs::write(dir.join(FILE_NAME), text).expect("file");
+        }
+        let mut mount = FakeMount::default();
+        let written = write_recovery(&dir, MARKER, &mut mount).expect(case);
+        assert_eq!(written.change, FileChange::Kept, "{case}");
+        assert!(!written.log.is_empty(), "{case}");
+        assert_eq!(
+            fs::read_to_string(dir.join(FILE_NAME)).ok().as_deref(),
+            text,
+            "{case}: byte for byte"
+        );
+        assert!(!dir.join(BAK_FILE).exists(), "{case}");
+        assert!(mount.calls.is_empty(), "{case}: no remount");
+        remove(&dir);
+    }
+}
+
+/// An empty file left by a cut gives `auto` already: the recovery keeps
+/// it, and the `.bak` keeps the text of the user byte for byte.
+#[test]
+fn the_recovery_keeps_an_empty_file_and_its_bak() {
+    for (case, empty) in [("recovery-empty", ""), ("recovery-space", "\n \n")] {
+        let dir = boot(case);
+        fs::write(dir.join(FILE_NAME), empty).expect("the file");
+        fs::write(dir.join(BAK_FILE), USER_BAK).expect("the bak");
+        let written = write_recovery(&dir, MARKER, &mut FakeMount::default()).expect(case);
+        assert_eq!(written.change, FileChange::Kept, "{case}");
+        assert_eq!(read(&dir.join(FILE_NAME)), empty, "{case}");
+        assert_eq!(read(&dir.join(BAK_FILE)), USER_BAK, "{case}");
+        remove(&dir);
+    }
+}
+
+/// A file over the limit is not a settings file: the start reads `auto`
+/// from it, and the recovery keeps it.
+#[test]
+fn the_recovery_keeps_a_file_over_the_limit() {
+    let dir = boot("recovery-large");
+    let large = format!("# {}\n", "x".repeat(MAX_FILE_BYTES as usize));
+    fs::write(dir.join(FILE_NAME), &large).expect("the file");
+    let written = write_recovery(&dir, MARKER, &mut FakeMount::default()).expect("kept");
+    assert_eq!(written.change, FileChange::Kept);
+    assert_eq!(read(&dir.join(FILE_NAME)), large);
+    assert!(!dir.join(BAK_FILE).exists());
+    remove(&dir);
+}

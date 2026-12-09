@@ -1,0 +1,506 @@
+//! The video output of a start: the choice of this start, the boot
+//! include, and what the display opens.
+//!
+//! The choice comes from one path only. A value of `[video]` goes through
+//! [`choose`]; a value of an old place, which the migration gives for this
+//! start, goes through [`VideoChoice::parse`] and [`validate`] in
+//! [`choice_of`]. So no value reaches the include or the open of a
+//! connector with no check.
+//!
+//! A machine restart for the include happens only in [`carry_out`], after
+//! the include is written, synced and read back equal, and after the
+//! restart counter is stored. Any failure on that path makes no restart:
+//! the run takes the output rule with a notice.
+//!
+//! [`open_plan`] turns the open of the choice into what the display opens
+//! on the cards of this boot. A connector with no card, or on a card that
+//! is gone, falls back to the output rule with a notice: never a
+//! connector of the same name on another card, never a `DPI` connector.
+//!
+//! Every run, not only the first of a boot, opens [`run_applied`]: a
+//! choice that the include of the boot does not bring takes the rule.
+//!
+//! The recovery hold writes `auto` ([`recovery_include`],
+//! [`power_on_hold`]). The machine restarts only when the include
+//! changes; else NEPTRON restarts, or the start goes on with `auto`.
+
+use std::path::{Path, PathBuf};
+
+use neptron_platform::Platform;
+use neptron_ui::snapshot::NoticeKind;
+
+use crate::boot_file::{FILE_NAME, FileRead};
+use crate::boot_write::{self, BootWriteError, Remount};
+use crate::pi_output::POWER_ON_RECOVERY_WINDOW_NS;
+use crate::video_output::{
+    Applied, MachineFacts, Model, Notice, Open, RestartKind, StartChoice, ThisStart, VideoChoice,
+    applied_auto, choose, directive_lines, validate,
+};
+use crate::video_output::{VideoEdit, WriteError, write_recovery};
+use crate::video_restart::{
+    IncludeStep, RuleOutput, Stopped, did_not_change_notice, no_effect_notice, write_counter,
+};
+
+/// The end of the notice of a refused value.
+const AUTO_END: &str = "The video output is auto.";
+
+/// The longest notice of the file, in characters. Every text of the
+/// spec fits; a longer one (the connectors of a PC with many cards) is cut
+/// by [`fit_notice`].
+pub const NOTICE_MAX_CHARS: usize = 200;
+
+/// The end of a notice that [`fit_notice`] cut.
+const SEE_THE_LOG: &str = "See the log.";
+
+/// The choice of this start, with its notices: the `[video]` section of
+/// `file` for [`ThisStart::File`], else the value of the old place, which
+/// is checked as a value of the file. A refused value gives `auto` and one
+/// Warning notice with the reason and the allowed values.
+pub fn choice_of(this_start: &ThisStart, file: &FileRead, facts: &MachineFacts) -> StartChoice {
+    let value = match this_start {
+        ThisStart::File => return choose(file, facts),
+        ThisStart::Value(value) => value,
+    };
+    match VideoChoice::parse(value).and_then(|c| validate(&c, facts)) {
+        Ok(applied) => StartChoice {
+            notices: applied.notices.clone(),
+            applied,
+        },
+        Err(refusal) => StartChoice {
+            applied: applied_auto(facts),
+            notices: vec![Notice {
+                kind: NoticeKind::Warning,
+                text: format!("{FILE_NAME}: {refusal} {AUTO_END}"),
+            }],
+        },
+    }
+}
+
+/// Why an effect of the include step failed.
+#[derive(Debug, thiserror::Error)]
+pub enum IncludeError {
+    /// The include was not written, or reads back different.
+    #[error(transparent)]
+    Include(#[from] BootWriteError),
+    /// The restart counter was not stored.
+    #[error("cannot store the restart counter {}: {source}", path.display())]
+    Counter {
+        /// The counter file.
+        path: PathBuf,
+        /// The error of the write.
+        #[source]
+        source: std::io::Error,
+    },
+    /// `neptron.toml` was not written. It holds its old text.
+    #[error(transparent)]
+    File(#[from] WriteError),
+}
+
+/// The effects of the include step, so that a test can make each one
+/// fail.
+pub trait IncludeIo {
+    /// Writes `text` to the include, syncs it and reads it back.
+    ///
+    /// # Errors
+    ///
+    /// [`IncludeError::Include`], also for a read back that differs.
+    fn write_include(&mut self, text: &str) -> Result<(), IncludeError>;
+
+    /// Stores `value` in the restart counter.
+    ///
+    /// # Errors
+    ///
+    /// [`IncludeError::Counter`].
+    fn write_counter(&mut self, value: u32) -> Result<(), IncludeError>;
+
+    /// Writes the recovery to `neptron.toml`
+    /// ([`crate::video_output::write_recovery`]): `auto`, or nothing for a
+    /// file that gives `auto` already.
+    ///
+    /// # Errors
+    ///
+    /// [`IncludeError::File`].
+    fn write_auto(&mut self) -> Result<(), IncludeError>;
+}
+
+/// The files of the include step: the boot partition with its marker,
+/// and the counter file.
+pub struct BootFiles<'a, M: Remount> {
+    /// The boot partition.
+    pub boot: &'a Path,
+    /// The marker file of the platform.
+    pub marker: &'static str,
+    /// The restart counter file.
+    pub counter: PathBuf,
+    /// The mount of the boot partition.
+    pub mount: &'a mut M,
+    /// Reads the directive lines of the include back after the write.
+    pub read_back: fn(&Path) -> Result<Vec<String>, String>,
+    /// Lines for the log.
+    pub log: Vec<String>,
+}
+
+impl<'a, M: Remount> BootFiles<'a, M> {
+    /// The files of `boot` with the real read back.
+    pub fn new(boot: &'a Path, marker: &'static str, counter: PathBuf, mount: &'a mut M) -> Self {
+        Self {
+            boot,
+            marker,
+            counter,
+            mount,
+            read_back: boot_write::read_lines,
+            log: Vec::new(),
+        }
+    }
+}
+
+impl<M: Remount> IncludeIo for BootFiles<'_, M> {
+    fn write_include(&mut self, text: &str) -> Result<(), IncludeError> {
+        let written = boot_write::write_include_with(
+            self.boot,
+            self.marker,
+            text,
+            self.mount,
+            self.read_back,
+        )?;
+        self.log.extend(written.log);
+        Ok(())
+    }
+
+    fn write_counter(&mut self, value: u32) -> Result<(), IncludeError> {
+        write_counter(&self.counter, value).map_err(|source| IncludeError::Counter {
+            path: self.counter.clone(),
+            source,
+        })
+    }
+
+    fn write_auto(&mut self) -> Result<(), IncludeError> {
+        let written = write_recovery(self.boot, self.marker, self.mount)?;
+        self.log.extend(written.log);
+        Ok(())
+    }
+}
+
+/// What the start does after the include step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IncludeOutcome {
+    /// The run goes on with `applied`, and shows `notice`.
+    Run {
+        /// The choice that the run opens.
+        applied: Applied,
+        /// The notice of a restart that did not happen.
+        notice: Option<String>,
+    },
+    /// The include and the counter are written: the machine restarts.
+    Restart,
+}
+
+/// Carries out `step` for `applied` on the machine of `facts`. `rule` is
+/// the output that the rule gives in this boot, for the notices. Each
+/// step goes to `log`.
+pub fn carry_out(
+    step: IncludeStep,
+    applied: Applied,
+    facts: &MachineFacts,
+    rule: RuleOutput,
+    io: &mut impl IncludeIo,
+    log: &mut Vec<String>,
+) -> IncludeOutcome {
+    let safe = |notice: String| IncludeOutcome::Run {
+        applied: applied_auto(facts),
+        notice: Some(notice),
+    };
+    match step {
+        IncludeStep::Matches => IncludeOutcome::Run {
+            applied,
+            notice: None,
+        },
+        IncludeStep::Restart { text, counter } => {
+            if let Err(e) = io.write_include(&text) {
+                log.push(format!("the boot include is not written ({e}); no restart"));
+                return safe(did_not_change_notice(rule));
+            }
+            if let Err(e) = io.write_counter(counter) {
+                log.push(format!(
+                    "the restart counter is not stored ({e}); no restart"
+                ));
+                return safe(did_not_change_notice(rule));
+            }
+            log.push(format!(
+                "the boot include is written for {}; the machine restarts ({counter} in a row)",
+                applied.choice
+            ));
+            IncludeOutcome::Restart
+        }
+        IncludeStep::SafeRule(Stopped::Counter) => {
+            log.push(format!(
+                "the boot include does not match {} after a restart; the output rule decides",
+                applied.choice
+            ));
+            safe(no_effect_notice(rule))
+        }
+        IncludeStep::SafeRule(Stopped::NoPower) => {
+            log.push(format!(
+                "the boot include does not match {}, and the launcher carries out no reboot; the output rule decides",
+                applied.choice
+            ));
+            safe(did_not_change_notice(rule))
+        }
+        IncludeStep::Recover => recover(facts, rule, io, log),
+    }
+}
+
+/// The recovery at the restart decision: `auto` in the file, and the
+/// `auto` text in the include with a restart that does not count when the
+/// include changes. With the include right already, the start goes on
+/// with `auto` and no restart.
+fn recover(
+    facts: &MachineFacts,
+    rule: RuleOutput,
+    io: &mut impl IncludeIo,
+    log: &mut Vec<String>,
+) -> IncludeOutcome {
+    let auto = applied_auto(facts);
+    let include = recovery_include(facts);
+    let written = io
+        .write_auto()
+        .and_then(|()| include.as_deref().map_or(Ok(()), |t| io.write_include(t)));
+    match written {
+        Ok(()) if include.is_some() => {
+            log.push("the recovery hold sets the output to auto; the machine restarts".to_owned());
+            IncludeOutcome::Restart
+        }
+        Ok(()) => {
+            log.push(
+                "the recovery hold sets the output to auto; the include is auto already, so the start goes on"
+                    .to_owned(),
+            );
+            IncludeOutcome::Run {
+                applied: auto,
+                notice: None,
+            }
+        }
+        Err(e) => {
+            log.push(format!("the recovery cannot write auto ({e}); no restart"));
+            IncludeOutcome::Run {
+                applied: auto,
+                notice: Some(did_not_change_notice(rule)),
+            }
+        }
+    }
+}
+
+/// What the display opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenPlan {
+    /// The output rule of the machine.
+    Rule {
+        /// The notice of a named connector that this boot cannot open.
+        notice: Option<String>,
+    },
+    /// This connector on this card.
+    Named {
+        /// The card.
+        card: String,
+        /// The connector.
+        connector: String,
+    },
+}
+
+/// What the display opens for `applied` when `platform` shows the
+/// connectors of the cards that this boot can open, and `held` names the
+/// cards that the launcher holds (`None` when it names none). A named
+/// connector opens only on its own card, and only when that card shows it
+/// now. A choice with a card prefix needs the names of the held cards:
+/// with none, the card that opens can be another card. Else the rule
+/// decides, with a notice. `rule` names the output of the rule.
+pub fn open_plan(
+    applied: &Applied,
+    platform: &Platform,
+    held: Option<&[String]>,
+    rule: RuleOutput,
+) -> OpenPlan {
+    let prefixed = matches!(applied.choice, VideoChoice::Connector { card: Some(_), .. });
+    match &applied.open {
+        Open::Rule => OpenPlan::Rule { notice: None },
+        Open::Named {
+            card: None,
+            connector: _,
+        } => OpenPlan::Rule {
+            notice: Some(did_not_change_notice(rule)),
+        },
+        Open::Named {
+            card: Some(card),
+            connector,
+        } => {
+            let shown = (held.is_some() || !prefixed)
+                && platform
+                    .connectors
+                    .iter()
+                    .any(|c| c.card == *card && c.name == *connector);
+            if shown {
+                OpenPlan::Named {
+                    card: card.clone(),
+                    connector: connector.clone(),
+                }
+            } else {
+                OpenPlan::Rule {
+                    notice: Some(gone_notice(card, connector)),
+                }
+            }
+        }
+    }
+}
+
+/// The choice that a run opens: `applied` when the include of the boot in
+/// `facts` accepts it, else `auto`. The include brings what the boot
+/// shows, so a choice that it does not bring (after a start that took the
+/// safe rule) never opens in a relaunch either.
+pub fn run_applied(applied: Applied, facts: &MachineFacts) -> Applied {
+    match &applied.include {
+        Some(forms) if !forms.accepts(&facts.include) => applied_auto(facts),
+        _ => applied,
+    }
+}
+
+/// The text that the recovery writes to the include of the machine of
+/// `facts`: the `auto` text, when the directive lines of the include on
+/// disk differ from it. `None` when the include is right already, and on
+/// a machine with no include.
+pub fn recovery_include(facts: &MachineFacts) -> Option<String> {
+    let text = applied_auto(facts).include?.text;
+    (directive_lines(&facts.include) != directive_lines(&text)).then_some(text)
+}
+
+/// What the recovery hold does in a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PowerOnHold {
+    /// The usual blind recovery: the safe default, with no write.
+    Usual,
+    /// `auto` in `neptron.toml`, `include` in the boot include when it is
+    /// given, then `restart`.
+    Reset {
+        /// The text of the include, when it changes.
+        include: Option<String>,
+        /// The machine when the include changes, else NEPTRON.
+        restart: RestartKind,
+    },
+}
+
+/// What the recovery hold does `since_start_ns` after the start of a run
+/// whose `[video]` holds `current`, on the machine of `facts`, whose
+/// `include` is the include on disk. Only the first run of a boot
+/// (`first_run`), inside [`POWER_ON_RECOVERY_WINDOW_NS`], resets the
+/// output, on every machine. With `auto` and an include that is right
+/// already, the hold is the usual recovery.
+pub fn power_on_hold(
+    first_run: bool,
+    since_start_ns: u64,
+    current: &VideoChoice,
+    facts: &MachineFacts,
+) -> PowerOnHold {
+    if !first_run || since_start_ns > POWER_ON_RECOVERY_WINDOW_NS {
+        return PowerOnHold::Usual;
+    }
+    let include = recovery_include(facts);
+    if *current == VideoChoice::Auto && include.is_none() {
+        return PowerOnHold::Usual;
+    }
+    let restart = if include.is_some() {
+        RestartKind::Machine
+    } else {
+        RestartKind::App
+    };
+    PowerOnHold::Reset { include, restart }
+}
+
+/// `text` as a notice of one line: the text itself when it has at most
+/// [`NOTICE_MAX_CHARS`], else its head, cut after a whole value of a list,
+/// with `...`, the end of a refusal when the text has it, and
+/// [`SEE_THE_LOG`]. The log keeps the whole text.
+pub fn fit_notice(text: &str) -> String {
+    if text.chars().count() <= NOTICE_MAX_CHARS {
+        return text.to_owned();
+    }
+    let (body, end) = match text.strip_suffix(AUTO_END) {
+        Some(body) => (body.trim_end(), format!("... {AUTO_END} {SEE_THE_LOG}")),
+        None => (text, format!("... {SEE_THE_LOG}")),
+    };
+    let room = NOTICE_MAX_CHARS.saturating_sub(end.chars().count() + 1);
+    let head: String = body.chars().take(room).collect();
+    let cut = head.rfind(", ").map_or(head.as_str(), |at| &head[..at + 1]);
+    format!("{cut} {end}")
+}
+
+/// What the Output row of a run needs: the facts of the start, the value
+/// of `[video] output`, and why the file cannot be written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunVideo {
+    /// What the start knew of the machine.
+    pub facts: MachineFacts,
+    /// The choice that `[video]` holds as the start read it: `auto` for
+    /// a file with an error.
+    pub current: VideoChoice,
+    /// Why a pick cannot write the file (it does not parse), as the row
+    /// shows it; `None` when it can.
+    pub blocked: Option<String>,
+    /// The connectors with a display on them, as `(card, name)`.
+    pub displays: Vec<(String, String)>,
+}
+
+impl RunVideo {
+    /// The row of a run on the machine of `facts` with `current`, whose
+    /// `neptron.toml` reads as `file`, with the connectors of `platform`.
+    pub fn new(
+        facts: MachineFacts,
+        current: VideoChoice,
+        file: &FileRead,
+        platform: &Platform,
+    ) -> Self {
+        Self {
+            facts,
+            current,
+            blocked: edit_block(file),
+            displays: platform
+                .connectors
+                .iter()
+                .filter(|c| c.status == neptron_platform::ConnectorStatus::Connected)
+                .map(|c| (c.card.clone(), c.name.clone()))
+                .collect(),
+        }
+    }
+}
+
+/// Why a pick cannot write the file as it reads now: the text of the
+/// writer refusal. A missing file can be made from the template, and a
+/// file that cannot be read is refused at the write.
+pub fn edit_block(file: &FileRead) -> Option<String> {
+    let FileRead::Read(bytes) = file else {
+        return None;
+    };
+    let text = std::str::from_utf8(bytes).ok()?;
+    crate::video_output::edit(text, &VideoEdit::pick(&VideoChoice::Auto))
+        .err()
+        .map(|e| e.to_string())
+}
+
+/// The notice of a connector whose card is gone at the open.
+pub fn gone_notice(card: &str, connector: &str) -> String {
+    format!(
+        "The output {card}/{connector} is not on this machine. The output is chosen automatically."
+    )
+}
+
+/// The output of the rule of a boot on `model` whose cards show
+/// `platform`: on a Pi 4, composite when a card shows the composite
+/// connector.
+pub fn rule_output(model: Model, platform: &Platform) -> RuleOutput {
+    let composite = platform
+        .connectors
+        .iter()
+        .any(|c| c.name.starts_with("Composite-"));
+    RuleOutput::of_boot(model, composite)
+}
+
+#[cfg(test)]
+mod tests;

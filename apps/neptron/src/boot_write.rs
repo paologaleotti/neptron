@@ -303,7 +303,7 @@ pub fn write_include(
 
 /// [`write_include`] with the read back given, for the tests of a file
 /// that reads back different.
-fn write_include_with(
+pub(crate) fn write_include_with(
     boot: &Path,
     marker: &'static str,
     text: &str,
@@ -355,7 +355,7 @@ pub fn read_include(boot: &Path) -> String {
 }
 
 /// The directive lines of the file at `path`.
-fn read_lines(path: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn read_lines(path: &Path) -> Result<Vec<String>, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     Ok(directive_lines(&String::from_utf8_lossy(&bytes)))
 }

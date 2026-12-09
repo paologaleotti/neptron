@@ -1,0 +1,627 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use neptron_platform::{Connector, ConnectorStatus};
+
+use super::*;
+use crate::boot_write::{INCLUDE_FILE, PI_MARKER};
+use crate::video_output::Card;
+use crate::video_restart::{
+    CounterRead, Hold, HoldCheck, RESTARTS_FILE, include_step, read_counter,
+};
+
+/// A Pi boot partition in a temporary folder, with its marker.
+fn boot(name: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("neptron-video-start-{}-{name}", std::process::id()));
+    // A folder of an earlier run of the same test: a failed removal shows
+    // in the asserts below.
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("state")).expect("folder");
+    fs::write(dir.join(PI_MARKER), "include neptron-output.txt\n").expect("config.txt");
+    dir
+}
+
+/// A mount that finds the partition writable.
+struct Writable;
+
+impl Remount for Writable {
+    fn read_only(&self, _: &Path) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    fn remount(&mut self, _: &Path, _: bool) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A hold check that sees no hold.
+struct NoHold;
+
+impl HoldCheck for NoHold {
+    fn check(&mut self) -> Hold {
+        Hold::NotSeen
+    }
+}
+
+fn pi4_hdmi() -> MachineFacts {
+    MachineFacts::new(
+        Model::Pi4,
+        vec![Card::new("card1", &["HDMI-A-1", "HDMI-A-2"])],
+    )
+}
+
+fn connector(card: &str, name: &str) -> Connector {
+    Connector {
+        card: card.to_owned(),
+        name: name.to_owned(),
+        kind: name.rsplit_once('-').map_or(name, |(k, _)| k).to_owned(),
+        status: ConnectorStatus::Connected,
+        edid: None,
+    }
+}
+
+fn platform(connectors: &[(&str, &str)]) -> Platform {
+    Platform {
+        gpus: Vec::new(),
+        connectors: connectors.iter().map(|(c, n)| connector(c, n)).collect(),
+    }
+}
+
+/// The include step of a Pi 4 in the HDMI state for `Composite-1`, carried
+/// out on the files of `dir`, with `read_back` as the read after the write.
+fn restart_for_composite(
+    dir: &Path,
+    read_back: fn(&Path) -> Result<Vec<String>, String>,
+) -> (IncludeOutcome, Vec<String>) {
+    let facts = pi4_hdmi();
+    let applied =
+        validate(&VideoChoice::parse("Composite-1").expect("parse"), &facts).expect("valid");
+    let step = include_step(applied.include.as_ref(), "", 0, true, &mut NoHold);
+    assert!(matches!(step, IncludeStep::Restart { counter: 1, .. }));
+    let mut mount = Writable;
+    let mut files = BootFiles::new(
+        dir,
+        PI_MARKER,
+        dir.join("state").join(RESTARTS_FILE),
+        &mut mount,
+    );
+    files.read_back = read_back;
+    let mut log = Vec::new();
+    let outcome = carry_out(
+        step,
+        applied,
+        &facts,
+        RuleOutput::Hdmi,
+        &mut files,
+        &mut log,
+    );
+    (outcome, log)
+}
+
+/// A `DPI-1` and a board name from `display.output` of `global.toml`
+/// take the same check as a value of `[video]`: `auto` and the notice
+/// of the refusal.
+#[test]
+fn an_old_place_value_is_validated_as_the_file_value() {
+    let facts = pi4_hdmi();
+    let file = FileRead::Missing;
+    for (value, text) in [
+        (
+            "DPI-1",
+            "neptron.toml: output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi, rgb-dual or custom. The video output is auto.",
+        ),
+        (
+            "vga666",
+            "neptron.toml: output = \"vga666\" is not an output of this machine. Allowed: auto, HDMI-A-1, HDMI-A-2, Composite-1. The video output is auto.",
+        ),
+    ] {
+        let start = choice_of(&ThisStart::Value(value.to_owned()), &file, &facts);
+        assert_eq!(start.applied, applied_auto(&facts), "{value}");
+        assert_eq!(start.notices.len(), 1, "{value}");
+        assert_eq!(start.notices[0].kind, NoticeKind::Warning);
+        assert_eq!(start.notices[0].text, text);
+        assert!(!start.notices[0].text.contains('\n'), "one line");
+        let in_file = format!("[video]\noutput = \"{value}\"\n");
+        let from_file = choose(&FileRead::Read(in_file.into_bytes()), &facts);
+        assert_eq!(from_file.applied, start.applied, "the file gives the same");
+    }
+    let good = choice_of(&ThisStart::Value("HDMI-A-2".to_owned()), &file, &facts);
+    assert_eq!(
+        good.applied.open,
+        Open::Named {
+            card: Some("card1".to_owned()),
+            connector: "HDMI-A-2".to_owned()
+        }
+    );
+    assert!(good.notices.is_empty());
+}
+
+fn differs(_: &Path) -> Result<Vec<String>, String> {
+    Ok(vec!["dtparam=something_else".to_owned()])
+}
+
+#[test]
+fn an_include_that_reads_back_different_does_not_restart() {
+    let dir = boot("read-back");
+    let (outcome, log) = restart_for_composite(&dir, differs);
+    let facts = pi4_hdmi();
+    assert_eq!(
+        outcome,
+        IncludeOutcome::Run {
+            applied: applied_auto(&facts),
+            notice: Some("The video output did not change. This start uses HDMI.".to_owned()),
+        }
+    );
+    assert_eq!(
+        read_counter(&dir.join("state").join(RESTARTS_FILE)),
+        CounterRead::Missing,
+        "no counter is stored for a restart that does not happen"
+    );
+    assert!(log.iter().any(|l| l.contains("no restart")), "{log:?}");
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failed_include_write_does_not_restart() {
+    for case in ["no-marker", "leftover", "include-is-a-folder"] {
+        let dir = boot(case);
+        match case {
+            "no-marker" => fs::remove_file(dir.join(PI_MARKER)).expect("remove"),
+            "leftover" => {
+                fs::write(dir.join(crate::boot_write::INCLUDE_TEMP), "x").expect("leftover")
+            }
+            _ => fs::create_dir(dir.join(INCLUDE_FILE)).expect("a folder in the way"),
+        }
+        let (outcome, _) = restart_for_composite(&dir, boot_write::read_lines);
+        assert!(
+            matches!(
+                outcome,
+                IncludeOutcome::Run {
+                    notice: Some(_),
+                    ..
+                }
+            ),
+            "{case}: {outcome:?}"
+        );
+        assert_eq!(
+            read_counter(&dir.join("state").join(RESTARTS_FILE)),
+            CounterRead::Missing,
+            "{case}"
+        );
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn a_written_include_stores_the_counter_then_restarts() {
+    let dir = boot("written");
+    let (outcome, _) = restart_for_composite(&dir, boot_write::read_lines);
+    assert_eq!(outcome, IncludeOutcome::Restart);
+    assert_eq!(
+        read_counter(&dir.join("state").join(RESTARTS_FILE)),
+        CounterRead::Text("1\n".to_owned())
+    );
+    assert_eq!(
+        crate::video_output::directive_lines(&crate::boot_write::read_include(&dir)),
+        ["enable_tvout=1", "dtparam=composite"]
+    );
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A counter that cannot be stored makes no restart, so the guard cannot
+/// be lost.
+#[test]
+fn a_counter_that_cannot_be_stored_does_not_restart() {
+    let dir = boot("counter");
+    fs::remove_dir_all(dir.join("state")).expect("remove");
+    fs::write(dir.join("state"), "a file in the way").expect("file");
+    let (outcome, log) = restart_for_composite(&dir, boot_write::read_lines);
+    assert!(matches!(outcome, IncludeOutcome::Run { .. }), "{outcome:?}");
+    assert!(log.iter().any(|l| l.contains("counter")), "{log:?}");
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_counter_at_the_limit_takes_the_rule_with_its_notice() {
+    let facts = pi4_hdmi();
+    let applied =
+        validate(&VideoChoice::parse("Composite-1").expect("parse"), &facts).expect("valid");
+    let step = include_step(applied.include.as_ref(), "", 1, true, &mut NoHold);
+    let mut io = Refuses;
+    let mut log = Vec::new();
+    let outcome = carry_out(step, applied, &facts, RuleOutput::Hdmi, &mut io, &mut log);
+    assert_eq!(
+        outcome,
+        IncludeOutcome::Run {
+            applied: applied_auto(&facts),
+            notice: Some(
+                "The video output did not take effect after a restart. This start uses HDMI. See the log."
+                    .to_owned()
+            ),
+        }
+    );
+}
+
+/// The recovery at the restart decision writes `auto`, and the `auto`
+/// include with a machine restart only when the include changes. With the
+/// include right already, the start goes on with `auto`.
+#[test]
+fn a_recovery_writes_auto_and_restarts_and_a_failed_one_runs_auto() {
+    let mut composite = pi4_hdmi();
+    composite.include = crate::pi_output::COMPOSITE_TEXT.to_owned();
+    let applied =
+        validate(&VideoChoice::parse("HDMI-A-1").expect("parse"), &composite).expect("valid");
+    let mut log = Vec::new();
+    let mut ok = Records::default();
+    let outcome = carry_out(
+        IncludeStep::Recover,
+        applied,
+        &composite,
+        RuleOutput::Composite,
+        &mut ok,
+        &mut log,
+    );
+    assert_eq!(outcome, IncludeOutcome::Restart);
+    let auto_text = applied_auto(&composite).include.expect("a Pi").text;
+    assert_eq!(
+        ok.calls,
+        ["auto".to_owned(), format!("include {auto_text:?}")]
+    );
+    assert!(
+        crate::video_output::directive_lines(&auto_text).is_empty(),
+        "auto on a Pi 4 is the HDMI form"
+    );
+    let facts = pi4_hdmi();
+    let applied =
+        validate(&VideoChoice::parse("Composite-1").expect("parse"), &facts).expect("valid");
+    let mut ok = Records::default();
+    let outcome = carry_out(
+        IncludeStep::Recover,
+        applied.clone(),
+        &facts,
+        RuleOutput::Hdmi,
+        &mut ok,
+        &mut log,
+    );
+    assert_eq!(
+        outcome,
+        IncludeOutcome::Run {
+            applied: applied_auto(&facts),
+            notice: None
+        },
+        "the include is empty already: no restart"
+    );
+    assert_eq!(ok.calls, ["auto"]);
+    let outcome = carry_out(
+        IncludeStep::Recover,
+        applied,
+        &facts,
+        RuleOutput::Hdmi,
+        &mut Refuses,
+        &mut log,
+    );
+    assert!(matches!(outcome, IncludeOutcome::Run { .. }));
+}
+
+/// Effects that all fail.
+struct Refuses;
+
+/// The error of a refused write.
+fn refused() -> io::Error {
+    io::Error::other("refused")
+}
+
+impl IncludeIo for Refuses {
+    fn write_include(&mut self, _: &str) -> Result<(), IncludeError> {
+        Err(BootWriteError::Write {
+            path: PathBuf::from(INCLUDE_FILE),
+            source: refused(),
+        }
+        .into())
+    }
+
+    fn write_counter(&mut self, _: u32) -> Result<(), IncludeError> {
+        Err(IncludeError::Counter {
+            path: PathBuf::from(RESTARTS_FILE),
+            source: refused(),
+        })
+    }
+
+    fn write_auto(&mut self) -> Result<(), IncludeError> {
+        Err(WriteError::Write {
+            path: PathBuf::from(FILE_NAME),
+            source: refused(),
+        }
+        .into())
+    }
+}
+
+/// Effects that succeed and are recorded.
+#[derive(Default)]
+struct Records {
+    calls: Vec<String>,
+}
+
+impl IncludeIo for Records {
+    fn write_include(&mut self, text: &str) -> Result<(), IncludeError> {
+        self.calls.push(format!("include {text:?}"));
+        Ok(())
+    }
+
+    fn write_counter(&mut self, value: u32) -> Result<(), IncludeError> {
+        self.calls.push(format!("counter {value}"));
+        Ok(())
+    }
+
+    fn write_auto(&mut self) -> Result<(), IncludeError> {
+        self.calls.push("auto".to_owned());
+        Ok(())
+    }
+}
+
+/// The applied form of `value` with `open`, as `validate` gives it on a
+/// machine whose cards this boot does not show any more.
+fn applied_with(value: &str, open: Open) -> Applied {
+    Applied {
+        choice: VideoChoice::parse(value).expect("parse"),
+        open,
+        include: None,
+        notices: Vec::new(),
+    }
+}
+
+const HELD: &[String] = &[];
+
+#[test]
+fn a_missing_card_falls_back_to_the_rule_with_a_notice() {
+    let open = applied_with(
+        "card1/HDMI-A-1",
+        Open::Named {
+            card: Some("card1".to_owned()),
+            connector: "HDMI-A-1".to_owned(),
+        },
+    );
+    let other_card = platform(&[("card0", "HDMI-A-1"), ("card0", "VGA-1")]);
+    assert_eq!(
+        open_plan(&open, &other_card, Some(HELD), RuleOutput::Automatic),
+        OpenPlan::Rule {
+            notice: Some(
+                "The output card1/HDMI-A-1 is not on this machine. The output is chosen automatically."
+                    .to_owned()
+            )
+        },
+        "never the connector of the same name on another card"
+    );
+    let shown = platform(&[("card0", "HDMI-A-1"), ("card1", "HDMI-A-1")]);
+    assert_eq!(
+        open_plan(&open, &shown, Some(HELD), RuleOutput::Automatic),
+        OpenPlan::Named {
+            card: "card1".to_owned(),
+            connector: "HDMI-A-1".to_owned()
+        }
+    );
+    let no_card = applied_with(
+        "Composite-1",
+        Open::Named {
+            card: None,
+            connector: "Composite-1".to_owned(),
+        },
+    );
+    assert_eq!(
+        open_plan(&no_card, &shown, Some(HELD), RuleOutput::Hdmi),
+        OpenPlan::Rule {
+            notice: Some("The video output did not change. This start uses HDMI.".to_owned())
+        }
+    );
+}
+
+/// A Pi 4 in the composite state whose boot shows no HDMI connector, with
+/// a DPI connector on the card: the name of the choice is on no card, and
+/// the start opens the rule, whose connector choice never takes an analog
+/// connector with no EDID.
+#[test]
+fn a_name_on_no_card_never_opens_a_dpi_connector() {
+    let boot_cards = platform(&[("card1", "Composite-1"), ("card1", "DPI-1")]);
+    let facts = MachineFacts::of_platform(Model::Pi4, &boot_cards, None, String::new());
+    let applied = validate(&VideoChoice::parse("HDMI-A-1").expect("parse"), &facts).expect("valid");
+    assert_eq!(
+        applied.open,
+        Open::Named {
+            card: None,
+            connector: "HDMI-A-1".to_owned()
+        }
+    );
+    let plan = open_plan(
+        &applied,
+        &boot_cards,
+        None,
+        rule_output(Model::Pi4, &boot_cards),
+    );
+    assert_eq!(
+        plan,
+        OpenPlan::Rule {
+            notice: Some("The video output did not change. This start uses composite.".to_owned())
+        }
+    );
+    for value in ["DPI-1", "card1/DPI-1"] {
+        let refused = VideoChoice::parse(value).and_then(|c| validate(&c, &facts));
+        assert!(refused.is_err(), "{value}");
+    }
+    assert!(!matches!(plan, OpenPlan::Named { .. }));
+}
+
+#[test]
+fn a_file_that_does_not_parse_blocks_a_pick_with_its_line() {
+    let bad = FileRead::Read(b"[video\noutput = \"auto\"\n".to_vec());
+    assert_eq!(
+        edit_block(&bad).as_deref(),
+        Some("Fix neptron.toml first (line 1).")
+    );
+    let section = FileRead::Read(b"video = 1\n".to_vec());
+    assert_eq!(
+        edit_block(&section).as_deref(),
+        Some("Fix neptron.toml first: video must be a section, written [video].")
+    );
+    assert_eq!(edit_block(&FileRead::Missing), None);
+    assert_eq!(edit_block(&FileRead::Read(b"# ok\n".to_vec())), None);
+}
+
+/// With a held card list that has no names, the card that opens can be
+/// another card: a choice with a card prefix takes the rule with a
+/// notice, and never opens the name on another card.
+#[test]
+fn a_prefixed_choice_with_no_names_of_held_cards_takes_the_rule() {
+    let shown = platform(&[("card0", "HDMI-A-1"), ("card1", "HDMI-A-1")]);
+    let prefixed = applied_with(
+        "card1/HDMI-A-1",
+        Open::Named {
+            card: Some("card1".to_owned()),
+            connector: "HDMI-A-1".to_owned(),
+        },
+    );
+    assert_eq!(
+        open_plan(&prefixed, &shown, None, RuleOutput::Automatic),
+        OpenPlan::Rule {
+            notice: Some(gone_notice("card1", "HDMI-A-1"))
+        }
+    );
+    let named = ["card0".to_owned(), "card1".to_owned()];
+    assert!(matches!(
+        open_plan(&prefixed, &shown, Some(&named), RuleOutput::Automatic),
+        OpenPlan::Named { .. }
+    ));
+}
+
+/// A relaunch after a start that took the safe rule: the include of the
+/// boot is still the HDMI form, so the run opens the rule, not
+/// `Composite-1`.
+#[test]
+fn a_relaunch_after_a_start_that_took_the_safe_rule_opens_the_rule() {
+    let facts = pi4_hdmi();
+    let composite =
+        validate(&VideoChoice::parse("Composite-1").expect("parse"), &facts).expect("valid");
+    assert_eq!(run_applied(composite, &facts), applied_auto(&facts));
+    let hdmi = validate(&VideoChoice::parse("HDMI-A-2").expect("parse"), &facts).expect("valid");
+    assert_eq!(
+        run_applied(hdmi.clone(), &facts),
+        hdmi,
+        "the include brings it"
+    );
+    let pc = MachineFacts::new(Model::Pc, vec![Card::new("card0", &["DP-1"])]);
+    let dp = validate(&VideoChoice::parse("DP-1").expect("parse"), &pc).expect("valid");
+    assert_eq!(run_applied(dp.clone(), &pc), dp, "no include on a PC");
+}
+
+fn named(value: &str) -> VideoChoice {
+    VideoChoice::parse(value).expect("parse")
+}
+
+/// The hold at power-on resets a named output on every machine. The
+/// machine restarts only when the include changes.
+#[test]
+fn the_hold_at_power_on_resets_a_named_output_on_every_machine() {
+    let pc = MachineFacts::new(Model::Pc, vec![Card::new("card0", &["DP-1", "VGA-1"])]);
+    let pi3 = MachineFacts::new(Model::Pi3, vec![Card::new("card0", &["HDMI-A-1"])]);
+    for (facts, value) in [(&pc, "DP-1"), (&pi3, "HDMI-A-1"), (&pi4_hdmi(), "HDMI-A-1")] {
+        assert_eq!(
+            power_on_hold(true, 0, &named(value), facts),
+            PowerOnHold::Reset {
+                include: None,
+                restart: RestartKind::App
+            },
+            "{:?}",
+            facts.model
+        );
+        assert_eq!(
+            power_on_hold(true, 0, &VideoChoice::Auto, facts),
+            PowerOnHold::Usual,
+            "{:?}: auto is the usual recovery",
+            facts.model
+        );
+    }
+    let mut composite = pi4_hdmi();
+    composite.include = crate::pi_output::COMPOSITE_TEXT.to_owned();
+    assert_eq!(
+        power_on_hold(true, 0, &VideoChoice::Auto, &composite),
+        PowerOnHold::Reset {
+            include: applied_auto(&composite).include.map(|f| f.text),
+            restart: RestartKind::Machine
+        },
+        "auto with the composite include, also from a file with an error"
+    );
+    assert_eq!(
+        power_on_hold(false, 0, &named("DP-1"), &pc),
+        PowerOnHold::Usual,
+        "a relaunch"
+    );
+    assert!(matches!(
+        power_on_hold(true, POWER_ON_RECOVERY_WINDOW_NS, &named("DP-1"), &pc),
+        PowerOnHold::Reset { .. }
+    ));
+    assert_eq!(
+        power_on_hold(true, POWER_ON_RECOVERY_WINDOW_NS + 1, &named("DP-1"), &pc),
+        PowerOnHold::Usual,
+        "after the window"
+    );
+}
+
+/// A PC with many connectors: the refusal lists them all, so the notice
+/// is cut to one line that ends with "See the log.".
+#[test]
+fn a_long_refusal_notice_is_cut_and_the_log_has_it_whole() {
+    let cards: Vec<Card> = (0..4)
+        .map(|n| {
+            Card::new(
+                &format!("card{n}"),
+                &["HDMI-A-1", "HDMI-A-2", "DP-1", "DP-2", "DP-3", "VGA-1"],
+            )
+        })
+        .collect();
+    let facts = MachineFacts::new(Model::Pc, cards);
+    let start = choice_of(
+        &ThisStart::Value("DP-9".to_owned()),
+        &FileRead::Missing,
+        &facts,
+    );
+    let whole = &start.notices[0].text;
+    assert!(whole.chars().count() > NOTICE_MAX_CHARS, "{whole}");
+    let notice = fit_notice(whole);
+    assert!(notice.chars().count() <= NOTICE_MAX_CHARS, "{notice}");
+    assert!(
+        notice.ends_with("... The video output is auto. See the log."),
+        "{notice}"
+    );
+    assert!(
+        notice.starts_with("neptron.toml: output = \"DP-9\" is not a connector of this machine. Allowed: auto, card0/HDMI-A-1,"),
+        "{notice}"
+    );
+    assert!(!notice.contains('\n'));
+    assert_eq!(fit_notice("short."), "short.");
+}
+
+/// Each error of the include step names its file and keeps its cause.
+#[test]
+fn an_error_of_the_include_step_names_its_file() {
+    let counter = IncludeError::Counter {
+        path: PathBuf::from("/state/video-restarts"),
+        source: refused(),
+    };
+    assert_eq!(
+        counter.to_string(),
+        "cannot store the restart counter /state/video-restarts: refused"
+    );
+    let include = IncludeError::from(BootWriteError::Write {
+        path: PathBuf::from("/boot/neptron-output.txt"),
+        source: refused(),
+    });
+    assert_eq!(
+        include.to_string(),
+        "cannot write /boot/neptron-output.txt: refused"
+    );
+}
