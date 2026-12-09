@@ -4,8 +4,8 @@ Flat panels on any KMS driver are tier 1, and two tier-1 CRT targets carry the p
 
 | Platform | Output | Kernel driver | 15 kHz progressive | Interlace | Tier |
 | --- | --- | --- | --- | --- | --- |
-| Raspberry Pi 4, 3, Zero 2 W | GPIO DPI: VGA666, RGB-Pi, Pi2SCART (all tier 1 boards) | vc4 KMS | Native, any timing | Needs a small vc4 DPI patch | 1 |
-| Raspberry Pi 5 | GPIO DPI | RP1 DPI | Native, any timing | Yes, through PIO; GPIO 1 to 3 reserved | 1 |
+| Raspberry Pi 4, 3 | GPIO DPI: VGA666, RGB-Pi cable, Pi2SCART, Recalbox RGB Dual (every board is untested until a bench test; the Zero 2 W gets no board) | vc4 KMS | Native, any timing | Needs a small vc4 DPI patch, carried but off until a bench test | 1 |
+| Raspberry Pi 5 | GPIO DPI, the same boards, with 12-bit colour on the 18-bit wiring | RP1 DPI | Native, any timing | Through PIO, which needs GPIO 1; the board presets leave GPIO 0 and 1 free, so interlace is off with a preset (OP-139) | 1 |
 | Raspberry Pi 3, 4, 5, Zero 2 W | Composite | vc4 VEC / RP1 VEC | 240p and 288p | 480i and 576i | 2 |
 | x86 AMD Radeon, analog connector (VGA, DVI-I) | Native analog | radeon / amdgpu + 15 kHz patch set | Native low pixel clock | Yes with patches | 2 |
 | x86 AMD, digital only, with DP-to-VGA DAC | DAC | amdgpu + patch set | Depends on DAC; super resolution default | Yes with patches | 2 |

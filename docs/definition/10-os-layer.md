@@ -64,7 +64,7 @@ config/
 - **Bad input never blocks boot.** An unknown or invalid key is ignored on its own and listed on the diagnostics page with file and line. Display keys still pass the safety validator, whoever wrote them.
 - **`neptron.toml` is an inbox, not a second system.** It uses the same keys as `global.toml`. When it has changed since the last boot, its values are copied into `config/global.toml` once. It exists because the state partition is ext4 and cannot be read by plugging the disk into a Windows or Mac PC.
 - **No secrets in `config/`.** The share is open on the LAN, so passwords are kept in the internal area.
-- **Firmware files are generated** *(after 0.1)*. `config.txt` on a Pi and the GRUB configuration are written from the settings. Hand edits to them are overwritten. The first Pi image ships a fixed `config.txt`, because no setting needs a line in it yet; the GPIO DACs bring the first one.
+- **Firmware files are generated** *(after 0.1)*. `config.txt` on a Pi and the GRUB configuration are written from the settings. Hand edits to them are overwritten. The `config.txt` of the Pi image stays a fixed file. The video output is the one setting that needs boot lines: NEPTRON writes them into a generated include, `neptron-output.txt`, which `config.txt` names in each model section (ADR 0032).
 
 **Folder layout.** The share partition uses the folder names of Batocera and RetroPie, so an existing `roms` and `bios` collection copies over unchanged.
 
@@ -106,7 +106,7 @@ state/                      ext4; reached over SMB and SFTP, not by plugging int
 **Kernel**
 
 - x86: current LTS (6.18 line) plus the 15 kHz patch set as Buildroot kernel patches, and out-of-tree input modules as Buildroot packages.
-- Pi: the Raspberry Pi downstream kernel tree, plus the small DPI interlace patch for Pi 3/4 and custom device-tree overlays for the supported GPIO DACs.
+- Pi: the Raspberry Pi downstream kernel tree, plus the small DPI interlace patch for Pi 3/4 (carried, off until a bench test), the stock overlay `vc4-kms-dpi-generic` for the GPIO boards, and one NEPTRON overlay that keeps GPIO 0 and 1 free.
 - One kernel config fragment per concern (`system.config`, `video.config`, `console.config`, `input.config`, `sound.config`, `storage.config`, `network.config`) so each choice is reviewable. The release kernel has no virtual terminal (CONFIG\_VT off) and no getty on a screen, so keys from keyboard encoders cannot reach a console. NEPTRON also grabs each keyboard device it reads.
 
 **Cores** are Buildroot packages pinned to exact commits. Each core has a metadata file in the repo: systems, file extensions, required BIOS files, default options per platform, and whether it reports resolution changes reliably.

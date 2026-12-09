@@ -18,7 +18,7 @@ These pages describe the items below, but version 0.1 does not build them. Each 
 | Item | Where | State in 0.1 |
 | --- | --- | --- |
 | SSH and SFTP on by default with a password | 02, 10, 15 | The release image has no SSH server; the development image has Dropbear with one public key (`os/configs/*_dev.fragment`) |
-| A/B updates with RAUC, and GRUB and `config.txt` written from the settings | 02, 10, 12 | One root partition; `os/board/pc/grub.cfg` and `os/board/rpi/config.txt` are fixed files; `neptron-update` is a stub |
+| A/B updates with RAUC, and GRUB and `config.txt` written from the settings | 02, 10, 12 | One root partition; `os/board/pc/grub.cfg` and `os/board/rpi/config.txt` are fixed files (the video output of a Pi goes into a generated include, ADR 0032); `neptron-update` is a stub |
 | `tracing` into a RAM ring buffer | 12 | The programs log to stderr; `svlogd` keeps the log in `/state/log/neptron` (`os/README.md`) |
 | `neptronctl bench` | 15 | No such command (`apps/neptronctl`) |
 | The first-boot wizard | 05, 08, 10 | No wizard screen (`crates/neptron-ui`) |
