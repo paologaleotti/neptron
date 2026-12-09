@@ -2,7 +2,7 @@ use std::io;
 
 use neptron_gfx::gles::GlesError;
 
-use crate::{CardListError, CardPlanError, ChoiceError};
+use crate::{CardListError, CardPlanError, ChoiceError, OtherCrtcsError};
 
 /// An error while the display opens.
 #[derive(Debug, thiserror::Error)]
@@ -78,6 +78,10 @@ pub enum KmsError {
         /// The other connector on the same CRTC.
         other: String,
     },
+    /// Another CRTC of the chosen card stays on, so the first commit
+    /// would drive a second connector beside the chosen one.
+    #[error(transparent)]
+    OtherCrtcs(#[from] OtherCrtcsError),
     /// No free primary plane can feed the CRTC.
     #[error("no free primary plane can feed CRTC {crtc}")]
     NoPrimaryPlane {

@@ -6,8 +6,9 @@
 //! It commits real modes through `KmsDisplay`, reads each mode back and
 //! compares it field by field, checks the frame CRC after each switch,
 //! compares the writeback picture with the reference renderer, measures the
-//! flips, checks the error contract of the fake display, turns the output
-//! off and on again, checks that no modeset happens before the first
+//! flips, checks the error contract of the fake display, checks that no
+//! other CRTC of the card is active after open, turns the output off and on
+//! again, checks that no modeset happens before the first
 //! commit, checks the TV table modes and the refusal of a TV standard on a
 //! connector without a `TV mode` property, and checks the state after
 //! drop. Each check prints `PASS` or `FAIL`. The exit code is the number
@@ -261,6 +262,17 @@ mod linux {
                 Ok(None) => Ok(String::new()),
                 other => Err(format!("{other:?}")),
             },
+        );
+        check.report(
+            "no other CRTC of the chosen card is active after open (one CRTC on vkms: \
+             nothing to turn off)",
+            probe.other_crtcs_on(display.crtc_id()).and_then(|on| {
+                if on.is_empty() {
+                    Ok(format!("chosen CRTC {}", display.crtc_id()))
+                } else {
+                    Err(format!("CRTC {on:?} still active"))
+                }
+            }),
         );
         check.report(
             "the launcher descriptor has one owner",
@@ -1597,6 +1609,19 @@ mod linux {
                 }
             }
             Err(format!("no {} property", String::from_utf8_lossy(name)))
+        }
+
+        /// The CRTCs other than `chosen` whose `ACTIVE` is set.
+        fn other_crtcs_on(&self, chosen: u32) -> Result<Vec<u32>, String> {
+            let res = self.resource_handles().map_err(|e| e.to_string())?;
+            let mut on = Vec::new();
+            for &handle in res.crtcs() {
+                let id = u32::from(handle);
+                if id != chosen && self.prop_of(handle, b"ACTIVE")? != 0 {
+                    on.push(id);
+                }
+            }
+            Ok(on)
         }
 
         fn crtc_modes(&self) -> Vec<Option<Modeline>> {

@@ -188,6 +188,7 @@ impl KmsDisplay {
             config.crt,
             config.writeback,
         )?;
+        crate::turn_off_other_crtcs(&mut super::others::ChosenCard(&card), objects.crtc)?;
         let gbm = Rc::new(Gbm::new(card.duplicate()?, u32::from(w), u32::from(h))?);
         let target: Rc<dyn GbmTarget> = gbm.clone();
         let renderer = GlesRenderer::on_gbm(target)?;

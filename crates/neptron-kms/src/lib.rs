@@ -23,6 +23,8 @@ mod layout;
 #[forbid(unsafe_code)]
 mod mode_record;
 #[forbid(unsafe_code)]
+mod other_crtcs;
+#[forbid(unsafe_code)]
 mod probe;
 // Only the Linux backend sends a request; the tests run on every host.
 #[cfg_attr(not(all(feature = "kms", target_os = "linux")), allow(dead_code))]
@@ -53,6 +55,9 @@ pub use launcher_cards::{
 };
 pub use layout::{PlaneRect, TooLarge};
 pub use mode_record::{ModeRecord, ModeRecordError};
+pub use other_crtcs::{
+    ChosenCardSteps, OtherCrtcsError, crtcs_in, other_crtcs_off_commit, turn_off_other_crtcs,
+};
 pub use probe::{ConnectorProbe, ERRNO_NO_DEVICE, ERRNO_NO_ENTRY, ProbeError, ProbedStatus};
 pub use sequence::VblankCounter;
 pub use wire_mode::{NextStep, WireMode};

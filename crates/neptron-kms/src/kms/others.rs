@@ -1,5 +1,6 @@
-//! The commit that turns off a card that the frontend does not drive
-//! (ADR 0028). It sets no mode, so it needs no `ValidatedMode`.
+//! The commits that turn off a card that the frontend does not drive
+//! (ADR 0028), and the other CRTCs of the chosen card. They set no mode,
+//! so they need no `ValidatedMode`.
 
 use std::os::fd::AsFd as _;
 
@@ -7,7 +8,7 @@ use drm::control::Device as ControlDevice;
 
 use super::device::Card;
 use super::request::{ALLOW_MODESET, TEST_ONLY};
-use crate::{ObjectState, off_commit};
+use crate::{ChosenCardSteps, ObjectState, off_commit};
 
 /// Turns every active CRTC of `card` off and detaches its connectors and
 /// planes, test-only first. A card that is off already gets no commit.
@@ -22,11 +23,29 @@ pub(super) fn turn_off(card: &Card) -> Result<(), String> {
     if commit.is_empty() {
         return Ok(());
     }
+    send(card, &commit)
+}
+
+/// The steps of [`crate::turn_off_other_crtcs`] on the chosen card.
+pub(super) struct ChosenCard<'a>(pub(super) &'a Card);
+
+impl ChosenCardSteps for ChosenCard<'_> {
+    fn objects(&mut self) -> Result<Vec<ObjectState>, String> {
+        read_state(self.0)
+    }
+
+    fn commit_off(&mut self, commit: &[(u32, Vec<(u32, u64)>)]) -> Result<(), String> {
+        send(self.0, commit)
+    }
+}
+
+/// Sends an off commit, test-only first, with `ALLOW_MODESET`.
+fn send(card: &Card, commit: &[(u32, Vec<(u32, u64)>)]) -> Result<(), String> {
     let mut ids = Vec::with_capacity(commit.len());
     let mut counts = Vec::with_capacity(commit.len());
     let mut props = Vec::new();
     let mut values = Vec::new();
-    for (object, sets) in &commit {
+    for (object, sets) in commit {
         ids.push(*object);
         counts.push(u32::try_from(sets.len()).map_err(|e| e.to_string())?);
         for &(prop, value) in sets {
@@ -47,7 +66,7 @@ pub(super) fn turn_off(card: &Card) -> Result<(), String> {
             &mut props.clone(),
             &mut values.clone(),
         )
-        .map_err(|e| format!("{step} that turns the card off failed: {e}"))?;
+        .map_err(|e| format!("{step} that turns CRTCs off failed: {e}"))?;
     }
     Ok(())
 }
