@@ -8,9 +8,11 @@
 //! The import only writes settings: the display then follows them through
 //! the same code as a hand edit of `global.toml`.
 
+mod inbox;
 mod run;
 
-pub use run::{Imported, import};
+pub use inbox::{FINGERPRINT_FILE, Inbox, InboxState, decide_inbox, fingerprint_of};
+pub use run::{Imported, import, read};
 
 use neptron_settings::{Issue, IssueKind, Level, Schema, Value, parse_layer};
 

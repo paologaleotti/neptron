@@ -69,8 +69,8 @@ pub fn import(schema: &Schema, file: &Path, hash_file: &Path, storage: &Storage)
     Imported { problems, log }
 }
 
-/// Reads the file, up to [`MAX_FILE_BYTES`].
-fn read(path: &Path) -> FileRead {
+/// Reads `neptron.toml` at `path`, up to [`MAX_FILE_BYTES`].
+pub fn read(path: &Path) -> FileRead {
     let unreadable = |e: io::Error| FileRead::Unreadable {
         message: e.to_string(),
     };

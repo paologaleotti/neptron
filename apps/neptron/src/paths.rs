@@ -48,6 +48,12 @@ impl Paths {
         self.state.join("neptron.toml.sha256")
     }
 
+    /// `state/neptron-inbox.sha256`, the fingerprint of the values of
+    /// `neptron.toml` that the last import copied.
+    pub fn inbox_fingerprint(&self) -> PathBuf {
+        self.state.join(crate::boot_file::FINGERPRINT_FILE)
+    }
+
     /// `data/neptron.toml`, the shipped file that a pick copies when the
     /// boot partition has no `neptron.toml`.
     pub fn boot_template(&self) -> PathBuf {
