@@ -42,7 +42,7 @@ The decisions of the review of this spec (2026-12-09):
 3. On a Pi the applied form gives the text of `neptron-output.txt`, a small file that `config.txt` includes in every model section. A change of that text restarts the machine. Any other change restarts NEPTRON only. On a PC there is no boot file.
 4. Every board uses the kernel overlay `vc4-kms-dpi-generic` with a timing of the monitor answer, and a small NEPTRON overlay that keeps GPIO 0 and 1 (the HAT EEPROM pins) free. `config.txt` stops the firmware from loading the overlay of a HAT EEPROM, so the row alone decides.
 5. Any error in `[video]` gives `auto` for that start and a notice that names the line, the key and the allowed values. `auto` never drives a board, so an error never puts a signal on the GPIO pins.
-6. Recovery: hold Select and Start (or Right Shift and Enter) from power-on. After 5 s NEPTRON plays a tone, blinks a LED, writes `output = "auto"`, and restarts.
+6. Recovery: hold Select and Start (or Right Shift and Enter) from power-on. After 5 s NEPTRON writes `output = "auto"`, blinks a LED, and restarts. This release plays no tone: the sound comes with the boot splash of T136.
 
 ## 1. The model
 
@@ -289,17 +289,39 @@ The migration is a pure function with a test for each row. A downgrade to 0.1 re
 
 ### 2.7 Examples
 
-The shipped file (T123 writes it). The Pi file and the PC file differ in the list of values and in the "No picture?" paragraph. The "No picture?" paragraph of the PC file (5.2):
+The shipped file (T123 writes it). The Pi file and the PC file differ in the list of values, in the "No picture?" paragraph (5.2), and in the inbox keys of `[display]`. The image has one source for each text: `os/board/rpi/neptron.toml` and `os/board/pc/neptron.toml`. The image build copies that file to the boot partition of the new image and to `/usr/share/neptron/neptron.toml`, the template of 2.5. A test of the app holds each file byte for byte to the text below.
+
+**An existing file.** No step of the image writes `neptron.toml` on a machine. The file of the template goes only into the boot partition of a new image, which `genimage` makes from nothing; a user who writes a new image to the card chose to replace the whole card. No init script and no tool of the image writes `neptron.toml`: `S07neptron-boot` only checks the partition and removes a leftover temporary file (3.6). Only the frontend writes the file (3.6), and it makes a file from the template only when there is no `neptron.toml` or the file is empty (2.5). An xtask test holds the scripts of the image to this rule. An update of the image in place (A/B, after 0.1) writes the root partition only, so a user's `neptron.toml` stays as it is; the new template reaches only a file that a pick creates.
+
+The text of the PC:
 
 ```toml
+# NEPTRON settings on the boot partition. This partition is FAT32: edit it
+# on any PC.
+#
+# [video] is the video output. NEPTRON reads it at every start, and the
+# Video output row of the Display page writes it. Use the same values as
+# the menu.
+#
 # No picture? Turn the PC on. When the Caps Lock light of the keyboard
 # comes on, hold Right Shift and Enter (or Select and Start on a
-# controller) until the tone, about 5 s. The output goes back to auto,
-# and NEPTRON starts again.
-# With a controller only: hold Select and Start from power-on until the
-# tone. On a slow PC this can take a minute. Or start the hold about
-# 30 s after power-on: this works when NEPTRON starts between 15 s and
-# 30 s after power-on, which is not sure on every PC.
+# controller) for 5 s, until the Caps Lock light blinks. The output is
+# auto again. NEPTRON starts again when that is necessary.
+# With a controller only: hold Select and Start from power-on until a
+# picture comes. On a slow PC this can take a minute. Or start
+# the hold about 30 s after power-on: this works when NEPTRON starts
+# between 15 s and 30 s after power-on, which is not sure on every PC.
+
+[video]
+# output = "auto"
+#   auto        the first connector with a display, by the output rule
+#   VGA-1       a connector by its name, such as VGA-1, DVI-I-1, HDMI-A-1
+#               or DP-1. The Video output row lists the connectors.
+#   card1/VGA-1 a connector of one card, when two cards have the name
+
+[display]
+# monitor = "auto"    # auto | a monitor profile, such as generic_15, arcade_15, ntsc, pal or pc_31_120
+# orientation = "0"   # 0 | 90 | 180 | 270
 ```
 
 The text of the Pi:
@@ -314,31 +336,22 @@ The text of the Pi:
 #
 # No picture? Hold Select and Start on a controller (or Right Shift and
 # Enter on a keyboard) while you turn the machine on. Keep them held
-# until the tone, at most 15 s after the start. The output goes back to
-# auto, and the machine starts again.
+# until the green LED blinks fast, at most 20 s after the start. The
+# output is auto again. The machine starts again when that is necessary.
 
 [video]
 # output = "auto"
 #   auto        HDMI when a display answers, else composite (Pi)
 #   HDMI-A-1    HDMI0. HDMI-A-2 is HDMI1 (Pi 4 and Pi 5)
 #   Composite-1 the composite output
-#   vga666      a VGA666 board. It needs a monitor line
-#   pi2scart    a Pi2SCART board (15 kHz TV)
-#   rgb-pi      the RGB-Pi GPIO cable (15 kHz TV)
-#   rgb-dual    a Recalbox RGB Dual. It needs a monitor line: 15khz or
-#               31khz, the same as its 31 kHz switch
-#   custom      another GPIO board: see [video.custom]
-#   GPIO boards are untested. auto never uses a GPIO board.
-# monitor = "15khz"
-#   15khz       a 15 kHz TV or arcade monitor
-#   15-31khz    a monitor for 15 and 31 kHz
-#   31khz       a 31 kHz PC monitor
 
 [display]
 # tv       = "auto"     # auto (NTSC) | ntsc | ntsc_j | ntsc_443 | pal_60 | pal_m | pal | pal_n | secam | mono_60 | mono_50
 # tv_width = "aspect"   # aspect | integer | fill
 # orientation = "0"     # 0 | 90 | 180 | 270
 ```
+
+The Pi text offers no value that this version refuses. Until T117 every board value and every `monitor` line is an error (the texts before T117, 2.4), so the Pi text has no board line and no `monitor` example. T117 adds them in the same change as its code: the board values in the order of the menu, and the `monitor` example with a comment that says it goes only together with a board value of `output`.
 
 One example for each machine and board:
 
@@ -673,15 +686,18 @@ The blind recovery combination of `neptron-input`, unchanged: Select and Start o
 
 - with a picture: the first picture of the run, the NEPTRON logo. The window opens when it is on the screen;
 - with no picture: the Caps Lock LED. NEPTRON turns it on, on every grabbed keyboard, at the first input poll of the first run of a boot, and turns it off when the window closes. The LED is already the feedback device of a PC (5.4). With no picture the window opens at the first poll, at the same time as the LED;
-- with no picture and no keyboard (a controller only): no cue. The window opens at the first poll. The buttons held from power-on count from then, so a hold from power-on until the tone always works; a hold that starts later works only inside the window.
+- with no picture and no keyboard (a controller only): no cue. The window opens at the first poll. The buttons held from power-on count from then, so a hold from power-on until a picture comes always works; a hold that starts later works only inside the window.
 
-The recovery tone when the hold fires stays (5.4). On a Pi the hold from power-on stays valid, with or without a cue. T136 adds a boot splash screen with a startup sound; that sound then becomes the cue.
+So on a PC with a keyboard the window can open at the Caps Lock light, before the first picture: the light comes at the first poll, and the picture after the display wait. A hold that is down at the first poll fires 5 s after it, before the display wait.
 
-The user instruction on a Pi: hold the buttons while you turn the machine on, and keep them held until the tone, at most 15 s after the start.
+This release plays no tone at the fire of a hold with no picture (the owner's decision): the feedback is the light (5.4). On a Pi the hold from power-on stays valid, with or without a cue. T136 adds a boot splash screen with a startup sound; that sound then becomes the cue, and T136 decides on a sound at the fire.
+
+The user instruction on a Pi: hold the buttons while you turn the machine on, and keep them held until the green LED blinks fast, at most 20 s after the start.
 
 ### 5.3 Input before the picture
 
-- The first run of a boot polls input from the start of `prestart`, during the display wait, with only the recovery recogniser active.
+- The first run of a boot polls input from the start of `prestart`, with only the recovery recogniser active. Only the run that makes the mark `power-on-window` in the run folder listens: one run per boot. A run after a relaunch or a crash does not reset the output.
+- The listener does not poll during the display wait. The events stay queued in the devices (the kernel buffer of a keyboard, the SDL queue of a pad), and the hotkeys of the run read them at its first frame. So a hold that starts during the wait counts from the first frame, inside the window of the run.
 - **With no display card.** Today the launcher with no card logs, waits `DEVICE_MISSING_WAIT_NS` (2 s) and exits 1, and init starts it again (ADR 0028, decision 7). So no frontend runs. The change (an amendment of ADR 0028 decisions 1 and 7, in ADR 0032):
   1. With no card that has a connector, the launcher starts the frontend with `NEPTRON_DRM_FD` set and empty (the variable is there, with the value `""`). An empty value is a list of no cards. A missing variable keeps its meaning of today (the frontend opens the device itself, for the tools).
   2. The first run of a boot with no card runs only the input and the sound for the power-on window, acts on a hold (5.5), and else exits with the no-display code 69. A later run of that boot with no card exits 69 at once.
@@ -690,13 +706,15 @@ The user instruction on a Pi: hold the buttons while you turn the machine on, an
 
 ### 5.4 What the user gets with no picture
 
-At the fire (5 s into the hold):
+At the fire (5 s into the hold), after the writes of 5.5:
 
-1. The recovery tone of today (`write_cue`), on the audio output that the run opened: the jack of a Pi 3 or 4, HDMI, or USB.
-2. A light: on a Pi the activity LED blinks fast (the `timer` trigger of `/sys/class/leds/ACT`, 100 ms on and off); on a PC every grabbed keyboard blinks its Caps Lock LED. The LED names are UNVERIFIED per model (OP-141, checklist); with no LED of the expected name, NEPTRON skips the light and logs it.
-3. The writes of 5.5, then the restart. On a Pi a machine restart is seen and heard: the LED pattern of the boot, a TV that loses and finds the sync.
+1. No tone in this release (the owner's decision). The sound belongs to the boot splash task T136. A run with a picture still plays the cue of the blind recovery of the run.
+2. A light, only when the recovery wrote a file: on a Pi the activity LED blinks fast (the `timer` trigger of `/sys/class/leds/ACT`, 100 ms on and off); on a PC every keyboard blinks its Caps Lock LED three times. On a Pi, when no machine restart follows, the LED blinks for 1 s and then gets the trigger back that NEPTRON read before. A recovery from the menus of a run on a PC blinks no Caps Lock light in this release: the writer thread does not own the keyboards, and the frame side has no call to set a light. The LED names are UNVERIFIED per model (OP-141, checklist); with no LED of the expected name, NEPTRON skips the light and logs it.
+3. The restart. On a Pi a machine restart is seen and heard: the LED pattern of the boot, a TV that loses and finds the sync.
 
-With no audio output (a Pi 5 with a board and no USB sound, a PC with no sound card) the light and the restart are the feedback. With no light either, the restart is. The documentation says: "keep holding until the tone, or for 15 s".
+With no light (no LED of the expected name, a PC with no keyboard), the restart is the feedback. The documentation says: "keep holding until the light blinks".
+
+A recovery that cannot write (the file or the include) restarts nothing: the start goes on with the output rule and the notice of a failed write, and shows no light. So a write that fails at each start cannot make a restart loop.
 
 ### 5.5 What is written
 
@@ -819,7 +837,7 @@ All `needs-hardware`. Boards are untested until their line passes.
 9. Pi 5 with VGA666: the 12-bit colour as seen; the RGB-Pi at 18 bits.
 10. The interlace patch on a Pi 3 and 4: 480i and 576i, field order, no vertical jump, flips per field or frame (OP-030); only then `interlace = true`.
 11. The development image with a board, in the order of 3.2: `enable_uart=0` after `enable_uart=1` leaves GPIO 14 and 15 to the DPI group (`pinctrl get 14,15` shows the DPI function), and the board shows its picture; on a Pi 5 too.
-12. The power-on recovery with a VGA666 and no other display: the tone on the jack, the activity LED blinks, the Pi restarts on HDMI or composite. On a Pi 5 with no sound: the LED only.
+12. The power-on recovery with a VGA666 and no other display: the activity LED blinks, the Pi restarts on HDMI or composite.
 13. The power-on recovery on a PC with a named connector that has no display: the Caps Lock LED, NEPTRON restarts on the output that the rule takes.
 14. A power cut during each write of 3.7: the card boots, and the state of the table holds.
 15. A card that moves from a Pi 4 with a VGA666 include to a Pi 5, and to a Pi 3: one boot with the old include, then the include of the new model.
@@ -847,7 +865,7 @@ T123 comes first. Each step is one commit or a short series; each commit builds 
 | 6 | `build(os)`: the include as the last directive of `[pi3]`, `[pi4]`, `[pi5]`; the development lines in the order of 3.2; `.github/check-pi-image.sh` for both; `S07neptron-boot` checks every leftover; `fsck.fat` on the PC image; the shipped `neptron.toml` of 2.7 and its copy as the template | image builds (both), `os app-check` | one |
 | 7a | `feat(launch)`, on its own branch before 7b (run rule 4): the launcher with no card (5.3), the empty `NEPTRON_DRM_FD`, the respawn after exit 69 every 1 s, every caller of the variable, ADR 0028 amended in ADR 0032 | `cargo xtask test -p neptron-launch`, T1 | two: monitor safety |
 | 7b | `feat(app)`: the power-on listener: input during the wait, the run with no card, the cue (the logo, the Caps Lock LED), the window from the later of the first poll and the first cue | T2 | two: monitor safety |
-| 7c | `feat(app)`: the recovery feedback and writes: the tone, the LEDs, the writes of 5.5 | T2 | two: monitor safety, user data |
+| 7c | `feat(app)`: the recovery feedback and writes: the LEDs, the writes of 5.5 | T2 | two: monitor safety, user data |
 | 8 | `feat(app)`: the Output row writable everywhere (every connector of the cards, the card prefix, the confirm of 3.8, the writes, exit 75 or 80); tier 2 tests | T2 | two: monitor safety |
 | 9 | `docs`: the hardware checklist lines 13 and 14, the release notes text, `apps/neptron/README.md`, `apps/neptron-launch/README.md`, `crates/neptron-settings/README.md` (the line of `display.output`), `docs/flows` | T0 | one |
 
@@ -916,7 +934,7 @@ The ids are reserved for `docs/open-points.md`; the orchestrator writes the entr
 - The development image turns the serial console off with a board (3.5).
 - On a Pi 5 a board gives no sound; `auto` never takes HDMI audio for a board (section 6).
 - The Zero 2 W and unknown ARM boards get no board.
-- The recovery feedback is the tone and a LED; with neither, the restart (5.4).
+- The recovery feedback is a LED; with none, the restart (5.4). No tone in this release (T136).
 - One `prestart` machine restart in a row at most (3.7).
 - The Output row on a PC lists every connector of the cards, with "no display found" as the help of one with no display.
 
