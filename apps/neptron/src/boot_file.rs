@@ -150,6 +150,9 @@ fn problem(issue: &Issue, text: &str) -> Option<String> {
         None => FILE_NAME.to_owned(),
     };
     let key = issue.key.as_deref().unwrap_or_default();
+    if is_video_key(key) {
+        return None;
+    }
     match &issue.kind {
         IssueKind::UnknownKey if key == PI_DAC_KEY => (pi_dac(text).as_deref()
             != Some(PI_DAC_NONE))
@@ -163,6 +166,13 @@ fn problem(issue: &Issue, text: &str) -> Option<String> {
         )),
         _ => Some(format!("{FILE_NAME}, {issue}")),
     }
+}
+
+/// True for a key of the `[video]` section. The section is not an inbox:
+/// the start reads it at every start, and its own read reports its
+/// errors.
+fn is_video_key(key: &str) -> bool {
+    key.split('.').next() == Some(crate::video_output::SECTION)
 }
 
 /// The value of [`PI_DAC_KEY`] when it is a string. The settings parser

@@ -13,10 +13,15 @@ mod choice;
 mod facts;
 mod include;
 mod refusal;
+mod section;
 mod validate;
 
 pub use choice::{AUTO, CARD_PREFIX, CHOICES, ChoiceRow, ChoiceValue, VideoChoice};
 pub use facts::{COMPATIBLE_FILE, Card, MachineFacts, Model};
 pub use include::{IncludeForms, directive_lines};
 pub use refusal::{OUTPUT_KEY, Reason, Refusal};
+pub use section::{
+    CUSTOM_KEY, Located, MONITOR_KEY, OLD_SECTION, OldKey, SECTION, SECTION_KEYS, Section,
+    SectionError, StartChoice, choose, parse_section,
+};
 pub use validate::{Applied, Notice, Open, RestartKind, applied_auto, restart_kind, validate};

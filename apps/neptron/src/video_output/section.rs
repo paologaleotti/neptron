@@ -1,0 +1,292 @@
+use toml_edit::{Document, Item, Key, TableLike};
+
+use crate::boot_file::{FILE_NAME, FileRead};
+
+use super::choice::VideoChoice;
+use super::facts::MachineFacts;
+use super::refusal::OUTPUT_KEY;
+use super::validate::{Applied, Notice, applied_auto, validate};
+use neptron_ui::snapshot::NoticeKind;
+
+/// The section of `neptron.toml` that holds the video output.
+pub const SECTION: &str = "video";
+
+/// The key of the monitor answer in [`SECTION`].
+pub const MONITOR_KEY: &str = "monitor";
+
+/// The key of the table of the custom values in [`SECTION`].
+pub const CUSTOM_KEY: &str = "custom";
+
+/// The keys of [`SECTION`], in the order of the error text.
+pub const SECTION_KEYS: [&str; 3] = [OUTPUT_KEY, MONITOR_KEY, CUSTOM_KEY];
+
+/// The section of the 0.1 key of the output, `[display] output`.
+pub const OLD_SECTION: &str = "display";
+
+/// The end of every notice of an error in [`SECTION`].
+const AUTO_END: &str = "The video output is auto.";
+
+/// The `[video]` section as the file writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Section {
+    /// `output`, with its line.
+    pub output: Option<Located>,
+    /// `monitor`, with its line.
+    pub monitor: Option<Located>,
+    /// The 0.1 key `[display] output`, when the file has it.
+    pub old_output: Option<OldKey>,
+}
+
+/// A key of 0.1 that the file still has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OldKey {
+    /// Its text value, or `None` when it is not text.
+    pub value: Option<String>,
+    /// The line of the key.
+    pub line: usize,
+}
+
+/// A text value of the file and the line of its key, counted from 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    /// The value.
+    pub value: String,
+    /// The line of the key.
+    pub line: usize,
+}
+
+/// Why the `[video]` section cannot be read. Each error gives `auto`.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SectionError {
+    /// The file is not valid TOML.
+    #[error("{FILE_NAME} does not parse ({}). {AUTO_END}", at_line(*.line, message))]
+    Unparseable {
+        /// The line of the error, when the parser gives one.
+        line: Option<usize>,
+        /// The message of the parser.
+        message: String,
+    },
+    /// `video` is a value or a list, not a section.
+    #[error(
+        "{FILE_NAME}, line {line}: {SECTION} must be a section, written [{SECTION}]. {AUTO_END}"
+    )]
+    NotASection {
+        /// The line of the key.
+        line: usize,
+    },
+    /// A key that the section does not have.
+    #[error("{FILE_NAME}, line {line}: [{SECTION}] {} is not a key. Allowed: {}. {AUTO_END}", key.escape_debug(), SECTION_KEYS.join(", "))]
+    UnknownKey {
+        /// The line of the key.
+        line: usize,
+        /// The key as written.
+        key: String,
+    },
+    /// A value that is not a string.
+    #[error(
+        "{FILE_NAME}, line {line}: [{SECTION}] {key} must be text in quotes, such as \"{}\". {AUTO_END}",
+        example(key)
+    )]
+    NotText {
+        /// The line of the key.
+        line: usize,
+        /// The key.
+        key: &'static str,
+    },
+}
+
+/// What the start uses: the applied form, and the notices of the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartChoice {
+    /// The applied form of the choice of the file, or of `auto` when the
+    /// file has an error.
+    pub applied: Applied,
+    /// The notices: the error of the file (Warning), or the notices of a
+    /// valid choice, and the old place of the key (Info).
+    pub notices: Vec<Notice>,
+}
+
+/// Reads the `[video]` section of the text of `neptron.toml`. A text with
+/// no section, or a section with no `output`, has no value: that means
+/// `auto`.
+///
+/// # Errors
+///
+/// [`SectionError`]: the text does not parse, or the section has a key
+/// that it does not know or a value that is not text. The first error in
+/// file order counts.
+pub fn parse_section(text: &str) -> Result<Section, SectionError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let lines = Lines(text);
+    let doc = Document::parse(text).map_err(|err| SectionError::Unparseable {
+        line: err.span().map(|s| lines.line(s.start)),
+        message: err.message().trim().to_owned(),
+    })?;
+    let root = doc.as_table();
+    let old = root.get(OLD_SECTION).and_then(Item::as_table_like);
+    let mut section = Section {
+        old_output: old.and_then(|t| old_key(t, OUTPUT_KEY, &lines)),
+        ..Section::default()
+    };
+    let Some((key, item)) = root.get_key_value(SECTION) else {
+        return Ok(section);
+    };
+    let Some(table) = item.as_table_like() else {
+        return Err(SectionError::NotASection {
+            line: lines.of_key(key),
+        });
+    };
+    for (name, item) in table.iter() {
+        let line = table
+            .get_key_value(name)
+            .map_or(1, |(key, _)| lines.of_key(key));
+        let slot = match name {
+            OUTPUT_KEY => &mut section.output,
+            MONITOR_KEY => &mut section.monitor,
+            // The custom values are read only with `output = "custom"`.
+            // With any other output the table stays, so the user keeps
+            // the values for later.
+            CUSTOM_KEY => continue,
+            _ => {
+                return Err(SectionError::UnknownKey {
+                    line,
+                    key: name.to_owned(),
+                });
+            }
+        };
+        let key = if name == OUTPUT_KEY {
+            OUTPUT_KEY
+        } else {
+            MONITOR_KEY
+        };
+        let Some(value) = item.as_str() else {
+            return Err(SectionError::NotText { line, key });
+        };
+        *slot = Some(Located {
+            value: value.to_owned(),
+            line,
+        });
+    }
+    Ok(section)
+}
+
+/// The choice of the start from the file as the start read it, checked
+/// against `facts`. Every error gives `auto` and one Warning notice that
+/// names the line, the key and the allowed values. A file that is missing
+/// or cannot be read gives `auto` with no notice: the import of the file
+/// reports it.
+pub fn choose(file: &FileRead, facts: &MachineFacts) -> StartChoice {
+    let text = match file {
+        FileRead::Read(bytes) => std::str::from_utf8(bytes).ok(),
+        FileRead::Missing | FileRead::Unreadable { .. } | FileRead::TooLarge { .. } => None,
+    };
+    let Some(text) = text else {
+        return auto(Vec::new(), facts);
+    };
+    let section = match parse_section(text) {
+        Ok(section) => section,
+        Err(e) => return auto(vec![warning(e.to_string())], facts),
+    };
+    let mut notices = Vec::new();
+    if let (Some(OldKey { line, .. }), Some(_)) = (&section.old_output, &section.output) {
+        notices.push(Notice {
+            kind: NoticeKind::Info,
+            text: format!(
+                "{FILE_NAME}, line {line}: [{OLD_SECTION}] {OUTPUT_KEY} is the old place of this key. [{SECTION}] {OUTPUT_KEY} is used."
+            ),
+        });
+    }
+    match checked(&section, facts) {
+        Ok(applied) => {
+            let mut all = applied.notices.clone();
+            all.extend(notices);
+            StartChoice {
+                applied,
+                notices: all,
+            }
+        }
+        Err(text) => {
+            notices.insert(0, warning(text));
+            auto(notices, facts)
+        }
+    }
+}
+
+/// The applied form of a section that parsed, or the text of its error.
+pub(super) fn checked(section: &Section, facts: &MachineFacts) -> Result<Applied, String> {
+    let applied = match &section.output {
+        Some(Located { value, line }) => {
+            let at = |text: String| format!("{FILE_NAME}, line {line}: {text} {AUTO_END}");
+            let choice = VideoChoice::parse(value).map_err(|r| at(r.to_string()))?;
+            validate(&choice, facts).map_err(|r| at(r.to_string()))?
+        }
+        None => applied_auto(facts),
+    };
+    if let Some(Located { value, line }) = &section.monitor {
+        return Err(format!(
+            "{FILE_NAME}, line {line}: {MONITOR_KEY} = \"{}\" is not allowed with {OUTPUT_KEY} = \"{}\". {AUTO_END}",
+            value.escape_debug(),
+            applied.choice
+        ));
+    }
+    Ok(applied)
+}
+
+/// The start choice of `auto` with `notices`.
+fn auto(notices: Vec<Notice>, facts: &MachineFacts) -> StartChoice {
+    StartChoice {
+        applied: applied_auto(facts),
+        notices,
+    }
+}
+
+fn warning(text: String) -> Notice {
+    Notice {
+        kind: NoticeKind::Warning,
+        text,
+    }
+}
+
+/// The key `name` of an old section.
+fn old_key(table: &dyn TableLike, name: &str, lines: &Lines<'_>) -> Option<OldKey> {
+    let (key, item) = table.get_key_value(name)?;
+    Some(OldKey {
+        value: item.as_str().map(str::to_owned),
+        line: lines.of_key(key),
+    })
+}
+
+/// The example value of a key in the error text.
+fn example(key: &str) -> &'static str {
+    if key == MONITOR_KEY { "15khz" } else { "auto" }
+}
+
+fn at_line(line: Option<usize>, message: &str) -> String {
+    match line {
+        Some(line) => format!("line {line}: {message}"),
+        None => message.to_owned(),
+    }
+}
+
+/// The lines of a text, for the line of a byte offset.
+struct Lines<'a>(&'a str);
+
+/// The line of a byte offset of `text`, counted from 1.
+pub(super) fn line_of(text: &str, offset: usize) -> usize {
+    1 + text.bytes().take(offset).filter(|b| *b == b'\n').count()
+}
+
+impl Lines<'_> {
+    /// The line of a byte offset, counted from 1.
+    fn line(&self, offset: usize) -> usize {
+        line_of(self.0, offset)
+    }
+
+    /// The line of a key, or 1 when the parser kept no place for it.
+    fn of_key(&self, key: &Key) -> usize {
+        key.span().map_or(1, |s| self.line(s.start))
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -319,3 +319,11 @@ fn each_commented_key_and_its_choices_are_accepted_by_the_schema() {
         }
     }
 }
+
+#[test]
+fn the_inbox_ignores_the_video_section() {
+    let file = "[display]\ntv = \"pal\"\n\n[video]\noutput = \"HDMI-A-1\"\nmonitor = \"15khz\"\n\n[video.custom]\nformat = \"rgb666\"\n";
+    let decision = decide_text(file, None);
+    assert_eq!(decision.changes, vec![(DISPLAY_TV, text("pal"))]);
+    assert!(decision.problems.is_empty(), "{:?}", decision.problems);
+}
