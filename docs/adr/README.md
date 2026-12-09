@@ -46,3 +46,4 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0028](0028-launcher-passes-every-display-card.md) | The launcher passes every display card to the frontend | accepted | S09 |
 | [0029](0029-the-app-answers-a-confirmed-action.md) | The app answers a confirmed action that ends while the run goes on | accepted | T134 |
 | [0030](0030-validator-refuses-a-mode-larger-than-the-gpu.md) | The validator refuses a mode larger than the GPU limits | accepted | T122 |
+| [0031](0031-flycast-core-and-licence.md) | Flycast is the Dreamcast, Naomi and Atomiswave core, shipped as built under GPL-3.0-only | accepted | S11 |
