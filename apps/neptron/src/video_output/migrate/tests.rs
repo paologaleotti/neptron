@@ -506,6 +506,14 @@ fn every_cut_of_every_start_state_reads_correctly() {
             imported(MONITOR_ALONE, &[(DISPLAY_OUTPUT, "HDMI-A-1")]),
         ),
         (
+            "an empty file left by a cut, and a global output",
+            imported("", &[(DISPLAY_OUTPUT, "VGA-1")]),
+        ),
+        (
+            "a file of white space left by a cut, and a global output",
+            imported(" \n\n", &[(DISPLAY_OUTPUT, "VGA-1")]),
+        ),
+        (
             "a monitor with no output and a global output",
             imported(
                 "[video]\nmonitor = \"15khz\"\n",

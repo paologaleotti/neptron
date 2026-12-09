@@ -263,6 +263,29 @@ mod tests {
         remove(&paths);
     }
 
+    /// An empty file left by a cut is a missing file: the migration
+    /// writes nothing, and the `.bak` keeps the text of the user.
+    #[test]
+    fn an_empty_file_is_not_written_and_the_bak_stays() {
+        let paths = paths("empty");
+        let user = "# the text of the user\n[display]\noutput = \"VGA-1\"\n";
+        fs::write(paths.boot_file(), "").expect("the file");
+        fs::write(paths.boot.join("neptron.toml.bak"), user).expect("the bak");
+        fs::write(
+            paths.config().join("global.toml"),
+            "[display]\noutput = \"VGA-1\"\n",
+        )
+        .expect("global");
+        let migrated = migrate(&paths, "config.txt", &pc(), &mut WritableMount);
+        assert_eq!(migrated.this_start, ThisStart::Value("VGA-1".to_owned()));
+        assert_eq!(fs::read(paths.boot_file()).expect("the file"), b"");
+        assert_eq!(
+            fs::read_to_string(paths.boot.join("neptron.toml.bak")).expect("the bak"),
+            user
+        );
+        remove(&paths);
+    }
+
     #[test]
     fn a_global_file_that_cannot_load_is_logged() {
         let paths = paths("global-dir");

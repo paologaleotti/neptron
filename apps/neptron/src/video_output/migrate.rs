@@ -95,6 +95,9 @@ pub struct Migrated {
 ///
 /// - A file that does not parse, cannot be read or is not text stops it:
 ///   nothing is written, and this start uses `auto` through the file.
+/// - An empty file, or one of white space only, is a missing file:
+///   nothing is written, and `display.output` of `global.toml` is the
+///   choice of this start.
 /// - The inbox runs first and says whether the file is newer than
 ///   `global.toml`.
 /// - `[video] output` wins, and the old places are not read. A
@@ -118,15 +121,22 @@ pub fn plan(schema: &Schema, input: &MigrationInput<'_>) -> MigrationPlan {
         this_start,
         notices: Vec::new(),
     };
+    // A cut in the rename can leave the file empty: it is a missing file,
+    // and the migration writes nothing into it.
+    let missing = match input.file {
+        FileRead::Missing => true,
+        FileRead::Read(bytes) => std::str::from_utf8(bytes).is_ok_and(super::write::blank),
+        FileRead::Unreadable { .. } | FileRead::TooLarge { .. } => false,
+    };
+    if missing {
+        let this_start = input
+            .global_output
+            .map_or(ThisStart::File, |v| ThisStart::Value(v.to_owned()));
+        return nothing(inbox, this_start);
+    }
     let text = match input.file {
         FileRead::Read(bytes) => std::str::from_utf8(bytes).ok(),
-        FileRead::Missing => {
-            let this_start = input
-                .global_output
-                .map_or(ThisStart::File, |v| ThisStart::Value(v.to_owned()));
-            return nothing(inbox, this_start);
-        }
-        FileRead::Unreadable { .. } | FileRead::TooLarge { .. } => None,
+        FileRead::Missing | FileRead::Unreadable { .. } | FileRead::TooLarge { .. } => None,
     };
     let Some(Ok(section)) = text.map(parse_section) else {
         return nothing(inbox, ThisStart::File);

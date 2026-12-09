@@ -465,3 +465,59 @@ fn a_template_that_does_not_parse_gives_the_section_alone() {
     );
     remove(&dir);
 }
+
+/// The text of the user in an older `.bak`.
+const USER_BAK: &str = "# the text of the user\n[video]\noutput = \"VGA-1\"\n";
+
+/// A cut in the rename can leave `neptron.toml` empty. A pick then makes
+/// the file from the template, as with no file, and the `.bak` keeps the
+/// text of the user byte for byte.
+#[test]
+fn a_pick_on_an_empty_file_makes_it_from_the_template_and_keeps_the_bak() {
+    for (case, empty) in [("empty-0", ""), ("empty-space", " \n\t\r\n")] {
+        let dir = boot(case);
+        let template = dir.join("template.toml");
+        fs::write(&template, "# shipped\n").expect("template");
+        fs::write(dir.join(FILE_NAME), empty).expect("the file");
+        fs::write(dir.join(BAK_FILE), USER_BAK).expect("the bak");
+        let written = write(
+            &dir,
+            MARKER,
+            &template,
+            &pick("HDMI-A-1"),
+            &mut FakeMount::default(),
+        )
+        .expect("written");
+        assert_eq!(written.change, FileChange::Created, "{case}");
+        assert_eq!(
+            read(&dir.join(FILE_NAME)),
+            "# shipped\n[video]\noutput = \"HDMI-A-1\"\n",
+            "{case}"
+        );
+        assert_eq!(read(&dir.join(BAK_FILE)), USER_BAK, "{case}");
+        remove(&dir);
+    }
+}
+
+/// The copy step has its own guard: it never replaces the `.bak` with an
+/// empty text.
+#[test]
+fn the_copy_never_writes_an_empty_bak() {
+    for (case, empty) in [("guard-0", ""), ("guard-space", "\n  \n")] {
+        let dir = boot(case);
+        fs::write(dir.join(BAK_FILE), USER_BAK).expect("the bak");
+        let mut log = Vec::new();
+        let change = steps(
+            &dir,
+            Some(empty),
+            "[video]\noutput = \"auto\"\n",
+            &mut |_| Ok(()),
+            &mut log,
+        )
+        .expect("written");
+        assert_eq!(change, FileChange::Written, "{case}");
+        assert_eq!(read(&dir.join(BAK_FILE)), USER_BAK, "{case}");
+        assert!(!log.is_empty(), "{case}: the skip is logged");
+        remove(&dir);
+    }
+}

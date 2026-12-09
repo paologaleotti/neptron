@@ -139,7 +139,9 @@ pub(super) fn write_with(
     boot_write::check(boot, marker)?;
     let path = boot.join(FILE_NAME);
     let mut log = Vec::new();
-    let old = read_text(&path)?;
+    // A cut in the rename can leave the file empty: it is a missing file,
+    // so its empty text never goes to the .bak.
+    let old = read_text(&path)?.filter(|old| !blank(old));
     let text = match &old {
         Some(old) => edit(old, video)?,
         None => from_template(template, video, &mut log)?,
@@ -166,7 +168,13 @@ fn steps(
     before: &mut dyn FnMut(Step) -> io::Result<()>,
     log: &mut Vec<String>,
 ) -> Result<FileChange, WriteError> {
-    if let Some(old) = old {
+    if let Some(old) = old.filter(|old| blank(old)) {
+        log.push(format!(
+            "{FILE_NAME} holds {} bytes of white space; {BAK_FILE} keeps its text",
+            old.len()
+        ));
+    }
+    if let Some(old) = old.filter(|old| !blank(old)) {
         let path = boot.join(BAK_FILE);
         before(Step::Backup)
             .and_then(|()| {
@@ -189,6 +197,12 @@ fn steps(
     } else {
         FileChange::Created
     })
+}
+
+/// True for a text that is empty or holds only white space, as a cut in
+/// the rename can leave the file: it counts as a missing file.
+pub(super) fn blank(text: &str) -> bool {
+    text.trim_start_matches('\u{feff}').trim().is_empty()
 }
 
 /// The text of the file, or `None` when there is none.
