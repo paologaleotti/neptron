@@ -45,6 +45,19 @@ pub struct Case {
     pub zip: bool,
     /// Button presses on port 0: `FRAME:BUTTON[+BUTTON...]:FRAMES`.
     pub presses: &'static [&'static str],
+    /// What the load of the content does in the trace host.
+    pub load: Load,
+}
+
+/// What the load of the content of a case does in the trace host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Load {
+    /// The core loads the content and runs [`FRAMES`] frames.
+    Runs,
+    /// The core asks for a GL context, which the trace host does not
+    /// offer, and refuses the load: the trace ends with `exit 1` and has
+    /// no frames and no save state run.
+    RefusedWithNoGl,
 }
 
 const NES_PRESSES: &[&str] = &[
@@ -86,7 +99,7 @@ const PSX_PRESSES: &[&str] = &[];
 
 /// Every case. A zip case runs the same script as the plain case of its
 /// core, so its frames and audio must be the same.
-pub const CASES: [Case; 9] = [
+pub const CASES: [Case; 10] = [
     Case {
         name: "fceumm",
         library: "fceumm_libretro.so",
@@ -94,6 +107,7 @@ pub const CASES: [Case; 9] = [
         extensions: "nes,zip",
         zip: false,
         presses: NES_PRESSES,
+        load: Load::Runs,
     },
     Case {
         name: "fceumm-zip",
@@ -102,6 +116,7 @@ pub const CASES: [Case; 9] = [
         extensions: "nes,zip",
         zip: true,
         presses: NES_PRESSES,
+        load: Load::Runs,
     },
     Case {
         name: "snes9x",
@@ -110,6 +125,7 @@ pub const CASES: [Case; 9] = [
         extensions: "bs,fig,sfc,smc,swc,zip",
         zip: false,
         presses: SNES_PRESSES,
+        load: Load::Runs,
     },
     Case {
         name: "snes9x-zip",
@@ -118,6 +134,7 @@ pub const CASES: [Case; 9] = [
         extensions: "bs,fig,sfc,smc,swc,zip",
         zip: true,
         presses: SNES_PRESSES,
+        load: Load::Runs,
     },
     Case {
         name: "genesis_plus_gx",
@@ -126,6 +143,7 @@ pub const CASES: [Case; 9] = [
         extensions: "bin,gen,md,sg,smd,zip",
         zip: false,
         presses: MD_PRESSES,
+        load: Load::Runs,
     },
     Case {
         name: "genesis_plus_gx-zip",
@@ -134,6 +152,7 @@ pub const CASES: [Case; 9] = [
         extensions: "bin,gen,md,sg,smd,zip",
         zip: true,
         presses: MD_PRESSES,
+        load: Load::Runs,
     },
     // An arcade set is a zip file that the core opens itself, so the
     // plain case already loads a zip and has no zip twin.
@@ -144,6 +163,7 @@ pub const CASES: [Case; 9] = [
         extensions: "zip",
         zip: false,
         presses: ARCADE_PRESSES,
+        load: Load::Runs,
     },
     // The PlayStation program is written by `xtask` (`psx_exe`), so it is
     // in no checksum list. With no BIOS file each core runs it with its
@@ -155,6 +175,7 @@ pub const CASES: [Case; 9] = [
         extensions: "exe",
         zip: false,
         presses: PSX_PRESSES,
+        load: Load::Runs,
     },
     Case {
         name: "beetle_psx_hw",
@@ -163,13 +184,37 @@ pub const CASES: [Case; 9] = [
         extensions: "exe",
         zip: false,
         presses: PSX_PRESSES,
+        load: Load::Runs,
+    },
+    // Flycast reads only the extension of the content before it asks for
+    // a GL context, and with no GL it refuses the load, so the content is
+    // a stub that `xtask` writes and no Dreamcast program.
+    Case {
+        name: "flycast",
+        library: "flycast_libretro.so",
+        rom: DREAMCAST_STUB_PATH,
+        extensions: "chd,cdi,gdi,cue,m3u,elf",
+        zip: false,
+        presses: &[],
+        load: Load::RefusedWithNoGl,
     },
 ];
+
+/// The content of the Flycast case, relative to `tests/roms`: a stub that
+/// the core never reads, since it refuses the load first.
+pub const DREAMCAST_STUB_PATH: &str = "dreamcast/neptron-stub.elf";
+
+/// The bytes of the Dreamcast stub: an ELF magic and no program.
+const DREAMCAST_STUB: &[u8] = b"\x7fELF neptron trace stub\n";
 
 /// The content of a case that `xtask` writes itself, not a file of
 /// `tests/roms` or the cache.
 pub fn generated_content(rom: &str) -> Option<Vec<u8>> {
-    (rom == super::psx_exe::PATH).then(super::psx_exe::program)
+    match rom {
+        super::psx_exe::PATH => Some(super::psx_exe::program()),
+        DREAMCAST_STUB_PATH => Some(DREAMCAST_STUB.to_vec()),
+        _ => None,
+    }
 }
 
 impl Case {
@@ -192,6 +237,14 @@ impl Case {
             format!("{GUEST_SHARE}/{}", self.zip_name())
         } else {
             format!("{GUEST_SHARE}/roms/{}", self.rom)
+        }
+    }
+
+    /// The last line of the trace of a run that went as the case expects.
+    pub fn exit_line(&self) -> &'static str {
+        match self.load {
+            Load::Runs => "exit 0",
+            Load::RefusedWithNoGl => "exit 1",
         }
     }
 
@@ -244,7 +297,7 @@ pub fn guest_script(cases: &[Case], dumps: &[u32]) -> String {
 /// is also hashed as one stream.
 pub fn state_script(cases: &[Case], stream_from: u32) -> String {
     let mut s = String::new();
-    for case in cases.iter().filter(|c| !c.zip) {
+    for case in cases.iter().filter(|c| !c.zip && c.load == Load::Runs) {
         let file = format!("/tmp/core-trace/{}-state/state.bin", case.name);
         for (suffix, mode) in [
             (STATE_SAVE_SUFFIX, "--state-save"),
@@ -995,6 +1048,20 @@ mod tests {
         for case in CASES {
             let text = std::fs::read_to_string(dir.join(format!("{}.trace", case.name))).unwrap();
             assert!(text.starts_with("format 1\n"), "{}", case.name);
+            if case.load == Load::RefusedWithNoGl {
+                assert!(text.ends_with("exit 1\n"), "{}", case.name);
+                assert!(
+                    text.lines().any(|l| l.starts_with("load error ")),
+                    "{}",
+                    case.name
+                );
+                assert!(
+                    !text.lines().any(|l| l.starts_with("hash ")),
+                    "{}",
+                    case.name
+                );
+                continue;
+            }
             assert!(text.ends_with("end\nexit 0\n"), "{}", case.name);
             let hashes = text.lines().filter(|l| l.starts_with("hash ")).count();
             assert_eq!(
@@ -1235,7 +1302,7 @@ mod tests {
     #[test]
     fn the_guest_script_runs_a_round_trip_for_each_plain_case() {
         let script = state_script(&CASES, 451);
-        for case in CASES.iter().filter(|c| !c.zip) {
+        for case in CASES.iter().filter(|c| !c.zip && c.load == Load::Runs) {
             assert!(
                 script.contains(&format!("--case {}.state ", case.name)),
                 "{}",
@@ -1248,6 +1315,10 @@ mod tests {
             );
         }
         assert!(!script.contains("fceumm-zip.state"));
+        assert!(
+            !script.contains("flycast.state"),
+            "a refused load has no state to make"
+        );
         assert!(script.contains("--state-at 450 --state-stream-from 451"));
     }
 }

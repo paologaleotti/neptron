@@ -33,6 +33,10 @@ With no BIOS file each core uses its own fall-back:
 
 The traces run the defaults of each core, not the values of `data/cores`; the data test checks that every key and value of the core files is in the `option` lines. The product never starts a PlayStation game with no BIOS (OP-119). Two runs gave the same traces.
 
+## The Flycast case
+
+The `flycast` case is step A of the Dreamcast trace (`docs/spec/dreamcast.md`, section 9): the trace host offers no GL context. Flycast reads only the extension of the content, then asks for a GLES 2 context with depth, stencil and the bottom-left origin, and refuses the load when the host refuses the context. So the content is a stub that `xtask` writes (`dreamcast/neptron-stub.elf`, an ELF magic and no program), and the trace ends with the refusal, `load error` and `exit 1`: it has no frames, no AV info and no save state run. It covers the load of the library, the system info, every option that the core declares, and the context request, which the refusal line names. The trace step with GL comes later.
+
 ## The SNES and Mega Drive ROMs
 
 The SNES and Mega Drive ROMs are not in the repository (`tests/roms/README.md` says why and where to put them). Their traces are: a trace holds hashes and text, not the art of the ROM.

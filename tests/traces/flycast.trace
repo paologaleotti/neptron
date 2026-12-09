@@ -1,0 +1,109 @@
+format 1
+arch aarch64
+core flycast_libretro.so
+content neptron-stub.elf
+run frames=900 hash_every=30
+system name="Flycast" version="v0.0.0-0-g000000000" need_fullpath=true block_extract=true
+extensions chd|cdi|elf|cue|gdi|lst|bin|dat|zip|7z|m3u
+log open Warn Host unknown environment call 0x1002d
+log open Warn Host unknown environment call 0x1002e
+log open Warn Host unknown environment call 0x1c
+log open Warn Host unknown environment call 0xc
+log open Info Core [VMEM] Info: nvmem is enabled
+log open Info Core [VMEM] BASE 0x<address> RAM(16 MB) 0x<address> VRAM64(8 MB) 0x<address> ARAM(2 MB) 0x<address>
+option reicast_region = "USA" [Japan|USA|Europe|Default] Region
+option reicast_language = "English" [Japanese|English|German|French|Spanish|Italian|Default] Language
+option reicast_hle_bios = "disabled" [disabled|enabled] HLE BIOS (Restart Required)
+option reicast_enable_dsp = "enabled" [disabled|enabled] Enable DSP
+option reicast_allow_service_buttons = "disabled" [disabled|enabled] Allow Arcade Service Buttons
+option reicast_force_freeplay = "enabled" [disabled|enabled] Set NAOMI Games to Free Play
+option reicast_coin_limit = "0" [0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20] Coin Limit
+option reicast_emulate_bba = "disabled" [disabled|enabled] Broadband Adapter Emulation
+option reicast_upnp = "enabled" [disabled|enabled] Enable UPnP
+option reicast_dcnet = "enabled" [disabled|enabled] Use DCNet
+option reicast_internal_resolution = "640x480" [320x240|640x480|800x600|960x720|1024x768|1280x960|1440x1080|1600x1200|1920x1440|2560x1920|2880x2160|3200x2400|3840x2880|4480x3360|5120x3840|5760x4320|6400x4800|7040x5280|7680x5760|8320x6240|8960x6720|9600x7200|10240x7680|10880x8160|11520x8640|12160x9120|12800x9600] Internal Resolution
+option reicast_cable_type = "TV (Composite)" [VGA|TV (RGB)|TV (Composite)] Cable Type
+option reicast_broadcast = "NTSC" [NTSC|PAL|PAL_N|PAL_M|Default] Broadcast Standard
+option reicast_screen_rotation = "horizontal" [horizontal|vertical] Screen Orientation
+option reicast_alpha_sorting = "per-triangle (normal)" [per-strip (fast, least accurate)|per-triangle (normal)|per-pixel (accurate)] Alpha Sorting
+option reicast_oit_abuffer_size = "512MB" [512MB|1GB|2GB|4GB] Accumulation Pixel Buffer Size
+option reicast_oit_layers = "32" [8|16|32|64|96|128] Maximum Transparent Layers
+option reicast_emulate_framebuffer = "disabled" [disabled|enabled] Full framebuffer emulation
+option reicast_enable_rttb = "disabled" [disabled|enabled] Enable RTT (Render To Texture) Buffer
+option reicast_mipmapping = "enabled" [disabled|enabled] Mipmapping
+option reicast_fog = "enabled" [disabled|enabled] Fog Effects
+option reicast_volume_modifier_enable = "enabled" [disabled|enabled] Volume Modifier
+option reicast_anisotropic_filtering = "4" [off|2|4|8|16] Anisotropic Filtering
+option reicast_texture_filtering = "0" [0|1|2] Texture Filtering
+option reicast_delay_frame_swapping = "enabled" [disabled|enabled] Delay Frame Swapping
+option reicast_detect_vsync_swap_interval = "disabled" [disabled|enabled] Detect Frame Rate Changes
+option reicast_pvr2_filtering = "disabled" [disabled|enabled] PowerVR2 Post-processing Filter
+option reicast_native_depth_interpolation = "disabled" [disabled|enabled] Native Depth Interpolation
+option reicast_fix_upscale_bleeding_edge = "enabled" [disabled|enabled] Fix Upscale Bleeding Edge
+option reicast_threaded_rendering = "enabled" [disabled|enabled] Threaded Rendering
+option reicast_auto_skip_frame = "disabled" [disabled|some|more] Auto Skip Frame
+option reicast_frame_skipping = "disabled" [disabled|1|2|3|4|5|6] Frame Skipping
+option reicast_widescreen_cheats = "disabled" [disabled|enabled] Widescreen Cheats (Restart Required)
+option reicast_widescreen_hack = "disabled" [disabled|enabled] Widescreen Hack
+option reicast_gdrom_fast_loading = "disabled" [disabled|enabled] GD-ROM Fast Loading (inaccurate)
+option reicast_dc_32mb_mod = "disabled" [disabled|enabled] Dreamcast 32MB RAM Mod
+option reicast_sh4clock = "200" [100|110|120|130|140|150|160|170|180|190|200|210|220|230|240|250|260|270|280|290|300|310|320|330|340|350|360|370|380|390|400|410|420|430|440|450|460|470|480|490|500] SH4 CPU under/overclock
+option reicast_custom_textures = "disabled" [disabled|enabled] Load Custom Textures
+option reicast_preload_custom_textures = "disabled" [disabled|enabled] Preload Custom Textures
+option reicast_dump_textures = "disabled" [disabled|enabled] Dump Textures
+option reicast_dump_replaced_textures = "disabled" [disabled|enabled] Dump Replaced Textures
+option reicast_analog_stick_deadzone = "15%" [0%|5%|10%|15%|20%|25%|30%] Analog Stick Deadzone
+option reicast_trigger_deadzone = "0%" [0%|5%|10%|15%|20%|25%|30%] Trigger Deadzone
+option reicast_digital_triggers = "disabled" [disabled|enabled] Digital Triggers
+option reicast_network_output = "disabled" [disabled|enabled] Broadcast Digital Outputs
+option reicast_show_lightgun_settings = "disabled" [enabled|disabled] Show Light Gun Settings
+option reicast_lightgun_crosshair_size_scaling = "100%" [50%|60%|70%|80%|90%|100%|110%|120%|130%|140%|150%|160%|170%|180%|190%|200%|210%|220%|230%|240%|250%|260%|270%|280%|290%|300%] Gun Crosshair Size Scaling
+option reicast_lightgun1_crosshair = "disabled" [disabled|White|Red|Green|Blue] Gun Crosshair 1 Display
+option reicast_lightgun2_crosshair = "disabled" [disabled|White|Red|Green|Blue] Gun Crosshair 2 Display
+option reicast_lightgun3_crosshair = "disabled" [disabled|White|Red|Green|Blue] Gun Crosshair 3 Display
+option reicast_lightgun4_crosshair = "disabled" [disabled|White|Red|Green|Blue] Gun Crosshair 4 Display
+option reicast_device_port1_slot1 = "VMU" [VMU|Purupuru|DreamPotato|None] Device in Expansion Slot A1
+option reicast_device_port1_slot2 = "Purupuru" [VMU|Purupuru|None] Device in Expansion Slot A2
+option reicast_device_port2_slot1 = "VMU" [VMU|Purupuru|DreamPotato|None] Device in Expansion Slot B1
+option reicast_device_port2_slot2 = "Purupuru" [VMU|Purupuru|None] Device in Expansion Slot B2
+option reicast_device_port3_slot1 = "VMU" [VMU|Purupuru|DreamPotato|None] Device in Expansion Slot C1
+option reicast_device_port3_slot2 = "Purupuru" [VMU|Purupuru|None] Device in Expansion Slot C2
+option reicast_device_port4_slot1 = "VMU" [VMU|Purupuru|DreamPotato|None] Device in Expansion Slot D1
+option reicast_device_port4_slot2 = "Purupuru" [VMU|Purupuru|None] Device in Expansion Slot D2
+option reicast_per_content_vmus = "disabled" [disabled|VMU A1|All VMUs] Per-Game Visual Memory Units/Systems (VMU)
+option reicast_vmu_sound = "disabled" [disabled|enabled] Visual Memory Units/Systems (VMU) Sounds
+option reicast_linked_vmu_storage = "disabled" [disabled|enabled] DreamPotato VMU storage
+option reicast_show_vmu_screen_settings = "disabled" [enabled|disabled] Show Visual Memory Unit/System (VMU) Display Settings
+option reicast_vmu1_screen_display = "disabled" [disabled|enabled] VMU Screen 1 Display
+option reicast_vmu1_screen_position = "Upper Left" [Upper Left|Upper Right|Lower Left|Lower Right] VMU Screen 1 Position
+option reicast_vmu1_screen_size_mult = "1x" [1x|2x|3x|4x|5x] VMU Screen 1 Size
+option reicast_vmu1_pixel_on_color = "DEFAULT_ON 00" [DEFAULT_ON 00|DEFAULT_OFF 01|BLACK 02|BLUE 03|LIGHT_BLUE 04|GREEN 05|CYAN 06|CYAN_BLUE 07|LIGHT_GREEN 08|CYAN_GREEN 09|LIGHT_CYAN 10|RED 11|PURPLE 12|LIGHT_PURPLE 13|YELLOW 14|GRAY 15|LIGHT_PURPLE_2 16|LIGHT_GREEN_2 17|LIGHT_GREEN_3 18|LIGHT_CYAN_2 19|LIGHT_RED_2 20|MAGENTA 21|LIGHT_PURPLE_3 22|LIGHT_ORANGE 23|ORANGE 24|LIGHT_PURPLE_4 25|LIGHT_YELLOW 26|LIGHT_YELLOW_2 27|WHITE 28] VMU Screen 1 Pixel On Color
+option reicast_vmu1_pixel_off_color = "DEFAULT_OFF 01" [DEFAULT_OFF 01|DEFAULT_ON 00|BLACK 02|BLUE 03|LIGHT_BLUE 04|GREEN 05|CYAN 06|CYAN_BLUE 07|LIGHT_GREEN 08|CYAN_GREEN 09|LIGHT_CYAN 10|RED 11|PURPLE 12|LIGHT_PURPLE 13|YELLOW 14|GRAY 15|LIGHT_PURPLE_2 16|LIGHT_GREEN_2 17|LIGHT_GREEN_3 18|LIGHT_CYAN_2 19|LIGHT_RED_2 20|MAGENTA 21|LIGHT_PURPLE_3 22|LIGHT_ORANGE 23|ORANGE 24|LIGHT_PURPLE_4 25|LIGHT_YELLOW 26|LIGHT_YELLOW_2 27|WHITE 28] VMU Screen 1 Pixel Off Color
+option reicast_vmu1_screen_opacity = "100%" [10%|20%|30%|40%|50%|60%|70%|80%|90%|100%] VMU Screen 1 Opacity
+option reicast_vmu2_screen_display = "disabled" [disabled|enabled] VMU Screen 2 Display
+option reicast_vmu2_screen_position = "Upper Right" [Upper Left|Upper Right|Lower Left|Lower Right] VMU Screen 2 Position
+option reicast_vmu2_screen_size_mult = "1x" [1x|2x|3x|4x|5x] VMU Screen 2 Size
+option reicast_vmu2_pixel_on_color = "DEFAULT_ON 00" [DEFAULT_ON 00|DEFAULT_OFF 01|BLACK 02|BLUE 03|LIGHT_BLUE 04|GREEN 05|CYAN 06|CYAN_BLUE 07|LIGHT_GREEN 08|CYAN_GREEN 09|LIGHT_CYAN 10|RED 11|PURPLE 12|LIGHT_PURPLE 13|YELLOW 14|GRAY 15|LIGHT_PURPLE_2 16|LIGHT_GREEN_2 17|LIGHT_GREEN_3 18|LIGHT_CYAN_2 19|LIGHT_RED_2 20|MAGENTA 21|LIGHT_PURPLE_3 22|LIGHT_ORANGE 23|ORANGE 24|LIGHT_PURPLE_4 25|LIGHT_YELLOW 26|LIGHT_YELLOW_2 27|WHITE 28] VMU Screen 2 Pixel On Color
+option reicast_vmu2_pixel_off_color = "DEFAULT_OFF 01" [DEFAULT_OFF 01|DEFAULT_ON 00|BLACK 02|BLUE 03|LIGHT_BLUE 04|GREEN 05|CYAN 06|CYAN_BLUE 07|LIGHT_GREEN 08|CYAN_GREEN 09|LIGHT_CYAN 10|RED 11|PURPLE 12|LIGHT_PURPLE 13|YELLOW 14|GRAY 15|LIGHT_PURPLE_2 16|LIGHT_GREEN_2 17|LIGHT_GREEN_3 18|LIGHT_CYAN_2 19|LIGHT_RED_2 20|MAGENTA 21|LIGHT_PURPLE_3 22|LIGHT_ORANGE 23|ORANGE 24|LIGHT_PURPLE_4 25|LIGHT_YELLOW 26|LIGHT_YELLOW_2 27|WHITE 28] VMU Screen 2 Pixel Off Color
+option reicast_vmu2_screen_opacity = "100%" [10%|20%|30%|40%|50%|60%|70%|80%|90%|100%] VMU Screen 2 Opacity
+option reicast_vmu3_screen_display = "disabled" [disabled|enabled] VMU Screen 3 Display
+option reicast_vmu3_screen_position = "Lower Left" [Upper Left|Upper Right|Lower Left|Lower Right] VMU Screen 3 Position
+option reicast_vmu3_screen_size_mult = "1x" [1x|2x|3x|4x|5x] VMU Screen 3 Size
+option reicast_vmu3_pixel_on_color = "DEFAULT_ON 00" [DEFAULT_ON 00|DEFAULT_OFF 01|BLACK 02|BLUE 03|LIGHT_BLUE 04|GREEN 05|CYAN 06|CYAN_BLUE 07|LIGHT_GREEN 08|CYAN_GREEN 09|LIGHT_CYAN 10|RED 11|PURPLE 12|LIGHT_PURPLE 13|YELLOW 14|GRAY 15|LIGHT_PURPLE_2 16|LIGHT_GREEN_2 17|LIGHT_GREEN_3 18|LIGHT_CYAN_2 19|LIGHT_RED_2 20|MAGENTA 21|LIGHT_PURPLE_3 22|LIGHT_ORANGE 23|ORANGE 24|LIGHT_PURPLE_4 25|LIGHT_YELLOW 26|LIGHT_YELLOW_2 27|WHITE 28] VMU Screen 3 Pixel On Color
+option reicast_vmu3_pixel_off_color = "DEFAULT_OFF 01" [DEFAULT_OFF 01|DEFAULT_ON 00|BLACK 02|BLUE 03|LIGHT_BLUE 04|GREEN 05|CYAN 06|CYAN_BLUE 07|LIGHT_GREEN 08|CYAN_GREEN 09|LIGHT_CYAN 10|RED 11|PURPLE 12|LIGHT_PURPLE 13|YELLOW 14|GRAY 15|LIGHT_PURPLE_2 16|LIGHT_GREEN_2 17|LIGHT_GREEN_3 18|LIGHT_CYAN_2 19|LIGHT_RED_2 20|MAGENTA 21|LIGHT_PURPLE_3 22|LIGHT_ORANGE 23|ORANGE 24|LIGHT_PURPLE_4 25|LIGHT_YELLOW 26|LIGHT_YELLOW_2 27|WHITE 28] VMU Screen 3 Pixel Off Color
+option reicast_vmu3_screen_opacity = "100%" [10%|20%|30%|40%|50%|60%|70%|80%|90%|100%] VMU Screen 3 Opacity
+option reicast_vmu4_screen_display = "disabled" [disabled|enabled] VMU Screen 4 Display
+option reicast_vmu4_screen_position = "Lower Right" [Upper Left|Upper Right|Lower Left|Lower Right] VMU Screen 4 Position
+option reicast_vmu4_screen_size_mult = "1x" [1x|2x|3x|4x|5x] VMU Screen 4 Size
+option reicast_vmu4_pixel_on_color = "DEFAULT_ON 00" [DEFAULT_ON 00|DEFAULT_OFF 01|BLACK 02|BLUE 03|LIGHT_BLUE 04|GREEN 05|CYAN 06|CYAN_BLUE 07|LIGHT_GREEN 08|CYAN_GREEN 09|LIGHT_CYAN 10|RED 11|PURPLE 12|LIGHT_PURPLE 13|YELLOW 14|GRAY 15|LIGHT_PURPLE_2 16|LIGHT_GREEN_2 17|LIGHT_GREEN_3 18|LIGHT_CYAN_2 19|LIGHT_RED_2 20|MAGENTA 21|LIGHT_PURPLE_3 22|LIGHT_ORANGE 23|ORANGE 24|LIGHT_PURPLE_4 25|LIGHT_YELLOW 26|LIGHT_YELLOW_2 27|WHITE 28] VMU Screen 4 Pixel On Color
+option reicast_vmu4_pixel_off_color = "DEFAULT_OFF 01" [DEFAULT_OFF 01|DEFAULT_ON 00|BLACK 02|BLUE 03|LIGHT_BLUE 04|GREEN 05|CYAN 06|CYAN_BLUE 07|LIGHT_GREEN 08|CYAN_GREEN 09|LIGHT_CYAN 10|RED 11|PURPLE 12|LIGHT_PURPLE 13|YELLOW 14|GRAY 15|LIGHT_PURPLE_2 16|LIGHT_GREEN_2 17|LIGHT_GREEN_3 18|LIGHT_CYAN_2 19|LIGHT_RED_2 20|MAGENTA 21|LIGHT_PURPLE_3 22|LIGHT_ORANGE 23|ORANGE 24|LIGHT_PURPLE_4 25|LIGHT_YELLOW 26|LIGHT_YELLOW_2 27|WHITE 28] VMU Screen 4 Pixel Off Color
+option reicast_vmu4_screen_opacity = "100%" [10%|20%|30%|40%|50%|60%|70%|80%|90%|100%] VMU Screen 4 Opacity
+log load Info Core [BOOT] retro_load_game: /mnt/host/roms/dreamcast/neptron-stub.elf
+log load Warn Host unknown environment call 0x17
+log load Warn Host unknown environment call 0x800002
+log load Warn Host unknown environment call 0x800004
+log load Info Core File extension is: .elf
+log load Info Host environment call 0x38 refused: the display offers no hardware context
+log load Info Host hardware context refused: HwRefusal { context_type: 2, api: OpenGles, major: 2, minor: 0, reason: NotOffered, depth: true, stencil: true, bottom_left_origin: true }
+load error the core refused the content
+exit 1

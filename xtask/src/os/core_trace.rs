@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use super::host::{Cache, MachineLock};
 use super::qemu::{Job, QemuArgs};
-use super::trace::{self, CASES, Case, Output};
+use super::trace::{self, CASES, Case, Load, Output};
 use super::{Arch, OsError, build, cross, image_cores};
 use crate::repo::Repo;
 use crate::sha256;
@@ -170,7 +170,7 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
     for case in &cases {
         failures += usize::from(!check_case(case, &output, &work, &traces, args.bless)?);
     }
-    for case in cases.iter().filter(|c| !c.zip) {
+    for case in cases.iter().filter(|c| !c.zip && c.load == Load::Runs) {
         failures += usize::from(!check_states(case, &output, &work, &traces, args.bless)?);
     }
     eprintln!(
@@ -452,11 +452,12 @@ fn check_case(
         &work.join("actual").join(format!("{}.trace", case.name)),
         &text,
     )?;
-    let mut passed = actual.last().is_some_and(|l| l == "exit 0");
+    let mut passed = actual.last().is_some_and(|l| l == case.exit_line());
     if !passed {
         eprintln!(
-            "xtask: FAIL {}: the program did not end with exit 0",
-            case.name
+            "xtask: FAIL {}: the program did not end with {}",
+            case.name,
+            case.exit_line()
         );
     }
     if let Some(plain) = case.plain()
@@ -637,7 +638,8 @@ mod tests {
                 "snes9x-zip",
                 "fbneo",
                 "pcsx_rearmed",
-                "beetle_psx_hw"
+                "beetle_psx_hw",
+                "flycast"
             ]
         );
         assert_eq!(
@@ -672,7 +674,7 @@ mod tests {
 
         std::fs::remove_dir_all(&rom_cache).unwrap();
         let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &every_core()).unwrap();
-        assert_eq!(cases.len(), 4);
+        assert_eq!(cases.len(), 5, "the generated programs need no ROM");
         assert_eq!(skipped.len(), 5);
         assert!(skipped.iter().all(|s| s.missing));
         assert_eq!(skip_failures(&skipped, cases.len(), false), 5);
@@ -704,7 +706,11 @@ mod tests {
         .unwrap();
         let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &pc).unwrap();
         let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
-        assert_eq!(names, ["beetle_psx_hw"], "pcsx_rearmed is not on the PC");
+        assert_eq!(
+            names,
+            ["beetle_psx_hw", "flycast"],
+            "pcsx_rearmed is not on the PC"
+        );
         assert!(
             skipped.iter().all(|s| s.case != "pcsx_rearmed"),
             "a core that is not in the image is no skipped case"
