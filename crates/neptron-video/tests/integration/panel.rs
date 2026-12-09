@@ -228,6 +228,46 @@ fn a_50_hz_game_takes_the_50_hz_mode_of_the_native_size() {
     assert_eq!(dest, rect(320, 60, 1280, 960));
 }
 
+/// The digital limits of the GPU entry `pi4_vc4_hdmi`.
+const CAPS_PI4_HDMI: GpuCaps = GpuCaps {
+    pclock_min_hz: 25_000_000,
+    pclock_max_hz: 340_000_000,
+    interlace: false,
+    flip_per_field: false,
+    max_width: 1_920,
+    max_height: 1_080,
+};
+
+/// A panel list that no cut has seen: the native 3840x2160 at 30 Hz is in
+/// the pixel clock range of the GPU and above its size limits. The
+/// validator refuses it, and the engine sets the next mode of the list.
+#[test]
+fn a_native_mode_larger_than_the_gpu_never_reaches_the_display() {
+    let uhd = mode(3840, 2160, 30);
+    assert!(uhd.pclock_hz <= CAPS_PI4_HDMI.pclock_max_hz);
+    let monitor = panel(vec![uhd, mode(1920, 1080, 30)]);
+    let fake = FakeDisplay::new(SimClock::new(), CAPS_PI4_HDMI);
+    let integer = PolicySettings {
+        panel_scale: PanelScale::Integer,
+        ..PolicySettings::default()
+    };
+    let mut engine = VideoEngine::new(fake.clone(), monitor, integer);
+    engine.begin_frame(GAME_240);
+    engine.present(Some(frame(&GAME_240)), None).unwrap();
+    engine.wait_flip().unwrap();
+    let wire = engine.current().unwrap().read_back;
+    assert_eq!((wire.hactive, wire.vactive), (1920, 1080));
+    let calls = fake.mode_calls();
+    assert!(!calls.is_empty());
+    for call in calls {
+        let mode = call.requested;
+        assert!(
+            mode.hactive <= CAPS_PI4_HDMI.max_width && mode.vactive <= CAPS_PI4_HDMI.max_height,
+            "{mode:?}"
+        );
+    }
+}
+
 #[test]
 fn snes_on_1080p_is_sharp_with_no_alert() {
     let (_, mut engine) = engine(panel(vec![mode(1920, 1080, 60)]));
