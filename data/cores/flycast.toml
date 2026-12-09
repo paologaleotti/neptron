@@ -76,6 +76,22 @@ values = [
   { value = "Italian", label = "Italian" },
 ]
 
+# The launch picks these two from the cable signal of the monitor and from
+# the region of the file name. The cable also decides the scan of a
+# 480-line frame (tall_frame_scan of the three system files), and the core
+# reads it only at the first start.
+[[option]]
+key = "reicast_cable_type"
+class = "owned"
+rule = "cable"
+values = { vga = "VGA", interlaced = "TV (RGB)" }
+
+[[option]]
+key = "reicast_broadcast"
+class = "owned"
+rule = "region"
+values = { pal = "PAL", other = "NTSC" }
+
 [[option]]
 key = "reicast_region"
 class = "owned"

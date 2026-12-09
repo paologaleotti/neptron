@@ -57,6 +57,28 @@ pub enum OptionClass {
     Owned,
     /// The player sets it on the Game options page.
     Shown(ShownOption),
+    /// NEPTRON sets it at each launch from a fact of the launch; a user
+    /// value is ignored and the player never sees it.
+    Rule(OptionRule),
+}
+
+/// An owned option whose value a fact of the launch picks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OptionRule {
+    /// The signal of the cable of the display (`cable_signal`).
+    Cable {
+        /// The value for a VGA signal.
+        vga: String,
+        /// The value for an interlaced signal.
+        interlaced: String,
+    },
+    /// The region of the file name of the game.
+    Region {
+        /// The value for a game with the region `pal`.
+        pal: String,
+        /// The value for every other game.
+        other: String,
+    },
 }
 
 /// An option that the player sets, with the texts of the page.
@@ -181,6 +203,23 @@ impl fmt::Display for IgnoredValue {
     }
 }
 
+impl OptionClass {
+    /// True for a fixed owned option and for a rule option.
+    pub fn is_owned(&self) -> bool {
+        matches!(self, Self::Owned | Self::Rule(_))
+    }
+}
+
+impl OptionRule {
+    /// Every value that the rule can pick.
+    pub fn values(&self) -> [&str; 2] {
+        match self {
+            Self::Cable { vga, interlaced } => [vga, interlaced],
+            Self::Region { pal, other } => [pal, other],
+        }
+    }
+}
+
 impl ShownOption {
     /// The value with this core value, if the page offers it.
     pub fn value(&self, value: &str) -> Option<&ShownValue> {
@@ -204,16 +243,28 @@ impl CoreDef {
             .iter()
             .filter_map(|spec| match &spec.class {
                 OptionClass::Shown(shown) => Some((spec.key.as_str(), shown)),
-                OptionClass::Owned => None,
+                OptionClass::Owned | OptionClass::Rule(_) => None,
             })
             .filter(move |(_, shown)| shown.on_system(system))
     }
 
-    /// True when NEPTRON owns `key`.
+    /// True when NEPTRON owns `key`, with a fixed value or with a rule.
     pub fn owns(&self, key: &str) -> bool {
         self.option_specs
             .iter()
-            .any(|s| s.key == key && s.class == OptionClass::Owned)
+            .any(|s| s.key == key && s.class.is_owned())
+    }
+
+    /// The rule options of the core, in file order, with their keys.
+    /// [`CoreDef::resolve_options`] gives them no value: the launch picks
+    /// it.
+    pub fn option_rules(&self) -> impl Iterator<Item = (&str, &OptionRule)> {
+        self.option_specs
+            .iter()
+            .filter_map(|spec| match &spec.class {
+                OptionClass::Rule(rule) => Some((spec.key.as_str(), rule)),
+                OptionClass::Owned | OptionClass::Shown(_) => None,
+            })
     }
 
     /// The default of `key` on `machine`: the table of the machine class,
@@ -315,7 +366,31 @@ pub(super) struct OptionFile {
     #[serde(default)]
     systems: Vec<String>,
     #[serde(default)]
-    values: Vec<ValueFile>,
+    values: ValuesFile,
+}
+
+/// `values` of an `[[option]]` entry: a list for a shown option, a table
+/// for a rule option.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum ValuesFile {
+    List(Vec<ValueFile>),
+    Table(BTreeMap<String, String>),
+}
+
+impl Default for ValuesFile {
+    fn default() -> Self {
+        Self::List(Vec::new())
+    }
+}
+
+impl ValuesFile {
+    fn is_empty(&self) -> bool {
+        match self {
+            Self::List(list) => list.is_empty(),
+            Self::Table(table) => table.is_empty(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -341,10 +416,7 @@ pub(super) fn parse_machines(
         for (key, value) in &table {
             check_option_key(source, key)?;
             check_option_value(source, value)?;
-            if specs
-                .iter()
-                .any(|s| s.key == *key && s.class == OptionClass::Owned)
-            {
+            if specs.iter().any(|s| s.key == *key && s.class.is_owned()) {
                 return Err(bad_name(
                     source,
                     key,
@@ -380,35 +452,7 @@ pub(super) fn parse_specs(
         }
         let default = options.get(&file.key);
         let class = match file.class.as_str() {
-            "owned" => {
-                if file.rule.as_deref() != Some("fixed") {
-                    return Err(bad_name(
-                        source,
-                        file.rule.as_deref().unwrap_or(""),
-                        "owned option rule (fixed)",
-                    ));
-                }
-                let shown_keys = file.label.is_some()
-                    || file.help.is_some()
-                    || file.apply.is_some()
-                    || !file.systems.is_empty()
-                    || !file.values.is_empty();
-                if shown_keys {
-                    return Err(bad_name(
-                        source,
-                        &file.key,
-                        "owned option (it has no label, help, apply, systems or values)",
-                    ));
-                }
-                if default.is_none() {
-                    return Err(bad_name(
-                        source,
-                        &file.key,
-                        "owned option (its value goes in `[options]`)",
-                    ));
-                }
-                OptionClass::Owned
-            }
+            "owned" => parse_owned(source, &file, default.is_some())?,
             "shown" => OptionClass::Shown(parse_shown(source, file_shown(&file), core_systems)?),
             other => return Err(bad_name(source, other, "option class (owned or shown)")),
         };
@@ -430,6 +474,94 @@ pub(super) fn parse_specs(
     Ok(specs)
 }
 
+/// An owned entry: the rule `fixed` with its value in `[options]`, or a
+/// rule of the launch with its `values` table and no value in `[options]`.
+fn parse_owned(
+    source: &Source<'_>,
+    file: &OptionFile,
+    has_default: bool,
+) -> Result<OptionClass, CatalogError> {
+    let shown_keys = file.label.is_some()
+        || file.help.is_some()
+        || file.apply.is_some()
+        || !file.systems.is_empty();
+    if shown_keys {
+        return Err(bad_name(
+            source,
+            &file.key,
+            "owned option (it has no label, help, apply or systems)",
+        ));
+    }
+    let rule = file.rule.as_deref().unwrap_or("");
+    if rule == "fixed" {
+        if !file.values.is_empty() {
+            return Err(bad_name(
+                source,
+                &file.key,
+                "fixed option (it has no values)",
+            ));
+        }
+        if !has_default {
+            return Err(bad_name(
+                source,
+                &file.key,
+                "owned option (its value goes in `[options]`)",
+            ));
+        }
+        return Ok(OptionClass::Owned);
+    }
+    let names: [&str; 2] = match rule {
+        "cable" => ["vga", "interlaced"],
+        "region" => ["pal", "other"],
+        _ => {
+            return Err(bad_name(
+                source,
+                rule,
+                "owned option rule (fixed, cable or region)",
+            ));
+        }
+    };
+    if has_default {
+        return Err(bad_name(
+            source,
+            &file.key,
+            "rule option (the rule sets it, so it has no value in `[options]`)",
+        ));
+    }
+    let ValuesFile::Table(table) = &file.values else {
+        return Err(bad_name(
+            source,
+            &file.key,
+            "rule option (its values are a table)",
+        ));
+    };
+    if let Some(extra) = table.keys().find(|k| !names.contains(&k.as_str())) {
+        return Err(bad_name(source, extra, "rule value name"));
+    }
+    let pick = |name: &str| -> Result<String, CatalogError> {
+        let value = table.get(name).ok_or_else(|| {
+            bad_name(
+                source,
+                &file.key,
+                "rule option (its values table names every case of the rule)",
+            )
+        })?;
+        check_option_value(source, value)?;
+        Ok(value.clone())
+    };
+    Ok(OptionClass::Rule(if rule == "cable" {
+        OptionRule::Cable {
+            vga: pick(names[0])?,
+            interlaced: pick(names[1])?,
+        }
+    } else {
+        OptionRule::Region {
+            pal: pick(names[0])?,
+            other: pick(names[1])?,
+        }
+    }))
+}
+
 /// The fields of a shown entry, borrowed.
 struct ShownFile<'a> {
     key: &'a str,
@@ -449,7 +581,10 @@ fn file_shown(file: &OptionFile) -> ShownFile<'_> {
         help: file.help.as_deref(),
         apply: file.apply.as_deref(),
         systems: &file.systems,
-        values: &file.values,
+        values: match &file.values {
+            ValuesFile::List(list) => list,
+            ValuesFile::Table(_) => &[],
+        },
     }
 }
 

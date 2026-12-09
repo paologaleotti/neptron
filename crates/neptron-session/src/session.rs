@@ -13,7 +13,7 @@ use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::{Hotkey, Hotkeys, PortStates};
 use neptron_libretro::{GameGeometry, Host, LogRecord, RunError, Timing};
 use neptron_types::{FlipEvent, Frame, InputEvent, SourceGeometry};
-use neptron_video::{VideoEngine, VideoStatusText};
+use neptron_video::{CableSignal, VideoEngine, VideoStatusText};
 
 pub use hw::CONTEXT_RECOVERIES_MAX;
 
@@ -78,6 +78,9 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     timing: Timing,
     /// The system data says that every frame is progressive.
     always_progressive: bool,
+    /// The cable signal that decides the scan of a tall frame, fixed at
+    /// launch with the cable option of the core.
+    frame_cable: Option<CableSignal>,
     source: SourceGeometry,
     state: State,
     run_rate: RunRateSource,

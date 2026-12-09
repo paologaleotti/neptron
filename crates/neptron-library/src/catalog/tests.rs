@@ -685,6 +685,11 @@ fn builtin_core_options_are_announced_by_the_cores() {
                 .iter()
                 .map(|v| (spec.key.clone(), v.value.clone()))
                 .collect(),
+            OptionClass::Rule(rule) => rule
+                .values()
+                .iter()
+                .map(|v| (spec.key.clone(), (*v).to_owned()))
+                .collect(),
             OptionClass::Owned => Vec::new(),
         });
         let shown_values: Vec<(String, String)> = shown_values.collect();
@@ -1232,4 +1237,62 @@ fn the_bios_subfolder_and_the_own_system_folder_of_a_core_are_read() {
         catalog(&[src("nes", NES)], &[src("nescore", &text)]),
         Err(CatalogError::Parse { .. })
     ));
+}
+
+#[test]
+fn tall_frame_scan_defaults_to_the_line_count() {
+    let c = catalog(&ok_systems(), &ok_cores()).unwrap();
+    assert_eq!(
+        c.system("nes").unwrap().tall_frame_scan,
+        TallFrameScan::Lines
+    );
+    for (value, scan) in [
+        ("lines", TallFrameScan::Lines),
+        ("cable", TallFrameScan::Cable),
+    ] {
+        let text = format!("{NES}tall_frame_scan = \"{value}\"\n");
+        let c = catalog(&[src("nes", &text)], &[src("nescore", CORE_NES)]).unwrap();
+        assert_eq!(c.system("nes").unwrap().tall_frame_scan, scan, "{value}");
+    }
+    let text = format!("{NES}tall_frame_scan = \"frame\"\n");
+    let err = catalog(&[src("nes", &text)], &[src("nescore", CORE_NES)]).unwrap_err();
+    assert!(
+        matches!(&err, CatalogError::BadName { what, .. } if what.starts_with("tall frame scan")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn the_flycast_systems_take_the_scan_from_the_cable() {
+    let catalog = Catalog::builtin().unwrap();
+    for system in catalog.systems() {
+        let cable = ["dreamcast", "naomi", "atomiswave"].contains(&system.folder.as_str());
+        let want = if cable {
+            TallFrameScan::Cable
+        } else {
+            TallFrameScan::Lines
+        };
+        assert_eq!(system.tall_frame_scan, want, "{}", system.folder);
+    }
+    let flycast = catalog.core_for("dreamcast").unwrap();
+    let rules: Vec<(&str, &OptionRule)> = flycast.option_rules().collect();
+    assert_eq!(
+        rules,
+        [
+            (
+                "reicast_cable_type",
+                &OptionRule::Cable {
+                    vga: "VGA".to_owned(),
+                    interlaced: "TV (RGB)".to_owned(),
+                }
+            ),
+            (
+                "reicast_broadcast",
+                &OptionRule::Region {
+                    pal: "PAL".to_owned(),
+                    other: "NTSC".to_owned(),
+                }
+            ),
+        ]
+    );
 }

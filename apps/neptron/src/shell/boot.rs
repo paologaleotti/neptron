@@ -10,10 +10,11 @@ use std::time::SystemTime;
 use neptron_backend::{AudioSink, Clock, ContextOffer, Display, InputSource};
 use neptron_input::PadRoster;
 use neptron_input::{Hotkeys, PortStates};
-use neptron_library::{Catalog, CoreDef, MachineClass};
+use neptron_library::disc::{self, Region};
+use neptron_library::{Catalog, CoreDef, MachineClass, OptionRule, TallFrameScan};
 use neptron_session::saves::SaveRoots;
 use neptron_session::{
-    Devices as SessionDevices, GameLaunch, InternalScale, Machine, PadSetup, Session,
+    Devices as SessionDevices, GameLaunch, InternalScale, Machine, PadSetup, RuleOption, Session,
     SessionOptions, StateSetup, VideoSetup,
 };
 use neptron_settings::{Level, Storage};
@@ -779,6 +780,20 @@ pub(super) fn pad_setup(core: &CoreDef, analog: bool) -> PadSetup {
     }
 }
 
+/// The rule options of `core` in the form of the session.
+pub(super) fn rule_options(core: &CoreDef) -> Vec<RuleOption<'_>> {
+    core.option_rules()
+        .map(|(key, rule)| match rule {
+            OptionRule::Cable { vga, interlaced } => RuleOption::Cable {
+                key,
+                vga,
+                interlaced,
+            },
+            OptionRule::Region { pal, other } => RuleOption::Region { key, pal, other },
+        })
+        .collect()
+}
+
 /// A launch that failed: the notice of the game list, and the log lines.
 type Failure = (String, Vec<String>);
 
@@ -831,6 +846,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
     let internal_saves = paths.internal_saves().join(&system.folder);
     let last_good = paths.last_good().join(&system.folder);
     let state_game = format!("{}/{}", system.folder, files.key());
+    let rule_options = rule_options(core);
     let game = GameLaunch {
         core: &core_path,
         content: Some(&content),
@@ -846,6 +862,9 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         adopt_flat_save: files.adopt_flat,
         core_options: &options.values,
         always_progressive: system.always_progressive,
+        scan_by_cable: system.tall_frame_scan == TallFrameScan::Cable,
+        rule_options: &rule_options,
+        pal: disc::region_of(&files.stem) == Some(Region::Pal),
         internal_scale: core.internal_resolution.as_ref().map(|r| InternalScale {
             option: &r.option,
             native_lines: r.native_lines,

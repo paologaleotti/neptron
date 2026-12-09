@@ -28,7 +28,8 @@ Game lifecycle: launch, the display-locked loop, pause, quick menu, exit and sav
 - `Devices<S, I, C>`, `SessionOptions` (`Resampling`, `RunRateSource`, the Start hold, the volume in percent, the `Machine`), `RunRateSource::{ReadBack, Measured}`.
 - `FrameReport`, `PacingChange`, `EndReason`, `Counters`, `ExitReport`, `Flush`, `SaveStats`, `SaveError`, `LaunchError`, `SessionError`, `StartFacts`, `end_reason`.
 - `zip_entries`, `ZipDirectoryEntry`, `ZipError`: the zip listing of the core host, re-exported for the arcade set check of the app (`docs/spec/arcade.md`, section 10).
-- `source_geometry(width, height, &GameGeometry, &Timing, FrameRules) -> SourceGeometry` with `FrameRules { rotation, always_progressive }` (`FrameRules::CONSOLE` for no turn).
+- `source_geometry(width, height, &GameGeometry, &Timing, FrameRules) -> SourceGeometry` with `FrameRules { rotation, always_progressive, cable }` (`FrameRules::CONSOLE` for no turn). `cable` is the cable signal of the launch for a system with `tall_frame_scan = "cable"`: a tall frame is progressive on VGA.
+- `LaunchRules::decide(&[RuleOption], scan_by_cable, pal, CableSignal) -> LaunchRules`: the values of the rule options of a core and the cable of the scan, from one cable signal.
 - `internal_scale(&MonitorKind, Machine, ScanlineMode, native_lines, values) -> u8` and `scale_value`: the rule of the internal resolution `k` of a GL core (`docs/spec/hw-render.md`, section 4).
 - Constants: `INTERNAL_SCALE_LIMIT`, `CONTEXT_RECOVERIES_MAX`, `LAUNCH_STABLE_FRAMES`, `LAUNCH_SETTLE_MAX_FRAMES`, `INTERLACE_MIN_LINES`, `FLIPLESS_FRAMES_LIMIT`, `SAVE_RAM_FLUSH_INTERVAL_NS`, `CORE_PORTS`, `START_ERRORS_MAX`, `START_WINDOW_NS`, `LATE_PRESS_MIN_FRAMES`, `LATE_PRESS_MAX_FRAMES`, and the pacing and speed constants of `docs/spec/pacing-audio.md`.
 

@@ -283,3 +283,113 @@ fn the_limits_of_the_texts_hold_for_the_layout() {
         assert_eq!(MachineClass::from_name(class.name()), Some(class));
     }
 }
+
+const RULES: &str = r#"
+[options]
+c-dither = "on"
+
+[[option]]
+key = "c-cable"
+class = "owned"
+rule = "cable"
+values = { vga = "VGA", interlaced = "TV (RGB)" }
+
+[[option]]
+key = "c-broadcast"
+class = "owned"
+rule = "region"
+values = { pal = "PAL", other = "NTSC" }
+"#;
+
+#[test]
+fn the_rules_cable_and_region_are_read_with_their_values() {
+    let core = parse(RULES).expect("valid");
+    let rules: Vec<(&str, &OptionRule)> = core.option_rules().collect();
+    assert_eq!(
+        rules,
+        [
+            (
+                "c-cable",
+                &OptionRule::Cable {
+                    vga: "VGA".to_owned(),
+                    interlaced: "TV (RGB)".to_owned(),
+                }
+            ),
+            (
+                "c-broadcast",
+                &OptionRule::Region {
+                    pal: "PAL".to_owned(),
+                    other: "NTSC".to_owned(),
+                }
+            ),
+        ]
+    );
+    assert!(core.owns("c-cable") && core.owns("c-broadcast"));
+    assert_eq!(rules[0].1.values(), ["VGA", "TV (RGB)"]);
+    assert_eq!(core.shown_options("arcade").count(), 0);
+}
+
+/// The launch sets a rule option, so the resolution gives it no value and
+/// ignores a user value for it.
+#[test]
+fn a_rule_option_gets_no_value_from_the_resolution() {
+    let core = parse(RULES).expect("valid");
+    let game = pairs(&[("c-cable", "VGA")]);
+    let resolved = core.resolve_options("arcade", MachineClass::Pc, &game, &[]);
+    assert_eq!(resolved.values, pairs(&[("c-dither", "on")]));
+    assert_eq!(resolved.ignored.len(), 1);
+    assert_eq!(resolved.ignored[0].reason, IgnoreReason::Owned);
+}
+
+#[test]
+fn every_refused_rule_form_names_its_fault() {
+    let cable = RULES
+        .split("\n[[option]]\nkey = \"c-broadcast\"")
+        .next()
+        .unwrap_or_default();
+    let cases = [
+        (
+            cable.replace("rule = \"cable\"", "rule = \"monitor\""),
+            "owned option rule",
+        ),
+        (
+            cable.replace(", interlaced = \"TV (RGB)\"", ""),
+            "rule option",
+        ),
+        (cable.replace(" }", ", svideo = \"S\" }"), "rule value name"),
+        (cable.replace("\"VGA\"", "\"V|GA\""), "core option value"),
+        (
+            cable.replace("c-dither = \"on\"", "c-cable = \"VGA\""),
+            "rule option",
+        ),
+        (
+            cable.replace(
+                "values = { vga = \"VGA\", interlaced = \"TV (RGB)\" }",
+                "values = [{ value = \"VGA\", label = \"VGA\" }]",
+            ),
+            "rule option",
+        ),
+        (
+            format!("{cable}[machine.pc]\nc-cable = \"VGA\"\n"),
+            "machine default",
+        ),
+        (
+            cable.replace("rule = \"cable\"", "rule = \"cable\"\nlabel = \"Cable\""),
+            "owned option",
+        ),
+        (
+            RULES.replace("[options]\n", "[options]\nc-x = \"1\"\n")
+                + "\n[[option]]\nkey = \"c-x\"\nclass = \"owned\"\nrule = \"fixed\"\nvalues = { vga = \"a\", interlaced = \"b\" }\n",
+            "fixed option",
+        ),
+    ];
+    for (body, what) in cases {
+        match parse(&body) {
+            Err(CatalogError::BadName { what: found, .. }) => {
+                assert!(found.starts_with(what), "{body}: {found}");
+            }
+            other => panic!("{body}: {other:?}"),
+        }
+    }
+    parse(cable).expect("the base case is valid");
+}

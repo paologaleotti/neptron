@@ -10,13 +10,14 @@ use neptron_libretro::{
     Backup, ContentRequest, Host, HostConfig, LOG_TEXT_MAX_BYTES, LoadError, MESSAGE_MAX_BYTES,
     SaveFileError, read_save_file, save_file_path, save_folder, write_save_file,
 };
-use neptron_video::VideoEngine;
+use neptron_video::{VideoEngine, cable_signal};
 
 use super::hw::ScaleRule;
 use super::{INPUT_EVENTS_CAPACITY, Session, State};
 use crate::pacing::{FlipClock, Pacing};
 use crate::pads::PadMask;
 use crate::picture::Picture;
+use crate::rules::LaunchRules;
 use crate::save::{SAVE_RAM_FLUSH_INTERVAL_NS, SaveRamWriter};
 use crate::saves::{DiskFs, Place, SavePaths, SaveTarget, game_place, prepare};
 use crate::source::{FrameRules, LaunchSettle, source_geometry};
@@ -100,13 +101,22 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         let (scale, scale_pair) = scale_rule.as_mut().map_or((1, None), |rule| {
             rule.pick(video.monitor.profile(), video.scanlines.mode)
         });
-        // The value of the rule comes last, so it wins over a value of the
-        // core data for the same key.
+        // One signal for the cable option and the scan: the core reads its
+        // cable only at the first start, so a later monitor change keeps it.
+        let launch_rules = LaunchRules::decide(
+            game.rule_options,
+            game.scan_by_cable,
+            game.pal,
+            cable_signal(video.monitor.profile()),
+        );
+        // The values of the rules come last, so they win over a value of
+        // the core data for the same key.
         let held: Vec<(String, String)> = game
             .core_options
             .iter()
             .cloned()
             .chain(scale_pair)
+            .chain(launch_rules.options)
             .collect();
         // Held before `retro_init`: a core can read an option there.
         let mut host = Host::open_holding(game.core, config, &held)?;
@@ -150,6 +160,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         let rules = FrameRules {
             rotation: host.rotation(),
             always_progressive: game.always_progressive,
+            cable: launch_rules.frame_cable,
         };
         let mut session = Self {
             host,
@@ -171,6 +182,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             geometry,
             timing: av.timing,
             always_progressive: game.always_progressive,
+            frame_cable: launch_rules.frame_cable,
             source: source_geometry(
                 geometry.base_width,
                 geometry.base_height,

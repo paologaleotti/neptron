@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use neptron_audio::Resampling;
 use neptron_backend::ContextOffer;
 
+use crate::rules::RuleOption;
 use crate::saves::SaveRoots;
 use crate::{InternalScale, Machine};
 use neptron_video::{Monitor, PolicySettings, ScanlineSettings};
@@ -50,6 +51,17 @@ pub struct GameLaunch<'a> {
     /// `always_progressive`): the line count of a frame does not make it
     /// interlaced.
     pub always_progressive: bool,
+    /// A frame of 289 lines or more is interlaced only on an interlaced
+    /// cable (the system data key `tall_frame_scan = "cable"`). The launch
+    /// takes the cable signal of the monitor once, for this rule and for
+    /// the cable option of `rule_options`.
+    pub scan_by_cable: bool,
+    /// The owned core options whose value the launch picks from the cable
+    /// signal of the monitor or from `pal`. Their values win over
+    /// `core_options`.
+    pub rule_options: &'a [RuleOption<'a>],
+    /// The file name of the game has the region `pal`.
+    pub pal: bool,
     /// The core option that sets the internal resolution of a GL core, from
     /// the core data. The session holds its value for the `k` of
     /// [`internal_scale`](crate::internal_scale) with the core options.

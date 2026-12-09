@@ -2,6 +2,7 @@
 
 use neptron_libretro::{GameGeometry, Timing};
 use neptron_types::{Rotation, SourceGeometry};
+use neptron_video::CableSignal;
 
 /// A frame with more lines than this is interlaced content: two fields per
 /// frame. 288 lines is the tallest progressive picture of a console (PAL).
@@ -29,6 +30,11 @@ pub struct FrameRules {
     /// Every frame of the system is progressive, so the line count does not
     /// make a frame interlaced (the system data key `always_progressive`).
     pub always_progressive: bool,
+    /// The cable signal of the launch when the system data key
+    /// `tall_frame_scan` is `"cable"`: a tall frame is progressive on VGA.
+    /// `None`: the line count decides. The core of such a system draws the
+    /// same full frame for 480i and 480p, so the frame cannot tell.
+    pub cable: Option<CableSignal>,
 }
 
 impl FrameRules {
@@ -36,6 +42,7 @@ impl FrameRules {
     pub const CONSOLE: FrameRules = FrameRules {
         rotation: Rotation::R0,
         always_progressive: false,
+        cable: None,
     };
 }
 
@@ -62,7 +69,9 @@ pub fn source_geometry(
         height,
         refresh_mhz: timing.fps_mhz,
         aspect_milli: frame_aspect_milli(geometry, rules.rotation),
-        interlaced: !rules.always_progressive && height >= INTERLACE_MIN_LINES,
+        interlaced: !rules.always_progressive
+            && height >= INTERLACE_MIN_LINES
+            && rules.cable != Some(CableSignal::Vga),
         rotation: rules.rotation,
     }
 }
@@ -135,6 +144,7 @@ mod tests {
         let rules = FrameRules {
             rotation,
             always_progressive: false,
+            cable: None,
         };
         source_geometry(320, 240, &geometry, &TIMING, rules)
     }
@@ -175,6 +185,7 @@ mod tests {
         let rules = FrameRules {
             rotation: Rotation::R0,
             always_progressive: true,
+            cable: None,
         };
         for height in [224, 289, 384, 480, 640] {
             let s = source_geometry(496, height, &GEOMETRY, &TIMING, rules);

@@ -16,6 +16,7 @@ mod pacing;
 mod pads;
 mod picture;
 mod report;
+mod rules;
 mod save;
 pub mod saves;
 mod scale;
@@ -54,6 +55,7 @@ pub use pacing::{
 };
 pub use pads::{CORE_PORTS, LATE_PRESS_MAX_FRAMES, LATE_PRESS_MIN_FRAMES};
 pub use report::{Counters, EndReason, ExitReport, FrameReport, PacingChange};
+pub use rules::{LaunchRules, RuleOption};
 pub use save::{Flush, SAVE_RAM_FLUSH_INTERVAL_NS, SaveError, SaveStats};
 pub use scale::{INTERNAL_SCALE_LIMIT, InternalScale, Machine, internal_scale, scale_value};
 pub use session::{CONTEXT_RECOVERIES_MAX, DISC_TRAY_OPEN_FRAMES, FLIPLESS_FRAMES_LIMIT, Session};

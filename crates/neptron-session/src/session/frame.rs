@@ -246,6 +246,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         let rules = FrameRules {
             rotation: self.host.rotation(),
             always_progressive: self.always_progressive,
+            cable: self.frame_cable,
         };
         self.source = source_geometry(width, height, &self.geometry, &self.timing, rules);
         let last_error = self

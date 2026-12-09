@@ -14,8 +14,8 @@ use neptron_audio::Resampling;
 use neptron_backend::{AudioSink, Clock, InputSource};
 use neptron_session::saves::SaveRoots;
 use neptron_session::{
-    Devices, GameLaunch, InternalScale, LaunchError, Machine, PadSetup, RunRateSource, Session,
-    SessionOptions, StateSetup, VideoSetup,
+    Devices, GameLaunch, InternalScale, LaunchError, Machine, PadSetup, RuleOption, RunRateSource,
+    Session, SessionOptions, StateSetup, VideoSetup,
 };
 use neptron_testcore::{
     PixelFormat as CoreFormat, SCALE_OPTION, SCRIPT_ENV, Size, expected_hash, hash,
@@ -208,6 +208,12 @@ pub struct Setup {
     pub volume_percent: u32,
     pub keep_samples: bool,
     pub always_progressive: bool,
+    /// The system data key `tall_frame_scan = "cable"`.
+    pub scan_by_cable: bool,
+    /// The rule options of the core data.
+    pub rule_options: Vec<RuleOption<'static>>,
+    /// The file name of the game has the region `pal`.
+    pub pal: bool,
     /// The folders of the game below its system folder.
     pub save_folders: Vec<String>,
     /// The launch may copy the flat save of the game to its own folder.
@@ -294,6 +300,9 @@ impl Default for Setup {
             volume_percent: 100,
             keep_samples: false,
             always_progressive: false,
+            scan_by_cable: false,
+            rule_options: Vec::new(),
+            pal: false,
             save_folders: Vec::new(),
             adopt_flat_save: false,
             more_discs: Vec::new(),
@@ -362,6 +371,9 @@ pub fn launch_on<S: AudioSink>(
         },
         core_options: &setup.core_options,
         always_progressive: setup.always_progressive,
+        scan_by_cable: setup.scan_by_cable,
+        rule_options: &setup.rule_options,
+        pal: setup.pal,
         save_folders: &setup.save_folders,
         adopt_flat_save: setup.adopt_flat_save,
         internal_scale: setup.internal_scale(),
@@ -457,6 +469,9 @@ impl Rig {
             },
             core_options: &setup.core_options,
             always_progressive: setup.always_progressive,
+            scan_by_cable: setup.scan_by_cable,
+            rule_options: &setup.rule_options,
+            pal: setup.pal,
             save_folders: &setup.save_folders,
             adopt_flat_save: setup.adopt_flat_save,
             internal_scale: setup.internal_scale(),

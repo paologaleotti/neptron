@@ -6,3 +6,6 @@ folder = "naomi"
 aliases = ["naomi2", "naomigd"]
 name = "Naomi"
 extensions = ["zip"]
+# Flycast draws the same full frame for 480i and 480p, so the cable
+# decides the scan of a 480-line frame.
+tall_frame_scan = "cable"

@@ -6,6 +6,9 @@ aliases = ["dc"]
 name = "Dreamcast"
 extensions = ["chd", "cdi", "gdi", "cue", "m3u"]
 discs = ["chd", "cdi", "gdi", "cue", "m3u"]
+# Flycast draws the same full frame for 480i and 480p, so the cable
+# decides the scan of a 480-line frame.
+tall_frame_scan = "cable"
 
 # The Dreamcast BIOS of dat/System.dat of libretro/libretro-database,
 # commit ede7f0e392cc58af98e9755363bafa3e0bc6bc01 ("dc/dc_boot.bin", MD5

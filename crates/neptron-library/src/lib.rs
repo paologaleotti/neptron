@@ -19,9 +19,9 @@ mod test_dir;
 pub use catalog::{
     Apply, Catalog, CatalogError, CoreDef, DEFINITION_FORMAT, INTERNAL_SCALE_MAX, IgnoreReason,
     IgnoredValue, InternalResolution, MACHINE_CLASSES, MachineClass, MachineTables,
-    NATIVE_LINES_MAX, OPTION_HELP_MAX_CHARS, OPTION_LABEL_MAX_CHARS, OptionClass, OptionSpec,
-    PAD_NAME_MAX_CHARS, PadDevice, ResolvedOptions, ShownOption, ShownValue, Source, SystemDef,
-    UserLevel, UserValues, VALUE_LABEL_MAX_CHARS,
+    NATIVE_LINES_MAX, OPTION_HELP_MAX_CHARS, OPTION_LABEL_MAX_CHARS, OptionClass, OptionRule,
+    OptionSpec, PAD_NAME_MAX_CHARS, PadDevice, ResolvedOptions, ShownOption, ShownValue, Source,
+    SystemDef, TallFrameScan, UserLevel, UserValues, VALUE_LABEL_MAX_CHARS,
 };
 pub use changes::{Changes, changes};
 pub use folders::{FolderStamp, MTIME_TRUST_WINDOW_NS, Mtime, trusted};

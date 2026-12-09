@@ -11,8 +11,8 @@ mod core_options;
 
 pub use core_options::{
     Apply, IgnoreReason, IgnoredValue, MACHINE_CLASSES, MachineClass, MachineTables,
-    OPTION_HELP_MAX_CHARS, OPTION_LABEL_MAX_CHARS, OptionClass, OptionSpec, ResolvedOptions,
-    ShownOption, ShownValue, UserLevel, UserValues, VALUE_LABEL_MAX_CHARS,
+    OPTION_HELP_MAX_CHARS, OPTION_LABEL_MAX_CHARS, OptionClass, OptionRule, OptionSpec,
+    ResolvedOptions, ShownOption, ShownValue, UserLevel, UserValues, VALUE_LABEL_MAX_CHARS,
 };
 use core_options::{OptionFile, parse_machines, parse_specs};
 
@@ -50,6 +50,21 @@ pub struct SystemDef {
     /// `widths` key: the system draws one width, or its widths are not
     /// known.
     pub widths: Vec<u16>,
+    /// What decides the scan of a frame of 289 lines or more.
+    pub tall_frame_scan: TallFrameScan,
+}
+
+/// What decides the scan of a tall frame of a system: `tall_frame_scan` of
+/// the system file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TallFrameScan {
+    /// The line count: a tall frame is interlaced (`"lines"`, the default).
+    #[default]
+    Lines,
+    /// The signal of the cable: a tall frame is interlaced on an
+    /// interlaced cable and progressive on VGA (`"cable"`). The core draws
+    /// the same full frame for 480i and 480p, so the frame cannot tell.
+    Cable,
 }
 
 /// One libretro core and the systems that it runs.
@@ -498,6 +513,8 @@ struct SystemFile {
     bios: Vec<BiosTable>,
     #[serde(default)]
     widths: Vec<u16>,
+    #[serde(default)]
+    tall_frame_scan: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -580,6 +597,13 @@ fn parse_system(source: &Source<'_>) -> Result<SystemDef, CatalogError> {
     let discs = parse_discs(source, &file.discs, &file.extensions)?;
     let bios = parse_bios(source, &file.bios)?;
     check_widths(source, &file.widths)?;
+    let tall_frame_scan = match file.tall_frame_scan.as_deref() {
+        None | Some("lines") => TallFrameScan::Lines,
+        Some("cable") => TallFrameScan::Cable,
+        Some(other) => {
+            return Err(bad_name(source, other, "tall frame scan (lines or cable)"));
+        }
+    };
     Ok(SystemDef {
         folder: file.folder,
         aliases: file.aliases,
@@ -589,6 +613,7 @@ fn parse_system(source: &Source<'_>) -> Result<SystemDef, CatalogError> {
         discs,
         bios,
         widths: file.widths,
+        tall_frame_scan,
     })
 }
 

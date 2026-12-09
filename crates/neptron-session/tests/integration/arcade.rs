@@ -1,11 +1,11 @@
 //! The parts of the session that arcade games need: option values for a
 //! core that declares its options at load, the rotation of a board drawn
 //! on its side, a core with no save RAM, and the zip listing for the set
-//! check.
+//! check, and the cable rule of a disc console that draws one full frame.
 
 use std::io::Cursor;
 
-use neptron_session::{Flush, ZipError, zip_entries};
+use neptron_session::{Flush, RuleOption, ZipError, zip_entries};
 use neptron_types::Rotation;
 
 use crate::harness::{Rig, Setup};
@@ -205,6 +205,78 @@ fn a_console_system_takes_a_tall_frame_as_interlaced() {
         |dir| {
             let rig = Rig::launch(dir, Setup::default());
             assert!(rig.session.source().interlaced);
+        }
+    );
+}
+
+/// A disc console of 640x480 frames whose core draws the same frame for
+/// 480i and 480p: the cable signal of the monitor decides the scan.
+const FULL_FRAME: &str = "neptron-testcore 1\ngeometry 640 480 1333\nat 30 shutdown\n";
+
+/// The cable rule as the Flycast data has it, on the options of the test
+/// core.
+const CABLE_RULES: [RuleOption<'static>; 2] = [
+    RuleOption::Cable {
+        key: "neptron_testcore_mode",
+        vga: "beta",
+        interlaced: "gamma",
+    },
+    RuleOption::Region {
+        key: "neptron_testcore_level",
+        pal: "3",
+        other: "2",
+    },
+];
+
+fn cable_rig(dir: &std::path::Path, monitor: &'static str, pal: bool) -> Rig {
+    let setup = Setup {
+        monitor,
+        scan_by_cable: true,
+        rule_options: CABLE_RULES.to_vec(),
+        pal,
+        core_options: vec![("neptron_testcore_mode".to_owned(), "alpha".to_owned())],
+        ..Setup::default()
+    };
+    Rig::launch(dir, setup)
+}
+
+fn option_value(rig: &Rig, key: &str) -> String {
+    rig.session
+        .host()
+        .options()
+        .iter()
+        .find(|o| o.key() == key)
+        .map(|o| o.value().to_owned())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_15_khz_crt_gets_the_interlaced_cable_and_an_interlaced_scan() {
+    with_script!(
+        "a_15_khz_crt_gets_the_interlaced_cable_and_an_interlaced_scan",
+        FULL_FRAME,
+        |dir| {
+            let rig = cable_rig(dir, "generic_15", false);
+            assert_eq!(option_value(&rig, "neptron_testcore_mode"), "gamma");
+            assert_eq!(option_value(&rig, "neptron_testcore_level"), "2");
+            assert!(rig.session.source().interlaced);
+        }
+    );
+}
+
+#[test]
+fn a_31_khz_crt_gets_the_vga_cable_and_a_progressive_scan() {
+    with_script!(
+        "a_31_khz_crt_gets_the_vga_cable_and_a_progressive_scan",
+        FULL_FRAME,
+        |dir| {
+            let mut rig = cable_rig(dir, "arcade_31", true);
+            assert_eq!(option_value(&rig, "neptron_testcore_mode"), "beta");
+            assert_eq!(option_value(&rig, "neptron_testcore_level"), "3");
+            for _ in 0..10 {
+                rig.run(1);
+                assert!(!rig.session.source().interlaced);
+            }
         }
     );
 }
