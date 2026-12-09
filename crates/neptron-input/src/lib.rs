@@ -9,6 +9,8 @@
 // that the `sdl3` crate does not wrap.
 #![deny(unsafe_code)]
 
+#[cfg(all(feature = "evdev", target_os = "linux"))]
+mod caps_lock;
 mod device;
 #[cfg(feature = "sdl3")]
 #[allow(unsafe_code)]
@@ -38,6 +40,8 @@ mod silent;
 mod state;
 mod stick_dpad;
 
+#[cfg(all(feature = "evdev", target_os = "linux"))]
+pub use caps_lock::{CapsLockError, CapsLockLights};
 pub use device::{
     DeviceIdentity, GAMEPAD_DEVICE_BASE, KEYBOARD_DEVICE_BASE, MAX_KEYBOARDS, MAX_PORTS, port_of,
 };
