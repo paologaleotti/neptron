@@ -53,6 +53,11 @@ pub struct SystemDef {
     pub widths: Vec<u16>,
     /// What decides the scan of a frame of 289 lines or more.
     pub tall_frame_scan: TallFrameScan,
+    /// The games of the system are arcade sets: the scan looks each one up
+    /// in the arcade index of the core, and the video policy takes the
+    /// arcade rules. False when the file has no `arcade_sets` key: a
+    /// console of the same core (the Dreamcast of Flycast) has no sets.
+    pub arcade_sets: bool,
 }
 
 /// What decides the scan of a tall frame of a system: `tall_frame_scan` of
@@ -543,6 +548,8 @@ struct SystemFile {
     widths: Vec<u16>,
     #[serde(default)]
     tall_frame_scan: Option<String>,
+    #[serde(default)]
+    arcade_sets: bool,
 }
 
 #[derive(Deserialize)]
@@ -653,6 +660,7 @@ fn parse_system(source: &Source<'_>) -> Result<SystemDef, CatalogError> {
         bios,
         widths: file.widths,
         tall_frame_scan,
+        arcade_sets: file.arcade_sets,
     })
 }
 

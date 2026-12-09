@@ -121,11 +121,12 @@ pub enum ScanError {
 ///   is the file name with no extension.
 /// - A file that names a BIOS set of the system's core is not a game. It
 ///   is counted in [`ScanReport::bios_sets`].
-/// - For a system whose core has an arcade index, the stem of a file is
-///   looked up there with no regard to ASCII case: a set gives the title,
-///   the parent, the details and the marks; a stem that is not a set keeps
-///   its name and gets the mark [`Marks::unknown_set`]. The scan never
-///   opens a zip.
+/// - For a system of arcade sets whose core has an arcade index, the stem
+///   of a file is looked up there with no regard to ASCII case: a set
+///   gives the title, the parent, the details and the marks; a stem that
+///   is not a set keeps its name and gets the mark [`Marks::unknown_set`].
+///   The scan never opens a zip. Another system of the same core (the
+///   Dreamcast of Flycast) keeps its file names.
 /// - Entries whose name starts with `.` are hidden and skipped. This also
 ///   skips the `._` files that macOS writes on exFAT.
 /// - Symbolic links are skipped, so a link cannot make a loop or show a
@@ -177,6 +178,9 @@ pub fn refresh(
         .systems()
         .iter()
         .map(|system| {
+            if !system.arcade_sets {
+                return None;
+            }
             let core = catalog.core_for(&system.folder)?;
             arcade
                 .iter()

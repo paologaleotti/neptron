@@ -1326,6 +1326,25 @@ fn tall_frame_scan_defaults_to_the_line_count() {
 }
 
 #[test]
+fn the_systems_of_arcade_sets_are_the_boards_of_fbneo_and_flycast() {
+    let c = catalog(&ok_systems(), &ok_cores()).unwrap();
+    assert!(!c.system("nes").unwrap().arcade_sets, "the default");
+    let text = format!("{NES}arcade_sets = true\n");
+    let c = catalog(&[src("nes", &text)], &[src("nescore", CORE_NES)]).unwrap();
+    assert!(c.system("nes").unwrap().arcade_sets);
+
+    let catalog = Catalog::builtin().unwrap();
+    let mut sets: Vec<&str> = catalog
+        .systems()
+        .iter()
+        .filter(|s| s.arcade_sets)
+        .map(|s| s.folder.as_str())
+        .collect();
+    sets.sort_unstable();
+    assert_eq!(sets, ["arcade", "atomiswave", "naomi", "neogeo"]);
+}
+
+#[test]
 fn the_flycast_systems_take_the_scan_from_the_cable() {
     let catalog = Catalog::builtin().unwrap();
     for system in catalog.systems() {

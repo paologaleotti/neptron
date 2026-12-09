@@ -5,6 +5,9 @@ folder = "atomiswave"
 aliases = ["aw"]
 name = "Atomiswave"
 extensions = ["zip"]
+# The scan finds each zip in data/arcade/flycast.idx, which the image
+# build makes from the table of the core.
+arcade_sets = true
 # Flycast draws the same full frame for 480i and 480p, so the cable
 # decides the scan of a 480-line frame.
 tall_frame_scan = "cable"

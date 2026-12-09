@@ -632,22 +632,23 @@ fn a_folder_with_an_entry_that_cannot_be_read_is_read_again() {
 /// sets, and one system of another core.
 fn arcade_catalog() -> Catalog {
     use crate::catalog::Source;
-    let system = |folder: &str| {
+    let system = |folder: &str, sets: bool| {
         format!(
             "format = 1\nfolder = \"{folder}\"\naliases = []\nname = \"{folder}\"\n\
-             extensions = [\"zip\"]\n"
+             extensions = [\"zip\"]\narcade_sets = {sets}\n"
         )
     };
-    let arcade = system("arcade");
-    let neogeo = system("neogeo");
-    let other = system("other");
+    let arcade = system("arcade", true);
+    let neogeo = system("neogeo", true);
+    let console = system("console", false);
+    let other = system("other", true);
     let core = |id: &str, systems: &str| {
         format!(
             "format = 1\nid = \"{id}\"\nname = \"{id}\"\nlibrary = \"{id}.so\"\n\
              systems = [{systems}]\nlicence = \"MIT\"\n"
         )
     };
-    let fbneo = core("fbneo", "\"arcade\", \"neogeo\"");
+    let fbneo = core("fbneo", "\"arcade\", \"neogeo\", \"console\"");
     let othercore = core("othercore", "\"other\"");
     Catalog::from_sources(
         &[
@@ -658,6 +659,10 @@ fn arcade_catalog() -> Catalog {
             Source {
                 name: "neogeo",
                 text: &neogeo,
+            },
+            Source {
+                name: "console",
+                text: &console,
             },
             Source {
                 name: "other",
@@ -807,6 +812,8 @@ fn an_arcade_index_gives_titles_marks_and_folding() {
         "arcade/mystery.zip",
         "arcade/plain.zip",
         "neogeo/starpatj.zip",
+        "console/starpat.zip",
+        "console/zbios.zip",
         "other/starpat.zip",
     ] {
         dir.file(file);
@@ -871,6 +878,18 @@ fn an_arcade_index_gives_titles_marks_and_folding() {
         !index.system("other").expect("other").games()[0]
             .marks()
             .unknown_set
+    );
+    assert_eq!(
+        names(index, "console"),
+        ["starpat", "zbios"],
+        "a system of the core with no arcade sets does not use the index"
+    );
+    assert!(
+        index
+            .system("console")
+            .expect("console")
+            .all()
+            .all(|g| !g.marks().unknown_set && !g.marks().vertical)
     );
 }
 

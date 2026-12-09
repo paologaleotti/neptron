@@ -16,8 +16,9 @@ One TOML file per system. `neptron-library` embeds these files at build time and
 | `bios` | list of tables, optional, default empty | The BIOS files that the core needs. Each table has `file` (the name that the core opens), `region` (optional: `ntsc-j`, `ntsc-u` or `pal`), `size` (bytes, 1 to 16 MiB) and `crc32` (a list of 8 lower-case hex digits). NEPTRON finds a file by its size and CRC-32, not by its name (`docs/spec/disc-games.md`, section 6). |
 | `widths` | list of integers, optional, default empty | The widths in pixels that the games of the system draw in play with no new sync (the same lines and line timing), the most used first. Two to 8 different widths from 1 to 4096. A system with this key gets one wide mode on a CRT, so a change of the width needs no mode change (`docs/spec/interlaced-systems.md`, section 3). A system with no key keeps one mode per width. |
 | `tall_frame_scan` | string, optional, default `"lines"` | How the session reads the scan of a frame of 289 lines or more. `"lines"`: it is interlaced, unless `always_progressive` is set. `"cable"`: it is interlaced when the cable of the console is the interlaced cable and progressive when it is the VGA cable; the cable comes from the monitor (`cable_signal`), and the same fact sets the cable option of the core. A shorter frame is progressive with both values. For a console with a VGA cable (`docs/spec/dreamcast.md`, section 4.2). |
+| `arcade_sets` | boolean, optional, default `false` | The games of the system are arcade sets. The scan looks up each zip in the arcade index of the core (`data/arcade/<core>.idx`) for its title, its parent, its marks and the BIOS sets to hide, and the video policy takes the arcade rules (`PolicySettings::arcade`). A console of the same core, as the Dreamcast of Flycast, does not set it. |
 
-The format is append-only. A new key gets a default, or a new `format` value. `discs`, `bios`, `widths` and `tall_frame_scan` came after the first version with a default, so `format` stays `1`. A key is never renamed or removed. The parser rejects an unknown key, so a typing error cannot pass.
+The format is append-only. A new key gets a default, or a new `format` value. `discs`, `bios`, `widths`, `tall_frame_scan` and `arcade_sets` came after the first version with a default, so `format` stays `1`. A key is never renamed or removed. The parser rejects an unknown key, so a typing error cannot pass.
 
 ## Sources
 
@@ -58,6 +59,7 @@ The display names are the RetroPie `_fullname` values, except for `megadrive`, w
 - `.7z` is not accepted: NEPTRON has no `.7z` reader to check a set.
 - `mame`, `mame-libretro`, `mame2003` and `mame2003-plus` are not system folders. MAME sets need a MAME core, and NEPTRON has none yet.
 - Both systems set `always_progressive`: an arcade board draws progressive frames, also tall ones.
+- Both systems set `arcade_sets`: the scan reads the arcade index of FinalBurn Neo for them.
 - The scan hides a BIOS set of the core (for example `neogeo.zip`). The list is in `crates/neptron-library/src/catalog.rs`.
 
 ## Dreamcast, Naomi and Atomiswave
@@ -73,7 +75,8 @@ The display names are the RetroPie `_fullname` values, except for `megadrive`, w
 - The extensions are the `valid_extensions` of the core (`chd\|cdi\|elf\|cue\|gdi\|lst\|bin\|dat\|zip\|7z\|m3u`, `shell/libretro/libretro.cpp` at the tag `v2.7`) that NEPTRON reads. `elf` is a development file that runs only with the HLE BIOS. For Naomi and Atomiswave `7z`, `bin`, `dat` and `lst` stay out, as for FinalBurn Neo.
 - The BIOS entry of the Dreamcast is `dc/dc_boot.bin` of `dat/System.dat` of `libretro/libretro-database`, commit `ede7f0e392cc58af98e9755363bafa3e0bc6bc01`, with the MD5 `e10c53c2f8b90bab96ead2d368858623` of the libretro documentation. It has no region: one BIOS serves every region.
 - Naomi 2 and the GD-ROM sets of Naomi are games of `naomi`: the core reads the platform of each set from its own table. A GD-ROM set is a zip and a folder of the same name with its disc. The disc is not a game of its own, because `chd` is not an extension of `naomi`.
-- The scan hides the BIOS sets of the core (`naomi`, `naomi2`, `naomigd`, `naomidev`, `segasp`, `hod2bios`, `f355bios`, `f355dlx`, `airlbios`, `awbios`: `const BIOS_t BIOS[]` of `core/hw/naomi/naomi_roms.cpp`). The list is in `crates/neptron-library/src/catalog.rs`.
+- The scan hides the BIOS sets of the core (`naomi`, `naomi2`, `naomigd`, `naomidev`, `segasp`, `hod2bios`, `f355bios`, `f355dlx`, `airlbios`, `awbios`: `const BIOS_t BIOS[]` of `core/hw/naomi/naomi_roms.cpp`). The list is in `crates/neptron-library/src/catalog.rs`. With the index of the core, the index marks them.
+- `naomi` and `atomiswave` set `arcade_sets`: the scan reads `data/arcade/flycast.idx` (`cargo xtask naomi-index`, made from the table of the core) for the title, the parent and the rotation of each set. `dreamcast` does not: its discs keep their file names.
 
 ## Widths in play
 
