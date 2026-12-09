@@ -1346,3 +1346,156 @@ The state column is one line. The full entry below is the reference.
 - If the plug is not visible: the owner chooses between "try HDMI first at each boot" (15 s and one restart at each boot on a CRT) and the default.
 - Where: the `auto` arm of the composite state in `pi_output::boot_switch` (`apps/neptron/src/pi_output.rs`), section 10.4 of `docs/spec/raspberry-pi.md`.
 - How to change: the test is the first line of the Pi 4 section of `docs/hardware-checklist.md`.
+
+### OP-136: The switches of the RGB Dual are not read.
+
+- Raised by: the design of T123 and T117 (2026-12-09)
+- Status: open
+- Question: does NEPTRON read the 31 kHz and 50 Hz switches of the RGB Dual (GPIO 10 and 27)?
+- Default: no. The monitor answer of the user decides. A later read can only refuse `15khz`, never allow it.
+- Where: sections 1.4 and 3.4 of `docs/spec/video-output.md`.
+- How to change: a task after a bench test of the board.
+
+### OP-137: The fan of the RGB Dual is not driven.
+
+- Raised by: the design of T123 and T117 (2026-12-09)
+- Status: open
+- Question: does NEPTRON drive the fan of the RGB Dual (GPIO 26)?
+- Default: no. The pin stays an input.
+- Where: section 3.4 of `docs/spec/video-output.md`.
+- How to change: add a `gpio-fan` fragment to the board preset after a bench test.
+
+### OP-138: The RGB Dual 2 is not found.
+
+- Raised by: the design of T123 and T117 (2026-12-09)
+- Status: open
+- Question: the RGB Dual 2 has another EEPROM, and its UUID is not known. Is it found?
+- Default: no. The user chooses `rgb-dual` and gets the "not found" notice. The board is untested.
+- Where: sections 1.4 and 3.4 of `docs/spec/video-output.md`, the HAT table.
+- How to change: add its UUID after a dump from a real board.
+
+### OP-139: No interlace on a Pi 5 with a board preset.
+
+- Raised by: the design of T123 and T117 (2026-12-09)
+- Status: open
+- Question: interlace on a Pi 5 needs GPIO 1 driven, and the board presets leave GPIO 0 and 1 free. Do the presets drive them?
+- Default: no. A tall game gets the progressive fit.
+- Where: section 4.2 of `docs/spec/video-output.md`.
+- How to change: a decision of the owner after the bench test of the VGA666.
+
+### OP-140: How the RP1 DPI flips an interlaced picture.
+
+- Raised by: the design of T123 and T117 (2026-12-09)
+- Status: open
+- Question: does the RP1 DPI of a Pi 5 flip per field or per frame (`flip_per_field` of `pi5_rp1_dpi`)?
+- Default: interlace is off on `pi5_rp1_dpi`, also for a custom choice with `id_pins = "video"`.
+- Where: section 4.2 of `docs/spec/video-output.md`, `data/hardware/matrix.toml`.
+- How to change: the line of the hardware checklist, then a change of the data.
+
+### OP-141: The name of the activity LED on each Pi model.
+
+- Raised by: the design of T123 and T117 (2026-12-09)
+- Status: open
+- Question: which name does the activity LED have in sysfs on each Pi model?
+- Default: `ACT`. When it is missing, NEPTRON skips the light and writes a log line.
+- Where: section 5.4 of `docs/spec/video-output.md`.
+- How to change: the line of the hardware checklist.
+
+### OP-142: A card of a Pi 4 with `enable_tvout=1` in a Pi 5.
+
+- Raised by: the design of T123 and T117 (2026-12-09)
+- Status: open
+- Question: what does the line `enable_tvout=1` of a card moved from a Pi 4 do on a Pi 5 for one boot?
+- Default: NEPTRON accepts that boot. The first run writes the Pi 5 form of the include.
+- Where: section 3.3 of `docs/spec/video-output.md`.
+- How to change: the line of the hardware checklist.
+
+### OP-143: The Dreamcast flash memory is in the system folder of the core.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: the core writes `dc_nvmem.bin` and makes `dc/data` in its system folder, and no option moves them. Where do they go?
+- Default: the system folder of the core is `state/system/dreamcast/`, never `share/bios`. NEPTRON makes a `.bak` of the flash before launch.
+- Where: sections 1.4 and 5.3 of `docs/spec/dreamcast.md`.
+- How to change: a core patch that moves the flash to the save folder.
+
+### OP-144: The core writes Naomi NVRAM and EEPROM files in place.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: the core writes these files with no temp file and no rename. How does NEPTRON keep them safe?
+- Default: before launch, a `.bak` of every regular file in `<save>/reicast/` that is not a `.bak` and whose content differs from its `.bak`.
+- Where: section 5.3 of `docs/spec/dreamcast.md`.
+- How to change: a core patch with temp file, fsync and rename.
+
+### OP-145: A Naomi BIOS in `share/bios` is not seen.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: the core does not see a Naomi or Atomiswave BIOS zip in `share/bios`. Where does the BIOS go?
+- Default: only the game folder. The help text says so.
+- Where: section 1.3 of `docs/spec/dreamcast.md`.
+- How to change: copy the BIOS zips to `state/system/naomi/dc/` before launch.
+
+### OP-146: No check of a Naomi BIOS before launch.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: does NEPTRON check that the BIOS set of a Naomi game is present before launch?
+- Default: no. The core fails, and the session shows "the game did not start".
+- Where: section 1.3 of `docs/spec/dreamcast.md`.
+- How to change: a launch check from the index (the BIOS set of each game).
+
+### OP-147: The name of a memory card file is not known before launch.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: the name of a VMU file is the product id of the game, which NEPTRON does not know before launch. Which cards get a safe copy?
+- Default: every card of the save folder whose content differs from its `.bak`.
+- Where: section 5.2 of `docs/spec/dreamcast.md`.
+- How to change: read the product id from the disc header at scan time.
+
+### OP-148: Naomi and Atomiswave take the arcade rules.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: do Naomi and Atomiswave games take the arcade rules R1 to R10?
+- Default: yes.
+- Where: section 4.2 of `docs/spec/dreamcast.md`.
+- How to change: a system key, or the arcade flag off for these systems.
+
+### OP-149: The GL version that Flycast gets.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: the core asks for GLES 2 and uses more when the context gives it. Which version does it get on each GPU?
+- Default: the GL trace prints the version. The QEMU trace closes the point for llvmpipe only; `v3d` and `iris` have lines in the hardware checklist.
+- Where: sections 8 and 13 of `docs/spec/dreamcast.md`.
+- How to change: ask for the highest ES version for a GLES 2 request.
+
+### OP-150: The frame rates of the Dreamcast sources.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: the rates of the new simulator sources are worked out from the SPG registers and not measured. Are they right?
+- Default: 59.944 Hz for 480 lines; 59.83 Hz, rounded, for 240 lines.
+- Where: section 4.5 of `docs/spec/dreamcast.md`.
+- How to change: the values of the GL trace.
+
+### OP-151: The height of a PAL frame with 576 lines.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: the height that the core reports for a 576-line PAL game is not known.
+- Default: no `dc_576i` source until the trace or a game shows it.
+- Where: section 4.1 of `docs/spec/dreamcast.md`.
+- How to change: add the source with the measured size.
+
+### OP-152: Naomi and Atomiswave get their own system folder.
+
+- Raised by: the design of S11 (2026-12-09)
+- Status: open
+- Question: `own_system_folder` moves the system folder of Naomi and Atomiswave from `share/bios` to `state/system/<system>/`. Is this right for other cores?
+- Default: on for the Flycast core only.
+- Where: section 1.4 of `docs/spec/dreamcast.md`.
+- How to change: remove the key from the core file.
