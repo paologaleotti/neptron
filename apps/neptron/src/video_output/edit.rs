@@ -1,0 +1,150 @@
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
+
+use crate::boot_file::FILE_NAME;
+
+use super::choice::VideoChoice;
+use super::refusal::OUTPUT_KEY;
+use super::section::{MONITOR_KEY, OLD_SECTION, SECTION, line_of};
+
+/// The byte order mark that some Windows editors write. The edit keeps
+/// it.
+const BOM: char = '\u{feff}';
+
+/// The keys that a NEPTRON write sets in `[video]`. Every other line of
+/// the file stays as the user wrote it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoEdit {
+    /// The value of `output`.
+    pub output: String,
+    /// What happens to `monitor`.
+    pub monitor: MonitorEdit,
+    /// True to remove the 0.1 key `[display] output`.
+    pub remove_old_output: bool,
+}
+
+impl VideoEdit {
+    /// The edit of a pick in the Output row: `output`, and no `monitor`.
+    pub fn pick(choice: &VideoChoice) -> Self {
+        Self {
+            output: choice.file_value(),
+            monitor: MonitorEdit::Remove,
+            remove_old_output: false,
+        }
+    }
+}
+
+/// What a write does to the `monitor` key of `[video]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MonitorEdit {
+    /// The line stays as the user wrote it, or stays absent. A write that
+    /// is not a pick of the user, such as the migration, keeps it.
+    Keep,
+    /// The line is removed: a pick of a connector or `auto`.
+    Remove,
+    /// The key gets this value: a pick of a board.
+    Set(String),
+}
+
+/// Why the file is not edited. NEPTRON does not replace a file of the
+/// user that it cannot read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EditError {
+    /// The file is not valid TOML.
+    #[error("Fix {FILE_NAME} first{}.", line.map(|l| format!(" (line {l})")).unwrap_or_default())]
+    Unparseable {
+        /// The line of the error, when the parser gives one.
+        line: Option<usize>,
+        /// The message of the parser.
+        message: String,
+    },
+    /// `video` is a value or a list, not a section.
+    #[error("Fix {FILE_NAME} first: {SECTION} must be a section, written [{SECTION}].")]
+    NotASection,
+    /// A key of `[video]` holds a table, not a value.
+    #[error("Fix {FILE_NAME} first: [{SECTION}] {key} must be text in quotes.")]
+    NotAValue {
+        /// The key.
+        key: &'static str,
+    },
+}
+
+/// The text of `neptron.toml` with `edit` applied. Comments, blank lines,
+/// the order of the keys, the other sections and `[video.custom]` stay as
+/// they are. A missing `[video]` section is added at the end. A value
+/// that is replaced keeps the spaces and the comment around it. A text
+/// with one or more `\r\n` line ends gets `\r\n` on every line, mixed
+/// line ends too, and so do the raw line ends inside a multi-line string. A text whose keys already hold the values of `edit`
+/// comes back as it is, byte for byte.
+///
+/// # Errors
+///
+/// [`EditError`]: the text does not parse, or `video` is not a section.
+/// Nothing is changed.
+pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
+    let (bom, body) = match text.strip_prefix(BOM) {
+        Some(body) => (true, body),
+        None => (false, text),
+    };
+    let mut doc: DocumentMut =
+        body.parse()
+            .map_err(|err: toml_edit::TomlError| EditError::Unparseable {
+                line: err.span().map(|s| line_of(body, s.start)),
+                message: err.message().trim().to_owned(),
+            })?;
+    let mut changed = false;
+    if edit.remove_old_output
+        && let Some(old) = doc.get_mut(OLD_SECTION).and_then(Item::as_table_like_mut)
+    {
+        changed |= old.remove(OUTPUT_KEY).is_some();
+    }
+    let video = doc.entry(SECTION).or_insert_with(|| {
+        changed = true;
+        Item::Table(Table::new())
+    });
+    let table = video.as_table_like_mut().ok_or(EditError::NotASection)?;
+    changed |= set(table, OUTPUT_KEY, &edit.output)?;
+    changed |= match &edit.monitor {
+        MonitorEdit::Keep => false,
+        MonitorEdit::Remove => table.remove(MONITOR_KEY).is_some(),
+        MonitorEdit::Set(monitor) => set(table, MONITOR_KEY, monitor)?,
+    };
+    if !changed {
+        return Ok(text.to_owned());
+    }
+    let mut out = String::with_capacity(text.len() + 32);
+    if bom {
+        out.push(BOM);
+    }
+    let new = doc.to_string();
+    // toml_edit writes "\n" for every line end it keeps. A file saved on
+    // Windows keeps its "\r\n".
+    if body.contains("\r\n") {
+        out.push_str(&new.replace("\r\n", "\n").replace('\n', "\r\n"));
+    } else {
+        out.push_str(&new);
+    }
+    Ok(out)
+}
+
+/// Sets `key` to the text `value`, and tells whether the value changed:
+/// `'auto'` and `"auto"` are the same value. A value that is there keeps
+/// its spaces and its comment. A table under the key is the user's text,
+/// so it is never replaced.
+fn set(table: &mut dyn TableLike, key: &'static str, value: &str) -> Result<bool, EditError> {
+    match table.get_mut(key) {
+        Some(Item::Value(old)) if old.as_str() == Some(value) => return Ok(false),
+        Some(Item::Value(old)) => {
+            let decor = old.decor().clone();
+            *old = Value::from(value);
+            *old.decor_mut() = decor;
+        }
+        Some(Item::None) | None => {
+            table.insert(key, toml_edit::value(value));
+        }
+        Some(Item::Table(_) | Item::ArrayOfTables(_)) => return Err(EditError::NotAValue { key }),
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests;

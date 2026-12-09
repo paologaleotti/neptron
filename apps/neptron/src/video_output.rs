@@ -6,17 +6,24 @@
 //! so they cannot disagree. Everything here is pure: the caller reads the
 //! facts and writes the files.
 //!
+//! [`write`] is the one writer of `[video]` in `neptron.toml`: it edits
+//! only its keys, keeps one copy of the old text, and never writes a file
+//! that it cannot parse.
+//!
 //! `auto` is the result of every error and of the recovery. It never
 //! drives a GPIO pin: its include has no overlay line on any model.
 
 mod choice;
+mod edit;
 mod facts;
 mod include;
 mod refusal;
 mod section;
 mod validate;
+mod write;
 
 pub use choice::{AUTO, CARD_PREFIX, CHOICES, ChoiceRow, ChoiceValue, VideoChoice};
+pub use edit::{EditError, MonitorEdit, VideoEdit, edit};
 pub use facts::{COMPATIBLE_FILE, Card, MachineFacts, Model};
 pub use include::{IncludeForms, directive_lines};
 pub use refusal::{OUTPUT_KEY, Reason, Refusal};
@@ -25,3 +32,4 @@ pub use section::{
     SectionError, StartChoice, choose, parse_section,
 };
 pub use validate::{Applied, Notice, Open, RestartKind, applied_auto, restart_kind, validate};
+pub use write::{BAK_FILE, BAK_TEMP, FILE_TEMP, FileChange, WriteError, Written, write};

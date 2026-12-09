@@ -48,6 +48,12 @@ impl Paths {
         self.state.join("neptron.toml.sha256")
     }
 
+    /// `data/neptron.toml`, the shipped file that a pick copies when the
+    /// boot partition has no `neptron.toml`.
+    pub fn boot_template(&self) -> PathBuf {
+        self.data.join(crate::boot_file::FILE_NAME)
+    }
+
     /// `share/roms`.
     pub fn roms(&self) -> PathBuf {
         self.share.join("roms")
