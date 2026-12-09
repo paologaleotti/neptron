@@ -14,7 +14,7 @@ neptron/
 │   ├── neptron-kms             DRM/KMS: connectors, atomic commits, flip events, buffers
 │   ├── neptron-window          desktop window backend for development
 │   ├── neptron-gfx             EGL/GLES renderer; CPU reference renderer for tests; rotation, shaders
-│   ├── neptron-shader          slang presets via librashader (M4)
+│   ├── neptron-shader          placeholder with no code: slang presets via librashader (M4)
 │   ├── neptron-video           ODREN engine: core geometry -> policy -> safety -> display
 │   ├── neptron-libretro-sys    raw FFI bindings to libretro.h
 │   ├── neptron-libretro        safe core host: load, env callbacks, HW render, states
@@ -31,7 +31,7 @@ neptron/
 ├── apps/
 │   ├── neptron                 the frontend binary; only wiring, no logic
 │   ├── neptron-launch          holds the DRM descriptor, starts and respawns the frontend
-│   ├── neptron-update          thin glue around RAUC (M4)
+│   ├── neptron-update          placeholder with no code: thin glue around RAUC (M4)
 │   └── neptronctl              CLI of the control API, and the video self-test
 ├── tools/kms-spike             standalone hardware spike (WP 1.1)
 ├── os/                         Buildroot br2-external

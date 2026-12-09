@@ -50,7 +50,7 @@ Thirty-nine work packages in five milestones, in build order; each is sized for 
 | 3.4 | Quick menu, save states, fast-forward | Scripted sessions |
 | 3.5 | Built-in shaders; rotation for vertical games | Goldens under software GL with tolerance; solver goldens with the rotation flag |
 | 3.6 | First-boot wizard and calibration screens | Scripted run from blank state to game list |
-| 3.7 | Network setup, SMB share, safe shutdown | T3: a ROM copied over SMB appears in the library; a power-button event leaves saves intact |
+| 3.7 | Network setup, SMB share, safe shutdown | T3: a ROM copied over SMB appears in the library after a rescan; a power-button event leaves saves intact |
 | 3.8 | Mice, spinners, trackballs per player | T3 with two `uinput` mice |
 
 ### M4 Alpha: ready for other people
