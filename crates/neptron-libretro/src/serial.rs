@@ -7,9 +7,30 @@ use neptron_libretro_sys::{
     RETRO_SERIALIZATION_QUIRK_SINGLE_SESSION,
 };
 
+use crate::StateError;
+
 /// The largest state that the host takes from a core, in bytes. Beetle
 /// PSX, the largest shipped core, gives 16 MiB.
 pub const MAX_CORE_STATE_BYTES: usize = 64 * 1024 * 1024;
+
+/// The size of a state that the core reports, checked: 0 is a core with no
+/// states, and a size above [`MAX_CORE_STATE_BYTES`] gives the game no
+/// states (a Naomi board needs more than 56 MiB). The size at launch
+/// decides, so the rule needs no list of games.
+///
+/// # Errors
+///
+/// [`StateError::NoStates`] and [`StateError::TooLarge`].
+pub(crate) fn checked_state_size(size: usize) -> Result<usize, StateError> {
+    match size {
+        0 => Err(StateError::NoStates),
+        size if size > MAX_CORE_STATE_BYTES => Err(StateError::TooLarge {
+            size,
+            limit: MAX_CORE_STATE_BYTES,
+        }),
+        size => Ok(size),
+    }
+}
 
 /// The flags of the last `SET_SERIALIZATION_QUIRKS` of the core, as the
 /// host answered them: the host never sets `FRONT_VARIABLE_SIZE`.
@@ -57,6 +78,27 @@ impl SerializationQuirks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MIB: usize = 1024 * 1024;
+
+    /// The sizes of `docs/spec/dreamcast.md`, section 7: a Dreamcast and
+    /// an Atomiswave keep their states, a Naomi 2 offers none.
+    #[test]
+    fn a_state_over_64_mib_gives_the_game_no_states() {
+        assert!(matches!(checked_state_size(0), Err(StateError::NoStates)));
+        for size in [1, 27 * MIB, 57 * MIB, MAX_CORE_STATE_BYTES] {
+            assert_eq!(checked_state_size(size).ok(), Some(size), "{size}");
+        }
+        for size in [MAX_CORE_STATE_BYTES + 1, 88 * MIB] {
+            assert!(
+                matches!(
+                    checked_state_size(size),
+                    Err(StateError::TooLarge { size: s, limit: MAX_CORE_STATE_BYTES }) if s == size
+                ),
+                "{size}"
+            );
+        }
+    }
 
     #[test]
     fn the_answer_clears_only_the_front_variable_size() {

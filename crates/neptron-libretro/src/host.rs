@@ -21,7 +21,7 @@ use crate::options::{CoreOption, OptionError};
 use crate::output::FrameOutput;
 use crate::pad::{InputError, MAX_PORTS, Pad};
 use crate::save::{SaveRamError, SaveRamLoad};
-use crate::serial::{MAX_CORE_STATE_BYTES, SerializationQuirks};
+use crate::serial::{SerializationQuirks, checked_state_size};
 use crate::state::State;
 
 mod disc;
@@ -498,7 +498,8 @@ impl Host {
     /// # Errors
     ///
     /// [`StateError::NoStates`] for 0, [`StateError::TooLarge`] above
-    /// [`MAX_CORE_STATE_BYTES`], [`StateError::NoGame`] before a load.
+    /// [`MAX_CORE_STATE_BYTES`](crate::MAX_CORE_STATE_BYTES),
+    /// [`StateError::NoGame`] before a load.
     pub fn state_size(&mut self) -> Result<usize, StateError> {
         if !self.game_loaded {
             return Err(StateError::NoGame);
@@ -507,14 +508,7 @@ impl Host {
         let size = self
             .call(Core::serialize_size)
             .map_err(|Poisoned| StateError::HostPoisoned)?;
-        match size {
-            0 => Err(StateError::NoStates),
-            size if size > MAX_CORE_STATE_BYTES => Err(StateError::TooLarge {
-                size,
-                limit: MAX_CORE_STATE_BYTES,
-            }),
-            size => Ok(size),
-        }
+        checked_state_size(size)
     }
 
     /// Makes a state of the core into `out` and returns its length: the
