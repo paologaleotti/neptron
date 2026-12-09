@@ -529,6 +529,8 @@ The order of a change is fixed: first `neptron.toml`, then `neptron-output.txt`,
 
 The steps of a write in a run are on the writer thread; the restart waits for its result. A failed write changes nothing that the next start reads, and shows `The video output was not changed: the boot partition could not be written.` When `neptron.toml` is written and the include is not, the file holds the new choice: the run makes no restart and shows `The video output changes at the next start.` The first start of the next boot writes the include itself (3.7, 3.9 rule 2).
 
+A leftover temporary file refuses every write of the partition (3.7). The run shows the notice of a failed write, and the log gets one line: `/boot/neptron.toml.tmp is a leftover of a power cut. The check at the next start removes it when the boot partition has no errors. If this line shows again, delete neptron.toml.tmp from the boot partition on another computer.` The check of `S07neptron-boot` removes the leftover only when the partition has no errors after its repair; a partition that keeps an error keeps the leftover, so the user removes it.
+
 ### 3.7 What a power cut leaves
 
 A change from `auto` (include empty) to a VGA666 on a Pi, cut at each point. Each state boots (UNVERIFIED: the FAT behaviour at a cut; checklist):

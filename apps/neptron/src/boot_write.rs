@@ -96,7 +96,11 @@ pub enum BootWriteError {
     },
     /// A temporary file of an earlier write is there: a power cut stopped
     /// that write.
-    #[error("{} is a leftover of a power cut; the check at the next start removes it", path.display())]
+    #[error(
+        "{} is a leftover of a power cut. The check at the next start removes it when the boot partition has no errors. If this line shows again, delete {} from the boot partition on another computer.",
+        path.display(),
+        path.file_name().unwrap_or_default().to_string_lossy()
+    )]
     Leftover {
         /// The leftover.
         path: PathBuf,

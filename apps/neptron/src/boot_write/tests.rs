@@ -148,6 +148,19 @@ fn every_leftover_name_refuses_every_write_and_is_kept() {
     }
 }
 
+/// The refusal of a leftover is one line that is true in both cases: the
+/// check at the next start removes the file, or the user does.
+#[test]
+fn the_refusal_of_a_leftover_says_who_removes_it() {
+    let error = BootWriteError::Leftover {
+        path: PathBuf::from("/boot/neptron.toml.tmp"),
+    };
+    assert_eq!(
+        error.to_string(),
+        "/boot/neptron.toml.tmp is a leftover of a power cut. The check at the next start removes it when the boot partition has no errors. If this line shows again, delete neptron.toml.tmp from the boot partition on another computer."
+    );
+}
+
 #[test]
 fn a_write_on_a_read_only_partition_mounts_it_read_only_again() {
     let dir = boot("read-only", BootPlatform::Pi);
