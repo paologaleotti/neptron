@@ -2,7 +2,7 @@
 //! validates or is rejected with a reason, and nothing panics. A mode that
 //! validates is checked again here, without the code of the crate.
 
-use neptron_safety::validate;
+use neptron_safety::{Rejection, validate};
 use neptron_types::{GpuCaps, Modeline, MonitorProfile};
 
 use crate::synth::{GPUS, Request, build, presets, ranges};
@@ -51,6 +51,10 @@ fn assert_sound(mode: &Modeline, profile: &MonitorProfile, caps: &GpuCaps) {
         "{at}"
     );
     assert!(caps.interlace || !mode.interlace, "{at}");
+    assert!(
+        mode.hactive <= caps.max_width && mode.vactive <= caps.max_height,
+        "{at}"
+    );
     assert!(mode.hactive > 0 && mode.vactive > 0, "{at}");
     assert!(mode.hactive < mode.hsync_start, "{at}");
     assert!(mode.hsync_start < mode.hsync_end, "{at}");
@@ -130,7 +134,7 @@ fn near(rng: &mut Rng, profile: &MonitorProfile) -> (usize, Request) {
 #[test]
 fn random_modes_near_every_profile_validate_or_are_rejected_with_a_reason() {
     let mut rng = Rng(0x4E45_5054_524F_4E00);
-    let (mut accepted, mut rejected) = (0_usize, 0_usize);
+    let (mut accepted, mut rejected, mut too_large) = (0_usize, 0_usize, 0_usize);
     for profile in presets() {
         for caps in &GPUS {
             for _ in 0..MODES_PER_PROFILE_AND_GPU {
@@ -144,6 +148,9 @@ fn random_modes_near_every_profile_validate_or_are_rejected_with_a_reason() {
                     }
                     Err(rejection) => {
                         assert!(!rejection.to_string().is_empty());
+                        if matches!(rejection, Rejection::ActiveSize { .. }) {
+                            too_large += 1;
+                        }
                         rejected += 1;
                     }
                 }
@@ -153,6 +160,7 @@ fn random_modes_near_every_profile_validate_or_are_rejected_with_a_reason() {
     // Both outcomes occur often, so both paths are exercised.
     assert!(accepted > 2_000, "accepted {accepted}");
     assert!(rejected > 2_000, "rejected {rejected}");
+    assert!(too_large > 500, "refused for the size {too_large}");
 }
 
 fn random_modeline(rng: &mut Rng) -> Modeline {

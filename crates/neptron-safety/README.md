@@ -12,7 +12,7 @@ The CRT safety validator. `validate` is the only way to make a `ValidatedMode`, 
 
 - `struct ValidatedMode`: private fields, no `Default`, no public constructor, no `Deserialize`. `mode()` gives the `Modeline` that passed. `tv_standard()` gives the `TvStandard` of a TV profile, else `None`; only `validate` sets it, so the standard that reaches a backend is the one validated with the mode.
 - `fn validate(&Modeline, &MonitorProfile, &GpuCaps) -> Result<ValidatedMode, Rejection>`: judges the modeline and changes nothing.
-- `enum Rejection`: one variant per check, each with the value found and the limit: `Malformed`, `LineRate`, `FieldRate`, `LineCount`, `SyncWidth`, `Porch`, `PixelClock`, `Interlace`, `HardRail`, `SyncPolarity`, `NotAPanelMode`, `NotATvMode`. It implements `Display` and `std::error::Error` by hand, because the crate cannot depend on `thiserror`.
+- `enum Rejection`: one variant per check, each with the value found and the limit: `Malformed`, `LineRate`, `FieldRate`, `LineCount`, `SyncWidth`, `Porch`, `PixelClock`, `ActiveSize`, `Interlace`, `HardRail`, `SyncPolarity`, `NotAPanelMode`, `NotATvMode`. It implements `Display` and `std::error::Error` by hand, because the crate cannot depend on `thiserror`.
 - `enum Axis`, `enum PorchEdge`, `enum InterlaceLimit`: the details of some rejections.
 
 ## What `validate` checks
@@ -20,7 +20,7 @@ The CRT safety validator. `validate` is the only way to make a `ValidatedMode`, 
 The checks run in this order. The first one that fails gives the rejection.
 
 1. Structure (`Malformed`): the pixel clock, `hactive` and `vactive` are not 0, and on each axis `active <= sync_start <= sync_end <= total`.
-2. GPU (`PixelClock`, `Interlace`): the pixel clock is inside the GPU range, and an interlaced mode needs a GPU that sends interlace.
+2. GPU (`PixelClock`, `ActiveSize`, `Interlace`): the pixel clock is inside the GPU range, `hactive` is at most `GpuCaps::max_width` and `vactive` at most `GpuCaps::max_height` (the horizontal axis first), and an interlaced mode needs a GPU that sends interlace. A size limit of 0 refuses every mode, because step 1 makes each active size at least 1.
 3. Flat panel (`NotAPanelMode`): the mode is one of the listed modes, field for field. No other check applies to a panel, and the rails do not hold a custom flat-panel profile.
 4. TV (`NotATvMode`): the mode is one of the two modes of the profile's standard (`TvStandard::modes`), field for field. It must then also pass the hard rails of its class (step 6), as a second opinion against a mistake in the table. The four table modes are all in the 15 kHz class (ADR 0012).
 5. CRT ranges: one range of the profile must accept the whole mode. A range checks, in order: line rate, field rate, active lines, horizontal sync, vertical sync, the four porches, and last the polarity of the horizontal and of the vertical sync (`SyncPolarity`). When no range accepts the mode, a range that took every timing and refused only the polarity gives the rejection (the first such range). Else the rejection comes from the range that failed at the latest stage (low and high of one value are one stage), and among those the one whose broken limit is nearest to the mode's value.
@@ -48,9 +48,7 @@ A range gives one nominal time per porch and per sync pulse.
 
 No porch or pulse can be empty: the shortest value is at least 1 ns. 90 % is the share that Switchres accepts when it fits the horizontal values to whole characters. A vertical value changes only in whole lines, and Switchres rounds it to whole lines after it centres the blanking. The 61 Switchres goldens reach at most 1.26 times the nominal horizontal sync and 1.20 times the nominal vertical sync.
 
-### Not checked
-
-- `GpuCaps::max_width` and `max_height`: the test-only commit of the KMS backend refuses a mode the output cannot send. `Rejection` has no variant for it.
+### Sync polarity
 
 The sync polarity is checked against the range (step 5): a monitor that takes the polarity as a sign of the mode can pick the wrong deflection setup for a wrong one. The hard rails name no polarity.
 

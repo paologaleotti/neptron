@@ -77,6 +77,18 @@ pub enum Rejection {
         /// Highest pixel clock allowed, in hertz.
         max_hz: u32,
     },
+    /// The active area is wider or taller than the GPU can send
+    /// (`GpuCaps::max_width`, `GpuCaps::max_height`).
+    ActiveSize {
+        /// The axis that is too large, the horizontal one first.
+        axis: Axis,
+        /// The active size of the mode on that axis, in pixels. On the
+        /// vertical axis a pixel is one line, both fields counted. A
+        /// doublescan line counts once, as in DRM.
+        value_px: u16,
+        /// The largest active size the GPU allows on that axis, in pixels.
+        max_px: u16,
+    },
     /// The mode is interlaced and interlace is not allowed.
     Interlace {
         /// What does not allow interlace.
@@ -209,6 +221,20 @@ impl fmt::Display for Rejection {
                 f,
                 "pixel clock {value_hz} Hz is outside {min_hz} to {max_hz} Hz"
             ),
+            Rejection::ActiveSize {
+                axis,
+                value_px,
+                max_px,
+            } => {
+                let size = match axis {
+                    Axis::Horizontal => "width",
+                    Axis::Vertical => "height",
+                };
+                write!(
+                    f,
+                    "active {size} {value_px} px is above the GPU maximum {max_px} px"
+                )
+            }
             Rejection::Interlace { forbidden_by } => {
                 write!(f, "interlace is not allowed by the {forbidden_by}")
             }
@@ -337,6 +363,22 @@ mod tests {
                     max_hz: 400_000_000,
                 },
                 "pixel clock 6000000 Hz is outside 25000000 to 400000000 Hz",
+            ),
+            (
+                Rejection::ActiveSize {
+                    axis: Axis::Horizontal,
+                    value_px: 3_840,
+                    max_px: 1_920,
+                },
+                "active width 3840 px is above the GPU maximum 1920 px",
+            ),
+            (
+                Rejection::ActiveSize {
+                    axis: Axis::Vertical,
+                    value_px: 2_160,
+                    max_px: 1_080,
+                },
+                "active height 2160 px is above the GPU maximum 1080 px",
             ),
             (
                 Rejection::Interlace {

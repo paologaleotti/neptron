@@ -12,8 +12,10 @@ pub struct GpuCaps {
     /// The driver signals a page flip per field of an interlaced mode, not
     /// per frame.
     pub flip_per_field: bool,
-    /// Widest mode the output can send, in pixels.
+    /// Widest active area the output can send, in pixels. The validator
+    /// refuses a wider mode; 0 refuses every mode.
     pub max_width: u16,
-    /// Tallest mode the output can send, in lines.
+    /// Tallest active area the output can send, in lines. The validator
+    /// refuses a taller mode; 0 refuses every mode.
     pub max_height: u16,
 }

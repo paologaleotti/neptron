@@ -1,6 +1,6 @@
 # 0010: The output kind picks the GPU limits
 
-- Status: accepted
+- Status: accepted. Amended by ADR 0030: `validate` refuses a mode larger than `GpuCaps::max_width` or `max_height`, and the kernel's test-only commit is the second check.
 - Date: 2026-11-12
 - Task: C08
 

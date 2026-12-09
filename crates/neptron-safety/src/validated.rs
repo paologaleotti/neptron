@@ -4,7 +4,7 @@ use crate::measure::Measure;
 use crate::rails::check_rails;
 use crate::range::{Polarity, check_ranges};
 use crate::structure::check_structure;
-use crate::{InterlaceLimit, Rejection};
+use crate::{Axis, InterlaceLimit, Rejection};
 
 /// A mode that passed `validate`. It is the only input that can program a
 /// display.
@@ -89,6 +89,21 @@ fn check_gpu(mode: &Modeline, caps: &GpuCaps) -> Result<(), Rejection> {
             min_hz: caps.pclock_min_hz,
             max_hz: caps.pclock_max_hz,
         });
+    }
+    // A limit of 0 refuses every mode: `check_structure` has made sure that
+    // both active sizes are at least 1.
+    let sizes = [
+        (Axis::Horizontal, mode.hactive, caps.max_width),
+        (Axis::Vertical, mode.vactive, caps.max_height),
+    ];
+    for (axis, value_px, max_px) in sizes {
+        if value_px > max_px {
+            return Err(Rejection::ActiveSize {
+                axis,
+                value_px,
+                max_px,
+            });
+        }
     }
     if mode.interlace && !caps.interlace {
         return Err(Rejection::Interlace {
@@ -476,6 +491,170 @@ mod tests {
         );
         let progressive = panel(vec![vga()]);
         assert!(validate(&vga(), &progressive, &no_interlace).is_ok());
+    }
+
+    /// The digital limits of the GPU entry `pi4_vc4_hdmi`.
+    const PI4_HDMI: GpuCaps = GpuCaps {
+        pclock_min_hz: 25_000_000,
+        pclock_max_hz: 340_000_000,
+        interlace: false,
+        flip_per_field: false,
+        max_width: 1_920,
+        max_height: 1_080,
+    };
+
+    /// CTA-861 3840x2160 at 30 Hz: 297 MHz, inside the pixel clock range of
+    /// `PI4_HDMI`.
+    fn uhd_30() -> Modeline {
+        Modeline {
+            pclock_hz: 297_000_000,
+            hactive: 3_840,
+            hsync_start: 4_016,
+            hsync_end: 4_104,
+            htotal: 4_400,
+            vactive: 2_160,
+            vsync_start: 2_168,
+            vsync_end: 2_178,
+            vtotal: 2_250,
+            interlace: false,
+            doublescan: false,
+            hsync_positive: true,
+            vsync_positive: true,
+        }
+    }
+
+    /// `vga()` with its active area set to `width` by `height` and the
+    /// blank kept, as a panel mode.
+    fn sized(width: u16, height: u16) -> Modeline {
+        let m = vga();
+        Modeline {
+            hactive: width,
+            hsync_start: width + (m.hsync_start - m.hactive),
+            hsync_end: width + (m.hsync_end - m.hactive),
+            htotal: width + (m.htotal - m.hactive),
+            vactive: height,
+            vsync_start: height + (m.vsync_start - m.vactive),
+            vsync_end: height + (m.vsync_end - m.vactive),
+            vtotal: height + (m.vtotal - m.vactive),
+            pclock_hz: 148_500_000,
+            ..m
+        }
+    }
+
+    fn on_pi4(mode: Modeline) -> Result<ValidatedMode, Rejection> {
+        validate(&mode, &panel(vec![mode]), &PI4_HDMI)
+    }
+
+    #[test]
+    fn a_mode_larger_than_the_gpu_is_refused_on_a_listed_panel() {
+        assert_eq!(
+            on_pi4(uhd_30()),
+            Err(Rejection::ActiveSize {
+                axis: Axis::Horizontal,
+                value_px: 3_840,
+                max_px: 1_920
+            })
+        );
+    }
+
+    #[test]
+    fn the_size_limits_of_the_gpu_are_inclusive() {
+        assert!(on_pi4(sized(1_920, 1_080)).is_ok());
+        assert!(on_pi4(sized(1_919, 1_079)).is_ok());
+        assert_eq!(
+            on_pi4(sized(1_921, 1_080)),
+            Err(Rejection::ActiveSize {
+                axis: Axis::Horizontal,
+                value_px: 1_921,
+                max_px: 1_920
+            })
+        );
+        assert_eq!(
+            on_pi4(sized(1_920, 1_081)),
+            Err(Rejection::ActiveSize {
+                axis: Axis::Vertical,
+                value_px: 1_081,
+                max_px: 1_080
+            })
+        );
+        assert_eq!(
+            on_pi4(sized(1_921, 1_081)),
+            Err(Rejection::ActiveSize {
+                axis: Axis::Horizontal,
+                value_px: 1_921,
+                max_px: 1_920
+            }),
+            "the horizontal axis is checked first"
+        );
+    }
+
+    #[test]
+    fn a_zero_size_limit_refuses_every_mode() {
+        let mode = sized(1, 1);
+        let no_width = GpuCaps {
+            max_width: 0,
+            ..PI4_HDMI
+        };
+        assert_eq!(
+            validate(&mode, &panel(vec![mode]), &no_width),
+            Err(Rejection::ActiveSize {
+                axis: Axis::Horizontal,
+                value_px: 1,
+                max_px: 0
+            })
+        );
+        let no_height = GpuCaps {
+            max_height: 0,
+            ..PI4_HDMI
+        };
+        assert_eq!(
+            validate(&mode, &panel(vec![mode]), &no_height),
+            Err(Rejection::ActiveSize {
+                axis: Axis::Vertical,
+                value_px: 1,
+                max_px: 0
+            })
+        );
+    }
+
+    #[test]
+    fn the_size_limits_hold_for_every_monitor_kind() {
+        let narrow = GpuCaps {
+            max_width: 319,
+            ..LOW_CLOCK
+        };
+        assert!(validate(&mode_240p(), &generic_15(), &LOW_CLOCK).is_ok());
+        assert_eq!(
+            validate(&mode_240p(), &generic_15(), &narrow),
+            Err(Rejection::ActiveSize {
+                axis: Axis::Horizontal,
+                value_px: 320,
+                max_px: 319
+            })
+        );
+        let short = GpuCaps {
+            max_height: 575,
+            ..VEC
+        };
+        let profile = TvStandard::Pal.profile();
+        assert!(validate(&neptron_types::TV_625_576I, &profile, &VEC).is_ok());
+        assert_eq!(
+            validate(&neptron_types::TV_625_576I, &profile, &short),
+            Err(Rejection::ActiveSize {
+                axis: Axis::Vertical,
+                value_px: 576,
+                max_px: 575
+            })
+        );
+    }
+
+    #[test]
+    fn the_pixel_clock_is_checked_before_the_size() {
+        let slow = Modeline {
+            pclock_hz: 24_000_000,
+            ..uhd_30()
+        };
+        assert!(matches!(on_pi4(slow), Err(Rejection::PixelClock { .. })));
     }
 
     /// The GPU entry `pi_vc4_composite`: one pixel clock, interlace.

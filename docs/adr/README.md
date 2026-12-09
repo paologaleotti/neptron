@@ -25,7 +25,7 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0007](0007-bounded-flip-wait-and-blank.md) | The flip wait is bounded, and a display can turn its output off | accepted | C07 |
 | 0008 | Not used | | |
 | [0009](0009-pixel-clock-in-whole-khz.md) | A mode for a display has a pixel clock in whole kHz | accepted | C09 |
-| [0010](0010-output-kind-picks-the-gpu-limits.md) | The output kind picks the GPU limits | accepted | C08 |
+| [0010](0010-output-kind-picks-the-gpu-limits.md) | The output kind picks the GPU limits | accepted, amended by 0030 | C08 |
 | [0011](0011-audio-outputs-trait-and-text-setting.md) | An audio outputs trait, and a text kind of setting | accepted | C12 |
 | [0012](0012-tv-standard-is-a-monitor-kind.md) | A TV standard is a monitor kind with a fixed mode table | accepted, amended by P03, P05, P06 | P02 |
 | [0013](0013-display-guard-trust-and-failed-boots.md) | The display guard trusts a display by its class, and counts only runs that end abnormally | accepted | M01 |
@@ -45,3 +45,4 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0027](0027-last-resort-of-a-named-25-or-31-khz-preset.md) | The last resort of a named 25 or 31 kHz preset with no usable EDID | accepted | N04 |
 | [0028](0028-launcher-passes-every-display-card.md) | The launcher passes every display card to the frontend | accepted | S09 |
 | [0029](0029-the-app-answers-a-confirmed-action.md) | The app answers a confirmed action that ends while the run goes on | accepted | T134 |
+| [0030](0030-validator-refuses-a-mode-larger-than-the-gpu.md) | The validator refuses a mode larger than the GPU limits | accepted | T122 |

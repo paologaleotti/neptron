@@ -31,8 +31,9 @@ pub fn ranges(profile: &MonitorProfile) -> &[CrtRange] {
 }
 
 /// GPU capability entries: an unknown GPU with the conservative values,
-/// and two outputs that make low clocks and interlace.
-pub const GPUS: [GpuCaps; 3] = [
+/// two outputs that make low clocks and interlace, and an output whose
+/// size limits are below many random modes.
+pub const GPUS: [GpuCaps; 4] = [
     GpuCaps {
         pclock_min_hz: 25_000_000,
         pclock_max_hz: 400_000_000,
@@ -56,6 +57,14 @@ pub const GPUS: [GpuCaps; 3] = [
         flip_per_field: true,
         max_width: 2560,
         max_height: 1600,
+    },
+    GpuCaps {
+        pclock_min_hz: 1_000_000,
+        pclock_max_hz: 400_000_000,
+        interlace: true,
+        flip_per_field: false,
+        max_width: 1024,
+        max_height: 480,
     },
 ];
 
