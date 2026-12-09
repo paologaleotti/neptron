@@ -39,7 +39,7 @@ The file `drivers/gpu/drm/vc4/vc4_vec.c` is the same in the Pi fork 6.12 and the
 6. The policy has a small planner for a TV profile: progressive 240p or 288p for every game up to 240 or 288 lines (centred with black lines, or with the existing crop of at most 8 lines per edge), interlaced 480i or 576i for taller games, and the filtered fit last. The game runs at the encoder's field rate, and the audio run rate is the field rate that the driver reads back. A difference up to 10000 ppm (1 %) gives no alert; a larger one shows the speed alert.
 7. Horizontally every mode has 720 samples at 13.5 MHz. The game gets the width of its display aspect (640 samples for a 256-wide or 320-wide console), snapped to a whole or half factor of its width when one is within 3 %, with nearest at a whole factor and the existing sharp bilinear filter otherwise. No line is ever scaled vertically.
 8. The settings are `display.tv` (the standard, default NTSC) and `display.tv_width` (`aspect`, `integer`, `fill`). Monochrome (colour burst off) is one of the standards: it gives the sharpest luma.
-9. The output rule: an HDMI display that answers wins; with none, the composite connector is used; a name in `display.output` wins over both (or `neptron.toml`). The first run of a boot chooses the output, and every relaunch of that boot keeps it (`run/output`). On a Pi 3 the two outputs share one pixel valve, so only one is driven at a time.
+9. The output rule: an HDMI display that answers wins; with none, the composite connector is used; a named output wins over both. The choice itself is in `docs/spec/video-output.md`. The first run of a boot chooses the output, and every relaunch of that boot keeps it (`run/output`). On a Pi 3 the two outputs share one pixel valve, so only one is driven at a time.
 10. The SD card has the PC layout: FAT32 boot (firmware, kernel, `config.txt`, `neptron.toml`), EROFS root, ext4 state, and the exFAT share that the first boot makes as `mmcblk0p4` with the same storage script.
 11. CI builds the image without a QEMU boot and uploads it. The aarch64 QEMU image keeps testing the frontend. The hardware checklist holds the checks of the board.
 
@@ -336,6 +336,8 @@ The Switchres wrapper and every CRT and panel path of the policy, every golden o
 
 ### The output rule
 
+`docs/spec/video-output.md` is the one source for the output choice: the Output row, the `[video]` section of `neptron.toml`, `neptron-output.txt` and the recovery. It replaces `display.output` in `global.toml` with that section. This section keeps the rule of `auto` for a composite connector, which that spec uses.
+
 The definition: "a Pi uses HDMI when a display is detected there and composite otherwise" (`05-crt-safety-model.md`). `choose` in `neptron-kms` never takes an analog connector without EDID unless it is named, and composite reports nothing (`crates/neptron-kms/src/connector.rs`). So the app holds the Pi rule (`apps/neptron/src/display_wait.rs` and `boot_output.rs`, where the platform and the matrix are known), with `choose` unchanged:
 
 1. `display.output` names a connector (in `global.toml`, or in `neptron.toml` through its import): that connector. `Composite-1` gives composite also with an HDMI display connected.
@@ -460,7 +462,7 @@ enable_tvout=1
 - `dtparam=audio=on` turns on the analog audio driver of the jack (VERIFIED: overlay README, base parameter `audio`, default off). It comes before every `dtoverlay` line: after an overlay it sets the `audio` parameter of `vc4-kms-v3d`, and the jack gets no sound card (seen on a Pi 3 B, 2026-11-14).
 - `core_freq_fixed=1` is the definition's choice (`07-hardware-support-matrix.md`) and keeps the core clock constant (VERIFIED: [`config_txt/overclocking.adoc`](https://github.com/raspberrypi/documentation/blob/master/documentation/asciidoc/computers/config_txt/overclocking.adoc)).
 - `[pi02]` with `enable_tvout=1` is the Zero 2 W cost: composite on, HDMI off (VERIFIED: model filters in `config_txt/conditional.adoc`, and `enable_tvout`).
-- A later `include neptron-display.txt` line can carry a GPIO DAC overlay (VERIFIED: `include` exists in `config.txt`; settings that the bootloader handles must stay in `config.txt` itself, per `what_is_config_txt.adoc`). Not in the first image.
+- The GPIO boards use the include `neptron-output.txt` in every model section (`docs/spec/video-output.md`, section 3). Before that design, a later `include neptron-display.txt` line was planned to carry a GPIO DAC overlay (VERIFIED: `include` exists in `config.txt`; settings that the bootloader handles must stay in `config.txt` itself, per `what_is_config_txt.adoc`). Not in the first image.
 - The definition says that `config.txt` is generated from the settings (`10-os-layer.md`). In the first image it is a fixed file: no setting needs it yet.
 - The values of `gpu_mem` and the CMA size stay at their defaults until the bench measures them (UNVERIFIED).
 
@@ -583,6 +585,7 @@ The definition describes the file and its keys (`05-crt-safety-model.md`, `10-os
 # pi_dac   = "none"     # none. GPIO DACs are not supported by this image.
 ```
 
+- **The video output** moves to the `[video]` section of the file, which NEPTRON reads at every start and the menu writes (`docs/spec/video-output.md`, section 2). The text below describes the image before that change.
 - **The GPIO DAC stays off.** The image has no DAC overlay in `config.txt` and installs none of the DPI overlays (`os/board/rpi/post-image.sh` copies `vc4-kms-v3d`, and `disable-bt` in the development variant, nothing for DPI). So GPIO pins are never driven as a video bus, whatever the file says. A `pi_dac` value other than `none` gives a notice: "GPIO DACs are not supported by this image; the value is ignored". When DACs come, the rule of the definition holds: a DAC is used only when the file or a setting names it, NEPTRON then writes its overlay line into an included file and reboots once, and it is never tried automatically.
 
 ## 6. Verification
@@ -762,7 +765,7 @@ The marks are those of "How to read the marks", read on 2026-12-03. Section 10.1
 
 **What enabling composite costs on a Pi 4.** HDMI is off in the firmware and in Linux; both HDMI audio cards go away; `hdmi_enable_4kp60` cannot be used; and each change between HDMI and composite is one reboot. The firmware decides it before Linux starts, so no code in NEPTRON can switch it in a running boot.
 
-**Design: the output of a Pi 4.**
+**Design: the output of a Pi 4.** `docs/spec/video-output.md` makes this design general for every machine and the GPIO boards: one include for every model, the writer for both boot files, the restart rule and the recovery. The bullets below are the Pi 4 design of S09 as built, and that spec cites them.
 
 - `config.txt`, section `[pi4]`: `dtoverlay=vc4-kms-v3d-pi4`, then `include neptron-output.txt`. The image ships `neptron-output.txt` empty: HDMI. NEPTRON writes it with two lines for composite: `enable_tvout=1` and `dtparam=composite`. A missing, empty or damaged file gives HDMI, which is the safe state.
 - The write: `/boot` is mounted read-only (section 5). NEPTRON remounts it read-write, writes the temp file `neptron-output.txt.tmp` with `create_new`, syncs it, renames it over `neptron-output.txt`, syncs the folder, and remounts read-only on every path after the first remount, a panic included (a guard that remounts on drop). Then the frontend ends with the reboot code, and the launcher reboots through the power path it already has (`--power`). With no power control, nothing is written. The write refuses a folder with no `config.txt` (the partition is not mounted), and writes nothing when the file gives the wanted output already; no file gives HDMI. A mount table that cannot be read is an error of its own. In a run, the write is on the writer thread; the reboot waits for its result, and a failed write changes nothing and shows a notice. A folder sync that fails after the rename is no failed write: the file holds the new content, and the log says so.
@@ -914,6 +917,8 @@ The forms, as built:
 - What changes: nothing in the lists. One image carries every core of the Pi; the Pi 3 hides what it cannot run. The Flycast library is on a Pi 3 card but never loads there.
 
 ### 10.11 What S09 leaves ready for T117
+
+`docs/spec/video-output.md` is the design of T117 and T123. It changes two points of this list: the `[pi5]` line keeps `composite`, and a board include turns it off with `dtparam=composite=off`; the audio of a board is in its section 6.
 
 - The launcher with several cards (10.8): the Pi 5 DPI is on the `drm-rp1-dpi` card.
 - The model sections of `config.txt` and the remount-write-reboot path of `neptron-output.txt`: T117 adds its DPI overlay line in a file of the same kind.
