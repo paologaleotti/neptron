@@ -517,6 +517,26 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: BOTH,
     },
     SceneDef {
+        name: "screens/output-pi4-confirm-app",
+        build: pi_scenes::output_pi4_confirm_app,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/output-pi4-blocked",
+        build: pi_scenes::output_pi4_blocked,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/output-pc",
+        build: pi_scenes::output_pc,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-output-no-effect",
+        build: pi_scenes::notice_output_no_effect,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/output-pi4-restarting",
         build: pi_scenes::output_pi4_restarting,
         forms: BOTH,

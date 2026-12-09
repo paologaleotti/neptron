@@ -1,7 +1,6 @@
-//! The scenes of the video output of a Raspberry Pi 4 and 5: the option
-//! list of the Output row of a Pi 4, its question, the notices of the
-//! output and of the sound, and the TV standards of the composite output
-//! of a Pi 5. The texts are those of the app; a test of the app keeps them
+//! The scenes of the video output: the option list of the Output row of a
+//! Pi 4 and of a PC, its questions, the notices of the output and of the
+//! sound, and the TV standards of the composite output of a Pi 5. The texts are those of the app; a test of the app keeps them
 //! equal.
 
 use crate::frame::UiFrame;
@@ -26,8 +25,24 @@ pub mod pi_texts {
     pub const PI4_OUTPUTS: [&str; 4] = ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
     /// The question of the confirm of a change of the output.
     pub const CHANGE_QUESTION: &str = "Change the video output?";
-    /// The message of the confirm of a change of the output.
+    /// The message of the confirm of a change of the output that restarts
+    /// the machine.
     pub const CHANGE_MESSAGE: &str = "The Pi restarts to change the video output.";
+    /// The message of the confirm of a change of the output that restarts
+    /// NEPTRON only.
+    pub const APP_RESTART_MESSAGE: &str = "NEPTRON restarts to change the video output.";
+    /// The detail of a connector of a PC with no display on it.
+    pub const NO_DISPLAY: &str = "no display found";
+    /// The reason of an entry when `neptron.toml` does not parse, here at
+    /// line 7. The option list adds the full stop.
+    pub const FIX_FILE: &str = "Fix neptron.toml first (line 7)";
+    /// The notice of a restart for the include that the counter stopped,
+    /// on HDMI.
+    pub const NO_EFFECT_HDMI: &str =
+        "The video output did not take effect after a restart. This start uses HDMI. See the log.";
+    /// The entries of the Output row of a PC with two cards that both have
+    /// `HDMI-A-1`.
+    pub const PC_OUTPUTS: [&str; 5] = ["auto", "card0/HDMI-A-1", "DP-1", "card1/HDMI-A-1", "VGA-1"];
     /// The text on the confirm while the Pi restarts.
     pub const RESTARTING: &str = "Restarting...";
     /// The notice of a named composite output that a Pi 4 in the HDMI
@@ -65,6 +80,12 @@ const SECAM_OPTION: usize = 8;
 /// The index of `Composite-1` in the Output entries of a Pi 4.
 const COMPOSITE_ENTRY: usize = 3;
 
+/// The index of `HDMI-A-2` in the Output entries of a Pi 4.
+const HDMI2_ENTRY: usize = 2;
+
+/// The index of `DP-1` in the Output entries of the PC.
+const PC_DP_ENTRY: usize = 2;
+
 /// The option list of the Output row of a Pi 4 in the HDMI state, with
 /// `auto` in use: every other entry asks before it restarts the Pi.
 pub(super) fn output_pi4_hdmi(frame: &mut UiFrame, theme: &Theme, form: Form) {
@@ -82,6 +103,58 @@ pub(super) fn output_pi4_confirm(frame: &mut UiFrame, theme: &Theme, form: Form)
     let (mut screens, snap) = open_output(frame, theme, form, Output::Hdmi);
     screens.update(&snap, &[UiAction::Down; COMPOSITE_ENTRY], frame);
     screens.update(&snap, &[UiAction::Accept], frame);
+}
+
+/// The question of `HDMI-A-2` over the option list, in the HDMI state: a
+/// change on the side in use restarts NEPTRON only.
+pub(super) fn output_pi4_confirm_app(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let (mut screens, snap) = open_output(frame, theme, form, Output::Hdmi);
+    screens.update(&snap, &[UiAction::Down; HDMI2_ENTRY], frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+}
+
+/// The option list of the Output row of a PC with two cards, with the
+/// focus on `DP-1`, which has no display on it.
+pub(super) fn output_pc(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let mut snap = with_display_pi4();
+    snap.display = Some(DisplayInfo::new("VGA-1", "640x480p 59.94 Hz").monitor("Auto"));
+    if let Some(row) = snap.settings.rows.iter_mut().find(|r| r.key == OUTPUT) {
+        *row = pc_output_row();
+    }
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_DISPLAY, frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+    screens.update(&snap, &[UiAction::Down; PC_DP_ENTRY], frame);
+}
+
+/// The option list of the Output row of a Pi 4 whose `neptron.toml` does
+/// not parse, with the focus on `Composite-1`: no entry can be picked.
+pub(super) fn output_pi4_blocked(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let mut snap = with_display_pi4();
+    if let Some(row) = snap.settings.rows.iter_mut().find(|r| r.key == OUTPUT)
+        && let SettingValue::Choice { index, options } = &mut row.value
+    {
+        for (i, option) in options.iter_mut().enumerate() {
+            if i != *index {
+                *option = ChoiceOption::new(option.label.clone()).unavailable(texts::FIX_FILE);
+            }
+        }
+    }
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_DISPLAY, frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+    screens.update(&snap, &[UiAction::Down; COMPOSITE_ENTRY], frame);
+}
+
+/// The start whose restart for the include did not take effect.
+pub(super) fn notice_output_no_effect(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        texts::NO_EFFECT_HDMI,
+        NoticeKind::Warning,
+    );
 }
 
 /// The box after the accept of `Composite-1`, while the Pi restarts.
@@ -235,20 +308,26 @@ fn open_output(
 
 /// The Output row of a Pi 4 as the app gives it with power control, out
 /// of a game: the four entries, and a question on each entry not in use.
+/// A change between HDMI and composite restarts the Pi; any other change
+/// restarts NEPTRON.
 fn output_row(in_use: usize) -> MenuItem {
+    let composite = |i: usize| i == COMPOSITE_ENTRY;
     let options = texts::PI4_OUTPUTS
         .iter()
         .enumerate()
         .map(|(i, name)| {
             let option = ChoiceOption::new(*name);
+            // `auto` takes the include in use, so it never restarts the Pi.
+            let machine = i != 0 && composite(i) != composite(in_use);
+            let message = if machine {
+                texts::CHANGE_MESSAGE
+            } else {
+                texts::APP_RESTART_MESSAGE
+            };
             if i == in_use {
                 option
             } else {
-                option.with_confirm(
-                    texts::CHANGE_QUESTION,
-                    texts::CHANGE_MESSAGE,
-                    texts::RESTARTING,
-                )
+                option.with_confirm(texts::CHANGE_QUESTION, message, texts::RESTARTING)
             }
         })
         .collect();
@@ -256,6 +335,42 @@ fn output_row(in_use: usize) -> MenuItem {
         OUTPUT,
         "Output",
         choice(in_use, options),
+        Level::Global,
+        Scopes {
+            global: true,
+            ..Scopes::NONE
+        },
+    )
+}
+
+/// The Output row of a PC with two cards: every connector, with the card
+/// prefix on the name that both cards have, and the detail of a connector
+/// with no display.
+fn pc_output_row() -> MenuItem {
+    let options = texts::PC_OUTPUTS
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let option = ChoiceOption::new(*name);
+            if i == 0 {
+                return option;
+            }
+            let option = if *name == "VGA-1" {
+                option
+            } else {
+                option.with_detail(texts::NO_DISPLAY)
+            };
+            option.with_confirm(
+                texts::CHANGE_QUESTION,
+                texts::APP_RESTART_MESSAGE,
+                texts::RESTARTING,
+            )
+        })
+        .collect();
+    setting(
+        OUTPUT,
+        "Output",
+        choice(0, options),
         Level::Global,
         Scopes {
             global: true,

@@ -343,21 +343,30 @@ fn take_line(text: &str, room: usize) -> (&str, &str, bool) {
 /// The unit words that stay on the line of their number.
 const UNITS: [&str; 6] = ["s", "Hz", "kHz", "%", "px", "ms"];
 
+/// The words that stay on the line of the number after them: the place of
+/// an error in a file, `(line 7)`.
+const BEFORE_NUMBER: [&str; 1] = ["(line"];
+
 /// True when the space at byte `at` of `text` stands between a digit and
-/// a unit of [`UNITS`]: `10 s`, `59.94 Hz`. A unit ends at the end of the
-/// text or before a character that is not a letter or a digit.
+/// a unit of [`UNITS`] (`10 s`, `59.94 Hz`), or between a word of
+/// [`BEFORE_NUMBER`] and a digit (`(line 7)`). A unit ends at the end of
+/// the text or before a character that is not a letter or a digit; a word
+/// starts at the start of the text or after a space.
 fn binds(text: &str, at: usize) -> bool {
-    let digit_before = text
-        .get(..at)
-        .and_then(|head| head.chars().next_back())
-        .is_some_and(|c| c.is_ascii_digit());
+    let head = text.get(..at).unwrap_or("");
     let after = text.get(at + 1..).unwrap_or("");
-    digit_before
-        && UNITS.iter().any(|unit| {
-            after
-                .strip_prefix(unit)
-                .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric()))
-        })
+    let digit_before = head.chars().next_back().is_some_and(|c| c.is_ascii_digit());
+    let unit_after = UNITS.iter().any(|unit| {
+        after
+            .strip_prefix(unit)
+            .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric()))
+    });
+    let word_before = BEFORE_NUMBER.iter().any(|word| {
+        head.strip_suffix(word)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with(' '))
+    });
+    let digit_after = after.chars().next().is_some_and(|c| c.is_ascii_digit());
+    (digit_before && unit_after) || (word_before && digit_after)
 }
 
 fn offset(x: i32, by: u32) -> i32 {
@@ -514,6 +523,19 @@ mod tests {
         assert_eq!(
             wrap("over 10 sets", 42).collect::<Vec<_>>(),
             ["over 10", "sets"]
+        );
+    }
+
+    #[test]
+    fn the_line_of_an_error_stays_with_its_number() {
+        assert_eq!(
+            wrap("Fix it first (line 7).", 114).collect::<Vec<_>>(),
+            ["Fix it first", "(line 7)."]
+        );
+        assert_eq!(
+            wrap("a line 7 here", 36).collect::<Vec<_>>(),
+            ["a line", "7 here"],
+            "only the form in brackets binds"
         );
     }
 
