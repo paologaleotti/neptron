@@ -92,10 +92,8 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
                 message: err.message().trim().to_owned(),
             })?;
     let mut changed = false;
-    if edit.remove_old_output
-        && let Some(old) = doc.get_mut(OLD_SECTION).and_then(Item::as_table_like_mut)
-    {
-        changed |= old.remove(OUTPUT_KEY).is_some();
+    if edit.remove_old_output {
+        changed |= remove_key(&mut doc, OLD_SECTION, OUTPUT_KEY);
     }
     if !doc.contains_key(SECTION) {
         // toml_edit keeps the lines after the last value as the trailing
@@ -117,8 +115,14 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
     changed |= set(table, OUTPUT_KEY, &edit.output)?;
     changed |= match &edit.monitor {
         MonitorEdit::Keep => false,
-        MonitorEdit::Remove => table.remove(MONITOR_KEY).is_some(),
-        MonitorEdit::Set(monitor) => set(table, MONITOR_KEY, monitor)?,
+        MonitorEdit::Remove => remove_key(&mut doc, SECTION, MONITOR_KEY),
+        MonitorEdit::Set(monitor) => {
+            let table = doc
+                .get_mut(SECTION)
+                .and_then(Item::as_table_like_mut)
+                .ok_or(EditError::NotASection)?;
+            set(table, MONITOR_KEY, monitor)?
+        }
     };
     if !changed {
         return Ok(text.to_owned());
@@ -156,6 +160,95 @@ fn set(table: &mut dyn TableLike, key: &'static str, value: &str) -> Result<bool
         Some(Item::Table(_) | Item::ArrayOfTables(_)) => return Err(EditError::NotAValue { key }),
     }
     Ok(true)
+}
+
+/// Removes the value `key` of the section `section` of `doc`, and tells
+/// whether it was there. toml_edit keeps the comment and blank lines
+/// above a key in the prefix of that key, and they are the user's text:
+/// they move to the next value of the section, else to the next table
+/// header, else to the end text of the document. An inline section has no
+/// such lines.
+fn remove_key(doc: &mut DocumentMut, section: &str, key: &str) -> bool {
+    let Some(item) = doc.get_mut(section) else {
+        return false;
+    };
+    let Some(table) = item.as_table_mut() else {
+        return item
+            .as_table_like_mut()
+            .is_some_and(|t| t.remove(key).is_some());
+    };
+    let Some(lines) = table
+        .key(key)
+        .map(|k| raw(k.leaf_decor().prefix()).to_owned())
+    else {
+        return false;
+    };
+    let next = table
+        .iter()
+        .filter(|(_, item)| item.is_value())
+        .map(|(k, _)| k.to_owned())
+        .skip_while(|k| k != key)
+        .nth(1);
+    let position = table.position();
+    table.remove(key);
+    if lines.is_empty() {
+        return true;
+    }
+    if let Some(next) = next
+        && let Some(mut next_key) = table.key_mut(&next)
+    {
+        let decor = next_key.leaf_decor_mut();
+        let joined = format!("{lines}{}", raw(decor.prefix()));
+        decor.set_prefix(joined);
+        return true;
+    }
+    let header = position.and_then(|at| {
+        let mut later = Vec::new();
+        positions(doc.as_table(), &mut later);
+        later.into_iter().filter(|p| *p > at).min()
+    });
+    match header.and_then(|at| table_at(doc.as_table_mut(), at)) {
+        Some(table) => {
+            let joined = format!("{lines}{}", raw(table.decor().prefix()));
+            table.decor_mut().set_prefix(joined);
+        }
+        None => {
+            let joined = format!("{lines}{}", doc.trailing().as_str().unwrap_or_default());
+            doc.set_trailing(joined);
+        }
+    }
+    true
+}
+
+/// The text of a part of a decor, empty when it is unset.
+fn raw(part: Option<&toml_edit::RawString>) -> &str {
+    part.and_then(toml_edit::RawString::as_str)
+        .unwrap_or_default()
+}
+
+/// The positions of the headers of every table under `table`.
+fn positions(table: &Table, out: &mut Vec<isize>) {
+    for (_, item) in table.iter() {
+        if let Item::Table(child) = item {
+            out.extend(child.position());
+            positions(child, out);
+        }
+    }
+}
+
+/// The table under `table` whose header is at `position`.
+fn table_at(table: &mut Table, position: isize) -> Option<&mut Table> {
+    for (_, item) in table.iter_mut() {
+        if let Item::Table(child) = item {
+            if child.position() == Some(position) {
+                return Some(child);
+            }
+            if let Some(found) = table_at(child, position) {
+                return Some(found);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

@@ -218,3 +218,96 @@ fn a_value_that_was_not_text_is_replaced() {
     let out = edit("[video]\noutput = 3 # bad\n", &pick("auto")).expect("edits");
     assert_eq!(out, "[video]\noutput = \"auto\" # bad\n");
 }
+
+/// The edit of the recovery: `auto`, with no `monitor` and no
+/// `[display] output`.
+fn recovery() -> VideoEdit {
+    VideoEdit {
+        output: "auto".to_owned(),
+        monitor: MonitorEdit::Remove,
+        remove_old_output: true,
+    }
+}
+
+/// The edit of the migration of an old place.
+fn migration(value: &str) -> VideoEdit {
+    VideoEdit {
+        output: value.to_owned(),
+        monitor: MonitorEdit::Keep,
+        remove_old_output: true,
+    }
+}
+
+/// toml_edit keeps the comment and blank lines above a key in the prefix
+/// of that key. A removed key leaves them: they go to the next key of the
+/// table, else to the next table header, else to the end of the text.
+#[test]
+fn the_comment_above_a_removed_monitor_stays() {
+    let next_key = "[video]\n# about the monitor\nmonitor = \"15khz\"\n# about the output\noutput = \"vga666\"\n";
+    let next_header = "[video]\noutput = \"vga666\"\n# about the monitor\nmonitor = \"15khz\"\n\n[video.custom]\nformat = \"rgb666\"\n";
+    let at_the_end = "[video]\noutput = \"vga666\"\n\n# about the monitor\nmonitor = \"15khz\"\n";
+    for (name, edit_of) in [("pick", pick("auto")), ("recovery", recovery())] {
+        assert_eq!(
+            edit(next_key, &edit_of).expect("edits"),
+            "[video]\n# about the monitor\n# about the output\noutput = \"auto\"\n",
+            "{name}"
+        );
+        assert_eq!(
+            edit(next_header, &edit_of).expect("edits"),
+            "[video]\noutput = \"auto\"\n# about the monitor\n\n[video.custom]\nformat = \"rgb666\"\n",
+            "{name}"
+        );
+        assert_eq!(
+            edit(at_the_end, &edit_of).expect("edits"),
+            "[video]\noutput = \"auto\"\n\n# about the monitor\n",
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_comment_above_a_removed_old_output_stays() {
+    let next_key = "# mine\n[display]\n# my old output\noutput = \"Composite-1\"\ntv = \"pal\"\n";
+    assert_eq!(
+        edit(next_key, &migration("Composite-1")).expect("edits"),
+        "# mine\n[display]\n# my old output\ntv = \"pal\"\n\n[video]\noutput = \"Composite-1\"\n"
+    );
+    let next_header = "[display]\ntv = \"pal\"\n# my old output\noutput = \"HDMI-A-1\"\n\n[video]\noutput = \"HDMI-A-1\"\n";
+    assert_eq!(
+        edit(next_header, &recovery()).expect("edits"),
+        "[display]\ntv = \"pal\"\n# my old output\n\n[video]\noutput = \"auto\"\n"
+    );
+    let at_the_end =
+        "[video]\noutput = \"HDMI-A-1\"\n[display]\n# my old output\noutput = \"HDMI-A-1\"\n";
+    assert_eq!(
+        edit(at_the_end, &recovery()).expect("edits"),
+        "[video]\noutput = \"auto\"\n[display]\n# my old output\n"
+    );
+}
+
+/// The Pi text of the shipped file (spec 2.7) with `output` and `monitor`
+/// set: the help lines of both keys stay after a pick.
+#[test]
+fn the_help_lines_of_the_pi_text_stay_after_a_pick() {
+    let help_of_output = "\
+#   auto        HDMI when a display answers, else composite (Pi)
+#   HDMI-A-1    HDMI0. HDMI-A-2 is HDMI1 (Pi 4 and Pi 5)
+#   Composite-1 the composite output
+#   vga666      a VGA666 board. It needs a monitor line
+";
+    let help_of_monitor = "\
+#   15khz       a 15 kHz TV or arcade monitor
+#   31khz       a 31 kHz PC monitor
+
+";
+    let display = "[display]\n# tv       = \"auto\"\n";
+    let text = format!(
+        "# NEPTRON settings.\n\n[video]\noutput = \"vga666\"\n{help_of_output}monitor = \"15khz\"\n{help_of_monitor}{display}"
+    );
+    assert_eq!(
+        edit(&text, &pick("HDMI-A-1")).expect("edits"),
+        format!(
+            "# NEPTRON settings.\n\n[video]\noutput = \"HDMI-A-1\"\n{help_of_output}{help_of_monitor}{display}"
+        )
+    );
+}
