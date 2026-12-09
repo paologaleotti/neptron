@@ -486,10 +486,19 @@ jobs:
 
       # QEMU does not boot the Pi image. The build ran its kernel checks
       # (check-kernel-config.sh, check-kernel-patches.sh); this checks the
-      # layout of the SD card image that post-image.sh wrote.
+      # layout of the SD card image that post-image.sh wrote, for the
+      # variant of the target: a name that ends in -dev is the development
+      # variant, any other the release.
       - name: Check the layout of the Pi image
         if: ${{ !cancelled() && steps.build.outcome == 'success' && contains(matrix.checks, 'pi-layout') }}
-        run: .github/check-pi-image.sh "$IMAGES/neptron-rpi-arm64.img"
+        env:
+          TARGET: ${{ matrix.name }}
+        run: |
+          case $TARGET in
+          *-dev) variant=dev ;;
+          *) variant=release ;;
+          esac
+          .github/check-pi-image.sh "$IMAGES/neptron-rpi-arm64.img" "$variant"
 
       - name: Upload the check reports
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

@@ -20,6 +20,13 @@ disable_fw_kms_setup=1
 # must come before the dtoverlay line: a dtparam after an overlay sets a
 # parameter of that overlay, and the vc4-kms-v3d overlays have their own
 # `audio`.
+#
+# neptron-output.txt is the video output of every model. NEPTRON writes
+# it from [video] in neptron.toml. Its include is the last line of each
+# model section and comes right after the vc4-kms-v3d line: a dtparam in
+# the file then sets a parameter of that overlay, and no later line of
+# the section undoes the file. A missing or empty file gives the outputs
+# of the overlay line.
 
 # The Pi 3 B and 3 B+.
 [pi3]
@@ -31,6 +38,8 @@ dtparam=audio=on
 # The KMS display driver vc4 for HDMI, with the composite encoder (VEC)
 # on. On a Pi 3 this does not turn HDMI off.
 dtoverlay=vc4-kms-v3d,composite
+# The video output that NEPTRON writes. The image ships it empty.
+include neptron-output.txt
 
 # The Zero 2 W (untested). It has no audio jack. Its composite output is
 # on test pads.
@@ -50,9 +59,8 @@ dtparam=audio=on
 # vc4 for both HDMI ports and v3d. On a Pi 4 the composite parameter turns
 # HDMI off, so it is not on this line.
 dtoverlay=vc4-kms-v3d-pi4
-# The output of the Pi 4. NEPTRON writes this file: empty for HDMI, or
-# enable_tvout=1 and dtparam=composite for the jack, and then restarts. A
-# dtparam in it sets a parameter of the overlay above. A missing or empty
+# The video output that NEPTRON writes: empty for HDMI, or
+# enable_tvout=1 and dtparam=composite for the jack. A missing or empty
 # file gives HDMI.
 include neptron-output.txt
 
@@ -62,5 +70,7 @@ include neptron-output.txt
 # vc4 for both HDMI ports and v3d, with the composite encoder of the RP1
 # on pad J7. On a Pi 5 composite and HDMI run together.
 dtoverlay=vc4-kms-v3d-pi5,composite
+# The video output that NEPTRON writes. The image ships it empty.
+include neptron-output.txt
 
 [all]

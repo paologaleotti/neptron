@@ -1,14 +1,29 @@
 #!/bin/sh
-# Checks the SD card image of the Raspberry Pi release variant without a
-# Pi: the partition table that os/board/rpi/genimage.cfg describes, the
-# release signature, the files of the boot partition for the Pi 3, 4 and
-# 5, the model sections of config.txt, and the release command line.
+# Checks the SD card image of the Raspberry Pi without a Pi: the
+# partition table that os/board/rpi/genimage.cfg describes, the signature
+# of the variant, the files of the boot partition for the Pi 3, 4 and 5,
+# config.txt (os/board/rpi/check-config-txt.sh), the empty video output
+# include, the shipped neptron.toml, and the command line of the variant.
 # Needs sfdisk (util-linux) and mtools.
+#
+# Usage: check-pi-image.sh IMAGE [release|dev]
+#
+# The variant is release when it is not given.
 
 set -eu
 export MTOOLS_SKIP_CHECK=1
 
 img=$1
+variant=${2:-release}
+repo=$(cd "$(dirname "$0")/.." && pwd)
+case $variant in
+release) signature=4e505052 ;;
+dev) signature=4e505044 ;;
+*)
+	echo "check-pi-image: the variant is release or dev, not '$variant'" >&2
+	exit 1
+	;;
+esac
 fail() {
 	echo "check-pi-image: $*" >&2
 	exit 1
@@ -19,7 +34,7 @@ dump=$(sfdisk --dump "$img")
 echo "$dump"
 
 echo "$dump" | grep -qx 'label: dos' || fail "the table is not MBR"
-echo "$dump" | grep -qx 'label-id: 0x4e505052' || fail "the disk signature is not 4e505052 (release)"
+echo "$dump" | grep -qx "label-id: 0x$signature" || fail "the disk signature is not $signature ($variant)"
 # Sectors of 512 bytes: 4 MiB, 132 MiB and 516 MiB; sizes 128, 384, 256 MiB.
 for row in '1 8192 262144 c' '2 270336 786432 83' '3 1056768 524288 83'; do
 	set -- $row
@@ -38,50 +53,46 @@ for file in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat config.txt \
 	overlays/vc4-kms-v3d.dtbo overlays/vc4-kms-v3d-pi4.dtbo overlays/vc4-kms-v3d-pi5.dtbo \
 	LICENCES.txt legal/manifest.csv legal/LICENCE.broadcom \
 	legal/neptron-rust/neptron.txt legal/neptron-rust/neptron-launch.txt \
-	legal/neptron-rust/neptronctl.txt; do
+	legal/neptron-rust/neptronctl.txt neptron.toml; do
 	mdir -i "$boot" "::$file" > /dev/null 2>&1 || fail "the boot partition has no $file"
 done
 if mdir -i "$boot" ::overlays/disable-bt.dtbo > /dev/null 2>&1; then
-	fail "the release image holds the overlay of the development variant"
+	[ "$variant" = dev ] || fail "the release image holds the overlay of the development variant"
+else
+	[ "$variant" = release ] || fail "the development image has no overlays/disable-bt.dtbo"
 fi
 
-# The output file of a Pi 4 is empty in the image: HDMI.
+# The video output include is empty in the image: the outputs of the
+# overlay line of each model, HDMI on a Pi 4, and never a GPIO board.
 [ -z "$(mtype -i "$boot" ::neptron-output.txt)" ] ||
-	fail "neptron-output.txt is not empty; the image must start a Pi 4 on HDMI"
+	fail "neptron-output.txt is not empty; the image must start on the outputs of config.txt"
 
-# The keys of config.txt for each model section, as "section:key". Lines
-# before the first section are for every model ("all").
-keys=$(mtype -i "$boot" ::config.txt | tr -d '\r' | awk '
-	BEGIN { s = "all" }
-	/^[ \t]*(#|$)/ { next }
-	/^\[/ { s = substr($0, 2, length($0) - 2); next }
-	{ print s ":" $0 }')
-for want in pi3:dtparam=audio=on pi3:dtoverlay=vc4-kms-v3d,composite \
-	pi02:dtoverlay=vc4-kms-v3d,composite pi02:enable_tvout=1 \
-	pi4:dtparam=audio=on pi4:dtoverlay=vc4-kms-v3d-pi4 "pi4:include neptron-output.txt" \
-	pi5:dtoverlay=vc4-kms-v3d-pi5,composite; do
-	echo "$keys" | grep -qxF "$want" || fail "config.txt has no line ${want#*:} in [${want%%:*}]"
-done
-if echo "$keys" | grep -Eq '^all:dt(overlay|param)='; then
-	fail "config.txt has a dtoverlay or dtparam line for every model"
-fi
-if echo "$keys" | grep -Eq '^pi4:(enable_tvout|.*composite)'; then
-	fail "config.txt turns composite on for a Pi 4; the image must start it on HDMI"
-fi
+# neptron.toml is the shipped text, byte for byte.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mcopy -n -i "$boot" ::neptron.toml "$work/neptron.toml"
+cmp -s "$work/neptron.toml" "$repo/os/board/rpi/neptron.toml" ||
+	fail "neptron.toml of the boot partition is not os/board/rpi/neptron.toml"
+
+mcopy -n -i "$boot" ::config.txt "$work/config.txt"
+sh "$repo/os/board/rpi/check-config-txt.sh" "$work/config.txt" "$variant" ||
+	fail "config.txt is not the config.txt of the $variant variant"
+
 # Each overlay that config.txt names is on the partition.
-for overlay in $(echo "$keys" | sed -n 's/^[^:]*:dtoverlay=\([^,]*\).*/\1/p' | sort -u); do
+keys=$(tr -d '\r' < "$work/config.txt" | awk '/^[ \t]*(#|$)/ { next } { print }')
+for overlay in $(echo "$keys" | sed -n 's/^dtoverlay=\([^,]*\).*/\1/p' | sort -u); do
 	mdir -i "$boot" "::overlays/$overlay.dtbo" > /dev/null 2>&1 ||
 		fail "config.txt names the overlay $overlay, which is not on the partition"
 done
-
 cmdline=$(mtype -i "$boot" ::cmdline.txt)
 echo "cmdline.txt: $cmdline"
 case $cmdline in
-*root=PARTUUID=4e505052-02*) ;;
-*) fail "cmdline.txt does not name the release root" ;;
+*root=PARTUUID=$signature-02*) ;;
+*) fail "cmdline.txt does not name the $variant root" ;;
 esac
-case " $cmdline " in
-*" quiet "*) ;;
-*) fail "cmdline.txt of the release image has no quiet" ;;
+case $variant-" $cmdline " in
+release-*" quiet "*) ;;
+release-*) fail "cmdline.txt of the release image has no quiet" ;;
+dev-*" quiet "*) fail "cmdline.txt of the development image has quiet" ;;
 esac
-echo "check-pi-image: the layout of $img is the release layout"
+echo "check-pi-image: the layout of $img is the $variant layout"

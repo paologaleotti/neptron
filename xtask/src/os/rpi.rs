@@ -799,6 +799,7 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
             "core_freq_fixed=1",
             "dtparam=audio=on",
             "dtoverlay=vc4-kms-v3d,composite",
+            "include neptron-output.txt",
             "[pi02]",
             "core_freq_fixed=1",
             "dtoverlay=vc4-kms-v3d,composite",
@@ -809,6 +810,7 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
             "include neptron-output.txt",
             "[pi5]",
             "dtoverlay=vc4-kms-v3d-pi5,composite",
+            "include neptron-output.txt",
             "[all]",
         ]
     );
@@ -838,48 +840,18 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
             "{line} is for every model"
         );
     }
-    let lines: Vec<&str> = text.lines().collect();
-    for (i, line) in lines.iter().enumerate() {
-        if line.contains('=') && !line.starts_with('#') {
-            // A model filter such as [pi02] may sit between the reason
-            // and its key.
-            let above = lines[..i].iter().rev().find(|l| !l.starts_with('['));
+    for variant in ["release", "dev"] {
+        let out = config_txt(variant);
+        assert!(out.status.success(), "{variant}: {}", stderr(&out));
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert_every_key_has_a_reason(&text);
+        for line in entries(&text) {
+            assert!(!line.contains("dpi"), "no GPIO DAC overlay: {line}");
             assert!(
-                above.is_some_and(|l| l.starts_with('#')),
-                "{line} has no reason above it"
+                !line.contains("video="),
+                "no mode from the firmware: {line}"
             );
         }
-    }
-    let dev = read("board/rpi/config-dev.txt");
-    assert_eq!(
-        entries(&dev),
-        [
-            "enable_uart=1",
-            "[pi3]",
-            "dtoverlay=disable-bt",
-            "[pi02]",
-            "dtoverlay=disable-bt",
-            "[pi4]",
-            "dtoverlay=disable-bt",
-            "[all]",
-        ]
-    );
-    let dev_lines: Vec<&str> = dev.lines().collect();
-    for (i, line) in dev_lines.iter().enumerate() {
-        if line.contains('=') && !line.starts_with('#') {
-            let above = dev_lines[..i].iter().rev().find(|l| !l.starts_with('['));
-            assert!(
-                above.is_some_and(|l| l.starts_with('#')),
-                "{line} has no reason above it"
-            );
-        }
-    }
-    for line in entries(&text).into_iter().chain(entries(&dev)) {
-        assert!(!line.contains("dpi"), "no GPIO DAC overlay: {line}");
-        assert!(
-            !line.contains("video="),
-            "no mode from the firmware: {line}"
-        );
     }
     let cmdline = read("board/rpi/cmdline.txt");
     assert_eq!(
@@ -889,13 +861,180 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
     );
     assert!(!cmdline.contains("video="), "the kernel sets no mode");
     let post_image = read("board/rpi/post-image.sh");
-    assert!(post_image.contains("cat \"$board/config-dev.txt\" >> \"$part/config.txt\""));
+    assert!(post_image.contains(
+        "\"$board/config-txt.sh\" \"$board/config.txt\" \"$variant\" > \"$part/config.txt\"\n\
+         \"$board/check-config-txt.sh\" \"$part/config.txt\" \"$variant\" || exit 1"
+    ));
     assert!(
         post_image.contains(": > \"$part/neptron-output.txt\""),
-        "the output file of a Pi 4 is empty: HDMI"
+        "the video output include is empty: the outputs of config.txt"
     );
     assert!(post_image.contains("signature=4e505052"), "release");
     assert!(post_image.contains("signature=4e505044"), "development");
+}
+
+/// Every key line has a comment with its reason above it. A model filter
+/// such as [pi02] may sit between the reason and its key.
+fn assert_every_key_has_a_reason(text: &str) {
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        if (line.contains('=') || line.starts_with("include ")) && !line.starts_with('#') {
+            let above = lines[..i].iter().rev().find(|l| !l.starts_with('['));
+            assert!(
+                above.is_some_and(|l| l.starts_with('#')),
+                "{line} has no reason above it"
+            );
+        }
+    }
+}
+
+/// Runs `config-txt.sh` on the real `config.txt`.
+fn config_txt(variant: &str) -> Output {
+    Command::new("sh")
+        .arg(os_dir().join("board/rpi/config-txt.sh"))
+        .arg(os_dir().join("board/rpi/config.txt"))
+        .arg(variant)
+        .output()
+        .unwrap()
+}
+
+/// Runs `check-config-txt.sh` on `text` as the config.txt of `variant`.
+fn check_config_txt(name: &str, text: &str, variant: &str) -> Output {
+    let dir = TempDir::create(&format!("config-{name}"));
+    let path = dir.0.join("config.txt");
+    std::fs::write(&path, text).unwrap();
+    Command::new("sh")
+        .arg(os_dir().join("board/rpi/check-config-txt.sh"))
+        .arg(&path)
+        .arg(variant)
+        .output()
+        .unwrap()
+}
+
+/// The directive lines of the development config.txt, in the order of
+/// the spec: the include stays the last line of its section, and
+/// disable-bt comes before the vc4-kms-v3d line, so a dtparam of the
+/// include reaches vc4-kms-v3d.
+#[test]
+fn the_development_config_txt_keeps_the_include_last_in_each_section() {
+    let release = String::from_utf8(config_txt("release").stdout).unwrap();
+    assert_eq!(release, read("board/rpi/config.txt"), "release is the file");
+    let dev = String::from_utf8(config_txt("dev").stdout).unwrap();
+    assert_eq!(
+        entries(&dev),
+        [
+            "arm_64bit=1",
+            "kernel=Image",
+            "disable_splash=1",
+            "disable_fw_kms_setup=1",
+            "enable_uart=1",
+            "[pi3]",
+            "core_freq_fixed=1",
+            "dtparam=audio=on",
+            "dtoverlay=disable-bt",
+            "dtoverlay=vc4-kms-v3d,composite",
+            "include neptron-output.txt",
+            "[pi02]",
+            "core_freq_fixed=1",
+            "dtoverlay=disable-bt",
+            "dtoverlay=vc4-kms-v3d,composite",
+            "enable_tvout=1",
+            "[pi4]",
+            "dtparam=audio=on",
+            "dtoverlay=disable-bt",
+            "dtoverlay=vc4-kms-v3d-pi4",
+            "include neptron-output.txt",
+            "[pi5]",
+            "dtoverlay=vc4-kms-v3d-pi5,composite",
+            "include neptron-output.txt",
+            "[all]",
+        ]
+    );
+    for (variant, text) in [("release", &release), ("dev", &dev)] {
+        let out = check_config_txt(variant, text, variant);
+        assert!(out.status.success(), "{variant}: {}", stderr(&out));
+    }
+    let bad = config_txt("debug");
+    assert!(!bad.status.success());
+    assert!(stderr(&bad).contains("not 'debug'"), "{bad:?}");
+}
+
+#[test]
+fn config_txt_with_no_place_for_a_development_line_gives_no_file() {
+    let dir = TempDir::create("config-no-place");
+    let path = dir.0.join("config.txt");
+    let text = read("board/rpi/config.txt").replace("dtoverlay=vc4-kms-v3d-pi4\n", "");
+    std::fs::write(&path, text).unwrap();
+    let out = Command::new("sh")
+        .arg(os_dir().join("board/rpi/config-txt.sh"))
+        .arg(&path)
+        .arg("dev")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty(), "nothing is written");
+    assert!(
+        stderr(&out).contains("disable-bt 2 times"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn the_config_txt_check_finds_an_include_that_is_not_last_or_not_after_vc4() {
+    let release = read("board/rpi/config.txt");
+    let dev = String::from_utf8(config_txt("dev").stdout).unwrap();
+    for (name, text, variant, fault) in [
+        (
+            "after-include",
+            release.replacen(
+                "include neptron-output.txt\n",
+                "include neptron-output.txt\ndtparam=audio=on\n",
+                1,
+            ),
+            "release",
+            "the last line of [pi3] is \"dtparam=audio=on\"",
+        ),
+        (
+            "no-pi5-include",
+            release.replace(
+                "dtoverlay=vc4-kms-v3d-pi5,composite\n# The video output that NEPTRON writes. The image ships it empty.\ninclude neptron-output.txt\n",
+                "dtoverlay=vc4-kms-v3d-pi5,composite\n",
+            ),
+            "release",
+            "the last line of [pi5] is \"dtoverlay=vc4-kms-v3d-pi5,composite\"",
+        ),
+        (
+            "bt-after-vc4",
+            dev.replacen(
+                "dtoverlay=vc4-kms-v3d-pi4\n",
+                "dtoverlay=vc4-kms-v3d-pi4\ndtoverlay=disable-bt\n",
+                1,
+            )
+            .replacen("dtoverlay=disable-bt\ndtoverlay=vc4-kms-v3d-pi4", "dtoverlay=vc4-kms-v3d-pi4", 1),
+            "dev",
+            "the line before the include of [pi4] is \"dtoverlay=disable-bt\"",
+        ),
+        (
+            "dev-as-release",
+            dev.clone(),
+            "release",
+            "not those of the release variant",
+        ),
+        (
+            "release-as-dev",
+            release.clone(),
+            "dev",
+            "not those of the dev variant",
+        ),
+    ] {
+        let out = check_config_txt(name, &text, variant);
+        assert!(!out.status.success(), "{name}");
+        assert!(stderr(&out).contains(fault), "{name}: {}", stderr(&out));
+    }
+    let crlf = release.replace('\n', "\r\n");
+    let out = check_config_txt("crlf", &crlf, "release");
+    assert!(out.status.success(), "{}", stderr(&out));
 }
 
 /// Runs `cmdline.sh` on the real template.
@@ -1248,6 +1387,8 @@ fn every_external_path_of_the_pi_image_exists() {
         "check-kernel-patches.sh",
         "check-device-trees.sh",
         "cmdline.sh",
+        "config-txt.sh",
+        "check-config-txt.sh",
     ] {
         let mode = std::fs::metadata(os_dir().join("board/rpi").join(script))
             .unwrap()

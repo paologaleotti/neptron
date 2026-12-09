@@ -34,16 +34,18 @@ done
 for overlay in vc4-kms-v3d vc4-kms-v3d-pi4 vc4-kms-v3d-pi5; do
 	cp "$images/$overlay.dtbo" "$part/overlays/$overlay.dtbo"
 done
-cp "$board/config.txt" "$part/config.txt"
-# The output file of the Pi 4 that config.txt includes. Empty: HDMI.
+variant=release
+[ "$dev" = yes ] && variant=dev
+"$board/config-txt.sh" "$board/config.txt" "$variant" > "$part/config.txt"
+"$board/check-config-txt.sh" "$part/config.txt" "$variant" || exit 1
+# The video output that config.txt includes in each model section.
+# NEPTRON writes it from [video] in neptron.toml. Empty: the outputs of
+# the overlay line of each model, never a GPIO board.
 : > "$part/neptron-output.txt"
 if [ "$dev" = yes ]; then
 	cp "$images/disable-bt.dtbo" "$part/overlays/disable-bt.dtbo"
-	cat "$board/config-dev.txt" >> "$part/config.txt"
 fi
 "$board/check-device-trees.sh" "$part" "$HOST_DIR/bin" || exit 1
-variant=release
-[ "$dev" = yes ] && variant=dev
 "$board/cmdline.sh" "$board/cmdline.txt" "$signature" "$variant" > "$part/cmdline.txt"
 
 cp "$board/neptron.toml" "$part/neptron.toml"
