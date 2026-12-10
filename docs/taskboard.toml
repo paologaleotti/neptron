@@ -922,7 +922,7 @@ status = "pending"
 id = "N07"
 wave = 15
 release = "later"
-name = "Small system points: a setting for the old USB scheme (OP-112), the power button of a PC, a root partition id per stick, AMD graphics firmware, a per-frame budget for the picture answers on a Pi 3 (OP-115, OP-116); from S11: the trace text of neptron-libretro behind a feature that only the trace examples turn on; from T123 and S11: the network share script tests of xtask time out at 30 s when three lanes load the machine, so they get a limit that holds under load"
+name = "Small system points: a setting for the old USB scheme (OP-112), the power button of a PC, a root partition id per stick, AMD graphics firmware, a per-frame budget for the picture answers on a Pi 3 (OP-115, OP-116); from S11: the trace text of neptron-libretro behind a feature that only the trace examples turn on; from T123 and S11: the network share script tests of xtask time out at 30 s when three lanes load the machine, so they get a limit that holds under load; from T123: with no display card the first run ends its 15 s wait when a card appears, the no-card log line gets a low rate, and the boot script gives the app its reason when it keeps a leftover file, so the menu can say it"
 owns = ["os", "crates/neptron-video", "crates/neptron-settings", "apps/neptron"]
 needs = []
 gate = "T2; boot checks"
@@ -1294,7 +1294,7 @@ status = "merged"
 id = "T117"
 wave = 17
 release = "0.2"
-name = "A CRT on the RGB pins of a Raspberry Pi: the GPIO boards VGA666, RGB-Pi and Pi2SCART give a 15 kHz picture with no file edited by hand; research first (the overlay of each board, the interlace limit of the Pi 3 and 4 driver, the Pi 5 path, how NEPTRON knows which board is fitted), then the questions for the owner, then the build. The owner decided on 2026-12-09: all three boards and the Recalbox RGB Dual (found by its EEPROM) on the Pi 3, 4 and 5, untested ones marked so; the board is an entry of the row Output with the confirm and the restart; the board wins over HDMI and composite is off; a VGA666 asks which monitor it drives, with no default; the interlace patch of the Pi 3 and 4 is carried but interlace stays off until the bench proves it; VGA666 and Pi2SCART on a Pi 5 show a notice about the colour depth; a custom pin layout is possible in neptron.toml; the video output is set in one place of neptron.toml with the same choices as the menu, checked with clear errors, and well tested. One spec covers the output choice of T123 and T117. The design is docs/spec/video-output.md and ADR 0032. The owner decided on 2026-12-09, after the review of the design: auto never drives a board, a found RGB Dual shows as found with a notice, and the RGB Dual asks which monitor it drives, as the VGA666 does"
+name = "A CRT on the RGB pins of a Raspberry Pi: the GPIO boards VGA666, RGB-Pi and Pi2SCART give a 15 kHz picture with no file edited by hand; research first (the overlay of each board, the interlace limit of the Pi 3 and 4 driver, the Pi 5 path, how NEPTRON knows which board is fitted), then the questions for the owner, then the build. The owner decided on 2026-12-09: all three boards and the Recalbox RGB Dual (found by its EEPROM) on the Pi 3, 4 and 5, untested ones marked so; the board is an entry of the row Output with the confirm and the restart; the board wins over HDMI and composite is off; a VGA666 asks which monitor it drives, with no default; the interlace patch of the Pi 3 and 4 is carried but interlace stays off until the bench proves it; VGA666 and Pi2SCART on a Pi 5 show a notice about the colour depth; a custom pin layout is possible in neptron.toml; the video output is set in one place of neptron.toml with the same choices as the menu, checked with clear errors, and well tested. One spec covers the output choice of T123 and T117. The design is docs/spec/video-output.md and ADR 0032. The owner decided on 2026-12-09, after the review of the design: auto never drives a board, a found RGB Dual shows as found with a notice, and the RGB Dual asks which monitor it drives, as the VGA666 does; from T123: the shipped Pi neptron.toml gets the board values of output and the monitor example back, with the code that accepts them"
 owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "data/hardware", "crates/neptron-types", "crates/neptron-safety", "crates/neptron-testkit", "xtask", "docs/spec", "docs/adr", "docs/hardware-checklist.md"]
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
@@ -1359,8 +1359,7 @@ name = "Choose the output from the menu on every machine: the row Output of the 
 owns = ["apps/neptron", "apps/neptron-launch", "crates/neptron-ui", "crates/neptron-kms", "crates/neptron-settings", "crates/neptron-input", "crates/neptron-video", "os", "docs/spec", "docs/adr", "docs/flows", "docs/hardware-checklist.md", "docs/ci.md", ".github"]
 needs = ["S09"]
 gate = "T2; kms-check; a second review"
-status = "in_progress"
-priority = 6
+status = "merged"
 
 [[task]]
 id = "T124"
@@ -1371,7 +1370,7 @@ owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/sp
 needs = ["S09"]
 gate = "T2"
 status = "in_progress"
-priority = 7
+priority = 6
 
 [[task]]
 id = "T125"
@@ -1442,7 +1441,7 @@ owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "T132"
@@ -1479,7 +1478,7 @@ status = "merged"
 id = "T136"
 wave = 17
 release = "later"
-name = "A boot splash with a startup sound: NEPTRON shows a splash picture and plays a short sound when it starts. The sound is then the cue for the recovery hold on a PC with no picture (docs/spec/video-output.md)"
+name = "A boot splash with a startup sound: NEPTRON shows a splash picture and plays a short sound when it starts. The sound is then the cue for the recovery hold on a PC with no picture (docs/spec/video-output.md); from T123: the feedback of the recovery hold on a PC (no Caps Lock blink for a recovery from the menus, and a controller-only PC has no light at all), and the sound at the fire"
 owns = ["apps/neptron", "crates/neptron-ui", "crates/neptron-audio", "docs/spec"]
 needs = ["T123"]
 gate = "T2"
@@ -1494,4 +1493,4 @@ owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/s
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
 status = "pending"
-priority = 9
+priority = 8
