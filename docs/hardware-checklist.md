@@ -1548,3 +1548,11 @@ The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a 
 - [ ] `needs-hardware` **A Naomi game on a 15 kHz CRT.** Do: the same against a Naomi board set to 15 kHz. Expect: the same picture width.
 - [ ] `needs-hardware` **A Dreamcast game on a 31 kHz CRT or a VGA monitor.** Do: show a 640x480p game on NEPTRON and on a real Dreamcast on its VGA cable. Expect: the same picture width (the 27 MHz line, 23.70 us of 640 clocks), narrower than a PC 640x480 picture.
 - [ ] `needs-hardware` **A Naomi or Atomiswave game on 31 kHz.** Do: the same against a board set to 31 kHz. Expect: the same width. Record: whether the Atomiswave board has a 31 kHz output at all (not verified from a source).
+
+## The internal resolution of a 3D game (T141)
+
+- [ ] `needs-hardware` **The cost of 2x, 3x and 4x on a PC.** PC i3-6100T, a 1440p panel. Do: play a busy scene of a PlayStation game and of a Naomi game at each value of Internal resolution. Expect: full speed at Native. Record: the speed, the late flips and the frame times line at each value, and whether the speed notice shows.
+- [ ] `needs-hardware` **Flycast at 2x on a Pi 4 and a Pi 5.** The row is not there on these machines (`machine_max` is 1). Do: with a test build that allows 2x, play a busy Dreamcast scene. Record: the speed. Expect: a decision to keep 1 or to allow 2x.
+- [ ] `needs-hardware` **A live change in a game.** Do: on a panel, change Internal resolution in Game options from Native to 3x and back in a PlayStation game and in a Dreamcast game. Expect: the picture keeps its size and its position, with no mode change and no jump.
+- [ ] `needs-hardware` **A CRT keeps Native.** Do: on a 15 kHz CRT and on a 31 kHz CRT, open the row. Expect: the values above Native are grey with "Native on a CRT or TV", and the picture is the native one.
+
