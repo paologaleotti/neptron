@@ -1521,7 +1521,7 @@ priority = 7
 id = "T140"
 wave = 17
 release = "0.2"
-name = "A 3D game runs at full speed on an older Intel PC: the PC image starts the kernel with retbleed=off, with an ADR for this security rule and a line in the release notes. Measured on the bench PC (i3-6100T) on 2026-12-10 with Ikaruga on Flycast: the IBRS mode that Linux takes against Retbleed made the emulation thread use 88 % of a core against 32 %, and a busy scene fell to 43 of 60 frames; page table isolation, MDS clearing, STIBP and the store bypass protection each cost nothing that the measurement shows, and stay on. The owner decided on 2026-12-10: retbleed=off, not mitigations=off"
+name = "A 3D game runs at full speed on every PC: the PC image starts the kernel with mitigations=off, with an ADR for this security rule and a line in the release notes. Measured on the bench PC (i3-6100T) on 2026-12-10 with Ikaruga on Flycast: the IBRS mode that Linux takes against Retbleed made the emulation thread use 88 % of a core against 32 %, and a busy scene fell to 43 of 60 frames; retbleed=stuff gives the same speed on that CPU and opens nothing, but the costly protection differs for each CPU family (older Intel, AMD Zen) and only one family is measured. The owner decided on 2026-12-10: mitigations=off, so that every PC gets the speed; the app and the cores run as root, so the protections add no barrier today, and the ADR names when to read the decision again"
 owns = ["os/board/pc", "xtask/src/os", "docs/adr", "docs/release-notes", "os/README.md", "os/REFERENCE.md"]
 needs = ["S11"]
 gate = "T1; os boot-check x86_64"
