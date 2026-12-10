@@ -170,9 +170,20 @@ The pixel clock is 27 MHz on the VGA output and 13.5 MHz on the TV outputs (F, K
 
 ### 8.5 The gate cases
 
-- `dc_480i-ntsc`, `dc_480i-pal`, `dc_240p-ntsc` lose their accepted value and pass against the console.
-- The 15 kHz cases of the Dreamcast and the Naomi (`dc_480i-generic_15-pi5`, `dc_480i-generic_15`, `dc_480i-arcade_15`, `dc_240p-generic_15`, `naomi_480i-generic_15-pi5`, `naomi_480i-generic_15`) get the console's width, and their stored fill across goes down by about the 3 % that the console leaves black. A person looks at each one before its `PINNED` value changes.
-- The 31 kHz, multi-sync and panel cases of section 4.5 of `docs/spec/dreamcast.md` judge against the console with the `31khz` rows, with the numbers of before.
+Measured with `cargo xtask screen gate` (113 cases: 90 pass, 23 accepted, 0 fail). The line rate, the field rate and the speed of every case stay as before: the step changes only `htotal` and the clock.
+
+| Case | Mode now | Fill across, before / now | Shape against the console |
+| --- | --- | --- | --- |
+| `dc_480i-generic_15-pi5`, `naomi_480i-generic_15-pi5`, `naomi_480p_r270-generic_15-pi5-o90` | 640x480i, 13.512 MHz, `htotal` 862: 15.675 kHz, 59.94 Hz, 47.37 µs active | 999 / 965 | -0.5 % |
+| `dc_480i-generic_15`, `naomi_480i-generic_15` (Intel, 480 lines as 240p) | 1280x240p, 27.004 MHz, `htotal` 1726: 15.645 kHz, 59.94 Hz, 47.40 µs | 1000 / 963 | -0.3 % |
+| `dc_240p-generic_15` | 1280x240p, 26.993 MHz, `htotal` 1722: 15.675 kHz, 59.83 Hz, 47.42 µs | 1000 / 966 | -0.3 % |
+| `dc_480i-arcade_15` | 1280x248p, 26.993 MHz, `htotal` 1674, 59.94 Hz | 998 / 1000 | -0.4 % |
+| `dc_480i-ntsc`, `dc_480i-pal`, `dc_240p-ntsc` | not changed: 640 of the 704 samples at 13.5 MHz | 1000 / 1000 | accepted -9.1 % against the core, now +0.0 % against the console |
+| the 31 kHz, multi-sync and panel cases of `docs/spec/dreamcast.md`, section 4.5 | not changed | not changed | +0.0 %, as against the core before |
+
+The turned Naomi case on a turned 15 kHz tube (`-o90`) is not `Turned` for the step: the board line is the mode line, so it gets the console's width. Its source is the progressive 480-line frame; the reference counts a frame of more than 288 lines as interlaced on the 15 kHz output, as the Naomi sends it there.
+
+On 31 kHz the mode of Switchres stays: `dc_480p-arcade_31` is 640x480p at 25.491 MHz, `htotal` 810, 31.47 kHz, 25.11 µs active. The console's VGA line would be 23.70 µs, 94.4 % of it (section 8.4).
 
 ### 8.6 Bench
 
