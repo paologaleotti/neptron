@@ -21,6 +21,31 @@ pub const MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 /// [`MOD_I915_X_TILED`].
 const I915: &str = "i915";
 
+/// The scanout layout that the caller allows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanoutLayout {
+    /// The list of [`scanout_modifiers`], and linear buffers when the
+    /// X-tiled ones fail at a first step ([`linear_fallback`]).
+    Auto,
+    /// Linear buffers only.
+    Linear,
+}
+
+/// The first steps of the scanout buffers, at which a failure of X-tiled
+/// buffers makes linear ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanoutStep {
+    /// The GBM surface or the renderer on it, at open.
+    Buffers,
+    /// The first framebuffer, which open adds.
+    FirstFramebuffer,
+    /// The test-only commit of the first mode.
+    FirstTestCommit,
+}
+
+/// The list that only a linear surface asks for.
+pub const LINEAR_ONLY: &[u64] = &[MOD_LINEAR];
+
 /// How the framebuffer of a scanout buffer goes to the kernel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FramebufferLayout {
@@ -37,12 +62,62 @@ pub enum FramebufferLayout {
 /// that NEPTRON accepts in every mode. `addfb2_modifiers` is the driver capability `DRM_CAP_ADDFB2_MODIFIERS`:
 /// without it no framebuffer can name a modifier, so the list is linear
 /// only.
-pub fn scanout_modifiers(driver: &str, addfb2_modifiers: bool) -> &'static [u64] {
-    if driver == I915 && addfb2_modifiers {
+/// `layout` [`ScanoutLayout::Linear`] gives the linear list on every
+/// driver.
+pub fn scanout_modifiers(
+    driver: &str,
+    addfb2_modifiers: bool,
+    layout: ScanoutLayout,
+) -> &'static [u64] {
+    if layout == ScanoutLayout::Auto && driver == I915 && addfb2_modifiers {
         &[MOD_I915_X_TILED, MOD_LINEAR]
     } else {
-        &[MOD_LINEAR]
+        LINEAR_ONLY
     }
+}
+
+/// True when the failed buffers may be linear ones next: the caller
+/// allows it ([`ScanoutLayout::Auto`]), and the failed buffers are
+/// X-tiled, or were to be X-tiled when no framebuffer exists yet. A linear
+/// surface never falls back.
+pub fn linear_fallback(layout: ScanoutLayout, asked: &[u64], modifier: Option<u64>) -> bool {
+    if layout != ScanoutLayout::Auto {
+        return false;
+    }
+    match modifier {
+        Some(m) => m == MOD_I915_X_TILED,
+        None => asked.contains(&MOD_I915_X_TILED),
+    }
+}
+
+/// True when a failure at a first step ([`ScanoutStep`]) makes the
+/// buffers again, linear. `tried`: a fall back ran already, so a failure
+/// now is final and the buffers are made at most twice. `first_mode_done`:
+/// a mode is on the wire, and its buffers stay. `has_core`: a core context
+/// lives in the renderer, and a new renderer would lose it. The rest is
+/// [`linear_fallback`].
+pub fn fallback_allowed(
+    tried: bool,
+    first_mode_done: bool,
+    has_core: bool,
+    layout: ScanoutLayout,
+    asked: &[u64],
+    modifier: Option<u64>,
+) -> bool {
+    !tried && !first_mode_done && !has_core && linear_fallback(layout, asked, modifier)
+}
+
+/// The log line of a fall back to linear buffers at `step`, with the
+/// error that made it.
+pub fn fallback_line(step: ScanoutStep, error: &str) -> String {
+    let what = match step {
+        ScanoutStep::Buffers => "making the X-tiled scanout buffers failed",
+        ScanoutStep::FirstFramebuffer => "the first framebuffer of the X-tiled buffers failed",
+        ScanoutStep::FirstTestCommit => {
+            "the test-only commit of the first mode failed with X-tiled buffers"
+        }
+    };
+    format!("{what} ({error}); the buffers are linear for the session")
 }
 
 /// How the framebuffer of a buffer with `modifier` goes to the kernel, for
@@ -91,7 +166,10 @@ mod tests {
     #[test]
     fn the_line_names_the_layout_and_the_list() {
         assert_eq!(
-            scanout_line(scanout_modifiers("i915", true), Some(MOD_I915_X_TILED)),
+            scanout_line(
+                scanout_modifiers("i915", true, ScanoutLayout::Auto),
+                Some(MOD_I915_X_TILED)
+            ),
             "scanout buffers X-tiled (0x100000000000001), asked for [X-tiled, linear]"
         );
         assert_eq!(
@@ -115,22 +193,163 @@ mod tests {
     #[test]
     fn i915_with_modifier_framebuffers_offers_x_tiled_and_linear() {
         assert_eq!(
-            scanout_modifiers("i915", true),
+            scanout_modifiers("i915", true, ScanoutLayout::Auto),
             [MOD_I915_X_TILED, MOD_LINEAR]
         );
     }
 
     #[test]
     fn every_other_case_asks_for_linear_only() {
-        assert_eq!(scanout_modifiers("i915", false), [MOD_LINEAR]);
+        assert_eq!(
+            scanout_modifiers("i915", false, ScanoutLayout::Auto),
+            [MOD_LINEAR]
+        );
         for driver in ["vc4", "v3d", "vkms", "amdgpu", "xe", "nouveau", ""] {
-            assert_eq!(scanout_modifiers(driver, true), [MOD_LINEAR], "{driver}");
+            assert_eq!(
+                scanout_modifiers(driver, true, ScanoutLayout::Auto),
+                [MOD_LINEAR],
+                "{driver}"
+            );
         }
     }
 
     #[test]
+    fn a_linear_layout_asks_for_linear_on_i915_too() {
+        assert_eq!(
+            scanout_modifiers("i915", true, ScanoutLayout::Linear),
+            [MOD_LINEAR]
+        );
+    }
+
+    #[test]
+    fn x_tiled_buffers_that_fail_at_a_first_step_fall_back_to_linear() {
+        let i915 = scanout_modifiers("i915", true, ScanoutLayout::Auto);
+        assert!(
+            linear_fallback(ScanoutLayout::Auto, i915, None),
+            "the buffers"
+        );
+        assert!(linear_fallback(
+            ScanoutLayout::Auto,
+            i915,
+            Some(MOD_I915_X_TILED)
+        ));
+    }
+
+    #[test]
+    fn linear_buffers_and_a_linear_layout_never_fall_back() {
+        let i915 = scanout_modifiers("i915", true, ScanoutLayout::Auto);
+        assert!(
+            !linear_fallback(ScanoutLayout::Auto, i915, Some(MOD_LINEAR)),
+            "GBM picked linear from the list"
+        );
+        assert!(!linear_fallback(ScanoutLayout::Auto, LINEAR_ONLY, None));
+        assert!(!linear_fallback(
+            ScanoutLayout::Auto,
+            LINEAR_ONLY,
+            Some(MOD_LINEAR)
+        ));
+        assert!(!linear_fallback(
+            ScanoutLayout::Auto,
+            &[],
+            Some(MOD_INVALID)
+        ));
+        assert!(!linear_fallback(ScanoutLayout::Linear, i915, None));
+        assert!(!linear_fallback(
+            ScanoutLayout::Linear,
+            i915,
+            Some(MOD_I915_X_TILED)
+        ));
+    }
+
+    #[test]
+    fn the_fallback_line_says_what_failed_and_the_error() {
+        assert_eq!(
+            fallback_line(
+                ScanoutStep::FirstTestCommit,
+                "Invalid argument (os error 22)"
+            ),
+            "the test-only commit of the first mode failed with X-tiled buffers \
+             (Invalid argument (os error 22)); the buffers are linear for the session"
+        );
+        assert_eq!(
+            fallback_line(ScanoutStep::Buffers, "e"),
+            "making the X-tiled scanout buffers failed (e); the buffers are linear for the session"
+        );
+        assert_eq!(
+            fallback_line(ScanoutStep::FirstFramebuffer, "e"),
+            "the first framebuffer of the X-tiled buffers failed (e); \
+             the buffers are linear for the session"
+        );
+    }
+
+    #[test]
+    fn an_implicit_modifier_on_the_i915_list_never_falls_back() {
+        let i915 = scanout_modifiers("i915", true, ScanoutLayout::Auto);
+        assert!(!linear_fallback(
+            ScanoutLayout::Auto,
+            i915,
+            Some(MOD_INVALID)
+        ));
+    }
+
+    /// X-tiled buffers on i915 that failed before any framebuffer: the one
+    /// case that falls back when no guard holds.
+    fn allowed(tried: bool, first_mode_done: bool, has_core: bool) -> bool {
+        let i915 = scanout_modifiers("i915", true, ScanoutLayout::Auto);
+        fallback_allowed(
+            tried,
+            first_mode_done,
+            has_core,
+            ScanoutLayout::Auto,
+            i915,
+            Some(MOD_I915_X_TILED),
+        )
+    }
+
+    #[test]
+    fn a_first_failure_of_x_tiled_buffers_falls_back() {
+        assert!(allowed(false, false, false));
+    }
+
+    #[test]
+    fn a_fall_back_that_ran_already_is_final() {
+        assert!(!allowed(true, false, false));
+    }
+
+    #[test]
+    fn a_committed_mode_keeps_its_buffers() {
+        assert!(!allowed(false, true, false));
+    }
+
+    #[test]
+    fn a_core_context_keeps_its_renderer() {
+        assert!(!allowed(false, false, true));
+    }
+
+    #[test]
+    fn the_guards_keep_the_rule_of_the_layout() {
+        let i915 = scanout_modifiers("i915", true, ScanoutLayout::Auto);
+        assert!(!fallback_allowed(
+            false,
+            false,
+            false,
+            ScanoutLayout::Linear,
+            i915,
+            Some(MOD_I915_X_TILED)
+        ));
+        assert!(!fallback_allowed(
+            false,
+            false,
+            false,
+            ScanoutLayout::Auto,
+            i915,
+            Some(MOD_LINEAR)
+        ));
+    }
+
+    #[test]
     fn a_linear_buffer_goes_with_no_modifier() {
-        let i915 = scanout_modifiers("i915", true);
+        let i915 = scanout_modifiers("i915", true, ScanoutLayout::Auto);
         assert_eq!(
             framebuffer_layout(MOD_LINEAR, i915),
             Some(FramebufferLayout::Linear)
@@ -152,7 +371,7 @@ mod tests {
 
     #[test]
     fn an_x_tiled_buffer_goes_with_its_modifier_only_when_asked_for() {
-        let i915 = scanout_modifiers("i915", true);
+        let i915 = scanout_modifiers("i915", true, ScanoutLayout::Auto);
         assert_eq!(
             framebuffer_layout(MOD_I915_X_TILED, i915),
             Some(FramebufferLayout::Modifier(MOD_I915_X_TILED))
@@ -163,7 +382,7 @@ mod tests {
 
     #[test]
     fn a_y_tiled_or_compressed_buffer_is_refused() {
-        let i915 = scanout_modifiers("i915", true);
+        let i915 = scanout_modifiers("i915", true, ScanoutLayout::Auto);
         // I915_FORMAT_MOD_Y_TILED and I915_FORMAT_MOD_Y_TILED_CCS: i915
         // refuses them in an interlaced mode.
         for modifier in [0x0100_0000_0000_0002, 0x0100_0000_0000_0004] {

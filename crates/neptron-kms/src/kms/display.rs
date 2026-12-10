@@ -13,7 +13,10 @@ use super::device::{self, Card, Objects, PLANE_FB_ID};
 use super::events;
 use super::ffi::{self, Bo, Gbm, LinearBy};
 use super::request::{self, NONBLOCK, PAGE_FLIP_EVENT, Request};
-use crate::{ConnectorClass, FlipState, FramebufferLayout, VblankCounter, WireMode};
+use crate::{
+    ConnectorClass, FlipState, FramebufferLayout, LINEAR_ONLY, ScanoutLayout, ScanoutStep,
+    VblankCounter, WireMode,
+};
 
 /// What the caller decides for the display. The backend decides nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +35,9 @@ pub struct KmsConfig {
     /// Route a writeback connector with each mode, for
     /// [`KmsDisplay::capture`]. Off in the product.
     pub writeback: bool,
+    /// The scanout layout that the caller allows
+    /// ([`crate::scanout_modifiers`], [`crate::linear_fallback`]).
+    pub scanout: ScanoutLayout,
 }
 
 /// The [`Display`] on DRM/KMS. `docs/spec/kms.md` defines it.
@@ -59,6 +65,12 @@ pub struct KmsDisplay {
     pub(super) scanout_asked: &'static [u64],
     /// The modifier of the first framebuffer, which open adds.
     pub(super) scanout_modifier: Option<u64>,
+    /// Why the buffers fell back to linear, for the log.
+    pub(super) scanout_fallback: Option<String>,
+    /// A mode was committed once: the buffers stay as they are.
+    pub(super) first_mode_done: bool,
+    /// A fall back to linear buffers ran, so a failure now is final.
+    pub(super) fallback_tried: bool,
 }
 
 /// The steps of [`crate::open_in_order`] on the descriptors of the
@@ -190,15 +202,17 @@ impl KmsDisplay {
             config.writeback,
         )?;
         crate::turn_off_other_crtcs(&mut super::others::ChosenCard(&card), objects.crtc)?;
-        let modifiers = crate::scanout_modifiers(&driver, card.addfb2_modifiers());
-        let gbm = Rc::new(Gbm::new(
-            card.duplicate()?,
-            u32::from(w),
-            u32::from(h),
-            modifiers,
-        )?);
-        let target: Rc<dyn GbmTarget> = gbm.clone();
-        let renderer = GlesRenderer::on_gbm(target)?;
+        let asked = crate::scanout_modifiers(&driver, card.addfb2_modifiers(), config.scanout);
+        let (gbm, renderer, asked, fallback) = match buffers(&card, (w, h), asked) {
+            Ok((gbm, renderer)) => (gbm, renderer, asked, None),
+            Err(e) if crate::fallback_allowed(false, false, false, config.scanout, asked, None) => {
+                let why = crate::fallback_line(ScanoutStep::Buffers, &e.to_string());
+                let (gbm, renderer) = buffers(&card, (w, h), LINEAR_ONLY)?;
+                (gbm, renderer, LINEAR_ONLY, Some(why))
+            }
+            Err(e) => return Err(e),
+        };
+        let fallback_tried = fallback.is_some();
         let mut display = KmsDisplay {
             renderer,
             gbm,
@@ -214,13 +228,62 @@ impl KmsDisplay {
             driver,
             left_on: Vec::new(),
             card_name: None,
-            scanout_asked: modifiers,
+            scanout_asked: asked,
             scanout_modifier: None,
+            scanout_fallback: fallback,
+            first_mode_done: false,
+            fallback_tried,
         };
-        display
-            .first_framebuffer()
-            .map_err(KmsError::FirstFramebuffer)?;
+        if let Err(e) = display.first_framebuffer() {
+            if !display.may_fall_back() {
+                return Err(KmsError::FirstFramebuffer(e));
+            }
+            display.make_linear(ScanoutStep::FirstFramebuffer, &e.to_string())?;
+        }
         Ok(display)
+    }
+
+    /// True when a failure of the buffers now makes them again, linear
+    /// ([`crate::fallback_allowed`]).
+    pub(super) fn may_fall_back(&self) -> bool {
+        crate::fallback_allowed(
+            self.fallback_tried,
+            self.first_mode_done,
+            self.renderer.has_core(),
+            self.config.scanout,
+            self.scanout_asked,
+            self.scanout_modifier,
+        )
+    }
+
+    /// Makes the buffers and the renderer again with linear buffers, after
+    /// a failure of X-tiled ones at `step`, and adds the first
+    /// framebuffer. Only before the first mode: no buffer is on screen or
+    /// queued, and no core context lives in the renderer yet.
+    pub(super) fn make_linear(&mut self, step: ScanoutStep, error: &str) -> Result<(), KmsError> {
+        // Set before any step that can fail, so that a failed fall back is
+        // final.
+        self.fallback_tried = true;
+        for (_, fb) in self.framebuffers.iter_mut().filter_map(Option::take) {
+            // The kernel removes a framebuffer it still has when the
+            // descriptor closes; none of these is on screen.
+            let _ = drm_ffi::mode::rm_fb(std::os::fd::AsFd::as_fd(&self.card), fb);
+        }
+        let size = (self.config.buffer_width, self.config.buffer_height);
+        let (gbm, renderer) = buffers(&self.card, size, LINEAR_ONLY)?;
+        // The old renderer holds the old surface: it goes first.
+        self.renderer = renderer;
+        self.gbm = gbm;
+        self.scanout_asked = LINEAR_ONLY;
+        self.scanout_modifier = None;
+        self.scanout_fallback = Some(crate::fallback_line(step, error));
+        self.first_framebuffer().map_err(KmsError::FirstFramebuffer)
+    }
+
+    /// Why the buffers are linear although the caller allowed X-tiled
+    /// ones; `None` when no step failed.
+    pub fn scanout_fallback(&self) -> Option<&str> {
+        self.scanout_fallback.as_deref()
     }
 
     /// Draws black into one buffer of the surface and adds its
@@ -394,6 +457,24 @@ impl KmsDisplay {
             }
         }
     }
+}
+
+/// The GBM surface of `size` with `modifiers` on a duplicate of the
+/// descriptor of `card`, and the renderer on it.
+fn buffers(
+    card: &Card,
+    (w, h): (u16, u16),
+    modifiers: &'static [u64],
+) -> Result<(Rc<Gbm>, GlesRenderer), KmsError> {
+    let gbm = Rc::new(Gbm::new(
+        card.duplicate()?,
+        u32::from(w),
+        u32::from(h),
+        modifiers,
+    )?);
+    let target: Rc<dyn GbmTarget> = gbm.clone();
+    let renderer = GlesRenderer::on_gbm(target)?;
+    Ok((gbm, renderer))
 }
 
 const BITS_PER_PIXEL: u32 = 32;

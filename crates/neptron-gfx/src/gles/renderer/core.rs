@@ -127,6 +127,13 @@ impl GlesRenderer {
         core.end(&self.context)
     }
 
+    /// True when a core context exists: from
+    /// [`core_create`](Self::core_create) to
+    /// [`core_destroy`](Self::core_destroy).
+    pub fn has_core(&self) -> bool {
+        self.core.is_some()
+    }
+
     /// True when the core context is current on this thread for its own
     /// client API (OpenGL ES or desktop GL): from
     /// [`core_begin`](Self::core_begin) to [`core_end`](Self::core_end),

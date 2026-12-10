@@ -13,7 +13,7 @@ use super::display::{KmsDisplay, render_error};
 use super::request::{self, ALLOW_MODESET, Refusal, Request};
 use crate::request::{ModesetIds, OutputIds, modeset, output_off};
 use crate::tv::{self, TvWrite};
-use crate::{ModeRecord, NextStep, PlaneRect};
+use crate::{ModeRecord, NextStep, PlaneRect, ScanoutStep};
 
 impl KmsDisplay {
     /// Commits `mode`, test-only first, and returns the mode read back.
@@ -62,10 +62,11 @@ impl KmsDisplay {
         let _ = self.card.destroy_property_blob(blob);
         if let Err(refusal) = result {
             self.gbm.release(bo);
-            return Err(match refusal {
-                Refusal::Test(e) => refused(format!("the test-only commit failed: {e}")),
-                other => other.device("modeset commit"),
-            });
+            return match refusal {
+                Refusal::Test(e) if self.may_fall_back() => self.linear_and_again(mode, &e),
+                Refusal::Test(e) => Err(refused(format!("the test-only commit failed: {e}"))),
+                other => Err(other.device("modeset commit")),
+            };
         }
         if let Some(old) = self.front.replace(bo) {
             self.gbm.release(old);
@@ -74,9 +75,31 @@ impl KmsDisplay {
         // request for another mode must commit, and drop must restore.
         self.wire.committed(m, tv);
         self.state.mode_committed();
+        self.first_mode_done = true;
         let readback = self.read_back(tv)?;
         self.wire.read_back(readback);
         Ok(readback)
+    }
+
+    /// Makes linear buffers after the test-only commit of the first mode
+    /// failed with X-tiled ones, for any reason, and commits `mode` again.
+    /// The fall back runs at most once ([`crate::fallback_allowed`]).
+    fn linear_and_again(
+        &mut self,
+        mode: &ValidatedMode,
+        error: &std::io::Error,
+    ) -> Result<Modeline, DisplayError> {
+        self.make_linear(ScanoutStep::FirstTestCommit, &error.to_string())
+            .map_err(|e| DisplayError::Device {
+                operation: "make linear scanout buffers",
+                reason: e.to_string(),
+            })?;
+        // The display reaches no log of the app after the boot took it;
+        // stderr goes to the same log.
+        if let Some(why) = self.scanout_fallback() {
+            eprintln!("neptron-kms: {why}");
+        }
+        self.commit_mode(mode)
     }
 
     /// Turns the output off in one commit, test-only first. A refusal

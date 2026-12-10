@@ -62,7 +62,8 @@ pub use other_crtcs::{
 };
 pub use probe::{ConnectorProbe, ERRNO_NO_DEVICE, ERRNO_NO_ENTRY, ProbeError, ProbedStatus};
 pub use scanout::{
-    FramebufferLayout, MOD_I915_X_TILED, MOD_INVALID, MOD_LINEAR, framebuffer_layout,
+    FramebufferLayout, LINEAR_ONLY, MOD_I915_X_TILED, MOD_INVALID, MOD_LINEAR, ScanoutLayout,
+    ScanoutStep, fallback_allowed, fallback_line, framebuffer_layout, linear_fallback,
     modifier_name, scanout_line, scanout_modifiers,
 };
 pub use sequence::VblankCounter;

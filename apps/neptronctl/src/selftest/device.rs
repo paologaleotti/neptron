@@ -55,6 +55,7 @@ pub fn open(
             buffer_width: buffer.0,
             buffer_height: buffer.1,
             writeback: false,
+            scanout: neptron_kms::ScanoutLayout::Auto,
         },
     )
     .map_err(|e| failed(e.to_string()))

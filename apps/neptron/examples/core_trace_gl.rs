@@ -279,6 +279,7 @@ mod linux {
                 buffer_width: BUFFER_WIDTH,
                 buffer_height: BUFFER_HEIGHT,
                 writeback: false,
+                scanout: neptron_kms::ScanoutLayout::Auto,
             },
         )
         .map_err(|e| e.to_string())

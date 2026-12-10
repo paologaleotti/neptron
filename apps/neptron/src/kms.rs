@@ -426,6 +426,7 @@ pub fn run(
         buffer_width: caps.max_width,
         buffer_height: caps.max_height,
         writeback: false,
+        scanout: neptron_kms::ScanoutLayout::Auto,
     };
     let mut display = match KmsDisplay::from_env_on(card.as_deref(), config) {
         Ok(display) => display,
@@ -449,6 +450,9 @@ pub fn run(
             display.scanout_modifier()
         )
     );
+    if let Some(why) = display.scanout_fallback() {
+        crate::say!("neptron: {why}");
+    }
     let output = display.connector_name().to_owned();
     // The card that opened, which `run/output` keeps: with no card from
     // the start, the backend opens the first card of the launcher.

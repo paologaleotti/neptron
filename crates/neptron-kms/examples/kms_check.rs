@@ -157,6 +157,7 @@ mod linux {
             buffer_width: BUFFER_WIDTH,
             buffer_height: BUFFER_HEIGHT,
             writeback: true,
+            scanout: neptron_kms::ScanoutLayout::Auto,
         }
     }
 
@@ -1042,6 +1043,7 @@ mod linux {
             buffer_width: BUFFER_WIDTH,
             buffer_height: 240,
             writeback: false,
+            scanout: neptron_kms::ScanoutLayout::Auto,
         };
         let before = probe.mode_of(crtc_id);
         let result = KmsDisplay::open(fd, config)
