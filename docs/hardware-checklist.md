@@ -132,7 +132,7 @@ Run these with the real frontend path (`KmsDisplay::from_env` from the launcher)
 - [ ] `needs-hardware` **Open picks the VGA output.**
   - Do: start the frontend with no `display.output` setting (with EDID, or with `pc_31_120` in the settings).
   - Expect: the connector rule picks the VGA output: an analog connector with EDID, or the DP-to-VGA bridge as `DP-n`.
-  - Record: the name, the driver, and whether the buffers are linear by the modifier list or by the usage flag (`display.linear_by_modifier` in the self-test report says the same).
+  - Record: the name, the driver, the scanout modifier (`display.scanout_modifier` in the self-test report), and whether the buffers are made by the modifier list or by the usage flag (`display.linear_by_modifier`).
 - [ ] `needs-hardware` **No modeset before the first commit.**
   - Do: open the display and do not set a mode.
   - Expect: the firmware's mode is still on the wire (i915 inherits it) until the first `set_mode`.
@@ -1556,3 +1556,11 @@ The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a 
 - [ ] `needs-hardware` **A live change in a game.** Do: on a panel, change Internal resolution in Game options from Native to 3x and back in a PlayStation game and in a Dreamcast game. Expect: the picture keeps its size and its position, with no mode change and no jump.
 - [ ] `needs-hardware` **A CRT keeps Native.** Do: on a 15 kHz CRT and on a 31 kHz CRT, open the row. Expect: the values above Native are grey with "Native on a CRT or TV", and the picture is the native one.
 
+## The scanout buffers on Intel graphics and the frame times (T145)
+
+- [x] **A Naomi game at full speed on the bench PC.** 2026-12-10, PC i3-6100T, HD 530, a 2560x1440 panel at 59.951 Hz, Ikaruga on Flycast, the title and mode-select screens, 600 frames. At Native: 0 late gaps, `flip_gap` p50 16.68 ms and max 16.70 ms, `core_run` p50 3.0 ms. At 3x with X-tiled buffers: 2 late gaps (56 with linear buffers). The open line reads `scanout buffers X-tiled (0x100000000000001), asked for [X-tiled, linear]`. No fall back, no underrun in `dmesg`, FBC enabled and not compressing.
+- [ ] `needs-hardware` **Every mode of `intel_gen9` with X-tiled buffers.** Do: on the PC, on the panel and on a CRT through VGA or a DP-to-VGA bridge, set 240p, a 15 kHz super-width mode and the panel modes. Expect: each test-only commit passes, the picture is correct, no mode falls back to linear, and `dmesg` has no "FIFO underrun" and no ADDFB2 error.
+- [ ] `needs-hardware` **480i on i915 with X-tiled buffers.** A later interlace mode on i915 uses X-tiled buffers, not linear ones. Do: with the 480i items above, read the modifier in `/sys/kernel/debug/dri/0/framebuffer`. Expect: 0x100000000000001, a steady picture with no line pairs missing, or a fall back to linear with its reason in the log.
+- [ ] `needs-hardware` **Frame buffer compression on a CRT.** Do: on gen9 with X-tiled buffers, read `/sys/kernel/debug/dri/0/i915_fbc_status` in the menu and in a game on a CRT. Expect: no flicker, no wrong pixels, no underrun. Record: whether FBC compresses.
+- [ ] `needs-hardware` **Linear buffers and the fall back on the bench.** Do: run `kms_check --scanout linear` on the PC, and compare its flips with `--scanout auto`. Expect: both pass. Record: the open line of each.
+- [ ] `needs-hardware` **Linear stays on other drivers.** Do: on a Pi 4 and a Pi 5, read `display.scanout_modifier` in the self-test report. Expect: 0x0.

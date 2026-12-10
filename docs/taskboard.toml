@@ -1077,7 +1077,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 9
+priority = 8
 
 [[task]]
 id = "R01"
@@ -1217,7 +1217,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 10
+priority = 9
 
 [[task]]
 id = "T110"
@@ -1268,7 +1268,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 11
+priority = 10
 
 [[task]]
 id = "T115"
@@ -1299,7 +1299,7 @@ owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "data/hardw
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
 status = "pending"
-priority = 5
+priority = 4
 
 [[task]]
 id = "T118"
@@ -1370,7 +1370,7 @@ owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/sp
 needs = ["S09"]
 gate = "T2"
 status = "pending"
-priority = 12
+priority = 11
 
 [[task]]
 id = "T125"
@@ -1441,7 +1441,7 @@ owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
 status = "pending"
-priority = 13
+priority = 12
 
 [[task]]
 id = "T132"
@@ -1493,7 +1493,7 @@ owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/s
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
 status = "pending"
-priority = 14
+priority = 13
 
 [[task]]
 id = "T138"
@@ -1514,7 +1514,7 @@ owns = ["apps/neptron", "crates/neptron-audio", "os", "docs/spec"]
 needs = ["T123"]
 gate = "T2; os app-check"
 status = "pending"
-priority = 7
+priority = 6
 
 [[task]]
 id = "T140"
@@ -1545,7 +1545,7 @@ owns = ["apps/neptron", "crates/neptron-session", "crates/neptron-ui", "docs/spe
 needs = ["S11"]
 gate = "T2"
 status = "pending"
-priority = 6
+priority = 5
 
 [[task]]
 id = "T143"
@@ -1556,7 +1556,7 @@ owns = ["apps/neptron", "crates/neptron-library", "crates/neptron-ui", "data/sys
 needs = ["S11"]
 gate = "T2"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "T144"
@@ -1567,26 +1567,25 @@ owns = ["crates/neptron-libretro", "crates/neptron-session", "apps/neptron", "da
 needs = ["S11"]
 gate = "T2; core-trace"
 status = "pending"
-priority = 4
+priority = 3
 
 [[task]]
 id = "T145"
 wave = 17
 release = "0.2"
 name = "A Dreamcast or Naomi game runs at full speed on the PC: on the bench PC (i3-6100T, HD 530, a 1440p panel) Ikaruga runs at 44 to 49 frames a second with the CPU mostly idle (emulation thread 37 to 48 % of a core, frame thread 15 to 22 %), and the loss is exactly the late page flips (about 12 a second). Measured on 2026-12-10 and ruled out: the kernel mitigations, the internal resolution, the emulator thread option. Not ruled out: the turned picture. Find the cause first (the frame loop and the hand-over of the frame of a hardware core against how RetroArch does it, with per-frame times from an instrumented build on the PC), then fix it in the clean way, with a counter or a test that holds the result"
-owns = ["crates/neptron-session", "crates/neptron-gfx", "crates/neptron-kms", "crates/neptron-video", "crates/neptron-libretro", "apps/neptron", "data/cores", "docs/spec", "docs/hardware-checklist.md"]
+owns = ["crates/neptron-session", "crates/neptron-gfx", "crates/neptron-kms", "crates/neptron-video", "crates/neptron-libretro", "apps/neptron", "apps/neptronctl", "data/cores", "docs/spec", "docs/hardware-checklist.md"]
 needs = ["S11"]
 gate = "T2; core-trace; the speed on the bench PC"
-status = "in_progress"
-priority = 2
+status = "merged"
 
 [[task]]
 id = "T146"
 wave = 17
 release = "0.2"
-name = "A 3D game runs smooth on every graphics chip, not only on the one measured: the screen buffer takes the layout that the driver offers for its plane (the format list of the plane, as RetroArch and other KMS programs do) on every driver, in place of the rule for Intel alone from T145; the frame costs nothing that a chip does not need (the clear only where the picture does not cover, one GPU hand-over a frame where two are not needed); a GPU time per frame is in `neptronctl stats` (a method on the backend trait), so a slow chip shows where the time goes; measured on the Pi 4, the Pi 5 and the bench PC against RetroArch with the same game and scene"
+name = "A 3D game runs smooth on every graphics chip, not only on the one measured: the screen buffer takes the layout that the driver offers for its plane (the format list of the plane, as RetroArch and other KMS programs do) on every driver, in place of the rule for Intel alone from T145; the frame costs nothing that a chip does not need (the clear only where the picture does not cover, one GPU hand-over a frame where two are not needed); a GPU time per frame is in `neptronctl stats` (a method on the backend trait), so a slow chip shows where the time goes; measured on the Pi 4, the Pi 5 and the bench PC against RetroArch with the same game and scene; from T145: `docs/definition/07-hardware-support-matrix.md` line 21, `docs/definition/15-decisions-and-open-points.md` line 55 and the quirk `interlace_needs_linear_scanout` of `data/hardware/matrix.toml` still say that interlace on i915 uses linear buffers, where it now uses linear or X-tiled ones: correct the texts and decide the quirk name with the generic rule"
 owns = ["crates/neptron-kms", "crates/neptron-gfx", "crates/neptron-backend", "crates/neptron-session", "crates/neptron-ipc", "apps/neptron", "apps/neptronctl", "docs/spec", "docs/hardware-checklist.md"]
 needs = ["T145"]
 gate = "T2; kms-check; core-trace; the speed on the bench PC and a Pi"
 status = "pending"
-priority = 3
+priority = 2
