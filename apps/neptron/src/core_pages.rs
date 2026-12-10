@@ -3,14 +3,19 @@
 //! system, and what a launch logs about the values. The texts of a row come
 //! from the core file; the values from the settings and the defaults.
 
-use neptron_library::{Catalog, CoreDef, MachineClass, ShownOption, SystemDef};
+use neptron_library::{Catalog, CoreDef, InternalResolution, MachineClass, ShownOption, SystemDef};
 use neptron_session::{CoreOption, OptionError};
-use neptron_settings::{INPUT_PAD_TYPE, Level, Source, Value};
+use neptron_settings::{
+    DISPLAY_INTERNAL_RESOLUTION, DISPLAY_SCANLINES, INPUT_PAD_TYPE, INTERNAL_RESOLUTIONS, Level,
+    Resolved, Source, Value, internal_resolution_scale,
+};
+use neptron_types::{MonitorKind, ScanlineMode};
 use neptron_ui::screens::SYSTEMS_PAGE;
 use neptron_ui::snapshot::{
     ChoiceOption, Level as UiLevel, MenuItem, PageId, Scopes, SettingKey, SettingValue,
     SettingsPage,
 };
+use neptron_video::{INTERNAL_SCALE_LIMIT, ScaleReason, value_reason};
 
 use crate::config::Config;
 use crate::pages::{
@@ -70,6 +75,45 @@ pub const GAME_OPTIONS_ROW: u32 = 24;
 /// The row number of the first system of the Systems panel.
 const SYSTEM_ROW_FIRST: u32 = 0x0100;
 
+/// The key of the Internal resolution row of the Game options page: out of
+/// the places of the shown options, so their keys do not move.
+pub const GAME_RESOLUTION_KEY: u32 = GAME_OPTION_KEY_FIRST + 0xFFFF;
+
+/// The row of the Internal resolution in the block of keys of a system: the
+/// last one, out of the places of the shown options.
+const SYSTEM_RESOLUTION_ROW: u32 = SYSTEM_KEYS - 1;
+
+/// The label of the Internal resolution row.
+pub const RESOLUTION_LABEL: &str = "Internal resolution";
+
+/// The help of the Internal resolution row.
+pub const RESOLUTION_HELP: &str = "Native: the lines of the console. Higher: sharper 3D, slower.";
+
+/// The help of each value of the Internal resolution row, for the scales 1
+/// to 4.
+pub const RESOLUTION_VALUE_HELPS: [&str; 4] = [
+    "The picture of the real console, line for line.",
+    "Two times the lines of the console. Sharper 3D, more work for the graphics card.",
+    "Three times the lines of the console. Sharper 3D, more work for the graphics card.",
+    "Four times the lines of the console. Sharper 3D, more work for the graphics card.",
+];
+
+/// The labels of the values of the Internal resolution row, for the scales
+/// 1 to 4.
+pub const RESOLUTION_VALUE_LABELS: [&str; 4] = ["Native", "2x", "3x", "4x"];
+
+/// The reason that a value above Native is not available: the monitor of
+/// the run is a CRT or a TV.
+pub const NATIVE_ON_TUBE: &str = "Native on a CRT or TV";
+
+/// The reason that a value above Native is not available: the scanlines of
+/// the page are on, on a flat panel.
+pub const NATIVE_WITH_SCANLINES: &str = "Native with scanlines";
+
+/// The reason that a value is not available: the largest mode of the panel
+/// has fewer lines than the value gives.
+pub const MORE_THAN_SCREEN_LINES: &str = "More than screen lines";
+
 /// What a row of the core option pages sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreRow {
@@ -84,6 +128,21 @@ pub enum CoreRow {
         /// The place of the option on the page of the system.
         option: usize,
     },
+    /// The Internal resolution of the Game options page.
+    GameResolution,
+    /// The Internal resolution of the system with this place in the
+    /// catalog.
+    SystemResolution(usize),
+}
+
+/// The screen that the values of the Internal resolution row are for: the
+/// monitor of the run and the scanline mode of the level of the page.
+#[derive(Debug, Clone, Copy)]
+pub struct RunScreen<'a> {
+    /// The monitor of the run.
+    pub monitor: &'a MonitorKind,
+    /// The scanline mode of the level of the page.
+    pub scanlines: ScanlineMode,
 }
 
 /// The text of the notice after a change of the option `label` that needs
@@ -96,6 +155,9 @@ pub fn restart_text(label: &str) -> String {
 /// other key.
 pub fn core_row(key: SettingKey) -> Option<CoreRow> {
     let key = key.0;
+    if key == GAME_RESOLUTION_KEY {
+        return Some(CoreRow::GameResolution);
+    }
     if (GAME_OPTION_KEY_FIRST..SYSTEM_KEY_FIRST).contains(&key) {
         return usize::try_from(key - GAME_OPTION_KEY_FIRST)
             .ok()
@@ -109,6 +171,7 @@ pub fn core_row(key: SettingKey) -> Option<CoreRow> {
     let system = usize::try_from(system).ok()?;
     match offset % SYSTEM_KEYS {
         0 => Some(CoreRow::SystemController(system)),
+        SYSTEM_RESOLUTION_ROW => Some(CoreRow::SystemResolution(system)),
         row => Some(CoreRow::SystemOption {
             system,
             option: usize::try_from(row - 1).ok()?,
@@ -125,33 +188,82 @@ pub fn system_of_page(page: PageId) -> Option<usize> {
         .flatten()
 }
 
-/// The systems of the catalog that have a page, with their place in the
-/// catalog: the core names an analog pad, or shows an option on the system.
-pub fn settable_systems(catalog: &Catalog) -> Vec<(usize, &SystemDef, &CoreDef)> {
-    catalog
-        .systems()
-        .iter()
-        .enumerate()
-        .filter_map(|(i, system)| Some((i, system, catalog.core_for(&system.folder)?)))
-        .filter(|(_, system, core)| {
-            core.pad_device.is_some() || core.shown_options(&system.folder).next().is_some()
-        })
-        .collect()
+/// The systems of the catalog that have a page on the machine class
+/// `machine`, with their place in the catalog: the core names an analog
+/// pad, shows an option on the system, or has an Internal resolution row.
+pub fn settable_systems(
+    catalog: &Catalog,
+    machine: MachineClass,
+) -> Vec<(usize, &SystemDef, &CoreDef)> {
+    systems_where(catalog, |system, core| {
+        has_options(system, core) || resolution_scales(core, machine).is_some()
+    })
 }
 
-/// The ids of the systems that have a page, so their files are read at the
-/// start.
+/// The ids of the systems that can have a page on some machine class, so
+/// their files are read at the start.
 pub fn settable_ids(catalog: &Catalog) -> Vec<String> {
-    settable_systems(catalog)
-        .into_iter()
-        .map(|(_, system, _)| system.folder.clone())
-        .collect()
+    systems_where(catalog, |system, core| {
+        has_options(system, core) || core.internal_resolution.is_some()
+    })
+    .into_iter()
+    .map(|(_, system, _)| system.folder.clone())
+    .collect()
+}
+
+/// The scales that the Internal resolution row of `core` lists on the
+/// machine class `machine`: the scales of its table from 1 to the smaller
+/// of 4 and the machine limit. `None` when the core has no table or offers
+/// no scale above 1 there: then there is no row.
+pub fn resolution_scales(core: &CoreDef, machine: MachineClass) -> Option<Vec<u8>> {
+    let table = core.internal_resolution.as_ref()?;
+    let top = table
+        .machine_limit(machine)
+        .map_or(INTERNAL_SCALE_LIMIT, |max| max.min(INTERNAL_SCALE_LIMIT));
+    let mut scales: Vec<u8> = table
+        .values
+        .iter()
+        .map(|(k, _)| *k)
+        .filter(|k| (2..=top).contains(k))
+        .collect();
+    if scales.is_empty() {
+        return None;
+    }
+    scales.insert(0, 1);
+    Some(scales)
+}
+
+/// The value of `display.internal_resolution` for the scale `k`.
+pub fn resolution_value(k: u8) -> Option<&'static str> {
+    INTERNAL_RESOLUTIONS
+        .iter()
+        .copied()
+        .find(|value| internal_resolution_scale(value) == Some(k))
+}
+
+/// The text of a reason that greys a value of the Internal resolution row.
+pub fn resolution_reason(reason: ScaleReason) -> Option<&'static str> {
+    match reason {
+        ScaleReason::Tube => Some(NATIVE_ON_TUBE),
+        ScaleReason::Scanlines => Some(NATIVE_WITH_SCANLINES),
+        ScaleReason::PictureLines => Some(MORE_THAN_SCREEN_LINES),
+        ScaleReason::NotOffered | ScaleReason::ScaleLimit | ScaleReason::MachineLimit => None,
+    }
+}
+
+/// The scanline mode of the system `system` alone (its file, the global
+/// file, the default), for the reasons of its page.
+pub fn system_scanlines(config: &Config, system: &str) -> ScanlineMode {
+    config
+        .resolved_for_system(system, DISPLAY_SCANLINES)
+        .and_then(|r| ScanlineMode::from_key(&r.value.to_string()))
+        .unwrap_or(ScanlineMode::Off)
 }
 
 /// The Systems panel: one page row for each system that has a page, whose
 /// page writes at the system level, or an information row.
-pub fn systems_page(catalog: &Catalog) -> SettingsPage {
-    let mut rows: Vec<MenuItem> = settable_systems(catalog)
+pub fn systems_page(catalog: &Catalog, machine: MachineClass) -> SettingsPage {
+    let mut rows: Vec<MenuItem> = settable_systems(catalog, machine)
         .into_iter()
         .filter_map(|(i, system, _)| {
             let n = u32::try_from(i).ok()?;
@@ -175,21 +287,45 @@ pub fn systems_page(catalog: &Catalog) -> SettingsPage {
     SettingsPage::new(SYSTEMS_PAGE, "Systems", rows)
 }
 
-/// The page of the system at place `index` of the catalog: its Controller
-/// and the shown options of its core, at the system level. `None` for a
-/// place with no page.
+/// The page of the system at place `index` of the catalog: its Controller,
+/// its Internal resolution, and the shown options of its core, at the
+/// system level. The values of the Internal resolution are greyed for
+/// `monitor` with the scanlines of the system. `None` for a place with no
+/// page.
 pub fn system_page(
     config: &Config,
     catalog: &Catalog,
     index: usize,
     machine: MachineClass,
+    monitor: Option<&MonitorKind>,
 ) -> Option<SettingsPage> {
-    let (_, system, core) = settable_systems(catalog)
+    let (_, system, core) = settable_systems(catalog, machine)
         .into_iter()
         .find(|(i, _, _)| *i == index)?;
     let n = u32::try_from(index).ok()?;
     let first = SYSTEM_KEY_FIRST + n * SYSTEM_KEYS;
     let mut rows = vec![controller_row(config, system, core, SettingKey(first))];
+    if let (Some(table), Some(scales)) =
+        (&core.internal_resolution, resolution_scales(core, machine))
+    {
+        let screen = monitor.map(|monitor| RunScreen {
+            monitor,
+            scanlines: system_scanlines(config, &system.folder),
+        });
+        let resolved = config.resolved_for_system(&system.folder, DISPLAY_INTERNAL_RESOLUTION);
+        let mut item = resolution_row(
+            SettingKey(first + SYSTEM_RESOLUTION_ROW),
+            table,
+            &scales,
+            resolved,
+            screen,
+        );
+        item.scopes = Scopes {
+            system: true,
+            ..Scopes::NONE
+        };
+        rows.push(item);
+    }
     let layer = config.system_layer(&system.folder);
     for ((key, shown), row) in core.shown_options(&system.folder).zip(first + 1..) {
         let user = [(
@@ -252,16 +388,19 @@ fn controller_row(
     item
 }
 
-/// The Game options page of the running game of `system`: the shown
-/// options of `core`, at the game level, with the values of the game and
-/// the system files. `declared` is what the core declared: a key it does
-/// not declare, or hides, gives a disabled row.
+/// The Game options page of the running game of `system`: the Internal
+/// resolution and the shown options of `core`, at the game level, with the
+/// values of the game and the system files. `declared` is what the core
+/// declared: a key it does not declare, or hides, gives a disabled row.
+/// The values of the Internal resolution are greyed for `monitor` with the
+/// scanlines of the game.
 pub fn game_options_page(
     config: &Config,
     core: &CoreDef,
     system: &str,
     machine: MachineClass,
     declared: &[CoreOption],
+    monitor: Option<&MonitorKind>,
 ) -> SettingsPage {
     let game = config.core_values(Level::Game, &core.id);
     let system_values = config.core_values(Level::System, &core.id);
@@ -269,6 +408,27 @@ pub fn game_options_page(
         list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
     };
     let mut rows = Vec::new();
+    if let (Some(table), Some(scales)) =
+        (&core.internal_resolution, resolution_scales(core, machine))
+    {
+        let screen = monitor.map(|monitor| RunScreen {
+            monitor,
+            scanlines: config.scanlines().map_or(ScanlineMode::Off, |s| s.mode),
+        });
+        let mut item = resolution_row(
+            SettingKey(GAME_RESOLUTION_KEY),
+            table,
+            &scales,
+            config.resolved(DISPLAY_INTERNAL_RESOLUTION),
+            screen,
+        );
+        item.scopes = Scopes {
+            system: true,
+            game: true,
+            global: false,
+        };
+        rows.push(item);
+    }
     for ((key, shown), row) in core.shown_options(system).zip(GAME_OPTION_KEY_FIRST..) {
         let game_value = value_of(&game, key);
         let system_value = value_of(&system_values, key);
@@ -296,8 +456,14 @@ pub fn game_options_page(
     SettingsPage::new(GAME_OPTIONS_PAGE, GAME_OPTIONS_LABEL, rows)
 }
 
+/// True when the Game options page of `core` on `system` has a row on the
+/// machine class `machine`: the Internal resolution or a shown option.
+pub fn game_options_shown(core: &CoreDef, system: &str, machine: MachineClass) -> bool {
+    core.shown_options(system).next().is_some() || resolution_scales(core, machine).is_some()
+}
+
 /// The row of the quick menu that opens the Game options page, disabled
-/// when the core shows no option on the system of the game.
+/// when the page has no row on the system of the game.
 pub fn game_options_row(shown: bool) -> MenuItem {
     let item = MenuItem::new(
         SettingKey(ACTION_KEY_BASE + GAME_OPTIONS_ROW),
@@ -309,6 +475,74 @@ pub fn game_options_row(shown: bool) -> MenuItem {
     } else {
         item.unavailable(NONE_FOR_SYSTEM)
     }
+}
+
+/// The Internal resolution row: the values `scales` of `table` with their
+/// lines and helps, the value of the player of `resolved` and its level,
+/// and with `screen` the reason of each value that the screen cannot show.
+/// A wanted value that the row does not list shows as the largest listed
+/// value below it, as the session runs it.
+fn resolution_row(
+    key: SettingKey,
+    table: &InternalResolution,
+    scales: &[u8],
+    resolved: Option<Resolved<'_>>,
+    screen: Option<RunScreen<'_>>,
+) -> MenuItem {
+    let wanted = resolved
+        .as_ref()
+        .map_or(1, |r| crate::config::wanted_scale(&r.value.to_string()));
+    let index = scales.iter().rposition(|k| *k <= wanted).unwrap_or(0);
+    let options = scales
+        .iter()
+        .filter_map(|&k| {
+            let place = usize::from(k).checked_sub(1)?;
+            let lines = u32::from(k) * u32::from(table.native_lines);
+            let option = ChoiceOption::new(*RESOLUTION_VALUE_LABELS.get(place)?)
+                .with_detail(format!("{lines} lines"))
+                .with_help(*RESOLUTION_VALUE_HELPS.get(place)?);
+            let reason = screen
+                .and_then(|s| value_reason(k, s.monitor, s.scanlines, table.native_lines))
+                .and_then(resolution_reason);
+            Some(match reason {
+                Some(reason) => option.unavailable(reason),
+                None => option,
+            })
+        })
+        .collect();
+    let mut item = MenuItem::new(
+        key,
+        RESOLUTION_LABEL,
+        SettingValue::Choice { index, options },
+    )
+    .with_help(RESOLUTION_HELP);
+    item.source = match resolved.map(|r| r.source) {
+        Some(Source::Game) => UiLevel::Game,
+        Some(Source::System) => UiLevel::System,
+        Some(Source::Global | Source::Default) | None => UiLevel::Default,
+    };
+    item.live = table.apply == neptron_library::Apply::Live;
+    item
+}
+
+/// True when the system has a Controller or shows an option of its core.
+fn has_options(system: &SystemDef, core: &CoreDef) -> bool {
+    core.pad_device.is_some() || core.shown_options(&system.folder).next().is_some()
+}
+
+/// The systems of the catalog with a core, and their place, for which
+/// `keep` is true.
+fn systems_where(
+    catalog: &Catalog,
+    keep: impl Fn(&SystemDef, &CoreDef) -> bool,
+) -> Vec<(usize, &SystemDef, &CoreDef)> {
+    catalog
+        .systems()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, system)| Some((i, system, catalog.core_for(&system.folder)?)))
+        .filter(|(_, system, core)| keep(system, core))
+        .collect()
 }
 
 /// The row of one shown option: the first user value of `user` that the

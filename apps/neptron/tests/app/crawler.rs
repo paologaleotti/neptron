@@ -340,6 +340,59 @@ fn every_row_of_the_core_option_pages_is_reachable() {
     });
 }
 
+#[test]
+#[ignore = "tier 2"]
+fn the_internal_resolution_row_is_reachable_on_both_pages() {
+    let name = test_name(
+        module_path!(),
+        "the_internal_resolution_row_is_reachable_on_both_pages",
+    );
+    crate::rig::in_child_with(&name, crate::internal_resolution::SCRIPT, |dir| {
+        let mut rig =
+            crate::internal_resolution::res_rig(dir, neptron_library::MachineClass::Pc, true);
+        let empty = |class| Found {
+            class,
+            screens: BTreeSet::new(),
+            labels: BTreeSet::new(),
+            disabled: BTreeSet::new(),
+            forms: BTreeSet::new(),
+        };
+        rig.boot(None);
+        rig.scanned();
+        let mut found = empty(DisplayClass::FlatPanel);
+        crawl(&mut rig, &mut found, 0);
+        rig.finish();
+        for label in ["Test 3D", neptron::core_pages::RESOLUTION_LABEL, "2x"] {
+            assert!(
+                found.labels.contains(label),
+                "{label} in the Settings: {:?}",
+                found.labels
+            );
+        }
+
+        let mut found = empty(DisplayClass::FlatPanel);
+        rig.boot(Some(crate::internal_resolution::racer()));
+        rig.frames(30);
+        rig.open_menu();
+        rig.frames(1);
+        crate::tv::dismiss_notices(&mut rig);
+        crawl(&mut rig, &mut found, 0);
+        rig.finish();
+        for label in [
+            neptron::core_pages::GAME_OPTIONS_LABEL,
+            neptron::core_pages::RESOLUTION_LABEL,
+            "Native",
+            "4x",
+        ] {
+            assert!(
+                found.labels.contains(label),
+                "{label} in the game: {:?}",
+                found.labels
+            );
+        }
+    });
+}
+
 /// Boots `rig` into the list and into a game, crawls both, and checks that
 /// every screen and every setting was reached.
 fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
@@ -378,6 +431,13 @@ fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
     crate::tv::dismiss_notices(&mut rig);
     assert_eq!(rig.screen(), "quick-menu");
     crawl(&mut rig, &mut found, 0);
+    // The Internal resolution row is on the page of a system whose core
+    // offers a scale above 1 on the machine class of the run.
+    let machine = rig.shell().machine();
+    let has_resolution =
+        neptron::core_pages::settable_systems(rig.shell().library().catalog(), machine)
+            .iter()
+            .any(|(_, _, core)| neptron::core_pages::resolution_scales(core, machine).is_some());
     rig.finish();
 
     for screen in [
@@ -423,9 +483,14 @@ fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
         );
     }
     for entry in Schema::builtin().entries() {
+        let shown = if entry.key == neptron_settings::DISPLAY_INTERNAL_RESOLUTION {
+            entry.shown(class) && has_resolution
+        } else {
+            entry.shown(class)
+        };
         assert_eq!(
             found.labels.contains(entry.label),
-            entry.shown(class),
+            shown,
             "the setting {} ({}) is on a screen only where it shows",
             entry.key,
             entry.label

@@ -205,9 +205,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             AUDIO_PAGE => pages::audio_page(&self.config, names),
             INPUT_PAGE => pages::input_page(&self.config, names, &self.roster()),
             QUICK_MENU_PAGE => {
-                let shown = self
-                    .game_core()
-                    .is_some_and(|(system, core)| core.shown_options(&system).next().is_some());
+                let machine = self.machine();
+                let shown = self.game_core().is_some_and(|(system, core)| {
+                    core_pages::game_options_shown(&core, &system, machine)
+                });
                 let (discs, pad) = match &mut self.stage {
                     Stage::Game(game) => (game.session.discs(), game.pad_name.as_deref()),
                     Stage::List(_) | Stage::Ended => (None, None),
@@ -234,7 +235,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 state_pages::slot_page(page == state_pages::SAVE_STATE_PAGE, states)
             }
             core_pages::GAME_OPTIONS_PAGE => self.game_options_page(),
-            SYSTEMS_PAGE => core_pages::systems_page(self.library.catalog()),
+            SYSTEMS_PAGE => core_pages::systems_page(self.library.catalog(), self.machine()),
             pages::BIOS_PAGE => {
                 if let Err(e) = self.library.request_bios() {
                     self.log(e);
@@ -263,6 +264,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     self.library.catalog(),
                     index,
                     self.machine(),
+                    Some(&self.guard.active().monitor.profile().kind),
                 )
                 .unwrap_or_else(|| SettingsPage::new(other, "", Vec::new())),
                 (None, None) => SettingsPage::new(other, "", Vec::new()),
@@ -289,6 +291,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             &system,
             self.machine(),
             game.session.host().options(),
+            Some(&self.guard.active().monitor.profile().kind),
         )
     }
 

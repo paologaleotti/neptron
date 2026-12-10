@@ -23,6 +23,7 @@ mod faults;
 mod generic_pads;
 mod hot_plug;
 mod hung_prompt;
+mod internal_resolution;
 mod machines;
 mod named_crt;
 mod network;

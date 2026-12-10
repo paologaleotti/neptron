@@ -5,7 +5,7 @@
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::PadRoster;
 use neptron_library::{Apply, CoreDef, MachineClass};
-use neptron_settings::{INPUT_PAD_TYPE, Level, Value};
+use neptron_settings::{DISPLAY_INTERNAL_RESOLUTION, INPUT_PAD_TYPE, Level, Value};
 use neptron_ui::Value as UiValue;
 use neptron_ui::snapshot::{Notice, NoticeId, NoticeKind, SettingKey};
 
@@ -15,8 +15,9 @@ use crate::outbox::{FileTarget, Job};
 use crate::relaunch::{NextRun, PadRecord};
 
 impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Shell<D, S, I, C> {
-    /// The machine class of the run, for the defaults of the core files.
-    pub(super) fn machine(&self) -> MachineClass {
+    /// The machine class of the run, for the defaults of the core files
+    /// and the scales of the Internal resolution row.
+    pub fn machine(&self) -> MachineClass {
         self.runtime.machine.unwrap_or(MachineClass::Pc)
     }
 
@@ -52,6 +53,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             CoreRow::SystemController(system) => self.system_controller_change(system, index),
             CoreRow::SystemOption { system, option } => {
                 self.system_option_change(system, option, index);
+            }
+            CoreRow::GameResolution => self.resolution_change(None, level, index),
+            CoreRow::SystemResolution(system) => {
+                self.resolution_change(Some(system), Level::System, index);
             }
         }
         self.reload_page();
@@ -132,6 +137,74 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
         if running {
             self.apply_change(&core, &id, option, &key, before);
+        }
+    }
+
+    /// The Internal resolution of the Game options page (`system` is
+    /// `None`, at `level`) or of the page of the system at `system` of the
+    /// catalog. A pick (`Some` index) sets the scale of that place of the
+    /// row, a reset (`None`) removes the value. When the game runs on the
+    /// system, the session picks its scale again at once.
+    fn resolution_change(&mut self, system: Option<usize>, level: Level, index: Option<usize>) {
+        let id = match system {
+            Some(place) => self.system_id(place),
+            None => self.game_core().map(|(id, _)| id),
+        };
+        let Some(id) = id else {
+            return;
+        };
+        let Some(core) = self.library.catalog().core_for(&id) else {
+            return;
+        };
+        let Some(scales) = core_pages::resolution_scales(core, self.machine()) else {
+            return;
+        };
+        let value = match index {
+            Some(i) => {
+                let Some(text) = scales
+                    .get(i)
+                    .copied()
+                    .and_then(core_pages::resolution_value)
+                else {
+                    return;
+                };
+                Some(Value::Text(text.to_owned()))
+            }
+            None => None,
+        };
+        let key = DISPLAY_INTERNAL_RESOLUTION;
+        let written = match system {
+            Some(_) => self
+                .config
+                .set_system(&id, key, value.clone())
+                .map(|_| Some(FileTarget::System(id.clone()))),
+            None => match value.clone() {
+                Some(v) => self
+                    .config
+                    .set(level, key, v)
+                    .map(|_| self.config.file(level)),
+                None => {
+                    self.config.unset(level, key);
+                    Ok(self.config.file(level))
+                }
+            },
+        };
+        match written {
+            Ok(Some(target)) => self.outbox.send(Job::Settings {
+                target,
+                changes: vec![(key, value)],
+            }),
+            Ok(None) => {}
+            Err(e) => {
+                self.log(format!("{key} not changed: {e}"));
+                return;
+            }
+        }
+        let wanted = self.config.internal_resolution();
+        if let Stage::Game(game) = &mut self.stage
+            && game.reference.system == id
+        {
+            game.session.set_internal_resolution(wanted);
         }
     }
 

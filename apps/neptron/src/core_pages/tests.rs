@@ -6,7 +6,7 @@ use neptron_settings::Storage;
 use super::*;
 use crate::config::GameContext;
 
-const SYSTEMS: [(&str, &str); 3] = [
+const SYSTEMS: [(&str, &str); 4] = [
     (
         "nes",
         "format = 1\nfolder = \"nes\"\naliases = []\nname = \"NES\"\nextensions = [\"nes\"]\n",
@@ -18,6 +18,10 @@ const SYSTEMS: [(&str, &str); 3] = [
     (
         "psx",
         "format = 1\nfolder = \"psx\"\naliases = []\nname = \"PlayStation\"\nextensions = [\"cue\"]\n",
+    ),
+    (
+        "dc",
+        "format = 1\nfolder = \"dc\"\naliases = []\nname = \"Dreamcast\"\nextensions = [\"gdi\"]\n",
     ),
 ];
 
@@ -49,7 +53,35 @@ values = [
 ]
 "#;
 
-const CONSOLE: &str = "format = 1\nid = \"con\"\nname = \"Con\"\nlibrary = \"con.so\"\nsystems = [\"psx\"]\nlicence = \"MIT\"\npad_device = { id = 517, name = \"DualShock\" }\n";
+const CONSOLE: &str = r#"format = 1
+id = "con"
+name = "Con"
+library = "con.so"
+systems = ["psx"]
+licence = "MIT"
+pad_device = { id = 517, name = "DualShock" }
+
+[internal_resolution]
+option = "con_scale"
+native_lines = 240
+values = { 1 = "1x", 2 = "2x", 4 = "4x", 8 = "8x", 16 = "16x" }
+"#;
+
+/// A 3D core with no pad and no shown option: only the Internal
+/// resolution gives its system a page, and not on a Pi 4.
+const THREE_D: &str = r#"format = 1
+id = "tri"
+name = "Tri"
+library = "tri.so"
+systems = ["dc"]
+licence = "MIT"
+
+[internal_resolution]
+option = "tri_scale"
+native_lines = 480
+values = { 1 = "640x480", 2 = "1280x960", 3 = "1920x1440", 4 = "2560x1920" }
+machine_max = { pi4 = 1, pi5 = 2 }
+"#;
 
 fn catalog() -> Catalog {
     let systems: Vec<DataSource<'_>> = SYSTEMS
@@ -68,6 +100,10 @@ fn catalog() -> Catalog {
         DataSource {
             name: "con",
             text: CONSOLE,
+        },
+        DataSource {
+            name: "tri",
+            text: THREE_D,
         },
     ];
     Catalog::from_sources(&systems, &cores).expect("the test catalog")
@@ -96,7 +132,55 @@ fn temp(name: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("systems")).expect("the folder");
     std::fs::create_dir_all(dir.join("games/neogeo")).expect("the folder");
+    std::fs::create_dir_all(dir.join("games/dc")).expect("the folder");
     dir
+}
+
+fn place(catalog: &Catalog, folder: &str) -> usize {
+    catalog
+        .systems()
+        .iter()
+        .position(|s| s.folder == folder)
+        .expect("the system")
+}
+
+fn panel(lines: u16) -> MonitorKind {
+    MonitorKind::FlatPanel {
+        modes: vec![neptron_types::Modeline {
+            pclock_hz: 148_500_000,
+            hactive: 1_920,
+            hsync_start: 2_008,
+            hsync_end: 2_052,
+            htotal: 2_200,
+            vactive: lines,
+            vsync_start: lines + 4,
+            vsync_end: lines + 9,
+            vtotal: lines + 45,
+            interlace: false,
+            doublescan: false,
+            hsync_positive: true,
+            vsync_positive: true,
+        }],
+    }
+}
+
+/// The labels, the details and the reasons of the values of a row.
+fn values(row: &MenuItem) -> Vec<(String, String, Option<String>)> {
+    let SettingValue::Choice { options, .. } = &row.value else {
+        panic!("a choice: {:?}", row.value)
+    };
+    options
+        .iter()
+        .map(|o| (o.label.clone(), o.detail.clone(), o.unavailable.clone()))
+        .collect()
+}
+
+fn value(label: &str, detail: &str, reason: Option<&str>) -> (String, String, Option<String>) {
+    (
+        label.to_owned(),
+        detail.to_owned(),
+        reason.map(str::to_owned),
+    )
 }
 
 #[test]
@@ -116,6 +200,14 @@ fn keys_and_pages_decode_to_their_rows() {
             option: 1
         })
     );
+    assert_eq!(
+        core_row(SettingKey(GAME_RESOLUTION_KEY)),
+        Some(CoreRow::GameResolution)
+    );
+    assert_eq!(
+        core_row(SettingKey(SYSTEM_KEY_FIRST + 3 * SYSTEM_KEYS + 0xFF)),
+        Some(CoreRow::SystemResolution(3))
+    );
     assert_eq!(core_row(SettingKey(ACTION_KEY_BASE + 5)), None);
     assert_eq!(core_row(SettingKey(4)), None);
     assert_eq!(system_of_page(PageId(SYSTEM_PAGE_FIRST + 2)), Some(2));
@@ -125,7 +217,7 @@ fn keys_and_pages_decode_to_their_rows() {
 #[test]
 fn the_systems_panel_lists_each_system_with_something_to_set() {
     let catalog = catalog();
-    let page = systems_page(&catalog);
+    let page = systems_page(&catalog, MachineClass::Pc);
     let rows: Vec<_> = page
         .rows
         .iter()
@@ -135,9 +227,20 @@ fn the_systems_panel_lists_each_system_with_something_to_set() {
         rows,
         [
             ("Neo Geo", Some(UiLevel::System)),
-            ("PlayStation", Some(UiLevel::System))
+            ("PlayStation", Some(UiLevel::System)),
+            ("Dreamcast", Some(UiLevel::System))
         ],
         "the NES core has no pad and no option"
+    );
+    let labels: Vec<_> = systems_page(&catalog, MachineClass::Pi4)
+        .rows
+        .iter()
+        .map(|r| r.label.clone())
+        .collect();
+    assert_eq!(
+        labels,
+        ["Neo Geo", "PlayStation"],
+        "the 3D core has no scale above 1 on a Pi 4"
     );
     let empty = Catalog::from_sources(
         &[DataSource {
@@ -150,7 +253,7 @@ fn the_systems_panel_lists_each_system_with_something_to_set() {
         }],
     )
     .expect("a catalog");
-    let page = systems_page(&empty);
+    let page = systems_page(&empty, MachineClass::Pc);
     assert_eq!(page.rows.len(), 1);
     assert_eq!(page.rows[0].label, NONE_YET);
 }
@@ -170,7 +273,7 @@ fn the_page_of_a_system_shows_its_controller_and_its_options_at_the_system_level
         .iter()
         .position(|s| s.folder == "neogeo")
         .expect("neogeo");
-    let page = system_page(&config, &catalog, neogeo, MachineClass::Pc).expect("a page");
+    let page = system_page(&config, &catalog, neogeo, MachineClass::Pc, None).expect("a page");
     assert_eq!(page.title, "Neo Geo");
     let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
     assert_eq!(labels, ["Controller", "BIOS"]);
@@ -201,7 +304,7 @@ fn the_page_of_a_system_shows_its_controller_and_its_options_at_the_system_level
         })
     );
     assert!(
-        system_page(&config, &catalog, 0, MachineClass::Pc).is_none(),
+        system_page(&config, &catalog, 0, MachineClass::Pc, None).is_none(),
         "the NES"
     );
     let psx = catalog
@@ -209,12 +312,201 @@ fn the_page_of_a_system_shows_its_controller_and_its_options_at_the_system_level
         .iter()
         .position(|s| s.folder == "psx")
         .expect("psx");
-    let page = system_page(&config, &catalog, psx, MachineClass::Pc).expect("a page");
+    let page = system_page(&config, &catalog, psx, MachineClass::Pc, None).expect("a page");
     let SettingValue::Choice { options, .. } = &page.rows[0].value else {
         panic!("a choice")
     };
     assert_eq!(options[0].label, "DualShock");
     assert!(page.rows[0].is_enabled());
+    assert_eq!(page.rows[1].label, RESOLUTION_LABEL, "after the Controller");
+}
+
+#[test]
+fn the_internal_resolution_lists_the_scales_of_the_core_up_to_4x_and_the_machine_limit() {
+    let catalog = catalog();
+    let con = catalog.core_for("psx").expect("the core");
+    let tri = catalog.core_for("dc").expect("the core");
+    assert_eq!(
+        resolution_scales(con, MachineClass::Pc),
+        Some(vec![1, 2, 4])
+    );
+    assert_eq!(
+        resolution_scales(tri, MachineClass::Pc),
+        Some(vec![1, 2, 3, 4])
+    );
+    assert_eq!(resolution_scales(tri, MachineClass::Pi5), Some(vec![1, 2]));
+    assert_eq!(resolution_scales(tri, MachineClass::Pi4), None, "limit 1");
+    let arc = catalog.core_for("neogeo").expect("the core");
+    assert_eq!(resolution_scales(arc, MachineClass::Pc), None, "no table");
+    assert_eq!(resolution_value(1), Some("native"));
+    assert_eq!(resolution_value(4), Some("4x"));
+    assert_eq!(resolution_value(0), None);
+    assert_eq!(resolution_value(5), None);
+}
+
+#[test]
+fn the_system_page_shows_the_internal_resolution_with_its_lines_and_the_value_of_the_system() {
+    let dir = temp("resolution-system");
+    std::fs::write(
+        dir.join("systems/dc.toml"),
+        "[display]\ninternal_resolution = \"3x\"\n",
+    )
+    .expect("the file");
+    let config = config_in(&dir, None);
+    let catalog = catalog();
+    let dc = place(&catalog, "dc");
+    let page =
+        system_page(&config, &catalog, dc, MachineClass::Pc, Some(&panel(2_160))).expect("a page");
+    let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(labels, ["Controller", RESOLUTION_LABEL]);
+    let row = &page.rows[1];
+    assert_eq!(row.help, RESOLUTION_HELP);
+    assert_eq!(row.source, UiLevel::System);
+    assert!(row.live);
+    assert!(row.scopes.system && !row.scopes.game && !row.scopes.global);
+    assert_eq!(core_row(row.key), Some(CoreRow::SystemResolution(dc)));
+    assert!(matches!(row.value, SettingValue::Choice { index: 2, .. }));
+    assert_eq!(
+        values(row),
+        [
+            value("Native", "480 lines", None),
+            value("2x", "960 lines", None),
+            value("3x", "1440 lines", None),
+            value("4x", "1920 lines", None),
+        ]
+    );
+    let SettingValue::Choice { options, .. } = &row.value else {
+        panic!("a choice")
+    };
+    let helps: Vec<_> = options.iter().map(|o| o.help.as_str()).collect();
+    assert_eq!(helps, RESOLUTION_VALUE_HELPS);
+    assert!(
+        system_page(&config, &catalog, dc, MachineClass::Pi4, None).is_none(),
+        "no row and no page on a Pi 4"
+    );
+}
+
+#[test]
+fn a_value_the_screen_cannot_show_is_greyed_with_its_reason() {
+    let dir = temp("resolution-reasons");
+    let catalog = catalog();
+    let dc = place(&catalog, "dc");
+    let config = config_in(&dir, None);
+    let crt = MonitorKind::Crt { ranges: Vec::new() };
+    let tv = MonitorKind::Tv {
+        standard: neptron_types::TvStandard::Pal,
+    };
+    let row = |config: &Config, monitor: &MonitorKind| {
+        system_page(config, &catalog, dc, MachineClass::Pc, Some(monitor))
+            .expect("a page")
+            .rows[1]
+            .clone()
+    };
+    for tube in [&crt, &tv] {
+        assert_eq!(
+            values(&row(&config, tube)),
+            [
+                value("Native", "480 lines", None),
+                value("2x", "960 lines", Some(NATIVE_ON_TUBE)),
+                value("3x", "1440 lines", Some(NATIVE_ON_TUBE)),
+                value("4x", "1920 lines", Some(NATIVE_ON_TUBE)),
+            ]
+        );
+    }
+    assert_eq!(
+        values(&row(&config, &panel(1_080))),
+        [
+            value("Native", "480 lines", None),
+            value("2x", "960 lines", None),
+            value("3x", "1440 lines", Some(MORE_THAN_SCREEN_LINES)),
+            value("4x", "1920 lines", Some(MORE_THAN_SCREEN_LINES)),
+        ]
+    );
+    std::fs::write(
+        dir.join("systems/dc.toml"),
+        "[display]\nscanlines = \"on\"\n",
+    )
+    .expect("the file");
+    let config = config_in(&dir, None);
+    let reasons: Vec<_> = values(&row(&config, &panel(2_160)))
+        .into_iter()
+        .map(|(_, _, reason)| reason)
+        .collect();
+    let scanlines = Some(NATIVE_WITH_SCANLINES.to_owned());
+    assert_eq!(
+        reasons,
+        [None, scanlines.clone(), scanlines.clone(), scanlines],
+        "the scanlines of the system"
+    );
+}
+
+#[test]
+fn the_game_options_page_starts_with_the_internal_resolution_of_the_game() {
+    let dir = temp("resolution-game");
+    std::fs::write(
+        dir.join("systems/dc.toml"),
+        "[display]\ninternal_resolution = \"2x\"\n",
+    )
+    .expect("the file");
+    let catalog = catalog();
+    let core = catalog.core_for("dc").expect("the core");
+    let config = config_in(&dir, Some("dc"));
+    let monitor = panel(2_160);
+    let page = game_options_page(&config, core, "dc", MachineClass::Pc, &[], Some(&monitor));
+    let row = &page.rows[0];
+    assert_eq!(row.label, RESOLUTION_LABEL);
+    assert_eq!(core_row(row.key), Some(CoreRow::GameResolution));
+    assert_eq!(row.source, UiLevel::System);
+    assert!(row.scopes.system && row.scopes.game && !row.scopes.global);
+    assert!(matches!(row.value, SettingValue::Choice { index: 1, .. }));
+    assert!(row.is_enabled());
+
+    std::fs::write(
+        dir.join("games/dc/Game.toml"),
+        "[display]\ninternal_resolution = \"4x\"\n",
+    )
+    .expect("the file");
+    let config = config_in(&dir, Some("dc"));
+    let page = game_options_page(&config, core, "dc", MachineClass::Pc, &[], Some(&monitor));
+    assert_eq!(page.rows[0].source, UiLevel::Game);
+    assert!(matches!(
+        page.rows[0].value,
+        SettingValue::Choice { index: 3, .. }
+    ));
+    assert!(game_options_shown(core, "dc", MachineClass::Pc));
+    assert!(!game_options_shown(core, "dc", MachineClass::Pi4));
+    let page = game_options_page(&config, core, "dc", MachineClass::Pi4, &[], None);
+    assert!(page.rows.is_empty(), "no row on a class with limit 1");
+}
+
+#[test]
+fn a_wanted_scale_that_the_core_does_not_offer_shows_the_largest_below_it() {
+    let dir = temp("resolution-not-offered");
+    std::fs::write(
+        dir.join("systems/psx.toml"),
+        "[display]\ninternal_resolution = \"3x\"\n",
+    )
+    .expect("the file");
+    let config = config_in(&dir, None);
+    let catalog = catalog();
+    let page = system_page(
+        &config,
+        &catalog,
+        place(&catalog, "psx"),
+        MachineClass::Pc,
+        None,
+    )
+    .expect("a page");
+    let row = &page.rows[1];
+    assert_eq!(
+        values(row),
+        [
+            value("Native", "240 lines", None),
+            value("2x", "480 lines", None),
+            value("4x", "960 lines", None),
+        ]
+    );
+    assert!(matches!(row.value, SettingValue::Choice { index: 1, .. }));
 }
 
 #[test]
@@ -223,7 +515,7 @@ fn the_game_options_page_takes_the_game_then_the_system_then_the_machine_default
     let catalog = catalog();
     let core = catalog.core_for("neogeo").expect("the core");
     let config = config_in(&dir, Some("neogeo"));
-    let page = game_options_page(&config, core, "neogeo", MachineClass::Pi3, &[]);
+    let page = game_options_page(&config, core, "neogeo", MachineClass::Pi3, &[], None);
     let row = &page.rows[0];
     assert_eq!(row.source, UiLevel::Default);
     assert!(
@@ -248,7 +540,7 @@ fn the_game_options_page_takes_the_game_then_the_system_then_the_machine_default
     )
     .expect("the file");
     let config = config_in(&dir, Some("neogeo"));
-    let page = game_options_page(&config, core, "neogeo", MachineClass::Pc, &[]);
+    let page = game_options_page(&config, core, "neogeo", MachineClass::Pc, &[], None);
     assert_eq!(page.rows[0].source, UiLevel::Game);
     assert!(matches!(
         page.rows[0].value,
@@ -261,7 +553,7 @@ fn the_game_options_page_takes_the_game_then_the_system_then_the_machine_default
     )
     .expect("the file");
     let config = config_in(&dir, Some("neogeo"));
-    let page = game_options_page(&config, core, "neogeo", MachineClass::Pc, &[]);
+    let page = game_options_page(&config, core, "neogeo", MachineClass::Pc, &[], None);
     assert_eq!(
         page.rows[0].source,
         UiLevel::System,
@@ -269,11 +561,31 @@ fn the_game_options_page_takes_the_game_then_the_system_then_the_machine_default
     );
 }
 
+/// The characters of a line of the help box of a page in portrait.
+const PORTRAIT_HELP_CHARS: u32 = 34;
+/// The lines of the help box of a page.
+const PORTRAIT_HELP_LINES: usize = 2;
+
 #[test]
 fn the_texts_fit_their_columns() {
     assert!(NONE_FOR_SYSTEM.chars().count() <= 24);
     assert!(NOT_USED_BY_GAME.chars().count() <= 24);
     assert!(GAME_OPTIONS_LABEL.chars().count() <= 21);
+    assert!(RESOLUTION_LABEL.chars().count() <= 21);
+    assert!(RESOLUTION_HELP.chars().count() <= 88);
+    let portrait = neptron_ui::font::ADVANCE * PORTRAIT_HELP_CHARS;
+    let lines: Vec<&str> = neptron_ui::text::wrap(RESOLUTION_HELP, portrait).collect();
+    assert!(
+        lines.len() <= PORTRAIT_HELP_LINES,
+        "the help box of a portrait page: {lines:?}"
+    );
+    for reason in [
+        NATIVE_ON_TUBE,
+        NATIVE_WITH_SCANLINES,
+        MORE_THAN_SCREEN_LINES,
+    ] {
+        assert!(reason.chars().count() <= 24, "{reason}");
+    }
     let longest = "x".repeat(neptron_library::OPTION_LABEL_MAX_CHARS);
     assert!(restart_text(&longest).len() <= 120);
 }
