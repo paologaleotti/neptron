@@ -57,7 +57,7 @@ The kinds of owned option:
 
 | Kind | Rule | Why NEPTRON owns it |
 | --- | --- | --- |
-| Internal resolution | `docs/spec/hw-render.md`, section 4 (its own table) | The picture policy needs a whole scale. |
+| Internal resolution | `docs/spec/internal-resolution.md`, section 2 (its own table): native by default, the value of the NEPTRON setting `display.internal_resolution` within the limits of the display | The picture policy needs a whole scale. The player chooses through the row `Internal resolution` (section 5), not through a core option value. |
 | Renderer | The GL renderer of `hw-render.md` | The host offers GL only. |
 | Cable and video signal | `cable_signal(profile)`, `docs/spec/interlaced-systems.md`, section 8 (S11) | The monitor decides the signal. |
 | Region and broadcast | The region of the game, `docs/spec/disc-games.md`, section 4 (S10, S11) | The BIOS and the rate follow the game. |
@@ -81,7 +81,7 @@ For each key, at launch, the first value that exists wins:
 4. The default of the core file for every machine (`[options]`).
 5. The core's own default.
 
-The resolver is pure code in `neptron-library`. It gives the `(key, value)` list that the session holds, and the user values it ignored, with the reason. The internal resolution value stays last, as before.
+The resolver is pure code in `neptron-library`. It gives the `(key, value)` list that the session holds, and the user values it ignored, with the reason. The session holds the internal resolution value last, so it wins.
 
 ### 3.3 When a value applies
 
@@ -134,25 +134,27 @@ The machine classes are `pc`, `pi3`, `pi4` and `pi5`. `neptron-platform` detects
 | None of these, on an ARM build | `pi3`, the slowest |
 | None of these, on any other build | `pc` |
 
-The internal resolution rule keeps its own `Machine` (PC or Raspberry Pi) from the build target, as before.
+The internal resolution takes its machine limit from the same class (`machine_max` of the `[internal_resolution]` table, `docs/spec/internal-resolution.md`, section 5).
 
 Data tests: every key and every value of `[options]`, `[machine.*]` and `[[option]]` is in the trace of the core; every limit of this table holds; an owned key has its value in `[options]`; a shown option has two values or more, its default among them.
 
 ## 5. The pages
 
-**In a game.** The first page of the quick menu shows `Game options` after `Controller`. It opens a page with one row for each shown option of the core on this system. With none the row is disabled with `None for this system`. A change is at the game level, and the keep prompt of the quick menu moves it to the system level, as every quick menu change. A row whose key the core does not declare, or hides with `SET_CORE_OPTIONS_DISPLAY`, is disabled with `Not used by this game`.
+**In a game.** The first page of the quick menu shows `Game options` after `Controller`. It opens a page with the row `Internal resolution` first, for a core that has it on this machine (`docs/spec/internal-resolution.md`, section 3), then one row for each shown option of the core on this system. With no row the Game options row is disabled with `None for this system`. A change is at the game level, and the keep prompt of the quick menu moves it to the system level, as every quick menu change. A row whose key the core does not declare, or hides with `SET_CORE_OPTIONS_DISPLAY`, is disabled with `Not used by this game`.
 
-**In Settings.** The Settings page gets a panel `Systems`, after `Input`. It lists each system whose core has a `pad_device` or a shown option. Each opens the page of the system, which writes at the system level: `Controller` (`input.pad_type`, disabled with `Not for this system` for a core with no `pad_device`), then the shown options. With no such system the panel shows one information row `None yet`. The pages need no loaded core.
+**In Settings.** The Settings page gets a panel `Systems`, after `Input`. It lists each system whose core has a `pad_device`, the row `Internal resolution` or a shown option. Each opens the page of the system, which writes at the system level: `Controller` (`input.pad_type`, disabled with `Not for this system` for a core with no `pad_device`), then `Internal resolution` (`display.internal_resolution`) when the core has it on this machine, then the shown options. With no such system the panel shows one information row `None yet`. The pages need no loaded core.
 
 **A row.** The label of the core file, the value label and the source (`game`, `system`, `default`), in the settings row of `docs/spec/ui-layout.md`. Accept opens the options screen. The help box shows the help of the focused value, or the help of the option when the value has none.
 
-**Limits.** The data test proves that every text fits the smallest form: label 21, value label 14, help 88 (two lines of the landscape help box). Each reason has 24 characters at most: `None for this system` (20), `Not used by this game` (21), `Not for this system` (19).
+**The row Internal resolution.** It is a NEPTRON setting, not a shown option of the core file: its texts, its values and its reasons are in `docs/spec/internal-resolution.md`, section 3. The core option that it sets stays owned. It is `live` for both 0.2 cores.
+
+**Limits.** The data test proves that every text fits the smallest form: label 21, value label 14, help 88 (two lines of the landscape help box). Each reason has 24 characters at most: `None for this system` (20), `Not used by this game` (21), `Not for this system` (19), and the three reasons of the internal resolution row (22 at most).
 
 **The restart notice.** Title `Restart the game now?`. Text: `<label> takes effect when the game starts again. The game writes its save first.` Buttons `Later` and `Restart`.
 
-**Ids, as built.** The Game options page is `PageId(0x0203)`; the page of the system at place `n` of the catalog is `PageId(0x0300 + n)`. The Systems panel is `SYSTEMS_PAGE` (`RESERVED_ID_MIN + 14`), screen `systems`. A row of the Game options page has the key `0x0002_0000` plus its place; a row of the page of a system has `0x0003_0000 + 0x100 n` (Controller) plus 1 and the place of the option. A page row names the level of its page with `MenuItem::with_opens_at`; a notice names its title and its first button with `Notice::with_title` and `Notice::with_cancel`.
+**Ids, as built.** The Game options page is `PageId(0x0203)`; the page of the system at place `n` of the catalog is `PageId(0x0300 + n)`. The Systems panel is `SYSTEMS_PAGE` (`RESERVED_ID_MIN + 14`), screen `systems`. A row of the Game options page has the key `0x0002_0000` plus its place; a row of the page of a system has `0x0003_0000 + 0x100 n` (Controller) plus 1 and the place of the option. The row Internal resolution has a fixed key, so the keys of the shown options do not move: `0x0002_FFFF` on the Game options page, `0x0003_0000 + 0x100 n + 0xFF` on the page of a system. A page row names the level of its page with `MenuItem::with_opens_at`; a notice names its title and its first button with `Notice::with_title` and `Notice::with_cancel`.
 
-**The crawler.** It reaches every row of both pages with a test system whose core shows options, and finds no clipped text (`every_row_of_the_core_option_pages_is_reachable`).
+**The crawler.** It reaches every row of both pages with a test system whose core shows options and has an `[internal_resolution]` table, and finds no clipped text (`every_row_of_the_core_option_pages_is_reachable`).
 
 ## 6. The options of the 0.2 cores
 
@@ -189,7 +191,7 @@ The tables of 6.1 to 6.3 are planned: S10 and S11 add the core files, with a tra
 | Key (`beetle_psx_hw_` +) | Line | Class | Value | Apply |
 | --- | --- | --- | --- | --- |
 | `renderer` | 309 | owned | `hardware_gl` | restart |
-| `internal_resolution` | 291 | owned, `[internal_resolution]` | `1x(native)`, `2x`, `4x`, `8x`, `16x`; 240 native lines | live |
+| `internal_resolution` | 291 | owned, `[internal_resolution]`; the player sets it through the row Internal resolution | `1x(native)` by default; also `2x`, `4x`, `8x`, `16x`; 240 native lines | live |
 | `dither_mode` | 809 | shown, "Dithering" | `1x(native)`; also `disabled` | live |
 | `pgxp_mode` | 1123 | shown, "Steady 3D" | `disabled` (OP-126); also `memory only` | live |
 | `filter`, `widescreen_hack`, `aspect_ratio` | 841, 1714, 1935 | owned | `nearest`, `disabled`, `corrected` | live |
@@ -205,7 +207,7 @@ The tables of 6.1 to 6.3 are planned: S10 and S11 add the core files, with a tra
 
 | Key | Line | Class | Value | Apply |
 | --- | --- | --- | --- | --- |
-| `reicast_internal_resolution` | 282 | owned, `[internal_resolution]` | 480 native lines; `1 = "640x480"`; the other strings CHECK | live |
+| `reicast_internal_resolution` | 282 | owned, `[internal_resolution]`; the player sets it through the row Internal resolution | `640x480` by default; 480 native lines; `2 = "1280x960"`, `3 = "1920x1440"`, `4 = "2560x1920"` | live |
 | `reicast_cable_type` | 325 | owned, cable rule | `VGA`, or `TV (RGB)` for an interlaced signal | restart |
 | `reicast_region`, `reicast_broadcast` | 111, 340 | owned, region rule | CHECK: what `Default` does | restart (CHECK) |
 | `reicast_language` | 127 | shown, "Game language" | `English`; also `Japanese`, `German`, `French`, `Spanish`, `Italian` | restart (CHECK) |
