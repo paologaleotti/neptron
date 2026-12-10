@@ -45,7 +45,17 @@ A CPS board has no folder, so the timing is not a key of `data/systems`. `data/t
 | `active.active_ns` | integer | One active time for every width |
 | `active.source` | string | The source, and what is not verified |
 
-A row has exactly one of `dot_clock_hz` and `active_ns`. A system id or a board in two files is an error. Files: `nes`, `snes`, `megadrive`, `playstation` (`systems = ["psx"]`, before its system file), `neogeo` (`boards = ["neogeo/d_neogeo.cpp"]`), `cps` (`boards = ["capcom/d_cps1.cpp", "capcom/d_cps2.cpp"]`).
+A row has exactly one of `dot_clock_hz` and `active_ns`. A system id or a board in two files is an error.
+
+**Format 2** (section 8) adds one key, for hardware that sends the same frame width at two clocks:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `active.output` | `15khz`, `31khz` | The scan that the hardware sends with this row. `15khz`: a TV output, read on a TV and on a CRT below 20 kHz. `31khz`: a VGA output, read on a CRT of 20 kHz or more and on a panel. No key: `15khz` |
+
+A format 1 file refuses the key, so every row of a format 1 file is a `15khz` row, as before. A file has at least one `15khz` row. The policy reads the `15khz` rows exactly as it reads a format 1 file. The other files stay at format 1 and do not change.
+
+Files: `nes`, `snes`, `megadrive`, `playstation` (`systems = ["psx"]`, before its system file), `neogeo` (`boards = ["neogeo/d_neogeo.cpp"]`), `cps` (`boards = ["capcom/d_cps1.cpp", "capcom/d_cps2.cpp"]`).
 
 **One table for product and gate.** `neptron-types` holds `ConsoleTiming`, the rows that the policy reads, with its pure lookup by width and rate. The app puts the game's timing in `PolicySettings::console`. The screen simulator reads the same embedded files for its reference (b) (`screen/consoles.rs` keeps no table), and each of its sources resolves with `Timings::for_game`, the function of the app.
 
@@ -108,3 +118,62 @@ Policy tests: a property test over every 15 kHz preset and every row (each propo
 ## 7. Bench
 
 `docs/hardware-checklist.md` has the lines: the width against a real console on one 15 kHz monitor, the centre measure for the position task, and the edges of a Neo Geo game on `generic_15` with the porches at 90 %.
+
+## 8. Dreamcast, Naomi and Atomiswave (T138)
+
+The owner (2026-12-10): the most accurate picture possible on 15 kHz and on 31 kHz. `docs/spec/dreamcast.md`, section 4, has the frames that the core sends and the cable rule. This section gives the video timing of the hardware and how NEPTRON uses it.
+
+### 8.1 Sources
+
+- F: Flycast at the pin of `docs/spec/dreamcast.md` (commit `5aa091fd`). `core/hw/pvr/spg.cpp`: `PIXEL_CLOCK` is 27 MHz, and `CalculateSync` takes `PIXEL_CLOCK / (FB_R_CTRL.vclk_div ? 1 : 2)`. `core/hw/pvr/pvr_regs.h`: `SPG_LOAD.hcount` and `vcount` are 10 bits, `FB_R_CTRL.vclk_div` is bit 23, `VO_CONTROL.pixel_double` is bit 8. `core/hw/pvr/pvr_regs.cpp`: the reset value of `SPG_LOAD` is `0x01060359` (858 clocks, 263 lines). `core/build.h`: `SH4_MAIN_CLOCK` is 200 MHz.
+- K: KallistiOS, `kernel/arch/dreamcast/hardware/video.c` at commit `60229d9c`: the table `vid_builtin` of the video modes, and `vid_set_mode_ex`, which sets bit 23 of `FB_R_CFG_1` (`FB_R_CTRL`) for the VGA cable only.
+- M: MAME at commit `ff00703a`. `src/mame/sega/naomi.cpp`: Naomi 1, Naomi GD-ROM, Naomi 2 and Atomiswave are one machine base (`naomi_aw_base`) with the `POWERVR2` device ("CLX2/HOLLY"), and the Naomi video connector is "RGB Video Output @ 15kHz or 31.5kHz", with a 31 kHz DIP switch. The file gives no video frequency, connector or switch for the Atomiswave board: a 31 kHz output of the Atomiswave is UNVERIFIED. `src/mame/sega/powervr2.cpp`: the clocks of `update_screen_format` (26 944 080, 13 458 568 and 13 462 800 Hz) are not used here: the device has no clock ("FIXME: set clock so we can have a change of implementing proper timings").
+- B: ITU-R BT.601: 13.5 MHz sampling, 858 samples per line on the 525-line system and 864 on the 625-line system, 720 active samples, and the 4:3 picture of 704 samples that the TV model of the screen simulator uses.
+
+### 8.2 The timing
+
+The pixel clock is 27 MHz on the VGA output and 13.5 MHz on the TV outputs (F, K). One frame pixel is one clock, or two with `pixel_double` (a 320-pixel frame). So a frame of 640, or of 320 doubled, takes 640 clocks of the line.
+
+| Output | Clock | Clocks per line (K) | Line rate | Lines | Field rate | Active of 640 clocks |
+| --- | --- | --- | --- | --- | --- | --- |
+| NTSC 480i | 13.5 MHz | 858 | 15 734.27 Hz | 525, interlaced | 59.940 Hz | 47.407 µs of 63.556 µs |
+| NTSC 240p | 13.5 MHz | 858 | 15 734.27 Hz | 263 | 59.826 Hz | 47.407 µs of 63.556 µs |
+| PAL 576i and 480i | 13.5 MHz | 864 | 15 625.00 Hz | 625, interlaced | 50.000 Hz | 47.407 µs of 64.000 µs |
+| VGA 480p | 27 MHz | 858 | 31 468.53 Hz | 525 (a 240-line mode doubles its lines) | 59.940 Hz | 23.704 µs of 31.778 µs |
+
+- The 525-line TV line is the NTSC line (13.5 MHz / 858 = 4.5 MHz / 286), and the VGA line is twice it: the line and the field rate of the VGA 640x480 at 59.94 Hz of a PC. The PC mode draws its 640 pixels at 25.175 MHz in 25.42 µs. So on a monitor set up for the PC mode, the Dreamcast picture is 93.2 % of that width.
+- On a TV, 640 clocks are 640 of the 704 samples of the 4:3 picture: 90.9 % of the 4:3 width. A 640x480 frame and a 320x240 frame on the 525-line system both have pixels of 10:11, the BT.601 pixel (B).
+- The active time depends only on the clock: a 15 kHz line needs the 13.5 MHz clock, because 10 bits of `hcount` at 27 MHz give at most 1024 clocks, 37.9 µs, a line of 26.4 kHz or more. A 31 kHz line at 13.5 MHz has 429 clocks, fewer than 640. So the values of the registers that a BIOS or a game writes do not change the active time of a 640 frame. The position of the picture in the line does change with them (`VO_STARTX`, K: 164 on NTSC, 172 on VGA, 174 on PAL). NEPTRON keeps the position of Switchres (section 1, decision 1).
+- PAL: the clock is the same 13.5 MHz (K, B), so one `any` row serves both regions. The PAL frame of the core is OP-151 and does not change here.
+
+**The rate of the core.** Flycast counts the line in whole SH4 cycles: `Line_Cycles` is 200 MHz x 858 / 13.5 MHz = 12 711 (6 355 for an interlaced field and for VGA). So the rate of the model is 200 MHz / (6 355 x 525) = 59.945 Hz for 480 lines, against the real 59.940 Hz, and 200 MHz / (12 711 x 263) = 59.829 Hz for 263 lines, against the real 59.826 Hz. The GL trace shows that the libretro core reports 59.945 Hz and keeps it when the game changes to 263 lines (`docs/spec/dreamcast.md`, section 9). That is OP-150, and this task does not change it: the line width does not depend on the field rate.
+
+**Naomi and Atomiswave.** They use the same CLX2/HOLLY video chip (M) and the same SPG code of Flycast (F has no branch by platform in `spg.cpp`). The Naomi sends 15 kHz or 31 kHz, set by a switch (M). LIKELY: the argument of the 10-bit `hcount` holds for every board of this chip, so a 15 kHz line takes 640 clocks at 13.5 MHz and a 31 kHz line 640 clocks at 27 MHz. The values of the registers that the Naomi and Atomiswave BIOS write have no source here. LIKELY: they move the picture in the line, not its width. No source gives a 31 kHz output of the Atomiswave (UNVERIFIED, section 8.1); its `31khz` rows stay, and they apply only on a 31 kHz monitor. So the three systems share one file, `data/timing/dreamcast.toml`: the Dreamcast by its system, the Naomi and the Atomiswave by their boards. LIKELY for Naomi and Atomiswave until a bench measure.
+
+### 8.3 The data
+
+`data/timing/dreamcast.toml`, format 2, `systems = ["dreamcast"]`. Naomi and Atomiswave are folders of arcade boards (`arcade_sets` of the catalog), so the board of the set decides, as decision 5 says for every board (section 4). The Flycast index gives the board of a set as its BIOS set, a name of `const BIOS_t BIOS[]` in `naomi_roms.cpp` (`naomi` for a set with no BIOS). So the file lists the ten BIOS sets of the pinned core as its `boards`: `airlbios`, `awbios`, `f355bios`, `f355dlx`, `hod2bios`, `naomi`, `naomi2`, `naomidev`, `naomigd`, `segasp`, the list of the catalog. A test of the app holds the list against the BIOS sets of the catalog, and holds that no timing file names a folder of boards as a system. A board in no file gives no timing, as for every folder of boards.
+
+| Output | Region | Widths | Clock |
+| --- | --- | --- | --- |
+| `15khz` | `any` | 640 | 13 500 000 Hz |
+| `15khz` | `any` | 320 | 6 750 000 Hz |
+| `31khz` | `any` | 640 | 27 000 000 Hz |
+| `31khz` | `any` | 320 | 13 500 000 Hz |
+
+### 8.4 What the player sees
+
+- **15 kHz CRT.** The `15khz` rows go into the `ConsoleTiming` of the game, so the step of section 2 gives the picture 47.41 µs, as for every other console. No new rule and no new code in the policy. Each mode still goes through the validator. A turned Naomi game keeps the mode of Switchres (section 5, `Turned`).
+- **TV.** The TV policy reads the same rows (`docs/spec/video-output.md`): 640 clocks at 13.5 MHz are 640 samples. That is the picture of today, so the product does not change on a TV. The gate now judges the TV cases against the console, and they pass exactly.
+- **31 kHz CRT and panel.** The policy does not change: section 1, decision 2, keeps the mode of Switchres at 20 kHz or more. The `31khz` rows are data for the gate in this task. The screen simulator models a CRT of 20 kHz or more as a tube that the user sizes to each mode (`TubeClass::PerMode`), and the console's VGA picture fills such a tube as the 4:3 of the core does. So on these screens the reference of the console is the console's own VGA picture on a tube sized to it: a frame pixel is `(4 / width) / (3 / height)` of the frame, and a case that judges against it shows `console` as its reference.
+- **A 31 kHz mode with the console's line.** A mode of 858 clocks at 27 MHz with 640 active would give the 93.2 % width of a real Dreamcast on a monitor that the player set up for the 640x480 of a PC. The simulator cannot show it (above), and the rule needs a second `ConsoleTiming` in `PolicySettings` (`crates/neptron-modeline`) and in the launch (`apps/neptron`). Open point for the orchestrator, with the default: keep the mode of Switchres on 31 kHz.
+
+### 8.5 The gate cases
+
+- `dc_480i-ntsc`, `dc_480i-pal`, `dc_240p-ntsc` lose their accepted value and pass against the console.
+- The 15 kHz cases of the Dreamcast and the Naomi (`dc_480i-generic_15-pi5`, `dc_480i-generic_15`, `dc_480i-arcade_15`, `dc_240p-generic_15`, `naomi_480i-generic_15-pi5`, `naomi_480i-generic_15`) get the console's width, and their stored fill across goes down by about the 3 % that the console leaves black. A person looks at each one before its `PINNED` value changes.
+- The 31 kHz, multi-sync and panel cases of section 4.5 of `docs/spec/dreamcast.md` judge against the console with the `31khz` rows, with the numbers of before.
+
+### 8.6 Bench
+
+For `docs/hardware-checklist.md`, `needs-hardware`: a Dreamcast game on a 15 kHz CRT next to a real Dreamcast on an RGB cable, the same width; the same for a Naomi game against a Naomi board on 15 kHz.

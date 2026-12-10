@@ -211,6 +211,8 @@ Every other option keeps the core value and the class `default`. These get a `[m
 - Naomi and Atomiswave set a 31 kHz mode and send 640x480 frames at about 59.94 Hz. LIKELY.
 - A PAL game on a PAL cable sends 50 Hz frames. The height of a 576-line PAL frame is UNVERIFIED.
 
+The video timing of the hardware (pixel clock, line, lines and field rate of each output) and the width of the picture that it gives on each screen are in `docs/spec/console-line-width.md`, section 8.
+
 ### 4.2 The cable rule
 
 The owner decided the scan of a 480-line game:
