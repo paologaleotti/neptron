@@ -228,14 +228,14 @@ pub fn wire_of(case: &Case, frame: &Rgb) -> Result<Wire, RunError> {
         console_31khz: consoles::console_timing_31khz_of(&case.source.name),
         ..case.settings.policy(case.source.arcade)?
     };
-    Ok(wire::run(
+    Ok(wire::run_at(
         &case.screen,
         &case.source.geometry,
         settings,
-        case.settings.scanlines()?,
-        case.settings.flicker_filter()?,
+        (case.settings.scanlines()?, case.settings.flicker_filter()?),
         case.settings.orientation()?,
         frame,
+        case.settings.internal_resolution()?,
     )?)
 }
 

@@ -415,6 +415,12 @@ pub const ACCEPTED: &[Accepted] = &[
         reason: PLAYER_WIDTH,
         open_point: Some("OP-123"),
     },
+    open("ps1_320-panel_1080-1x", 94, CORE_ASPECT),
+    open("ps1_320-panel_1080-3x", 94, CORE_ASPECT),
+    open("ps1_320-panel_1440-1x", 94, CORE_ASPECT),
+    open("ps1_320-panel_1440-3x", 94, CORE_ASPECT),
+    open("ps1_320-panel_2160-1x", 94, CORE_ASPECT),
+    open("ps1_320-panel_2160-3x", 94, CORE_ASPECT),
 ];
 
 /// A stored case.
@@ -1393,6 +1399,54 @@ pub const PINNED: &[Pinned] = &[
         0,
         false,
     ),
+    pin(
+        "ps1_320-panel_1080-1x",
+        [0, 0, 0, 0],
+        (667, 889),
+        (500, 500),
+        2908,
+        true,
+    ),
+    pin(
+        "ps1_320-panel_1080-3x",
+        [0, 0, 0, 0],
+        (667, 889),
+        (500, 500),
+        2908,
+        true,
+    ),
+    pin(
+        "ps1_320-panel_1440-1x",
+        [0, 0, 0, 0],
+        (750, 1000),
+        (500, 500),
+        2908,
+        true,
+    ),
+    pin(
+        "ps1_320-panel_1440-3x",
+        [0, 0, 0, 0],
+        (750, 1000),
+        (500, 500),
+        2908,
+        true,
+    ),
+    pin(
+        "ps1_320-panel_2160-1x",
+        [0, 0, 0, 0],
+        (750, 1000),
+        (500, 500),
+        2908,
+        true,
+    ),
+    pin(
+        "ps1_320-panel_2160-3x",
+        [0, 0, 0, 0],
+        (750, 1000),
+        (500, 500),
+        2908,
+        true,
+    ),
 ];
 
 /// The screen types of the gate, one contact sheet each.
@@ -2056,7 +2110,9 @@ mod tests {
         run
     }
 
-    use super::super::cli::{GOLDEN_CASES, INTERLACED_CASES, TATE_CASES, WIDTH_CASES};
+    use super::super::cli::{
+        GOLDEN_CASES, INTERLACED_CASES, INTERNAL_CASES, TATE_CASES, WIDTH_CASES,
+    };
 
     #[test]
     fn the_reference_cases_pass_the_gate() {
@@ -2110,6 +2166,88 @@ mod tests {
     fn the_width_cases_pass_the_gate() {
         let first = GOLDEN_CASES.len() + TATE_CASES.len() + INTERLACED_CASES.len();
         assert_cases(first..first + WIDTH_CASES.len());
+    }
+
+    /// The cases of the internal resolution pass, and each pair at 1x and
+    /// 3x has the same mode, destination, fill and centre; the 3x case
+    /// draws its source at 3 times the size, and the scene keeps the crop
+    /// of the native picture.
+    #[test]
+    fn a_gl_source_at_3x_has_the_mode_and_the_place_of_native() {
+        let first =
+            GOLDEN_CASES.len() + TATE_CASES.len() + INTERLACED_CASES.len() + WIDTH_CASES.len();
+        assert_cases(first..first + INTERNAL_CASES.len());
+        let tables = Tables::load(&workspace_root()).unwrap();
+        let options = GlassOptions {
+            overscan_permille: None,
+            size: (64, 48),
+            turn: Turn::R0,
+        };
+        let mut dests = Vec::new();
+        for pair in INTERNAL_CASES.chunks(2) {
+            let mut seen = Vec::new();
+            for stored in pair {
+                let mut case = stored_case(&tables, stored).unwrap();
+                let (mut outcome, frame) =
+                    simulate_with_reference_card(&mut case, &options).unwrap();
+                measure_card(&case, &frame, None, &mut outcome);
+                let shown = outcome.wire.shown.expect("a picture");
+                let picture = outcome.measures.picture.expect("measures");
+                seen.push((
+                    shown.mode,
+                    shown.scene.dest,
+                    shown.scene.crop,
+                    (picture.fill_w_permille, picture.fill_h_permille),
+                    picture.glass_centre_permille,
+                    shown.picture_scale,
+                ));
+            }
+            let (native, scaled) = (seen[0], seen[1]);
+            assert_eq!(native.5, 1, "{}", pair[0].0);
+            assert_eq!(scaled.5, 3, "{}", pair[1].0);
+            assert_eq!(
+                (native.0, native.1, native.2, native.3, native.4),
+                (scaled.0, scaled.1, scaled.2, scaled.3, scaled.4),
+                "{} and {}",
+                pair[0].0,
+                pair[1].0
+            );
+            dests.push(native.1);
+        }
+        let rect = |x, y, w, h| Rect { x, y, w, h };
+        assert_eq!(
+            dests,
+            [
+                rect(320, 60, 1_280, 960),
+                rect(320, 0, 1_920, 1_440),
+                rect(480, 0, 2_879, 2_160),
+            ],
+            "the destinations of docs/spec/internal-resolution.md, 4.1"
+        );
+    }
+
+    /// A GL source at 3x takes native on a CRT and with the scanlines on a
+    /// panel, as the rule of the app gives.
+    #[test]
+    fn a_gl_source_takes_native_on_a_crt_and_with_scanlines() {
+        let tables = Tables::load(&workspace_root()).unwrap();
+        let options = GlassOptions {
+            overscan_permille: None,
+            size: (64, 48),
+            turn: Turn::R0,
+        };
+        for (display, sets) in [
+            ("generic_15", &["internal_resolution=3x"][..]),
+            (
+                "1920x1080@60",
+                &["internal_resolution=3x", "scanlines=on"][..],
+            ),
+        ] {
+            let mut case = tables.named_case(display, "ps1_320", sets).unwrap();
+            let (outcome, _) = simulate_with_reference_card(&mut case, &options).unwrap();
+            let shown = outcome.wire.shown.expect("a picture");
+            assert_eq!(shown.picture_scale, 1, "{display}");
+        }
     }
 
     /// The first gate cases that are not flicker cases.

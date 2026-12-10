@@ -190,6 +190,57 @@ pub const WIDTH_CASES: [GoldenCase; 16] = [
     ("md_256-pal", "pal", None, "md_256", &[]),
 ];
 
+/// The reference cases of the internal resolution with a golden glass
+/// (`docs/spec/internal-resolution.md`, section 4.1): a 320x240 GL source
+/// on a 1080p, a 1440p and a 4K panel, in the picture mode of the largest
+/// whole multiple, at native and at 3x. Each pair has the same mode, the
+/// same destination and the same glass. Name, display, GPU entry, source
+/// and settings.
+pub const INTERNAL_CASES: [GoldenCase; 6] = [
+    (
+        "ps1_320-panel_1080-1x",
+        "1920x1080@60",
+        None,
+        "ps1_320",
+        &["style=sharp"],
+    ),
+    (
+        "ps1_320-panel_1080-3x",
+        "1920x1080@60",
+        None,
+        "ps1_320",
+        &["style=sharp", "internal_resolution=3x"],
+    ),
+    (
+        "ps1_320-panel_1440-1x",
+        "2560x1440@60",
+        None,
+        "ps1_320",
+        &["style=sharp"],
+    ),
+    (
+        "ps1_320-panel_1440-3x",
+        "2560x1440@60",
+        None,
+        "ps1_320",
+        &["style=sharp", "internal_resolution=3x"],
+    ),
+    (
+        "ps1_320-panel_2160-1x",
+        "3840x2160@60",
+        None,
+        "ps1_320",
+        &["style=sharp"],
+    ),
+    (
+        "ps1_320-panel_2160-3x",
+        "3840x2160@60",
+        None,
+        "ps1_320",
+        &["style=sharp", "internal_resolution=3x"],
+    ),
+];
+
 /// One golden case: name, display, GPU entry (`None` for the default of
 /// the display), source and settings.
 pub type GoldenCase = (
@@ -201,7 +252,8 @@ pub type GoldenCase = (
 );
 
 /// The case of golden `index`: [`GOLDEN_CASES`], then [`TATE_CASES`],
-/// then [`INTERLACED_CASES`], then [`WIDTH_CASES`].
+/// then [`INTERLACED_CASES`], then [`WIDTH_CASES`], then
+/// [`INTERNAL_CASES`].
 pub fn golden_case(index: usize) -> GoldenCase {
     let mut i = index % GOLDEN_COUNT;
     for list in [&GOLDEN_CASES[..], &TATE_CASES[..]] {
@@ -210,16 +262,22 @@ pub fn golden_case(index: usize) -> GoldenCase {
         }
         i -= list.len();
     }
-    match INTERLACED_CASES.get(i) {
-        Some(case) => *case,
-        None => WIDTH_CASES[i - INTERLACED_CASES.len()],
+    for list in [&INTERLACED_CASES[..], &WIDTH_CASES[..]] {
+        if let Some(case) = list.get(i) {
+            return *case;
+        }
+        i -= list.len();
     }
+    INTERNAL_CASES[i]
 }
 
 /// The number of goldens: [`GOLDEN_CASES`], [`TATE_CASES`],
-/// [`INTERLACED_CASES`] and [`WIDTH_CASES`].
-pub const GOLDEN_COUNT: usize =
-    GOLDEN_CASES.len() + TATE_CASES.len() + INTERLACED_CASES.len() + WIDTH_CASES.len();
+/// [`INTERLACED_CASES`], [`WIDTH_CASES`] and [`INTERNAL_CASES`].
+pub const GOLDEN_COUNT: usize = GOLDEN_CASES.len()
+    + TATE_CASES.len()
+    + INTERLACED_CASES.len()
+    + WIDTH_CASES.len()
+    + INTERNAL_CASES.len();
 
 const USAGE: &str = "\
 usage: screen --display D --source S [--gpu ID] [--set KEY=VALUE]... [--aspect A]

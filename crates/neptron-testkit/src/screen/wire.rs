@@ -5,12 +5,12 @@
 
 use crate::{DisplayOptions, FakeDisplay, Render, SimClock};
 use neptron_types::{
-    Filter, Frame, Modeline, MonitorKind, Orientation, PixelFormat, Rect, Rotation, Scanlines,
-    SourceGeometry, VerticalBlend,
+    Filter, Frame, GamePicture, Modeline, MonitorKind, Orientation, PixelFormat, Rect, Rotation,
+    Scanlines, SourceGeometry, VerticalBlend,
 };
 use neptron_video::{
-    Monitor, Notice, Offer, PolicySettings, Proposal, Rung, ScanlineSettings, VideoEngine,
-    VideoError,
+    Monitor, Notice, Offer, PolicySettings, Proposal, Rung, ScaleInputs, ScanlineSettings,
+    ScreenLines, VideoEngine, VideoError, internal_scale,
 };
 
 use super::case::Screen;
@@ -32,12 +32,16 @@ pub struct Shown {
     pub scene: SceneFacts,
     /// The frame buffer of the mode, as the reference renderer draws it.
     pub frame_buffer: Rgb,
+    /// The internal resolution of the source: the frame is this many times
+    /// the native size on each axis. 1 for a source at native.
+    pub picture_scale: u8,
 }
 
 /// The values of the scene that the measures read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SceneFacts {
-    /// The part of the game frame shown, in frame pixels.
+    /// The part of the game frame shown, in pixels of the native frame: a
+    /// frame at an internal resolution shows `picture_scale` times as many.
     pub crop: Rect,
     /// Where the turned picture goes, in mode pixels.
     pub dest: Rect,
@@ -87,6 +91,9 @@ pub enum WireError {
     NoScreen,
 }
 
+/// The scales that a GL source of the simulator offers, as the test core.
+const GL_SCALES: [u8; 4] = [1, 2, 3, 4];
+
 /// Runs the engine of the app for one core frame of `source` with the
 /// picture `frame` on `screen` at `orientation`, and returns the frame
 /// buffer of the mode and what the engine decided. `source` is the source
@@ -105,6 +112,35 @@ pub fn run(
     flicker_filter: bool,
     orientation: Orientation,
     frame: &Rgb,
+) -> Result<Wire, WireError> {
+    run_at(
+        screen,
+        source,
+        settings,
+        (scanlines, flicker_filter),
+        orientation,
+        frame,
+        1,
+    )
+}
+
+/// [`run`] for a GL source whose player asks for the internal resolution
+/// `wanted` (1 for native). The engine places the native picture first;
+/// then the rule of the app picks the scale `k` for the monitor, the
+/// scanlines and the lines of the placement, and the source draws its
+/// next frame at `k` times the size, as a GL core reads its option.
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_at(
+    screen: &Screen,
+    source: &SourceGeometry,
+    settings: PolicySettings,
+    (scanlines, flicker_filter): (ScanlineSettings, bool),
+    orientation: Orientation,
+    frame: &Rgb,
+    wanted: u8,
 ) -> Result<Wire, WireError> {
     if frame.width != u32::from(source.width) || frame.height != u32::from(source.height) {
         return Err(WireError::FrameSize {
@@ -157,11 +193,45 @@ pub fn run(
             no_picture: Some(reason),
         });
     };
+    let k = internal_scale(&ScaleInputs {
+        monitor: &screen.profile.kind,
+        scanlines: scanlines.mode,
+        wanted,
+        machine_max: None,
+        lines: ScreenLines {
+            screen: current.game_lines(),
+            native: source.height,
+        },
+        offered: &GL_SCALES,
+    })
+    .k;
+    let scaled = (k > 1).then(|| scaled_xrgb(&data, frame.width, frame.height, k));
+    let picture = match &scaled {
+        Some(scaled) => {
+            let picture = GamePicture::Memory(Frame {
+                data: scaled,
+                width: source.width * u16::from(k),
+                height: source.height * u16::from(k),
+                pitch: usize::from(source.width) * usize::from(k) * 4,
+                format: PixelFormat::Xrgb8888,
+            });
+            engine.begin_frame(*source);
+            engine
+                .present_picture(Some(picture), u16::from(k), None)
+                .map_err(|e| WireError::Engine(e.to_string()))?;
+            engine
+                .wait_flip()
+                .map_err(|e| WireError::Engine(e.to_string()))?;
+            picture
+        }
+        None => GamePicture::Memory(game),
+    };
     let screen_image = engine.display().screen().ok_or(WireError::NoScreen)?;
     let scene = engine
         .odren()
-        .scene(Some(game), None)
+        .picture_scene(Some(picture), u16::from(k), None)
         .ok_or_else(|| WireError::Engine("no scene after the modeset".into()))?;
+    let k32 = u32::from(k);
     let frame_buffer = Rgb::from_rgb(
         screen_image.width(),
         screen_image.height(),
@@ -175,7 +245,12 @@ pub fn run(
             proposal: current.chosen.proposal,
             notice: current.chosen.notice,
             scene: SceneFacts {
-                crop: scene.crop,
+                crop: Rect {
+                    x: scene.crop.x / i32::from(k),
+                    y: scene.crop.y / i32::from(k),
+                    w: scene.crop.w / k32,
+                    h: scene.crop.h / k32,
+                },
                 dest: scene.dest,
                 rotation: scene.rotation,
                 filter: scene.filter,
@@ -183,10 +258,32 @@ pub fn run(
                 vertical_blend: scene.vertical_blend,
             },
             frame_buffer,
+            picture_scale: k,
         }),
         offer,
         no_picture: None,
     })
+}
+
+/// The XRGB8888 picture `data` of `width` by `height` pixels at `k` times
+/// the size, each pixel a `k` by `k` block: the shape card that a GL core
+/// draws at an internal resolution, with the same shapes.
+fn scaled_xrgb(data: &[u8], width: u32, height: u32, k: u8) -> Vec<u8> {
+    let k = usize::from(k);
+    let (w, h) = (width as usize, height as usize);
+    let mut out = Vec::with_capacity(w * h * k * k * 4);
+    for row in data.chunks_exact(w * 4).take(h) {
+        let mut line = Vec::with_capacity(w * k * 4);
+        for pixel in row.chunks_exact(4) {
+            for _ in 0..k {
+                line.extend_from_slice(pixel);
+            }
+        }
+        for _ in 0..k {
+            out.extend_from_slice(&line);
+        }
+    }
+    out
 }
 
 fn no_picture_reason(offer: &Result<Offer, String>) -> String {

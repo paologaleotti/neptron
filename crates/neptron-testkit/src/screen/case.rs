@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use neptron_platform::Matrix;
-use neptron_settings::{PICTURE_STEPS_MAX, Schema};
+use neptron_settings::{PICTURE_STEPS_MAX, Schema, internal_resolution_scale};
 use neptron_types::{
     GpuCaps, Modeline, MonitorKind, MonitorProfile, Orientation, Rotation, SourceGeometry,
     TvStandard,
@@ -215,7 +215,7 @@ const REFERENCE_BOARDS: [&str; 3] = ["neogeo", "mk", "ddonpach"];
 /// schema: the settings of the policy, then the screen orientation and the
 /// game orientation, which the engine reads, and the picture position, one
 /// value for the sum of the levels.
-pub const SETTING_KEYS: [&str; 14] = [
+pub const SETTING_KEYS: [&str; 15] = [
     "display.style",
     "display.refresh_policy",
     "display.tv_width",
@@ -230,6 +230,7 @@ pub const SETTING_KEYS: [&str; 14] = [
     "display.picture_h",
     "display.picture_v",
     "display.picture_width",
+    "display.internal_resolution",
 ];
 
 /// The horizontal blank of a panel mode, in pixels: the 80 pixels of CVT
@@ -355,6 +356,12 @@ pub enum CaseError {
     /// The aspect text is not `W:H`, a decimal or `par:W:H`.
     #[error("{text:?} is not an aspect: W:H, a decimal such as 1.333, or par:W:H")]
     BadAspect {
+        /// The text that was given.
+        text: String,
+    },
+    /// The internal resolution is not a value of the schema.
+    #[error("{text:?} is not an internal resolution: native, 2x, 3x or 4x")]
+    BadInternalResolution {
         /// The text that was given.
         text: String,
     },
@@ -802,6 +809,20 @@ impl Settings {
         Ok(flicker_filter(self.get("display.flicker_filter"))?)
     }
 
+    /// The internal resolution that the player asks for: 1 for `native`,
+    /// 2 to 4 for `2x` to `4x`. A GL source draws at the scale that the
+    /// rule of the app gives for it.
+    ///
+    /// # Errors
+    ///
+    /// [`CaseError::BadInternalResolution`] for another value.
+    pub fn internal_resolution(&self) -> Result<u8, CaseError> {
+        let text = self.get("display.internal_resolution");
+        internal_resolution_scale(text).ok_or_else(|| CaseError::BadInternalResolution {
+            text: text.to_owned(),
+        })
+    }
+
     /// The screen orientation and the game orientation, as the app makes
     /// them from the same two settings: the screen at `display.orientation`
     /// degrees counter-clockwise, the game at Auto for
@@ -934,6 +955,26 @@ mod tests {
     use super::*;
 
     /// The widths of the simulator are the widths of the system data.
+    #[test]
+    fn the_internal_resolution_is_a_scale_from_1_to_4() {
+        let schema = Schema::builtin();
+        let mut settings = Settings::defaults(&schema);
+        assert_eq!(settings.internal_resolution(), Ok(1), "native by default");
+        for (text, k) in [("2x", 2), ("3x", 3), ("4x", 4), ("native", 1)] {
+            settings
+                .set(&format!("internal_resolution={text}"))
+                .unwrap();
+            assert_eq!(settings.internal_resolution(), Ok(k), "{text}");
+        }
+        settings.set("internal_resolution=8x").unwrap();
+        assert_eq!(
+            settings.internal_resolution(),
+            Err(CaseError::BadInternalResolution {
+                text: "8x".to_owned()
+            })
+        );
+    }
+
     #[test]
     fn the_system_widths_are_those_of_the_system_files() {
         let root = crate::golden::workspace_root();
