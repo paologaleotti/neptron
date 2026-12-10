@@ -215,6 +215,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 if let Some(change) = report.pacing {
                     self.log(pacing_line(change).to_owned());
                 }
+                if let Some(picture) = report.gl_picture {
+                    self.log(gl_picture_line(&picture));
+                }
                 self.menu_hotkey |= report.menu_opened;
                 if report.blind_recovery.is_some() {
                     self.recover(now_ns);
@@ -742,11 +745,54 @@ fn pacing_line(change: PacingChange) -> &'static str {
     }
 }
 
+/// The log line of the picture of a GL core, at launch and at each change.
+fn gl_picture_line(picture: &neptron_session::GlPicture) -> String {
+    format!("gl core picture: {picture}")
+}
+
 #[cfg(test)]
 mod tests {
     use neptron_ui::{CpuCanvas, Form, Size};
 
-    use super::{canvas_frame, ui_form};
+    use super::{canvas_frame, gl_picture_line, ui_form};
+
+    #[test]
+    fn the_gl_picture_line_names_the_asked_and_the_drawn_size() {
+        let picture = neptron_session::GlPicture {
+            wanted: 3,
+            scale: 3,
+            reason: None,
+            frame: (1_920, 1_440),
+            taken_scale: 3,
+            base: (640, 480),
+            max: (1_920, 1_440),
+            image: (1_920, 1_440),
+        };
+        assert_eq!(
+            gl_picture_line(&picture),
+            "gl core picture: internal resolution 3x as asked, frame 1920x1440 taken at 3x, \
+             base 640x480, max 1920x1440, image 1920x1440"
+        );
+    }
+
+    #[test]
+    fn the_gl_picture_line_of_a_native_game() {
+        let picture = neptron_session::GlPicture {
+            wanted: 1,
+            scale: 1,
+            reason: None,
+            frame: (640, 480),
+            taken_scale: 1,
+            base: (640, 480),
+            max: (2_560, 2_560),
+            image: (2_560, 2_560),
+        };
+        assert_eq!(
+            gl_picture_line(&picture),
+            "gl core picture: internal resolution 1x as asked, frame 640x480 taken at 1x, \
+             base 640x480, max 2560x2560, image 2560x2560"
+        );
+    }
 
     /// The frame of a canvas has the size of the canvas, in both forms.
     #[test]
