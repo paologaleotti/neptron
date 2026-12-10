@@ -18,9 +18,12 @@
 //!
 //! Usage: `core_trace_gl --case NAME --core PATH --content PATH --ext
 //! LIST --frames N --hash-every N --work DIR [--dump FRAME]...
-//! [--option KEY=VALUE]... [--device PATH]`. The options are held from the
-//! open, as the session holds the options of the core file. Lines that start with `host ` depend on the machine,
-//! and `xtask` does not compare them.
+//! [--option KEY=VALUE]... [--set-at FRAME:KEY=VALUE]... [--device PATH]`.
+//! The options are held from the open, as the session holds the options
+//! of the core file. A `--set-at` value goes to the core before the run
+//! of frame `FRAME`, as a live change of a core option page does, and
+//! writes a `set` line. Lines that start with `host ` depend on the
+//! machine, and `xtask` does not compare them.
 
 #![forbid(unsafe_code)]
 
@@ -58,7 +61,8 @@ mod linux {
 
     const USAGE: &str = "usage: core_trace_gl --case NAME --core PATH --content PATH --ext LIST \
                          --frames N --hash-every N --work DIR [--dump FRAME]... \
-                         [--option KEY=VALUE]... [--device PATH]";
+                         [--option KEY=VALUE]... [--set-at FRAME:KEY=VALUE]... \
+                         [--device PATH]";
     const DEVICE: &str = "/dev/dri/card0";
     /// The limits of a virtual display; the trace sets no mode.
     const CAPS: GpuCaps = GpuCaps {
@@ -89,6 +93,7 @@ mod linux {
         work: PathBuf,
         dumps: Vec<u32>,
         options: Vec<(String, String)>,
+        sets: Vec<(u32, String, String)>,
         device: PathBuf,
     }
 
@@ -103,6 +108,7 @@ mod linux {
             let mut work = None;
             let mut dumps = Vec::new();
             let mut options = Vec::new();
+            let mut sets = Vec::new();
             let mut device = PathBuf::from(DEVICE);
             while let Some(arg) = it.next() {
                 let mut value = || it.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -127,6 +133,14 @@ mod linux {
                             .ok_or_else(|| format!("--option {text:?} is not KEY=VALUE"))?;
                         options.push((key.to_owned(), value.to_owned()));
                     }
+                    "--set-at" => {
+                        let text = value()?;
+                        let bad = || format!("--set-at {text:?} is not FRAME:KEY=VALUE");
+                        let (frame, pair) = text.split_once(':').ok_or_else(bad)?;
+                        let (key, value) = pair.split_once('=').ok_or_else(bad)?;
+                        let frame = frame.parse::<u32>().map_err(|_| bad())?;
+                        sets.push((frame, key.to_owned(), value.to_owned()));
+                    }
                     other => return Err(format!("unknown argument {other:?}")),
                 }
             }
@@ -141,6 +155,7 @@ mod linux {
                 work: work.ok_or_else(|| need("--work"))?,
                 dumps,
                 options,
+                sets,
                 device,
             })
         }
@@ -442,6 +457,15 @@ mod linux {
                     escape(&e.to_string())
                 ));
                 return false;
+            }
+            for (_, key, value) in args.sets.iter().filter(|(at, _, _)| *at == frame_no) {
+                match host.set_option(key, value) {
+                    Ok(()) => out.line(&format!("set {frame_no} {key}={}", escape(value))),
+                    Err(e) => out.line(&format!(
+                        "set {frame_no} {key} error {}",
+                        escape(&e.to_string())
+                    )),
+                }
             }
             let output = match host.run_frame() {
                 Ok(output) => output,
