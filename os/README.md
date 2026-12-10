@@ -48,7 +48,7 @@ Buildroot is not in the repository and not a submodule: the container downloads 
 
 ## The PC image
 
-`cargo xtask os build --arch x86_64` writes `~/.cache/neptron/buildroot/images/x86_64/neptron-x86_64.img`, one disk image for BIOS and UEFI. GRUB boots the kernel with no menu and sets no display mode. The kernel sets no mode of its own. The first mode on the wire after the firmware is the first validated commit of the frontend (`os/REFERENCE.md`, "Boot" and "What a CRT gets before the frontend runs").
+`cargo xtask os build --arch x86_64` writes `~/.cache/neptron/buildroot/images/x86_64/neptron-x86_64.img`, one disk image for BIOS and UEFI. GRUB boots the kernel with no menu and sets no display mode. The kernel command line has `mitigations=off`: the kernel protections against the CPU faults of speculative execution are off, because on the bench PC one of them makes a 3D core lose most of its speed (ADR 0033, `os/REFERENCE.md`, "Boot"). The kernel sets no mode of its own. The first mode on the wire after the firmware is the first validated commit of the frontend (`os/REFERENCE.md`, "Boot" and "What a CRT gets before the frontend runs").
 
 **Disk layout.** MBR partition table. The disk signature is fixed for each build variant, so two sticks of the same variant in one PC have the same root PARTUUID, and the kernel can mount the root of the other stick. Plug in one NEPTRON stick at a time. The signatures are `4e505452` (release), `4e505444` (development), `4e50544e` (release without the 15 kHz patches) and `4e505445` (development without them).
 

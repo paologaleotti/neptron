@@ -327,14 +327,79 @@ impl QemuPlan {
         a
     }
 
-    /// The kernel command line. `panic=-1` turns a panic into a reboot, and
-    /// `-no-reboot` turns that into a QEMU exit, so a failed boot ends at once.
+    /// The kernel command line of a direct-kernel boot.
     pub fn kernel_cmdline(&self) -> String {
-        format!(
-            "root=/dev/vda rootwait console={} quiet panic=-1",
-            self.arch.console()
-        )
+        kernel_cmdline(self.arch)
     }
+}
+
+/// The kernel command line of a direct-kernel boot of `arch`. `panic=-1`
+/// turns a panic into a reboot, and `-no-reboot` turns that into a QEMU
+/// exit, so a failed boot ends at once. The x86-64 line has
+/// `mitigations=off`, as the GRUB line of the PC image has, so a run has
+/// the speed of the product.
+pub fn kernel_cmdline(arch: Arch) -> String {
+    let base = format!(
+        "root=/dev/vda rootwait console={} quiet panic=-1",
+        arch.console()
+    );
+    match arch {
+        Arch::Aarch64 => base,
+        Arch::X86_64 => format!("{base} mitigations=off"),
+    }
+}
+
+/// Whether `word` of a kernel command line turns a CPU protection of Linux
+/// off or changes it. The list holds every switch that `mitigations=off`
+/// stands for in `Documentation/admin-guide/kernel-parameters.txt` of
+/// Linux 6.18, on every architecture, plus `mitigations=` itself and the
+/// other switches of a CPU protection: `pti=`, `spectre_v2=`, `tsa=`,
+/// `tsx=`, `l1d_flush=`, `kvm-intel.vmentry_l1d_flush=`, `ibt=`, `nosmt`,
+/// `arm64.nopauth` and `arm64.nobti`.
+#[cfg(test)]
+pub(crate) fn is_mitigation_switch(word: &str) -> bool {
+    const WORDS: [&str; 10] = [
+        "nosmt",
+        "arm64.nopauth",
+        "arm64.nobti",
+        "nopti",
+        "nospectre_v1",
+        "nospectre_v2",
+        "nospectre_bhb",
+        "nospec_store_bypass_disable",
+        "no_entry_flush",
+        "no_uaccess_flush",
+    ];
+    const PREFIXES: [&str; 27] = [
+        "mitigations=",
+        "pti=",
+        "kpti=",
+        "spectre_v2=",
+        "spectre_v2_user=",
+        "spectre_bhi=",
+        "spec_store_bypass_disable=",
+        "spec_rstack_overflow=",
+        "retbleed=",
+        "l1tf=",
+        "l1d_flush=",
+        "mds=",
+        "tsx_async_abort=",
+        "mmio_stale_data=",
+        "srbds=",
+        "gather_data_sampling=",
+        "reg_file_data_sampling=",
+        "indirect_target_selection=",
+        "tsa=",
+        "vmscape=",
+        "kvm.nx_huge_pages=",
+        "ssbd=",
+        "nobp=",
+        "tsx=",
+        "kvm-intel.vmentry_l1d_flush=",
+        "ibt=",
+        "nosmt=",
+    ];
+    WORDS.contains(&word) || PREFIXES.iter().any(|p| word.starts_with(p))
 }
 
 /// The script that runs `words` as one command in the guest shell.
@@ -502,6 +567,59 @@ mod tests {
         assert!(s.contains("virtio-blk-pci,drive=root"), "{s}");
         assert!(s.contains("console=ttyS0"), "{s}");
         assert!(s.contains("-vga none"), "{s}");
+    }
+
+    /// A direct-kernel run of x86-64 has the CPU protections of the PC
+    /// image: off. The aarch64 line keeps the choice of its kernel.
+    #[test]
+    fn only_the_x86_64_direct_line_turns_the_mitigations_off() {
+        let x86 = kernel_cmdline(Arch::X86_64);
+        let words: std::collections::BTreeSet<&str> = x86.split_whitespace().collect();
+        let expected: std::collections::BTreeSet<&str> = [
+            "root=/dev/vda",
+            "rootwait",
+            "console=ttyS0",
+            "quiet",
+            "panic=-1",
+            "mitigations=off",
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(words, expected, "{x86}");
+        let arm = kernel_cmdline(Arch::Aarch64);
+        assert!(!arm.split_whitespace().any(is_mitigation_switch), "{arm}");
+        let s = joined(&plan(Arch::X86_64, Accel::Tcg, true));
+        assert!(s.contains("panic=-1 mitigations=off"), "{s}");
+    }
+
+    #[test]
+    fn the_mitigation_switches_are_known_and_other_words_are_not() {
+        for word in [
+            "mitigations=off",
+            "nopti",
+            "retbleed=stuff",
+            "spectre_v2=retpoline",
+            "mds=off",
+            "tsa=off",
+            "tsx=on",
+            "tsx_async_abort=off",
+            "kvm-intel.vmentry_l1d_flush=never",
+            "ibt=off",
+            "nosmt",
+            "nosmt=force",
+            "arm64.nopauth",
+            "arm64.nobti",
+        ] {
+            assert!(is_mitigation_switch(word), "{word}");
+        }
+        for word in [
+            "quiet",
+            "panic=10",
+            "usbcore.old_scheme_first=1",
+            "root=/dev/vda",
+        ] {
+            assert!(!is_mitigation_switch(word), "{word}");
+        }
     }
 
     #[test]

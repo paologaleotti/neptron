@@ -31,6 +31,8 @@ pub fn parse(text: &str) -> BTreeMap<String, String> {
 mod tests {
     use super::*;
     use crate::os::Arch;
+    use crate::os::qemu::{is_mitigation_switch, kernel_cmdline};
+    use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
     fn os_dir() -> PathBuf {
@@ -449,6 +451,48 @@ mod tests {
                     .any(|w| w.starts_with("usbcore.use_both_schemes")),
                 "a device that refuses the old scheme needs the other one: {line}"
             );
+        }
+    }
+
+    /// The PC line is an exact word set, so a switch that comes or goes
+    /// fails here: `mitigations=off` gives a 3D core its speed on every x86
+    /// family (ADR 0033). The Pi line and the aarch64 QEMU line keep the
+    /// protections that their kernel chooses.
+    #[test]
+    fn the_pc_kernel_line_has_mitigations_off_and_no_other_image_has_a_switch() {
+        let grub = std::fs::read_to_string(os_dir().join("board/pc/grub.cfg")).unwrap();
+        let linux: Vec<&str> = grub
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("linux "))
+            .collect();
+        assert_eq!(linux.len(), 1, "{grub}");
+        let words: BTreeSet<&str> = linux[0].split_whitespace().collect();
+        let expected: BTreeSet<&str> = [
+            "linux",
+            "/bzImage",
+            "root=PARTUUID=@SIGNATURE@-02",
+            "rootfstype=erofs",
+            "ro",
+            "rootwait",
+            "quiet",
+            "console=ttyS0,115200",
+            "panic=10",
+            "usbcore.old_scheme_first=1",
+            "mitigations=off",
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(words, expected, "{}", linux[0]);
+        let rpi = std::fs::read_to_string(os_dir().join("board/rpi/cmdline.txt")).unwrap();
+        let arm = kernel_cmdline(Arch::Aarch64);
+        for line in rpi.lines().chain([arm.as_str()]) {
+            for word in line.split_whitespace() {
+                assert!(
+                    !is_mitigation_switch(word),
+                    "{word} is a mitigation switch: {line}"
+                );
+            }
         }
     }
 

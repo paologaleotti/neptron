@@ -172,6 +172,7 @@ pub fn guest_script(timeout_secs: u64, arch: Arch) -> String {
     );
     if arch == Arch::X86_64 {
         steps.push_str(&format!("usb_scheme {USB_OLD_SCHEME_FIRST} && "));
+        steps.push_str(&format!("mitigations {KERNEL_CMDLINE} && "));
     }
     if [state, share].contains(&"ram") {
         steps.push_str("controlled && ");
@@ -276,6 +277,11 @@ usb_scheme() {
 	value=$(cat "$1" 2>/dev/null)
 	[ "$value" = Y ] && return 0
 	echo "neptron-check: $1 is '${value:-missing}', not Y; without usbcore.old_scheme_first=1 on the kernel command line, some controllers give no input"; return 1
+}
+mitigations() {
+	line=$(cat "$1" 2>/dev/null)
+	case " $line " in *" mitigations=off "*) return 0 ;; esac
+	echo "neptron-check: $1 is '${line:-missing}', with no mitigations=off; the CPU protections of the kernel cost a 3D core most of its speed"; return 1
 }
 dismiss() {
 	# $1 is a part of the text of the notice, $2 its name for the log. The
@@ -893,6 +899,10 @@ const CPU_SYSFS: &str = "/sys/devices/system/cpu";
 /// of the image through GRUB, and the aarch64 guest gets the command line of
 /// QEMU.
 const USB_OLD_SCHEME_FIRST: &str = "/sys/module/usbcore/parameters/old_scheme_first";
+/// The kernel command line of the guest. Only the x86-64 check reads it
+/// for `mitigations=off`: only the x86-64 lines carry the word, and the
+/// aarch64 guest gets the line of QEMU, which has none.
+const KERNEL_CMDLINE: &str = "/proc/cmdline";
 /// The calls of `neptronctl ui tree` the check makes, at most, until a
 /// dismissed notice is gone. The protocol answers between two frames, so
 /// this is at least as many frames: two seconds at 60 Hz.
@@ -1054,7 +1064,7 @@ mod tests {
     #[test]
     fn the_guest_script_states_the_storage_it_expects() {
         let x86 = guest_script(900, Arch::X86_64);
-        let checks = "ready && heartbeat /run/neptron && storage state partition && storage share partition && network_share && machine_name && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run && governor /sys/devices/system/cpu && usb_scheme /sys/module/usbcore/parameters/old_scheme_first && neptron-capture";
+        let checks = "ready && heartbeat /run/neptron && storage state partition && storage share partition && network_share && machine_name && share_limits /proc/net/if_inet6 && ram_sizes /proc/mounts /run && governor /sys/devices/system/cpu && usb_scheme /sys/module/usbcore/parameters/old_scheme_first && mitigations /proc/cmdline && neptron-capture";
         assert!(x86.contains(checks), "{x86}");
         assert!(!x86.contains("&& dismiss "), "no notice to dismiss: {x86}");
         assert!(!x86.contains("&& controlled "), "no input needed: {x86}");
@@ -1063,6 +1073,7 @@ mod tests {
         assert!(arm.contains(checks), "{arm}");
         assert!(arm.contains("this server does not serve"), "{arm}");
         assert!(!arm.contains("&& usb_scheme "), "{arm}");
+        assert!(!arm.contains("&& mitigations "), "{arm}");
         for script in [&x86, &arm] {
             assert!(script.contains("/run/neptron/storage.toml"), "{script}");
             assert!(script.contains("--within-ms \"$(left_ms)\""), "{script}");
@@ -1411,6 +1422,58 @@ mod tests {
                 text.contains("usbcore.old_scheme_first=1"),
                 "{name}: {text}"
             );
+        }
+    }
+
+    /// Runs the `mitigations` function of the guest script on a fake
+    /// `/proc/cmdline` with `line`, or on a missing file for `None`.
+    fn mitigations(name: &str, line: Option<&str>) -> std::process::Output {
+        let script = guest_script(900, Arch::X86_64);
+        let function = script
+            .split("\nmitigations() {")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}").next())
+            .expect("the mitigations function");
+        let dir =
+            std::env::temp_dir().join(format!("xtask-mitigations-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("cmdline");
+        if let Some(line) = line {
+            std::fs::write(&file, format!("{line}\n")).unwrap();
+        }
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "mitigations() {{{function}\n}}\nmitigations \"$1\""
+            ))
+            .arg("sh")
+            .arg(&file)
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        out
+    }
+
+    /// The x86-64 guest passes only when the kernel started with the word
+    /// `mitigations=off`; a near word or a missing file fails.
+    #[test]
+    fn the_guest_script_checks_that_the_mitigations_are_off() {
+        let out = mitigations("on", Some("ro quiet mitigations=off panic=10"));
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        let out = mitigations("last", Some("ro quiet mitigations=off"));
+        assert!(out.status.success(), "{out:?}");
+        for (name, line) in [
+            ("absent", Some("ro quiet panic=10")),
+            ("auto", Some("ro mitigations=auto")),
+            ("near", Some("ro xmitigations=off")),
+            ("missing", None),
+        ] {
+            let out = mitigations(name, line);
+            assert!(!out.status.success(), "{name}: {out:?}");
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(text.contains("with no mitigations=off"), "{name}: {text}");
+            assert!(text.contains("/cmdline is '"), "{name}: {text}");
         }
     }
 
