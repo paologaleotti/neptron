@@ -1077,7 +1077,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 9
+priority = 10
 
 [[task]]
 id = "R01"
@@ -1217,7 +1217,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 10
+priority = 11
 
 [[task]]
 id = "T110"
@@ -1268,7 +1268,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 11
+priority = 12
 
 [[task]]
 id = "T115"
@@ -1299,7 +1299,7 @@ owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "data/hardw
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
 status = "in_progress"
-priority = 3
+priority = 4
 
 [[task]]
 id = "T118"
@@ -1370,7 +1370,7 @@ owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/sp
 needs = ["S09"]
 gate = "T2"
 status = "in_progress"
-priority = 12
+priority = 13
 
 [[task]]
 id = "T125"
@@ -1441,7 +1441,7 @@ owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
 status = "pending"
-priority = 13
+priority = 14
 
 [[task]]
 id = "T132"
@@ -1493,7 +1493,7 @@ owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/s
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
 status = "pending"
-priority = 14
+priority = 15
 
 [[task]]
 id = "T138"
@@ -1504,7 +1504,7 @@ owns = ["data/timing", "crates/neptron-video", "crates/neptron-platform", "crate
 needs = ["S11"]
 gate = "T2; the screen gate"
 status = "in_progress"
-priority = 4
+priority = 5
 
 [[task]]
 id = "T139"
@@ -1515,7 +1515,7 @@ owns = ["apps/neptron", "crates/neptron-audio", "os", "docs/spec"]
 needs = ["T123"]
 gate = "T2; os app-check"
 status = "pending"
-priority = 7
+priority = 8
 
 [[task]]
 id = "T140"
@@ -1537,7 +1537,7 @@ owns = ["apps/neptron", "crates/neptron-session", "crates/neptron-video", "crate
 needs = ["S11"]
 gate = "T2; the screen gate; core-trace"
 status = "in_progress"
-priority = 5
+priority = 6
 
 [[task]]
 id = "T142"
@@ -1548,7 +1548,7 @@ owns = ["apps/neptron", "crates/neptron-session", "crates/neptron-ui", "docs/spe
 needs = ["S11"]
 gate = "T2"
 status = "pending"
-priority = 6
+priority = 7
 
 [[task]]
 id = "T143"
@@ -1559,4 +1559,15 @@ owns = ["apps/neptron", "crates/neptron-library", "crates/neptron-ui", "data/sys
 needs = ["S11"]
 gate = "T2"
 status = "pending"
-priority = 8
+priority = 9
+
+[[task]]
+id = "T144"
+wave = 17
+release = "0.2"
+name = "A Dreamcast or Naomi game that changes its video timing keeps the right picture and speed: Flycast runs its emulator thread by default and calls the host from that thread (the new frame rate and geometry of a game, its log lines), and the host serves a core only on its own thread, so it never gets them. Found by the GL trace on 2026-12-10: with the emulator thread off the core reports 59.827 Hz, then 29.970 Hz, then 59.945 Hz in the first frames, and with it on the session sees none of these. Spec first: either the host takes these calls from another thread of the core in a safe way, or the product runs Flycast with no emulator thread (measure the speed of both on the PC and the Pi); with a trace case for the mode the product uses"
+owns = ["crates/neptron-libretro", "crates/neptron-session", "apps/neptron", "data/cores", "xtask", "tests/traces", "docs/spec"]
+needs = ["S11"]
+gate = "T2; core-trace"
+status = "pending"
+priority = 3
