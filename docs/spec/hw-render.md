@@ -18,7 +18,7 @@ Status: design, not accepted. Section 13 lists the questions for the owner. No i
 - One thread runs the core, the engine, the renderer and the KMS commit: the main thread of the frontend. `Host` is `!Send` and `!Sync`. `retro_run` runs inside `Session::run_frame`, on the same thread as `Display::present`. There is no separate core thread. The other threads are I/O threads (save writer, library, log, network, control).
 - The launcher kills a hung game. In a game, the frontend sends a heartbeat; `neptron-launch` sends SIGKILL to a frontend with no heartbeat for 15 s (`HANG_WAIT_NS`, `apps/neptron-launch/src/watchdog.rs`), and the next start shows "The game stopped: it did not answer for 15 seconds." Section 13a has the design. Apart from that, `neptron-launch` sends SIGTERM and then SIGKILL after 5 s (`STOP_WAIT_NS`) when the launcher itself gets a stop signal. The 10 s values in the code are `START_WINDOW_NS` (the failed-start rule, `docs/spec/arcade.md` 10.1) and `RELAUNCH_WINDOW_NS` (the relaunch loop).
 - `GlesRenderer` (`crates/neptron-gfx`) makes one EGL 1.5 display on the GBM device of `neptron-kms`, one OpenGL ES 2 context and one window surface. It makes its context current at the start of each call.
-- The GBM surface has the size of the largest mode. `KmsDisplay::open` makes it once and never again. A modeset changes only the timings and the visible part of the buffers (`docs/spec/kms.md`). So a modeset never loses a GL context.
+- The GBM surface has the size of the largest mode. `KmsDisplay::open` makes it. A modeset changes only the timings and the visible part of the buffers, except the layout walk of `docs/spec/gpu-frame.md` (section 2), which makes a new GBM surface and a new window surface and keeps both GL contexts (`docs/spec/kms.md`). So a modeset never loses a GL context.
 - `Scene::game` is `Option<Frame<'a>>`: CPU bytes. Every renderer and the fake display read bytes.
 - The images: the PC Mesa has `iris`, `llvmpipe`, `softpipe`, EGL and GLES. The Pi image has `vc4`, `softpipe`, EGL and GLES. Neither sets a desktop GL library option (`os/configs/*_defconfig`). The Pi image has no `v3d` driver, which the Pi 4 and 5 need (`os/REFERENCE.md`). `iris` covers Intel Gen 8 (Broadwell) and later; older Intel GPUs need `crocus`, which the image does not have.
 
@@ -74,6 +74,8 @@ A core that gets `false` can fall back to software (Beetle PSX HW does this; not
 - Both contexts are current only on the main thread. The frame loop switches between them with `eglMakeCurrent`: the core context before each call into the core that can draw, the frontend context at the start of each renderer call (as today).
 
 Why two contexts and not one, as RetroArch does: a core that leaves GL state dirty (bound objects, blend, scissor, viewport, pixel store) cannot change the frontend context, so the renderer needs no state reset and stays as it is. A desktop GL core needs a desktop GL context, and the renderer stays GLES 2. The cost is two context switches per frame (section 8).
+
+T146 compared this with RetroArch and kept it (`docs/spec/gpu-frame.md`, section 3.2). RetroArch lets a core draw in its own context by default, and makes a second context of the same share group only when `use_hw_ctx` is set, with no fence at the switch (`gfx/common/egl_common.c`). The order of the work is the same in both designs, because one texture holds the core picture: only the switch costs more here. The GPU time of each frame (`docs/spec/gpu-frame.md`, section 4) measures the hand-over as `gap`; a value above 0.5 ms at the median on a machine opens a task for one context.
 
 ### 2.2 The picture crosses with an EGL image
 
@@ -210,7 +212,7 @@ The picture on the screen has the same size and position at every `k`: the place
 | --- | --- |
 | Modeset, a new mode of any size | Nothing in GL. The GBM surface and both contexts stay (section 0.1). No `context_reset` |
 | Display guard, blank, output off | Nothing in GL. The core runs as today |
-| The GBM surface is made again | Never in a session. A future change that does it keeps the core context: the core context has no surface |
+| The GBM surface is made again | Only in the layout walk (`docs/spec/gpu-frame.md`, section 2.2). The core context has no surface, so it stays; the frontend context gets a new window surface. No `context_reset` |
 | A larger maximum from the core (`SET_SYSTEM_AV_INFO`) | New attachments, same framebuffer name, no `context_reset` |
 | The GPU loses the context (a GPU reset; `GL_CONTEXT_LOST`, robustness through `EGL_EXT_create_context_robustness` where the probe finds it) | `CoreRender::end` reports it. The session makes a new core context and calls `context_reset` with no `context_destroy`, as the header says. A second loss in the session ends the game with notice H4 (Q9) |
 | End of the game | `context_destroy` (if not null), `retro_unload_game`, `retro_deinit`, all with the core context current; then the context goes |
@@ -292,6 +294,8 @@ To measure in S02 (W6), each on the PC and the Pi 4 (and the Pi 5 when there is 
 4. Beetle PSX HW at 1x, 2x, 4x on the Intel PC, and PCSX ReARMed on the Pi 3 and the Pi 4: full speed or not, through the slow-speed counter.
 5. Flycast on the Pi 4 and the Intel PC at 1x: full speed or not.
 6. The first-frame stall of each core (time to the first hardware frame).
+
+Items 1 to 3 have a tool since T146: the GPU times `core`, `compose` and `gap` of `neptronctl stats` (`docs/spec/gpu-frame.md`, section 4). Section 5 of that spec holds the comparison with RetroArch.
 
 ## 9. Candidate cores
 
