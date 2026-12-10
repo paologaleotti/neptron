@@ -1197,6 +1197,24 @@ fn the_network_features_of_flycast_are_owned_off() {
 }
 
 #[test]
+fn the_bios_sets_of_a_core_are_listed() {
+    let catalog = Catalog::builtin().expect("the built-in definitions are valid");
+    let flycast = [
+        "airlbios", "awbios", "f355bios", "f355dlx", "hod2bios", "naomi", "naomi2", "naomidev",
+        "naomigd", "segasp",
+    ];
+    assert_eq!(catalog.bios_sets("naomi"), flycast);
+    assert_eq!(catalog.bios_sets("atomiswave"), flycast);
+    assert!(catalog.bios_sets("neogeo").contains(&"neogeo"));
+    assert!(catalog.bios_sets("snes").is_empty());
+    assert!(catalog.bios_sets("no-such-system").is_empty());
+    for set in catalog.bios_sets("naomi") {
+        assert_eq!(set.to_ascii_lowercase(), *set);
+        assert!(catalog.is_bios_set("naomi", set));
+    }
+}
+
+#[test]
 fn the_naomi_and_atomiswave_bios_sets_are_hidden() {
     let catalog = Catalog::builtin().expect("the built-in definitions are valid");
     for set in [

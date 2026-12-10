@@ -493,14 +493,23 @@ impl Catalog {
     /// games and that is not a game itself. The match ignores ASCII case,
     /// as exFAT does.
     pub fn is_bios_set(&self, system: &str, stem: &str) -> bool {
+        self.bios_sets(system)
+            .iter()
+            .any(|set| set.eq_ignore_ascii_case(stem))
+    }
+
+    /// The names of the BIOS sets of the core of `system`, in lower case,
+    /// as `is_bios_set` matches them. A folder of boards of Flycast
+    /// (`naomi`, `atomiswave`) gives the BIOS sets of Flycast. Empty for
+    /// a system with no core or a core with no BIOS set.
+    pub fn bios_sets(&self, system: &str) -> &'static [&'static str] {
         let Some(core) = self.core_for(system) else {
-            return false;
+            return &[];
         };
         BIOS_SETS
             .iter()
-            .filter(|(id, _)| *id == core.id)
-            .flat_map(|(_, sets)| sets.iter())
-            .any(|set| set.eq_ignore_ascii_case(stem))
+            .find(|(id, _)| *id == core.id)
+            .map_or(&[], |(_, sets)| *sets)
     }
 }
 
