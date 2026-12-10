@@ -922,7 +922,7 @@ status = "pending"
 id = "N07"
 wave = 15
 release = "later"
-name = "Small system points: a setting for the old USB scheme (OP-112), the power button of a PC, a root partition id per stick, AMD graphics firmware, a per-frame budget for the picture answers on a Pi 3 (OP-115, OP-116); from S11: the trace text of neptron-libretro behind a feature that only the trace examples turn on; from T123 and S11: the network share script tests of xtask time out at 30 s when three lanes load the machine, so they get a limit that holds under load; from T123: with no display card the first run ends its 15 s wait when a card appears, the no-card log line gets a low rate, and the boot script gives the app its reason when it keeps a leftover file, so the menu can say it"
+name = "Small system points: a setting for the old USB scheme (OP-112), the power button of a PC, a root partition id per stick, AMD graphics firmware, a per-frame budget for the picture answers on a Pi 3 (OP-115, OP-116); from S11: the trace text of neptron-libretro behind a feature that only the trace examples turn on; from T123 and S11: the network share script tests of xtask time out at 30 s when three lanes load the machine, so they get a limit that holds under load; from T123: with no display card the first run ends its 15 s wait when a card appears, the no-card log line gets a low rate, and the boot script gives the app its reason when it keeps a leftover file, so the menu can say it; from the bench of 2026-12-10: os push --data carries the generated set indexes (flycast.idx was missing after a push, so the board of a Naomi set was unknown)"
 owns = ["os", "crates/neptron-video", "crates/neptron-settings", "apps/neptron"]
 needs = []
 gate = "T2; boot checks"
@@ -1072,12 +1072,12 @@ status = "merged"
 id = "S12"
 wave = 16
 release = "0.2"
-name = "Bench session and release 0.2; with the measurements of section 8 of `docs/spec/hw-render.md` and the GL core lines of the hardware checklist (the real drivers of Intel, the Pi 3, the Pi 4 and 5, a lost context); from S11: the Dreamcast on a TV output has no console timing, so three TV cases are accepted against the 4:3 of the core (a timing row needs one clock for each output and changes the 15 kHz fill from 100 % to 96.5 %: the owner decides with the bench picture), and the 240-line rate that Flycast reports (OP-150)"
+name = "Bench session and release 0.2; with the measurements of section 8 of `docs/spec/hw-render.md` and the GL core lines of the hardware checklist (the real drivers of Intel, the Pi 3, the Pi 4 and 5, a lost context); from S11: the Dreamcast on a TV output has no console timing, so three TV cases are accepted against the 4:3 of the core (a timing row needs one clock for each output and changes the 15 kHz fill from 100 % to 96.5 %: the owner decides with the bench picture), and the 240-line rate that Flycast reports (OP-150); from T140: measure an older Intel PC and an AMD PC when one is at hand, and widen the mitigation rule only if the numbers ask for it"
 owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 5
+priority = 9
 
 [[task]]
 id = "R01"
@@ -1217,7 +1217,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 6
+priority = 10
 
 [[task]]
 id = "T110"
@@ -1263,12 +1263,12 @@ status = "merged"
 id = "T114"
 wave = 17
 release = "0.2"
-name = "A game keeps its speed while the drive is busy, and a slow game can be explained: found on the PC, where R-Type Delta ran at 74 % in its first run after the game was copied over the network and at full speed in every later run. Research first: reproduce it in the guest with a slow and busy drive; the disc reads of the PlayStation cores inside the frame (the core's own access method: sync, async or precache); what else reads the drive during play. Then the cure, a speed notice that names only a cause NEPTRON knows, and frame times in the log (core, present, wait) when a game is slow"
+name = "A game keeps its speed while the drive is busy, and a slow game can be explained: found on the PC, where R-Type Delta ran at 74 % in its first run after the game was copied over the network and at full speed in every later run. Research first: reproduce it in the guest with a slow and busy drive; the disc reads of the PlayStation cores inside the frame (the core's own access method: sync, async or precache); what else reads the drive during play. Then the cure, a speed notice that names only a cause NEPTRON knows, and frame times in the log (core, present, wait) when a game is slow; measure again after T140: the IBRS mode cost the frame thread 13 % of a core against 4 % on the bench PC"
 owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "data/cores", "xtask", "docs/spec"]
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 7
+priority = 11
 
 [[task]]
 id = "T115"
@@ -1299,7 +1299,7 @@ owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "data/hardw
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
 status = "in_progress"
-priority = 2
+priority = 3
 
 [[task]]
 id = "T118"
@@ -1370,7 +1370,7 @@ owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/sp
 needs = ["S09"]
 gate = "T2"
 status = "in_progress"
-priority = 8
+priority = 12
 
 [[task]]
 id = "T125"
@@ -1441,7 +1441,7 @@ owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
 status = "pending"
-priority = 9
+priority = 13
 
 [[task]]
 id = "T132"
@@ -1493,7 +1493,7 @@ owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/s
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
 status = "pending"
-priority = 10
+priority = 14
 
 [[task]]
 id = "T138"
@@ -1504,7 +1504,7 @@ owns = ["data/timing", "crates/neptron-video", "crates/neptron-platform", "crate
 needs = ["S11"]
 gate = "T2; the screen gate"
 status = "pending"
-priority = 3
+priority = 4
 
 [[task]]
 id = "T139"
@@ -1515,4 +1515,48 @@ owns = ["apps/neptron", "crates/neptron-audio", "os", "docs/spec"]
 needs = ["T123"]
 gate = "T2; os app-check"
 status = "pending"
-priority = 4
+priority = 7
+
+[[task]]
+id = "T140"
+wave = 17
+release = "0.2"
+name = "A 3D game runs at full speed on an older Intel PC: the PC image starts the kernel with retbleed=off, with an ADR for this security rule and a line in the release notes. Measured on the bench PC (i3-6100T) on 2026-12-10 with Ikaruga on Flycast: the IBRS mode that Linux takes against Retbleed made the emulation thread use 88 % of a core against 32 %, and a busy scene fell to 43 of 60 frames; page table isolation, MDS clearing, STIBP and the store bypass protection each cost nothing that the measurement shows, and stay on. The owner decided on 2026-12-10: retbleed=off, not mitigations=off"
+owns = ["os/board/pc", "xtask/src/os", "docs/adr", "docs/release-notes", "os/README.md", "os/REFERENCE.md"]
+needs = ["S11"]
+gate = "T1; os boot-check x86_64"
+status = "in_progress"
+priority = 2
+
+[[task]]
+id = "T141"
+wave = 17
+release = "0.2"
+name = "A 3D game renders at the resolution of the console by default, and the player can raise it: the internal resolution of a GL core (Flycast, Beetle PSX HW) is native on every display, with a row Internal resolution in the game options of the system and an override for each game. The scaling of the picture to the screen does not change. The owner decided on 2026-12-10; this replaces decisions Q3 and Q5 of docs/spec/hw-render.md (a panel raised it by itself, with no setting). Spec first"
+owns = ["apps/neptron", "crates/neptron-session", "crates/neptron-video", "crates/neptron-library", "crates/neptron-settings", "crates/neptron-ui", "data/cores", "docs/spec"]
+needs = ["S11"]
+gate = "T2; the screen gate; core-trace"
+status = "pending"
+priority = 5
+
+[[task]]
+id = "T142"
+wave = 17
+release = "0.2"
+name = "The speed notices tell the truth and do not repeat: on the bench PC a slow game gave Sound off at half speed, then 97 % speed, then half speed again, many times in a row. One rule for when a speed notice shows, how long the speed is measured first, and when it may show again. With it: the late frames counter counts every frame as late at a steady 60 frames per second on a 59.95 Hz panel mode (2026-12-10), which may be the source"
+owns = ["apps/neptron", "crates/neptron-session", "crates/neptron-ui", "docs/spec"]
+needs = ["S11"]
+gate = "T2"
+status = "pending"
+priority = 6
+
+[[task]]
+id = "T143"
+wave = 17
+release = "0.2"
+name = "The BIOS files page tells what a Naomi or Atomiswave game needs: the BIOS zip of these systems (naomi.zip, awbios.zip and the others of the core table) sits in the game folder, and the page lists none of them today, so the player cannot see that naomi.zip is missing. The page lists them with their place and their state; found by the owner on 2026-12-10. With it: a check before launch, so a set with no BIOS zip gives a clear text and not only the game did not start"
+owns = ["apps/neptron", "crates/neptron-library", "crates/neptron-ui", "data/systems", "docs/spec"]
+needs = ["S11"]
+gate = "T2"
+status = "pending"
+priority = 8
