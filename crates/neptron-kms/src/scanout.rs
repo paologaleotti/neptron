@@ -31,6 +31,17 @@ pub enum ScanoutLayout {
     Linear,
 }
 
+impl ScanoutLayout {
+    /// The layout of a name on a command line: `auto` or `linear`.
+    pub fn named(name: &str) -> Option<ScanoutLayout> {
+        match name {
+            "auto" => Some(ScanoutLayout::Auto),
+            "linear" => Some(ScanoutLayout::Linear),
+            _ => None,
+        }
+    }
+}
+
 /// The first steps of the scanout buffers, at which a failure of X-tiled
 /// buffers makes linear ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,6 +191,15 @@ mod tests {
             scanout_line(&[MOD_LINEAR], None),
             "scanout buffers with no framebuffer yet, asked for [linear]"
         );
+    }
+
+    #[test]
+    fn a_layout_has_a_name_on_the_command_line() {
+        assert_eq!(ScanoutLayout::named("auto"), Some(ScanoutLayout::Auto));
+        assert_eq!(ScanoutLayout::named("linear"), Some(ScanoutLayout::Linear));
+        for name in ["", "Linear", "x-tiled", "tiled"] {
+            assert_eq!(ScanoutLayout::named(name), None, "{name}");
+        }
     }
 
     #[test]

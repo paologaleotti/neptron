@@ -19,6 +19,11 @@
 //! and `--standard-fd` with `NEPTRON_DRM_FD=1`. Both must be refused before
 //! the process owns the descriptor.
 //!
+//! `--scanout linear` asks for linear scanout buffers on every driver
+//! (`ScanoutLayout::Linear`), and `--scanout auto` for the default list,
+//! X-tiled on i915. On an Intel machine the flag compares the flips of
+//! the two layouts with no change of the code.
+//!
 //! The GL core path comes after the modes: a core context on the display,
 //! the test card drawn into it by a core stand-in, and the GPU picture
 //! through the writeback connector, equal to the reference renderer's
@@ -56,10 +61,18 @@ mod script {
 fn main() -> ExitCode {
     #[cfg(target_os = "linux")]
     {
-        let failed = match std::env::args().nth(1).as_deref() {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let layout = match scanout_arg(&args) {
+            Ok(layout) => layout,
+            Err(e) => {
+                println!("kms-check: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let failed = match args.first().map(String::as_str) {
             Some("--not-drm") => linux::not_drm(),
             Some("--standard-fd") => linux::standard_fd(),
-            _ => linux::run(),
+            _ => linux::run(layout),
         };
         println!("kms-check: {failed} failed");
         ExitCode::from(u8::try_from(failed).unwrap_or(u8::MAX))
@@ -68,6 +81,19 @@ fn main() -> ExitCode {
     {
         println!("kms-check needs Linux and vkms; run it with cargo xtask kms-check");
         ExitCode::FAILURE
+    }
+}
+
+/// The layout of `--scanout NAME`; `Auto` with no flag.
+#[cfg(target_os = "linux")]
+fn scanout_arg(args: &[String]) -> Result<neptron_kms::ScanoutLayout, String> {
+    match args.iter().position(|a| a == "--scanout") {
+        None => Ok(neptron_kms::ScanoutLayout::Auto),
+        Some(i) => {
+            let name = args.get(i + 1).map_or("", String::as_str);
+            neptron_kms::ScanoutLayout::named(name)
+                .ok_or_else(|| format!("--scanout takes auto or linear, not {name:?}"))
+        }
     }
 }
 
@@ -86,7 +112,7 @@ mod linux {
     use neptron_gfx::{OutputBuffer, ReferenceRenderer};
     use neptron_kms::{
         ConnectorClass, ConnectorProbe as _, KmsConfig, KmsDisplay, KmsError, ModeRecord,
-        ProbedStatus,
+        ProbedStatus, ScanoutLayout,
     };
     use neptron_safety::{ValidatedMode, validate};
 
@@ -149,7 +175,7 @@ mod linux {
         }
     }
 
-    fn config() -> KmsConfig {
+    fn config(scanout: ScanoutLayout) -> KmsConfig {
         KmsConfig {
             caps: CAPS,
             output: None,
@@ -157,7 +183,7 @@ mod linux {
             buffer_width: BUFFER_WIDTH,
             buffer_height: BUFFER_HEIGHT,
             writeback: true,
-            scanout: neptron_kms::ScanoutLayout::Auto,
+            scanout,
         }
     }
 
@@ -168,7 +194,7 @@ mod linux {
         let mut check = Check { failed: 0 };
         check.report(
             "a pipe as the launcher descriptor is NotDrm",
-            match KmsDisplay::from_env(config()) {
+            match KmsDisplay::from_env(config(ScanoutLayout::Auto)) {
                 Err(KmsError::NotDrm { reason }) => Ok(reason),
                 other => Err(format!("{:?}", other.err())),
             },
@@ -187,7 +213,7 @@ mod linux {
         );
         check.report(
             "a refused descriptor is not marked as taken",
-            match KmsDisplay::from_env(config()) {
+            match KmsDisplay::from_env(config(ScanoutLayout::Auto)) {
                 Err(KmsError::NotDrm { .. }) => Ok(String::new()),
                 other => Err(format!("{:?}", other.err())),
             },
@@ -201,7 +227,7 @@ mod linux {
         let mut check = Check { failed: 0 };
         check.report(
             "standard output as the launcher descriptor is StandardFd",
-            match KmsDisplay::from_env(config()) {
+            match KmsDisplay::from_env(config(ScanoutLayout::Auto)) {
                 Err(KmsError::StandardFd { fd: 1 }) => Ok(String::new()),
                 other => Err(format!("{:?}", other.err())),
             },
@@ -216,7 +242,7 @@ mod linux {
     /// What the guest command writes into the pipe of `--not-drm`.
     const PIPE_TEXT: &str = "neptron-pipe";
 
-    pub fn run() -> u32 {
+    pub fn run(scanout: ScanoutLayout) -> u32 {
         let mut check = Check { failed: 0 };
         let probe = match Probe::open() {
             Ok(p) => p,
@@ -234,7 +260,7 @@ mod linux {
                 Err(format!("{before:?}"))
             },
         );
-        let config = config();
+        let config = config(scanout);
         let mut display = match KmsDisplay::from_env(config.clone()) {
             Ok(d) => d,
             Err(e) => {
@@ -446,7 +472,7 @@ mod linux {
                 other => Err(format!("{other:?}")),
             },
         );
-        too_large(&mut check, &probe, &modes, crtc_id);
+        too_large(&mut check, &probe, &modes, crtc_id, scanout);
         check.failed
     }
 
@@ -1021,7 +1047,13 @@ mod linux {
 
     /// A display with buffers smaller than 480 lines refuses the 480p mode
     /// and changes nothing.
-    fn too_large(check: &mut Check, probe: &Probe, modes: &[TestMode], crtc_id: u32) {
+    fn too_large(
+        check: &mut Check,
+        probe: &Probe,
+        modes: &[TestMode],
+        crtc_id: u32,
+        scanout: ScanoutLayout,
+    ) {
         let Some(tall) = modes
             .iter()
             .find(|m| m.name == "480p")
@@ -1043,7 +1075,7 @@ mod linux {
             buffer_width: BUFFER_WIDTH,
             buffer_height: 240,
             writeback: false,
-            scanout: neptron_kms::ScanoutLayout::Auto,
+            scanout,
         };
         let before = probe.mode_of(crtc_id);
         let result = KmsDisplay::open(fd, config)
