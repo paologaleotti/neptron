@@ -340,6 +340,47 @@ pub enum EarlyFire {
     },
 }
 
+impl EarlyFire {
+    /// What the light shows after this fire: nothing when the recovery
+    /// changed nothing or failed.
+    pub fn light(&self) -> Option<LightEnd> {
+        match self {
+            Self::Reboot => Some(LightEnd::Reboot),
+            Self::Recovered { .. } => Some(LightEnd::Restore),
+            Self::Usual | Self::Run { .. } => None,
+        }
+    }
+}
+
+/// What the run does after the recovery at the restart decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AfterRecovery {
+    /// The light to show: none when the recovery changed nothing.
+    pub light: Option<LightEnd>,
+    /// True when the choice of the run is `auto` now.
+    pub auto: bool,
+}
+
+/// The light and the choice after the recovery that ended in `outcome`.
+/// A light comes only after a change; a failed write leaves the choice
+/// of the run as the rule gives it.
+pub fn after_recovery(outcome: &IncludeOutcome) -> AfterRecovery {
+    match outcome {
+        IncludeOutcome::Restart => AfterRecovery {
+            light: Some(LightEnd::Reboot),
+            auto: false,
+        },
+        IncludeOutcome::Recovered { .. } => AfterRecovery {
+            light: Some(LightEnd::Restore),
+            auto: true,
+        },
+        IncludeOutcome::Run { notice, .. } => AfterRecovery {
+            light: None,
+            auto: notice.is_none(),
+        },
+    }
+}
+
 /// Acts on a hold that fired before the display opens, in the first run
 /// of a boot whose `[video]` holds `current`, on the machine of `facts`:
 /// the writes of the recovery ([`power_on_hold`], [`carry_out`]) when the
@@ -389,7 +430,10 @@ pub fn fire_exit(fire: &EarlyFire, no_card: bool) -> FireExit {
 
 mod light;
 
-pub use light::{LedCue, Light, LightError};
+pub use light::{
+    ACT_BLINK_MS, ACT_LED_DIR, FIRE_BLINKS, FIRE_LIGHT_NS, LedCue, Light, LightEnd, LightError,
+    blink, fire_act_led, selected_trigger,
+};
 
 #[cfg(test)]
 mod tests;

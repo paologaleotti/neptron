@@ -383,6 +383,7 @@ fn an_early_fire_moves_only_toward_auto() {
         io.calls
     );
     assert_eq!(fire_exit(&reboot, false), FireExit::Reboot);
+    assert_eq!(reboot.light(), Some(LightEnd::Reboot));
 
     let mut io = Records::default();
     let run = fire(&pi4(), &choice, &mut io);
@@ -393,12 +394,14 @@ fn an_early_fire_moves_only_toward_auto() {
     assert_eq!(io.calls, ["auto", "clear"]);
     assert_eq!(fire_exit(&run, false), FireExit::GoOn, "no relaunch");
     assert_eq!(fire_exit(&run, true), FireExit::NoDisplay);
+    assert_eq!(run.light(), Some(LightEnd::Restore));
 
     let mut io = Records::default();
     let usual = fire(&pi4(), &VideoChoice::Auto, &mut io);
     assert_eq!(usual, EarlyFire::Usual);
     assert!(io.calls.is_empty(), "no write");
     assert_eq!(fire_exit(&usual, false), FireExit::GoOn);
+    assert_eq!(usual.light(), None, "no light for no write");
 }
 
 /// A recovery that finds the file and the old place on `auto` and the
@@ -420,8 +423,49 @@ fn an_early_fire_with_nothing_to_change_restarts_nothing() {
     };
     assert_eq!(applied.choice, VideoChoice::Auto);
     assert_eq!(io.calls, ["auto", "clear"]);
+    assert_eq!(run.light(), None, "no light when nothing changed");
     for no_card in [false, true] {
         assert_ne!(fire_exit(&run, no_card), FireExit::Reboot);
+    }
+}
+
+/// The recovery at the restart decision shows a light only after a
+/// change, and makes the choice of the run `auto` unless a write failed.
+#[test]
+fn a_recovery_outcome_gives_its_light_and_its_choice() {
+    let auto = crate::video_output::applied_auto(&pi4());
+    let cases = [
+        (IncludeOutcome::Restart, Some(LightEnd::Reboot), false),
+        (
+            IncludeOutcome::Recovered {
+                applied: auto.clone(),
+            },
+            Some(LightEnd::Restore),
+            true,
+        ),
+        (
+            IncludeOutcome::Run {
+                applied: auto.clone(),
+                notice: None,
+            },
+            None,
+            true,
+        ),
+        (
+            IncludeOutcome::Run {
+                applied: auto,
+                notice: Some("not written".to_owned()),
+            },
+            None,
+            false,
+        ),
+    ];
+    for (outcome, light, auto) in cases {
+        assert_eq!(
+            after_recovery(&outcome),
+            AfterRecovery { light, auto },
+            "{outcome:?}"
+        );
     }
 }
 
@@ -454,6 +498,7 @@ fn a_recovery_that_cannot_write_restarts_nothing() {
             assert_ne!(fire_exit(&result, no_card), FireExit::Reboot);
         }
         assert_eq!(fire_exit(&result, false), FireExit::GoOn);
+        assert_eq!(result.light(), None, "no light for no write");
     }
 }
 

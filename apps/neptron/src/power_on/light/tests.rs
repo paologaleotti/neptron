@@ -103,3 +103,114 @@ fn the_error_of_a_light_has_its_context() {
     let source = std::error::Error::source(&error).expect("the device error");
     assert_eq!(source.to_string(), "no LED");
 }
+
+#[test]
+fn a_fire_blinks_the_light_and_leaves_it_off() {
+    let mut light = Recorded::default();
+    let mut paused = 0;
+    assert_eq!(blink(&mut light, |ns| paused += ns), None);
+    assert_eq!(light.states(), [true, false, true, false, true, false]);
+    assert_eq!(paused, 6 * 100_000_000);
+    assert_eq!(
+        blink(&mut Broken, |_| {}),
+        Some(
+            "the Caps Lock light does not blink: cannot turn the test light on: no LED".to_owned()
+        )
+    );
+}
+
+fn sysfs(name: &str, trigger: Option<&str>) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("neptron-act-{name}-{}", std::process::id()));
+    // A leftover of an earlier run with the same process id; absence is fine.
+    let _ = std::fs::remove_dir_all(&dir);
+    if let Some(text) = trigger {
+        let led = dir.join(ACT_LED_DIR);
+        std::fs::create_dir_all(&led).expect("the LED folder");
+        std::fs::write(led.join("trigger"), text).expect("trigger");
+    }
+    dir
+}
+
+fn read(root: &std::path::Path, file: &str) -> String {
+    std::fs::read_to_string(root.join(ACT_LED_DIR).join(file)).expect(file)
+}
+
+#[test]
+fn the_selected_trigger_is_the_name_in_brackets() {
+    assert_eq!(
+        selected_trigger("none [mmc0] timer heartbeat\n"),
+        Some("mmc0")
+    );
+    assert_eq!(selected_trigger("[none] timer"), Some("none"));
+    assert_eq!(selected_trigger("none timer"), None);
+}
+
+#[test]
+fn before_a_reboot_the_activity_led_blinks_until_the_restart() {
+    let root = sysfs("reboot", Some("none [mmc0] timer"));
+    let mut paused = 0;
+    let log = fire_act_led(&root, LightEnd::Reboot, |ns| paused += ns);
+    assert!(log[0].contains("until the restart"), "{log:?}");
+    assert_eq!(read(&root, "trigger"), "timer");
+    assert_eq!(read(&root, "delay_on"), "100");
+    assert_eq!(read(&root, "delay_off"), "100");
+    assert_eq!(paused, 0, "no wait before a reboot");
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn with_no_machine_restart_the_activity_led_gets_its_trigger_back() {
+    let root = sysfs("restore", Some("none [mmc0] timer"));
+    let mut seen = None;
+    let log = fire_act_led(&root, LightEnd::Restore, |ns| {
+        seen = Some(read(&root, "trigger"));
+        assert_eq!(ns, FIRE_LIGHT_NS);
+    });
+    assert_eq!(seen.as_deref(), Some("timer"), "it blinks during the wait");
+    assert_eq!(read(&root, "trigger"), "mmc0");
+    assert!(log[0].contains("trigger mmc0 again"), "{log:?}");
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn with_no_activity_led_the_light_is_skipped_and_logged() {
+    let root = sysfs("none", None);
+    let log = fire_act_led(&root, LightEnd::Reboot, |_| {});
+    assert!(log[0].starts_with("no activity LED at"), "{log:?}");
+    assert!(!root.exists(), "nothing is made");
+}
+
+#[test]
+fn a_trigger_that_cannot_be_written_is_logged() {
+    let root = sysfs("refused", None);
+    let led = root.join(ACT_LED_DIR);
+    std::fs::create_dir_all(led.join("delay_on")).expect("a folder in the place of a file");
+    std::fs::write(led.join("trigger"), "[mmc0]").expect("trigger");
+    let log = fire_act_led(&root, LightEnd::Reboot, |_| {});
+    assert!(
+        log[0].starts_with("the activity LED does not blink"),
+        "{log:?}"
+    );
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A failed write of a delay after the trigger is `timer` gives the old
+/// trigger back, so the LED does not stay on a timer with no delays.
+#[test]
+fn a_delay_that_cannot_be_written_gives_the_old_trigger_back() {
+    let root = sysfs("delay-refused", None);
+    let led = root.join(ACT_LED_DIR);
+    std::fs::create_dir_all(led.join("delay_on")).expect("a folder in the place of a file");
+    std::fs::write(led.join("trigger"), "none [mmc0] timer").expect("trigger");
+    let log = fire_act_led(&root, LightEnd::Restore, |_| {});
+    assert_eq!(read(&root, "trigger"), "mmc0", "{log:?}");
+    assert!(
+        log[0].starts_with("the activity LED does not blink"),
+        "{log:?}"
+    );
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = std::fs::remove_dir_all(&root);
+}

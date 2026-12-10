@@ -194,6 +194,11 @@ pub struct Places {
     /// The shipped `neptron.toml`, for a pick with no file on the
     /// partition.
     pub template: PathBuf,
+    /// The sysfs root, for the activity LED of a Pi at the recovery.
+    pub sysfs: PathBuf,
+    /// True when the light of a recovery that restarts NEPTRON shows for
+    /// its time before the reply. The tests set false, so no test waits.
+    pub light_waits: bool,
 }
 
 /// The suffix of the backup of a file of the controller layouts.
@@ -532,11 +537,19 @@ fn write_video(
         Err(e) => return VideoWritten::NotWritten(e.to_string()),
     };
     notes.extend(written.log);
+    let file_changed = matches!(
+        written.change,
+        crate::video_output::FileChange::Written | crate::video_output::FileChange::Created
+    );
     // The old place goes after the file and before the include, as in the
     // recovery of the start: a missing file leaves the choice there (R5).
+    let mut cleared = false;
     if matches!(write, VideoWrite::Recovery) {
         match crate::video_start::unset_old_output(&places.config) {
-            Ok(true) => notes.push("the recovery unsets display.output in global.toml".to_owned()),
+            Ok(true) => {
+                cleared = true;
+                notes.push("the recovery unsets display.output in global.toml".to_owned());
+            }
             Ok(false) => {}
             Err(e) => return VideoWritten::NotWritten(e.to_string()),
         }
@@ -546,6 +559,24 @@ fn write_video(
             Ok(written) => notes.extend(written.log),
             Err(e) => return VideoWritten::FileOnly(e.to_string()),
         }
+    }
+    let wrote = file_changed || cleared || include.is_some();
+    if matches!(write, VideoWrite::Recovery)
+        && wrote
+        && marker == crate::boot_write::BootPlatform::Pi.marker()
+    {
+        // The light is the feedback of a recovery with no picture. It
+        // shows only what was written, after the write.
+        let end = match include {
+            Some(_) => crate::power_on::LightEnd::Reboot,
+            None => crate::power_on::LightEnd::Restore,
+        };
+        let pause = |ns: u64| {
+            if places.light_waits {
+                std::thread::sleep(std::time::Duration::from_nanos(ns));
+            }
+        };
+        notes.extend(crate::power_on::fire_act_led(&places.sysfs, end, pause));
     }
     VideoWritten::Done
 }
@@ -559,6 +590,8 @@ mod tests {
             std::env::temp_dir().join(format!("neptron-outbox-{}-{name}", std::process::id()));
         Places {
             template: dir.join("template.toml"),
+            sysfs: dir.join("sys"),
+            light_waits: false,
             config: dir.join("config"),
             record: dir.join("video").join("guard.toml"),
             cache: dir.join("cache").join("library.cache"),
@@ -619,6 +652,95 @@ mod tests {
             std::fs::read_to_string(places.boot.join(INCLUDE_FILE)).expect("include"),
             "enable_tvout=1\ndtparam=composite\n"
         );
+    }
+
+    fn recovery(outbox: &mut Outbox, marker: &'static str, include: Option<&str>) -> VideoWritten {
+        outbox.send(Job::VideoOutput {
+            write: VideoWrite::Recovery,
+            marker,
+            include: include.map(str::to_owned),
+        });
+        output_result(outbox)
+    }
+
+    /// The recovery shows the activity LED of a Pi only after a write:
+    /// blinking until a machine restart, and with its trigger back when
+    /// NEPTRON restarts. A PC, a recovery that writes nothing and a
+    /// recovery that fails show no light.
+    #[test]
+    fn a_recovery_lights_the_activity_led_only_after_a_write() {
+        use crate::boot_write::{PC_MARKER, PI_MARKER};
+        let places = places("video-recovery-led");
+        let act = places.sysfs.join(crate::power_on::ACT_LED_DIR);
+        let trigger = act.join("trigger");
+        std::fs::create_dir_all(&act).expect("the LED");
+        let reset = || std::fs::write(&trigger, "none [mmc0] timer").expect("trigger");
+        let read = || std::fs::read_to_string(&trigger).expect("trigger");
+        let named = |output: &str| {
+            std::fs::write(
+                places.boot.join("neptron.toml"),
+                format!("[video]\noutput = \"{output}\"\n"),
+            )
+            .expect("neptron.toml")
+        };
+        reset();
+        let mut outbox = Outbox::start(places.clone()).expect("start");
+        assert!(matches!(
+            recovery(&mut outbox, PI_MARKER, None),
+            VideoWritten::NotWritten(_)
+        ));
+        assert_eq!(read(), "none [mmc0] timer", "no light for a failed write");
+
+        std::fs::create_dir_all(&places.boot).expect("boot");
+        std::fs::write(places.boot.join(PI_MARKER), "").expect("config.txt");
+        std::fs::write(places.boot.join(PC_MARKER), "").expect("bzImage");
+        named("DPI-1");
+        assert_eq!(recovery(&mut outbox, PC_MARKER, None), VideoWritten::Done);
+        assert_eq!(read(), "none [mmc0] timer", "no light on a PC");
+
+        assert_eq!(recovery(&mut outbox, PI_MARKER, None), VideoWritten::Done);
+        assert_eq!(read(), "none [mmc0] timer", "nothing written: auto already");
+
+        named("HDMI-A-2");
+        assert_eq!(recovery(&mut outbox, PI_MARKER, None), VideoWritten::Done);
+        assert_eq!(read(), "mmc0", "NEPTRON restarts: the trigger comes back");
+
+        reset();
+        named("Composite-1");
+        assert_eq!(
+            recovery(&mut outbox, PI_MARKER, Some("")),
+            VideoWritten::Done
+        );
+        assert_eq!(
+            read(),
+            "timer",
+            "the machine restarts: it blinks until then"
+        );
+        assert_eq!(
+            std::fs::read_to_string(places.boot.join("neptron.toml")).expect("file"),
+            "[video]\noutput = \"auto\"\n"
+        );
+
+        reset();
+        std::fs::remove_file(places.boot.join("neptron.toml")).expect("no file");
+        let schema = neptron_settings::Schema::builtin();
+        neptron_settings::Storage::new(places.config.clone())
+            .apply(
+                &schema,
+                neptron_settings::Target::Global,
+                &[neptron_settings::Change::Set {
+                    key: neptron_settings::DISPLAY_OUTPUT,
+                    value: neptron_settings::Value::Text("HDMI-A-2".to_owned()),
+                }],
+            )
+            .expect("global.toml");
+        assert_eq!(recovery(&mut outbox, PI_MARKER, None), VideoWritten::Done);
+        assert_eq!(read(), "mmc0", "the old place is unset: a light");
+        assert!(
+            !places.boot.join("neptron.toml").exists(),
+            "no file is made"
+        );
+        outbox.finish();
     }
 
     /// The file is written and the include is not: a result of its own,

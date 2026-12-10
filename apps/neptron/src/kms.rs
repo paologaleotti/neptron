@@ -18,9 +18,9 @@ use neptron::options::Options;
 use neptron::output_start::{Opening, Start, StartFacts, StartSteps, held_only, start_output};
 use neptron::pi_output::SystemMount;
 use neptron::power_on::{
-    EarlyFire, FireExit, LedCue, Light, LightError, ListenHold, Listener, StartPlan,
-    WINDOW_MARK_FILE, WindowMark, act_on_early_fire, fire_exit, start_plan, wait_for_hold,
-    wait_for_window, window_mark,
+    EarlyFire, FireExit, LedCue, Light, LightEnd, LightError, ListenHold, Listener, StartPlan,
+    WINDOW_MARK_FILE, WindowMark, act_on_early_fire, after_recovery, fire_exit, start_plan,
+    wait_for_hold, wait_for_window, window_mark,
 };
 use neptron::presets::Presets;
 use neptron::prestart::Prestart;
@@ -243,6 +243,7 @@ pub fn run(
             &mut mount,
         );
         let fire = early_fire(&file_choice, applied, &facts, rule, &mut files);
+        fire_light(model, paths, None, fire.light());
         return match fire_exit(&fire, true) {
             FireExit::Reboot => ExitCode::from(neptron::power::REBOOT_EXIT_CODE),
             FireExit::NoDisplay | FireExit::GoOn => ExitCode::from(NO_DISPLAY_EXIT_CODE),
@@ -263,7 +264,7 @@ pub fn run(
                 &mut mount,
             );
             let fire = early_fire(&file_choice, applied.clone(), &facts, rule, &mut files);
-            drop(led.take());
+            fire_light(model, paths, led.take(), fire.light());
             if fire_exit(&fire, false) == FireExit::Reboot {
                 return ExitCode::from(neptron::power::REBOOT_EXIT_CODE);
             }
@@ -326,11 +327,9 @@ pub fn run(
             crate::say!("neptron: {line}");
         }
         if recovers {
-            drop(led.take());
-            if matches!(
-                outcome,
-                IncludeOutcome::Run { notice: None, .. } | IncludeOutcome::Recovered { .. }
-            ) {
+            let after = after_recovery(&outcome);
+            fire_light(model, paths, led.take(), after.light);
+            if after.auto {
                 file_choice = VideoChoice::Auto;
             }
         }
@@ -659,6 +658,35 @@ fn caps_lock_cue(listener: &mut Listener<Inputs>, clock: &Monotonic) -> Option<L
         listener.window().cue(clock.now_ns());
     }
     cue
+}
+
+/// The light after a recovery that wrote its files (`end`): the activity
+/// LED of a Pi, or the Caps Lock light of a PC, which ends the cue first.
+/// A recovery that wrote nothing shows no light.
+fn fire_light(
+    model: Model,
+    paths: &neptron::paths::Paths,
+    cue: Option<LedCue>,
+    end: Option<LightEnd>,
+) {
+    let Some(end) = end else {
+        return;
+    };
+    let pause = |ns: u64| std::thread::sleep(Duration::from_nanos(ns));
+    if model != Model::Pc {
+        for line in neptron::power_on::fire_act_led(&paths.sysfs, end, pause) {
+            crate::say!("neptron: {line}");
+        }
+        return;
+    }
+    for line in cue.map(LedCue::finish).unwrap_or_default() {
+        crate::say!("neptron: {line}");
+    }
+    if let Some(line) =
+        neptron::power_on::blink(&mut CapsLock(neptron_input::CapsLockLights::new()), pause)
+    {
+        crate::say!("neptron: {line}");
+    }
 }
 
 /// The writes of a hold that fired before the picture, with their log.

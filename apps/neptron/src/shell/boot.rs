@@ -435,6 +435,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             pad_maps: paths.pad_maps(),
             boot: paths.boot.clone(),
             template: paths.boot_template(),
+            sysfs: paths.sysfs.clone(),
+            light_waits: true,
         })
         .map_err(BootError::Writer)?;
         let share_offer = storage_status
