@@ -9,7 +9,7 @@
 //! names its system, or its arcade set and folder, and finds its timing
 //! with the function of the app (`Timings::for_game`). Pure.
 
-use neptron_platform::{TimingFile, Timings};
+use neptron_platform::{TimingFile, TimingOutput, Timings};
 use neptron_types::{ConsoleTiming, PAL_GAME_MAX_MHZ};
 
 /// The line rate of the 525-line system, in millihertz: 4.5 MHz / 286.
@@ -29,7 +29,7 @@ pub enum TimingKey {
     /// An arcade set: the folder of boards it is in, and its board in the
     /// arcade index.
     Board {
-        /// `arcade` or `neogeo`.
+        /// `arcade`, `neogeo`, `naomi` or `atomiswave`.
         folder: &'static str,
         /// The `board` value of the index.
         board: &'static str,
@@ -44,8 +44,23 @@ pub const IN_ARCADE_SUFFIX: &str = "_in_arcade";
 /// The timing key of each simulator source, by its name or the prefix of
 /// its name. The boards are the `sourcefile` of the FinalBurn Neo DAT of
 /// the pinned core (`docs/spec/console-line-width.md`, section 4).
-const KEYS: [(&str, TimingKey); 9] = [
+const KEYS: [(&str, TimingKey); 12] = [
     ("nes", TimingKey::System("nes")),
+    ("dc_", TimingKey::System("dreamcast")),
+    (
+        "naomi",
+        TimingKey::Board {
+            folder: "naomi",
+            board: "naomi",
+        },
+    ),
+    (
+        "atomiswave",
+        TimingKey::Board {
+            folder: "atomiswave",
+            board: "awbios",
+        },
+    ),
     ("snes", TimingKey::System("snes")),
     ("md_", TimingKey::System("megadrive")),
     ("ps1_", TimingKey::System("psx")),
@@ -150,6 +165,13 @@ impl Console {
         self.file.dot_clock_hz(width, self.rate(pal_screen))
     }
 
+    /// The dot clock of the 31 kHz output for frames `width` pixels wide,
+    /// in hertz: `None` for a console with no such output.
+    pub fn dot_clock_31khz_hz(&self, width: u16) -> Option<u32> {
+        self.file
+            .dot_clock_hz_on(TimingOutput::Khz31, width, self.game_mhz)
+    }
+
     /// The line rate of the console, in millihertz, as for
     /// [`Self::dot_clock_hz`].
     pub fn line_rate_mhz(&self, pal_screen: bool) -> u64 {
@@ -172,6 +194,10 @@ impl Console {
 mod tests {
     use super::*;
 
+    fn snes_31khz() -> Option<u32> {
+        console_of("snes", 60_099)?.dot_clock_31khz_hz(256)
+    }
+
     #[test]
     fn the_sources_name_their_console() {
         let name = |source: &str| console_of(source, 60_000).map(|c| c.name);
@@ -187,6 +213,16 @@ mod tests {
         assert_eq!(name("ddonpach"), None);
         assert_eq!(name("vga_480p"), None);
         assert_eq!(name("snesx"), None);
+        assert_eq!(name("dc_480i"), Some("Dreamcast"));
+        assert_eq!(name("naomi_480p_r270"), Some("Dreamcast"));
+        assert_eq!(name("naomix"), None);
+        let dc = console_of("dc_480p", 59_944).unwrap();
+        assert_eq!(dc.dot_clock_hz(640, false), Some(13_500_000));
+        assert_eq!(dc.dot_clock_hz(320, true), Some(6_750_000));
+        assert_eq!(dc.dot_clock_31khz_hz(640), Some(27_000_000));
+        assert_eq!(dc.dot_clock_31khz_hz(320), Some(13_500_000));
+        assert_eq!(dc.line_rate_mhz(false), LINE_525_MHZ);
+        assert_eq!(snes_31khz(), None);
         assert_eq!(
             console_of("nes_pal", 50_007).and_then(|c| c.dot_clock_hz(256, false)),
             Some(5_320_342)

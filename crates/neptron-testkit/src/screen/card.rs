@@ -167,6 +167,10 @@ pub fn lit_centre(img: &Rgb) -> Option<(u32, u32)> {
     (x0 < x1).then(|| (centre(x0, x1, img.width), centre(y0, y1, img.height)))
 }
 
+/// The fewest frame lines that a 15 kHz output sends interlaced: more
+/// than the 288 lines of a 625-line field.
+const TALL_FRAME_LINES: u16 = 289;
+
 /// A glass pixel with a channel above this is lit: the darkest part of the
 /// card is 0x20.
 const LIT_MIN_LEVEL: u8 = 16;
@@ -178,22 +182,39 @@ const LIT_MIN_LEVEL: u8 = 16;
 /// against one line of the console over the visible field of the tube.
 /// A TV and a 15 kHz tube have a fixed window; a PC monitor and a panel
 /// have none, so they take the window of an NTSC TV: the shape the
-/// console had on the TV it was made for.
+/// console had on the TV it was made for. A console with a 31 kHz output
+/// sends it to a PC monitor and a panel: the monitor is sized to that
+/// picture and the panel scales it, so a frame `width` by `height` fills
+/// the 4:3 of the screen.
 pub fn console_pixel_aspect(
     console: &Console,
-    width: u16,
+    (width, height): (u16, u16),
     interlaced: bool,
     glass: &Glass,
 ) -> Option<(u32, f64)> {
     let tube = match glass {
         Glass::Tube(t) if t.class != TubeClass::PerMode => *t,
-        _ => Tube::tv(TvStandard::Ntsc, 0),
+        _ => {
+            if let Some(clock) = console.dot_clock_31khz_hz(width) {
+                let across = f64::from(TUBE_ASPECT.0) / f64::from(width.max(1));
+                let down = f64::from(TUBE_ASPECT.1) / f64::from(height.max(1));
+                return Some((clock, across / down));
+            }
+            Tube::tv(TvStandard::Ntsc, 0)
+        }
     };
     let pal = matches!(tube.class, TubeClass::Tv(s) if s.lines() == 625);
     let clock = console.dot_clock_hz(width, pal)?;
     let line_ns = 1e12 / console.line_rate_mhz(pal) as f64;
     let dot = 1e9 / f64::from(clock) / tube.h_len_ns * f64::from(TUBE_ASPECT.0);
-    let fields = if interlaced { 2.0 } else { 1.0 };
+    // A frame too tall for one field of a 15 kHz line is interlaced on the
+    // console's 15 kHz output, even when the source is the progressive
+    // frame of its 31 kHz output (a Naomi set on a 15 kHz monitor).
+    let fields = if interlaced || height >= TALL_FRAME_LINES {
+        2.0
+    } else {
+        1.0
+    };
     let line = line_ns / fields / tube.v_len_ns * f64::from(TUBE_ASPECT.1);
     Some((clock, dot / line))
 }
@@ -470,17 +491,54 @@ mod tests {
         let ps_console = super::super::consoles::console_of("psx_480i", 59_940).unwrap();
         let (snes_c, ps_c) = (&snes_console, &ps_console);
         let ntsc = Glass::Tube(Tube::tv(TvStandard::Ntsc, 50));
-        let (clock, snes) = console_pixel_aspect(snes_c, 256, false, &ntsc).unwrap();
+        let (clock, snes) = console_pixel_aspect(snes_c, (256, 224), false, &ntsc).unwrap();
         assert_eq!(clock, 5_369_318);
         assert!((snes - 8.0 / 7.0).abs() < 2e-3, "{snes}");
-        let (_, psx) = console_pixel_aspect(ps_c, 640, true, &ntsc).unwrap();
+        let (_, psx) = console_pixel_aspect(ps_c, (640, 480), true, &ntsc).unwrap();
         assert!((psx - 32.0 / 35.0).abs() < 2e-3, "{psx}");
         let pal = Glass::Tube(Tube::tv(TvStandard::Pal, 50));
-        let (clock, snes) = console_pixel_aspect(snes_c, 256, false, &pal).unwrap();
+        let (clock, snes) = console_pixel_aspect(snes_c, (256, 224), false, &pal).unwrap();
         assert_eq!(clock, 5_320_343);
         // 288 lines in the 4:3 height and 5.32 MHz: 1.384.
         assert!((snes - 1.384).abs() < 2e-3, "{snes}");
-        assert_eq!(console_pixel_aspect(snes_c, 320, false, &pal), None);
+        assert_eq!(console_pixel_aspect(snes_c, (320, 224), false, &pal), None);
+    }
+
+    /// The Dreamcast draws 640 of the 704 samples of a TV line: the 10:11
+    /// pixel of a 480-line frame, and of a 240-line frame of 320 doubled.
+    /// On a panel it sends its 31 kHz picture, which fills the 4:3; a
+    /// console with no 31 kHz output keeps the NTSC TV there.
+    #[test]
+    fn the_dreamcast_reads_the_clock_of_its_output() {
+        let dc = super::super::consoles::console_of("dc_480i", 59_944).unwrap();
+        let ntsc = Glass::Tube(Tube::tv(TvStandard::Ntsc, 50));
+        let (clock, par) = console_pixel_aspect(&dc, (640, 480), true, &ntsc).unwrap();
+        assert_eq!(clock, 13_500_000);
+        assert!((par - 10.0 / 11.0).abs() < 1e-3, "{par}");
+        let (clock, par) = console_pixel_aspect(&dc, (320, 240), false, &ntsc).unwrap();
+        assert_eq!(clock, 6_750_000);
+        assert!((par - 10.0 / 11.0).abs() < 1e-3, "{par}");
+        let (_, par) = console_pixel_aspect(&dc, (640, 480), false, &ntsc).unwrap();
+        assert!(
+            (par - 10.0 / 11.0).abs() < 1e-3,
+            "a 480p frame on a TV: {par}"
+        );
+        let panel = Glass::Panel {
+            width: 1920,
+            height: 1080,
+        };
+        assert_eq!(
+            console_pixel_aspect(&dc, (640, 480), false, &panel),
+            Some((27_000_000, 1.0))
+        );
+        assert_eq!(
+            console_pixel_aspect(&dc, (320, 240), false, &panel),
+            Some((13_500_000, 1.0))
+        );
+        let snes = super::super::consoles::console_of("snes", 60_099).unwrap();
+        let (clock, par) = console_pixel_aspect(&snes, (256, 224), false, &panel).unwrap();
+        assert_eq!(clock, 5_369_318);
+        assert!((par - 8.0 / 7.0).abs() < 2e-3, "{par}");
     }
 
     /// A circle twice as wide on the glass as the core asks is an error of

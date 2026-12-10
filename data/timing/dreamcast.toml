@@ -1,0 +1,44 @@
+# Sega Dreamcast, and the Naomi and Atomiswave boards: one video chip
+# (CLX2/HOLLY) with one pixel clock for each output. See
+# data/timing/README.md for the keys and docs/spec/console-line-width.md,
+# section 8, for the timing of each output.
+format = 2
+name = "Dreamcast"
+systems = ["dreamcast"]
+# The Naomi and Atomiswave folders are folders of boards: the Flycast
+# index gives the board of a set as its BIOS set, the names of
+# `const BIOS_t BIOS[]` in core/hw/naomi/naomi_roms.cpp of the pinned core
+# (`naomi` for a set with no BIOS). A new BIOS name of a new pin goes
+# here; a test of the app holds the list against the catalog.
+boards = [
+    "airlbios", "awbios", "f355bios", "f355dlx", "hod2bios", "naomi", "naomi2", "naomidev",
+    "naomigd", "segasp",
+]
+
+[[active]]
+region = "any"
+output = "15khz"
+widths = [640]
+dot_clock_hz = 13_500_000
+source = "Flycast core/hw/pvr/spg.cpp at 5aa091fd: 27 MHz / 2 when FB_R_CTRL.vclk_div is 0; KallistiOS video.c at 60229d9c: vclk_div 0 on the TV outputs, 858 clocks per NTSC line and 864 per PAL line. Naomi and Atomiswave: the same chip (MAME naomi.cpp), not measured"
+
+[[active]]
+region = "any"
+output = "15khz"
+widths = [320]
+dot_clock_hz = 6_750_000
+source = "As the 640 row: a 320-pixel frame takes two clocks per pixel (VO_CONTROL.pixel_double, Flycast core/hw/pvr/pvr_regs.h)"
+
+[[active]]
+region = "any"
+output = "31khz"
+widths = [640]
+dot_clock_hz = 27_000_000
+source = "Flycast core/hw/pvr/spg.cpp at 5aa091fd: 27 MHz when FB_R_CTRL.vclk_div is 1; KallistiOS video.c at 60229d9c: vclk_div 1 on the VGA cable, 858 clocks per line. Naomi: the same chip, RGB output at 15 kHz or 31.5 kHz on its filter board (MAME naomi.cpp at ff00703a), not measured. Atomiswave: the same chip (MAME naomi.cpp); a 31 kHz output of the board is UNVERIFIED, no source found"
+
+[[active]]
+region = "any"
+output = "31khz"
+widths = [320]
+dot_clock_hz = 13_500_000
+source = "As the 640 row: a 320-pixel frame takes two clocks per pixel (VO_CONTROL.pixel_double, Flycast core/hw/pvr/pvr_regs.h)"

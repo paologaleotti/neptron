@@ -27,7 +27,7 @@ The format is append-only. A new key gets a default, or a new `format` value. A 
 
 ## The board rule
 
-A folder of arcade boards (`arcade`, `neogeo`) gives no timing itself. The set name gives its `board` in the arcade index, and the board gives the file. So a Neo Geo set gets the same timing from the `neogeo` folder and from the `arcade` folder. A console folder gives the file of its system id.
+A folder of arcade boards (`arcade`, `neogeo`, `naomi`, `atomiswave`) gives no timing itself. The set name gives its `board` in the arcade index, and the board gives the file. So a Neo Geo set gets the same timing from the `neogeo` folder and from the `arcade` folder. The FinalBurn Neo index gives the `sourcefile` of the driver as the board; the Flycast index gives the BIOS set of the game (`naomi` for a set with no BIOS), so `dreamcast.toml` lists every BIOS set of the core as a board. A board in no file gives no timing. A console folder gives the file of its system id.
 
 ## Sources
 
@@ -39,6 +39,7 @@ A folder of arcade boards (`arcade`, `neogeo`) gives no timing itself. The set n
 | `playstation.toml` | 256, 320, 368, 512, 640: the video clock (53.693175 MHz NTSC, 53.203425 MHz PAL) over 10, 8, 7, 5, 4 | psx-spx (nocash), GPU. The PAL clock differs between two places of that page. |
 | `neogeo.toml` | 304 and 320: 6 MHz, every region; line 15.625 kHz | wiki.neogeodev.org, Display timing. A PAL clock is not verified. |
 | `cps.toml` | 384: 8 MHz, every region; line 15.625 kHz | MAME `src/mame/capcom/cps1.h`: driver constants, not a measure. |
+| `dreamcast.toml` | 640 and 320 (two clocks per pixel), every region: 13.5 MHz and 6.75 MHz on `15khz`, 27 MHz and 13.5 MHz on `31khz`. Also the Naomi and Atomiswave boards, by their BIOS sets | Flycast `core/hw/pvr/spg.cpp` and `pvr_regs.h` at `5aa091fd`; KallistiOS `video.c` at `60229d9c`. Naomi and Atomiswave: the same chip (MAME `naomi.cpp`), not measured; a 31 kHz output of the Atomiswave is UNVERIFIED. `docs/spec/console-line-width.md`, section 8. |
 
 ## How to check a value
 

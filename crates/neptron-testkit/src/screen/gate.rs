@@ -327,7 +327,6 @@ const TV_CLAMP: &str =
     "NTSC TV, Auto: a 384-pixel board is clamped to 704 samples and 16 of its 256 lines are cut";
 const PLAYER_WIDTH: &str =
     "the player made the picture 5 width steps wider by the timing of the line (OP-123)";
-const DREAMCAST_NO_TIMING: &str = "the Dreamcast has no console timing in data/timing, so the reference is the 4:3 of the core; 640 pixels of the 13.5 MHz clock fill 640 of the 704 samples of the 4:3 active line";
 const CORE_ASPECT: &str = "on a CRT of 25 kHz or more and on a panel the policy gives the 4:3 of the core, not the width of the real console";
 
 /// An accepted value with no open point.
@@ -381,9 +380,6 @@ pub const ACCEPTED: &[Accepted] = &[
         reason: PLAYER_WIDTH,
         open_point: Some("OP-123"),
     },
-    limit("dc_480i-ntsc", -91, DREAMCAST_NO_TIMING),
-    limit("dc_480i-pal", -91, DREAMCAST_NO_TIMING),
-    limit("dc_240p-ntsc", -91, DREAMCAST_NO_TIMING),
 ];
 
 /// A stored case.
@@ -1162,10 +1158,12 @@ pub const PINNED: &[Pinned] = &[
     // The Dreamcast and Naomi cases: 480i at 1:1 where the GPU sends
     // interlace, 480p at 1:1 on 31 kHz, 240 lines doubled on 31 kHz, the
     // TV rules, a 1080p panel, and a turned Naomi game.
+    // The Dreamcast and the Naomi draw 640 clocks of 13.5 MHz, 47.41 us:
+    // about 3.5 % of the visible line of a 15 kHz tube stays black.
     pin(
         "dc_480i-generic_15-pi5",
         [0, 0, 0, 0],
-        (999, 995),
+        (965, 995),
         (500, 501),
         0,
         false,
@@ -1173,7 +1171,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "dc_480i-generic_15",
         [0, 0, 0, 0],
-        (1000, 997),
+        (963, 997),
         (500, 499),
         0,
         false,
@@ -1189,7 +1187,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "dc_240p-generic_15",
         [0, 0, 0, 0],
-        (1000, 995),
+        (966, 995),
         (500, 501),
         0,
         false,
@@ -1197,7 +1195,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "naomi_480i-generic_15-pi5",
         [0, 0, 0, 0],
-        (999, 995),
+        (965, 995),
         (500, 501),
         0,
         false,
@@ -1205,7 +1203,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "naomi_480i-generic_15",
         [0, 0, 0, 0],
-        (1000, 997),
+        (963, 997),
         (500, 499),
         0,
         false,
@@ -1333,7 +1331,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "naomi_480p_r270-generic_15-pi5-o90",
         [0, 0, 0, 0],
-        (999, 995),
+        (965, 995),
         (500, 501),
         0,
         false,

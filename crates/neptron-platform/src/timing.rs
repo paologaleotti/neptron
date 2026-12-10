@@ -229,6 +229,10 @@ impl TimingFile {
 const BUILTIN: &[(&str, &str)] = &[
     ("cps", include_str!("../../../data/timing/cps.toml")),
     (
+        "dreamcast",
+        include_str!("../../../data/timing/dreamcast.toml"),
+    ),
+    (
         "megadrive",
         include_str!("../../../data/timing/megadrive.toml"),
     ),
@@ -367,6 +371,13 @@ mod tests {
 
     const ONE: &str = "format = 1\nname = \"A\"\nsystems = [\"a\"]\n\n[[active]]\nregion = \"any\"\ndot_clock_hz = 6000000\nsource = \"s\"\n";
 
+    /// The names of `const BIOS_t BIOS[]` in `naomi_roms.cpp` of the pinned
+    /// Flycast, as the catalog lists them.
+    const DREAMCAST_BOARDS: [&str; 10] = [
+        "airlbios", "awbios", "f355bios", "f355dlx", "hod2bios", "naomi", "naomi2", "naomidev",
+        "naomigd", "segasp",
+    ];
+
     const TWO_OUTPUTS: &str = "format = 2\nname = \"A\"\nsystems = [\"a\"]\n\n[[active]]\nregion = \"any\"\nwidths = [640]\ndot_clock_hz = 13500000\nsource = \"tv\"\n\n[[active]]\nregion = \"any\"\noutput = \"31khz\"\nwidths = [640]\ndot_clock_hz = 27000000\nsource = \"vga\"\n";
 
     /// One width has a clock for each output. A row with no `output` is a
@@ -445,10 +456,52 @@ mod tests {
             .dot_clock_hz(320, 59_922)
             .unwrap();
         assert!((par(md) - 32.0 / 35.0).abs() < 1e-5);
+        // A 480-line picture has square pixels at twice the clock: the
+        // Dreamcast gives the 10:11 pixel of BT.601 at 640 and at 320.
+        let dc = t.for_system("dreamcast").unwrap();
+        let dc_640 = dc.dot_clock_hz(640, 59_940).unwrap();
+        assert!((2.0 * par(dc_640) - 10.0 / 11.0).abs() < 1e-5);
+        let dc_320 = dc.dot_clock_hz(320, 59_826).unwrap();
+        assert!((par(dc_320) - 10.0 / 11.0).abs() < 1e-5);
+    }
+
+    /// The Dreamcast draws a frame of 640, or of 320 with two clocks per
+    /// pixel, in 640 clocks: of 13.5 MHz on the TV outputs and of 27 MHz
+    /// on VGA. The Naomi and the Atomiswave read the same file, and every
+    /// other file has no 31 kHz output.
+    #[test]
+    fn the_dreamcast_has_a_clock_for_each_output() {
+        let t = Timings::builtin().unwrap();
+        let dc = t.for_system("dreamcast").unwrap();
+        for game_mhz in [59_940, 59_826, 50_000] {
+            for (width, tv, vga) in [(640, 13_500_000, 27_000_000), (320, 6_750_000, 13_500_000)] {
+                assert_eq!(dc.dot_clock_hz(width, game_mhz), Some(tv));
+                assert_eq!(
+                    dc.dot_clock_hz_on(TimingOutput::Khz31, width, game_mhz),
+                    Some(vga)
+                );
+            }
+        }
+        assert_eq!(dc.dot_clock_hz(512, 59_940), None);
+        // The boards of the Flycast index: the BIOS set of a Naomi or
+        // Atomiswave game, or `naomi` for a set with no BIOS.
+        for board in DREAMCAST_BOARDS {
+            for folder in ["naomi", "atomiswave"] {
+                assert_eq!(
+                    t.for_game(folder, Some(board), true).map(|f| f.id.as_str()),
+                    Some("dreamcast"),
+                    "{folder} {board}"
+                );
+            }
+        }
+        for file in t.files().iter().filter(|f| f.id != "dreamcast") {
+            assert_eq!(file.timing_31khz, None, "{}", file.id);
+        }
     }
 
     /// A Neo Geo set gets the same timing from the `neogeo` and the
-    /// `arcade` folder, and a set with no known board gets none.
+    /// `arcade` folder, and a set with no known board gets none, in a
+    /// Naomi or Atomiswave folder too.
     #[test]
     fn a_board_decides_in_every_folder_of_boards() {
         let t = Timings::builtin().unwrap();
@@ -459,6 +512,10 @@ mod tests {
         assert_eq!(from_neogeo, from_arcade);
         assert!(t.for_game("neogeo", None, true).is_none());
         assert!(t.for_game("arcade", Some("irem/d_m72.cpp"), true).is_none());
+        for folder in ["naomi", "atomiswave"] {
+            assert!(t.for_game(folder, None, true).is_none(), "{folder}");
+            assert!(t.for_game(folder, Some("zbios"), true).is_none());
+        }
         for cps in ["capcom/d_cps1.cpp", "capcom/d_cps2.cpp"] {
             let f = t.for_game("arcade", Some(cps), true).unwrap();
             assert_eq!(f.dot_clock_hz(384, 59_637), Some(8_000_000));

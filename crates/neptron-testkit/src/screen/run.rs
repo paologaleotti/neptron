@@ -340,7 +340,7 @@ pub fn measure_card(
         a => f64::from(a) / 1000.0 * f64::from(g.height) / f64::from(g.width),
     };
     let console = consoles::console_of(&case.source.name, g.refresh_mhz).and_then(|c| {
-        card::console_pixel_aspect(&c, g.width, g.interlaced, &glass)
+        card::console_pixel_aspect(&c, (g.width, g.height), g.interlaced, &glass)
             .map(|(clock, par)| (c.name, clock, par))
     });
     let expected = card::Expected {
@@ -385,7 +385,8 @@ pub fn console_pixel_shape(case: &Case, outcome: &Outcome) -> Option<f64> {
     let g = case.source.geometry;
     let console = consoles::console_of(&case.source.name, g.refresh_mhz)?;
     let glass = Glass::of(&case.screen.profile, &shown.mode, None);
-    card::console_pixel_aspect(&console, g.width, g.interlaced, &glass).map(|(_, par)| par)
+    card::console_pixel_aspect(&console, (g.width, g.height), g.interlaced, &glass)
+        .map(|(_, par)| par)
 }
 
 /// Runs `case` with the card of the reference that judges it: the card of

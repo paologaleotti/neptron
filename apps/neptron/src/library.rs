@@ -1248,7 +1248,7 @@ mod tests {
         assert_eq!(
             (timing, issue),
             (None, None),
-            "a Naomi board has no console timing, and its index is read"
+            "the BIOS zbios of the test index is no board of the timing data, and the index is read"
         );
     }
 
