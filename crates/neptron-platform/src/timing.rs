@@ -5,8 +5,23 @@ use serde::Deserialize;
 
 use neptron_types::{ActiveTime, ConsoleTiming, TimingRegion, TimingRow, TimingRowsError};
 
-/// The format of the files of `data/timing`.
-pub const TIMING_FORMAT: u32 = 1;
+/// The newest format of the files of `data/timing`. Format 1 stays valid.
+pub const TIMING_FORMAT: u32 = 2;
+
+/// The first format that knows the key `output`.
+const OUTPUT_FORMAT: u32 = 2;
+
+/// The scan that the hardware sends with a row: one frame width can have
+/// a clock for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+pub enum TimingOutput {
+    /// A TV output: read on a TV and on a CRT below 20 kHz.
+    #[serde(rename = "15khz")]
+    Khz15,
+    /// A VGA output: read on a CRT of 20 kHz or more and on a panel.
+    #[serde(rename = "31khz")]
+    Khz31,
+}
 
 /// The active time of the picture of one console or one family of arcade
 /// boards: one file of `data/timing`.
@@ -23,10 +38,15 @@ pub struct TimingFile {
     /// The line rate of the hardware when it is not that of the standard,
     /// in millihertz.
     pub line_mhz: Option<u64>,
-    /// The rows that the video policy reads.
+    /// The rows of the 15 kHz output: the rows that the video policy
+    /// reads.
     pub timing: ConsoleTiming,
     /// The source of each row, in the order of [`ConsoleTiming::rows`].
     pub sources: Vec<String>,
+    /// The rows of the 31 kHz output, when the hardware has one.
+    pub timing_31khz: Option<ConsoleTiming>,
+    /// The source of each row of [`Self::timing_31khz`].
+    pub sources_31khz: Vec<String>,
 }
 
 /// Every file of `data/timing`, checked.
@@ -47,7 +67,7 @@ pub enum TimingError {
         source: toml::de::Error,
     },
     /// A file has another format.
-    #[error("data/timing/{id}.toml: format {found}, this build reads {TIMING_FORMAT}")]
+    #[error("data/timing/{id}.toml: format {found}, this build reads 1 to {TIMING_FORMAT}")]
     Format {
         /// The file.
         id: String,
@@ -69,6 +89,16 @@ pub enum TimingError {
         id: String,
         /// The rule the rows break.
         error: TimingRowsError,
+    },
+    /// A row has the key `output` in a file of format 1.
+    #[error(
+        "data/timing/{id}.toml: row {row} has the key output, which needs format {OUTPUT_FORMAT}"
+    )]
+    OutputFormat {
+        /// The file.
+        id: String,
+        /// The row, from 0.
+        row: usize,
     },
     /// A file names no system and no board, so nothing reads it.
     #[error("data/timing/{id}.toml names no system and no board")]
@@ -172,11 +202,26 @@ impl Timings {
 
 impl TimingFile {
     /// The dot clock of a frame `width` pixels wide of a game at
-    /// `game_mhz`, in hertz, when its row gives a clock.
+    /// `game_mhz` on the 15 kHz output, in hertz, when its row gives a
+    /// clock.
     pub fn dot_clock_hz(&self, width: u16, game_mhz: u32) -> Option<u32> {
-        match self.timing.time_for(width, game_mhz)? {
+        self.dot_clock_hz_on(TimingOutput::Khz15, width, game_mhz)
+    }
+
+    /// The dot clock as [`Self::dot_clock_hz`], on `output`. `None` on
+    /// the 31 kHz output of hardware that has none.
+    pub fn dot_clock_hz_on(&self, output: TimingOutput, width: u16, game_mhz: u32) -> Option<u32> {
+        match self.timing_on(output)?.time_for(width, game_mhz)? {
             ActiveTime::DotClockHz(hz) => Some(hz),
             ActiveTime::Ns(_) => None,
+        }
+    }
+
+    /// The rows of `output`.
+    pub fn timing_on(&self, output: TimingOutput) -> Option<&ConsoleTiming> {
+        match output {
+            TimingOutput::Khz15 => Some(&self.timing),
+            TimingOutput::Khz31 => self.timing_31khz.as_ref(),
         }
     }
 }
@@ -213,6 +258,7 @@ struct FileText {
 #[serde(deny_unknown_fields)]
 struct RowText {
     region: TimingRegion,
+    output: Option<TimingOutput>,
     widths: Option<Vec<u16>>,
     dot_clock_hz: Option<u32>,
     active_ns: Option<u32>,
@@ -224,7 +270,7 @@ fn parse_file(id: &str, text: &str) -> Result<TimingFile, TimingError> {
         id: id.to_owned(),
         source,
     })?;
-    if file.format != TIMING_FORMAT {
+    if !(1..=TIMING_FORMAT).contains(&file.format) {
         return Err(TimingError::Format {
             id: id.to_owned(),
             found: file.format,
@@ -233,9 +279,19 @@ fn parse_file(id: &str, text: &str) -> Result<TimingFile, TimingError> {
     if file.systems.is_empty() && file.boards.is_empty() {
         return Err(TimingError::Unused { id: id.to_owned() });
     }
-    let mut rows = Vec::new();
-    let mut sources = Vec::new();
+    let (mut rows, mut sources) = (Vec::new(), Vec::new());
+    let (mut rows_31khz, mut sources_31khz) = (Vec::new(), Vec::new());
     for (index, row) in file.active.iter().enumerate() {
+        if row.output.is_some() && file.format < OUTPUT_FORMAT {
+            return Err(TimingError::OutputFormat {
+                id: id.to_owned(),
+                row: index,
+            });
+        }
+        let (rows, sources) = match row.output.unwrap_or(TimingOutput::Khz15) {
+            TimingOutput::Khz15 => (&mut rows, &mut sources),
+            TimingOutput::Khz31 => (&mut rows_31khz, &mut sources_31khz),
+        };
         let time = match (row.dot_clock_hz, row.active_ns) {
             (Some(hz), None) => ActiveTime::DotClockHz(hz),
             (None, Some(ns)) => ActiveTime::Ns(ns),
@@ -259,10 +315,18 @@ fn parse_file(id: &str, text: &str) -> Result<TimingFile, TimingError> {
             sources.push(row.source.clone());
         }
     }
-    let timing = ConsoleTiming::from_rows(&rows).map_err(|error| TimingError::Rows {
-        id: id.to_owned(),
-        error,
-    })?;
+    let checked = |rows: &[TimingRow]| {
+        ConsoleTiming::from_rows(rows).map_err(|error| TimingError::Rows {
+            id: id.to_owned(),
+            error,
+        })
+    };
+    let timing = checked(&rows)?;
+    let timing_31khz = if rows_31khz.is_empty() {
+        None
+    } else {
+        Some(checked(&rows_31khz)?)
+    };
     Ok(TimingFile {
         id: id.to_owned(),
         name: file.name,
@@ -271,6 +335,8 @@ fn parse_file(id: &str, text: &str) -> Result<TimingFile, TimingError> {
         line_mhz: file.line_mhz,
         timing,
         sources,
+        timing_31khz,
+        sources_31khz,
     })
 }
 
@@ -300,6 +366,38 @@ mod tests {
     use super::*;
 
     const ONE: &str = "format = 1\nname = \"A\"\nsystems = [\"a\"]\n\n[[active]]\nregion = \"any\"\ndot_clock_hz = 6000000\nsource = \"s\"\n";
+
+    const TWO_OUTPUTS: &str = "format = 2\nname = \"A\"\nsystems = [\"a\"]\n\n[[active]]\nregion = \"any\"\nwidths = [640]\ndot_clock_hz = 13500000\nsource = \"tv\"\n\n[[active]]\nregion = \"any\"\noutput = \"31khz\"\nwidths = [640]\ndot_clock_hz = 27000000\nsource = \"vga\"\n";
+
+    /// One width has a clock for each output. A row with no `output` is a
+    /// 15 kHz row, and a format 1 file has no 31 kHz rows.
+    #[test]
+    fn format_2_gives_a_clock_for_each_output() {
+        let t = Timings::parse(&[("x", TWO_OUTPUTS)]).unwrap();
+        let f = t.for_system("a").unwrap();
+        assert_eq!(f.dot_clock_hz(640, 59_940), Some(13_500_000));
+        assert_eq!(
+            f.dot_clock_hz_on(TimingOutput::Khz15, 640, 50_000),
+            Some(13_500_000)
+        );
+        assert_eq!(
+            f.dot_clock_hz_on(TimingOutput::Khz31, 640, 59_940),
+            Some(27_000_000)
+        );
+        assert_eq!(f.dot_clock_hz_on(TimingOutput::Khz31, 320, 59_940), None);
+        assert_eq!(f.timing.rows().len(), 1);
+        assert_eq!(f.sources, ["tv"]);
+        assert_eq!(f.sources_31khz, ["vga"]);
+        let explicit =
+            TWO_OUTPUTS.replace("source = \"tv\"", "output = \"15khz\"\nsource = \"tv\"");
+        assert_eq!(Timings::parse(&[("x", &explicit)]).unwrap(), t);
+
+        let one = Timings::parse(&[("x", ONE)]).unwrap();
+        let f = one.for_system("a").unwrap();
+        assert_eq!(f.timing_31khz, None);
+        assert_eq!(f.dot_clock_hz_on(TimingOutput::Khz31, 320, 59_940), None);
+        assert_eq!(f.timing_on(TimingOutput::Khz15), Some(&f.timing));
+    }
 
     #[test]
     fn the_shipped_files_pass() {
@@ -405,11 +503,42 @@ mod tests {
             Timings::parse(&[("x", &unknown)]),
             Err(TimingError::Parse { .. })
         ));
-        let format = ONE.replace("format = 1", "format = 2");
+        let format = ONE.replace("format = 1", "format = 3");
         assert!(matches!(
             Timings::parse(&[("x", &format)]),
-            Err(TimingError::Format { found: 2, .. })
+            Err(TimingError::Format { found: 3, .. })
         ));
+        let output = ONE.replace("source", "output = \"15khz\"\nsource");
+        assert!(matches!(
+            Timings::parse(&[("x", &output)]),
+            Err(TimingError::OutputFormat { ref id, row: 0 }) if id == "x"
+        ));
+        let unknown_output = TWO_OUTPUTS.replace("\"31khz\"", "\"25khz\"");
+        assert!(matches!(
+            Timings::parse(&[("x", &unknown_output)]),
+            Err(TimingError::Parse { .. })
+        ));
+        let only_31khz = ONE
+            .replace("format = 1", "format = 2")
+            .replace("source", "output = \"31khz\"\nsource");
+        assert!(matches!(
+            Timings::parse(&[("x", &only_31khz)]),
+            Err(TimingError::Rows {
+                error: TimingRowsError::Empty,
+                ..
+            })
+        ));
+        let bad_31khz = TWO_OUTPUTS.replace("27000000", "0");
+        assert!(
+            matches!(
+                Timings::parse(&[("x", &bad_31khz)]),
+                Err(TimingError::Rows {
+                    ref id,
+                    error: TimingRowsError::Zero { index: 0 },
+                }) if id == "x"
+            ),
+            "a bad 31 kHz row refuses the file"
+        );
         let nothing = ONE.replace("systems = [\"a\"]", "");
         assert!(matches!(
             Timings::parse(&[("x", &nothing)]),

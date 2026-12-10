@@ -8,19 +8,20 @@ One TOML file per console or per family of arcade boards. Each file gives the ti
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `format` | integer | Format of the file. The only format is `1`. |
+| `format` | integer | Format of the file: `1` or `2`. Format 2 adds the key `active.output`. |
 | `name` | string | The name in the gate table. |
 | `systems` | list of system ids, optional | The console folders (`data/systems`) that use this timing. |
 | `boards` | list of strings, optional | The `board` values of the arcade index (the `sourcefile` of the FinalBurn Neo DAT) that use this timing. |
 | `line_mhz` | integer, optional | The line rate of the hardware, in millihertz, when it is not that of the TV standard. Only the gate reference reads it. |
 | `[[active]]` | tables | One row per clock. |
+| `active.output` | `15khz` or `31khz`, optional, format 2 | The scan that the hardware sends with this row. `15khz` (the default): a TV output, read on a TV and on a CRT below 20 kHz. `31khz`: a VGA output, read on a CRT of 20 kHz or more and on a panel. |
 | `active.region` | `ntsc`, `pal` or `any` | A game of 55.067 Hz or less reads a `pal` row, a faster game an `ntsc` row. `any` serves both. |
 | `active.widths` | list of integers, optional | The frame widths, in pixels, that the hardware draws at this clock. No key: every width. |
 | `active.dot_clock_hz` | integer | The dot clock, in hertz. A frame `w` pixels wide lasts `w / dot_clock_hz`. |
 | `active.active_ns` | integer | One active time for every width, in nanoseconds, for hardware that scales its frame into a fixed time. |
 | `active.source` | string | Where the value comes from, and what is not verified. |
 
-A row has exactly one of `dot_clock_hz` and `active_ns`. A file names at least one system or one board. A system id or a board in two files is an error. A system id with no system file is allowed: its timing waits for its system.
+A row has exactly one of `dot_clock_hz` and `active_ns`. A file has at least one `15khz` row: the video policy reads the `15khz` rows. A format 1 file refuses `output`, so all its rows are `15khz` rows. A file names at least one system or one board. A system id or a board in two files is an error. A system id with no system file is allowed: its timing waits for its system.
 
 The format is append-only. A new key gets a default, or a new `format` value. A key is never renamed or removed. The parser refuses an unknown key.
 

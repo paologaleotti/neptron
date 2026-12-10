@@ -51,4 +51,4 @@ pub use panel::{
 };
 pub use profile::{EdidProfile, ProfileError, profile_from_edid};
 pub use sysfs::{SysfsError, detect};
-pub use timing::{TIMING_FORMAT, TimingError, TimingFile, Timings};
+pub use timing::{TIMING_FORMAT, TimingError, TimingFile, TimingOutput, Timings};
