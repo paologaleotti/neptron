@@ -5,12 +5,20 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+use neptron_backend::ContextOffer;
 use neptron_types::{Frame, Rotation};
 
-use crate::{AvInfo, ControllerType, CoreOption, Event, LogRecord, SystemInfo};
+use crate::{
+    AvInfo, ControllerType, CoreOption, Event, LogLevel, LogRecord, LogSource, SystemInfo,
+};
 
 /// The version of the trace text. A change to the lines adds a version.
 pub const TRACE_FORMAT: u32 = 1;
+
+/// The start of a line that holds a fact of the machine that runs the
+/// trace: a time, or a fact of its GL driver. `cargo xtask core-trace`
+/// does not compare these lines, so one trace holds on every architecture.
+pub const HOST_PREFIX: &str = "host ";
 
 /// Hex digits of a frame dump on one console line. Long lines survive the
 /// serial console, but a short line limits the damage of a kernel message
@@ -45,6 +53,22 @@ impl<'a> TraceOut<'a> {
     pub fn logs(&self, phase: &str, logs: &[LogRecord]) {
         for record in logs {
             self.line(&log_text(phase, record));
+        }
+    }
+
+    /// [`driver_log_lines`] for each record.
+    pub fn driver_logs(&self, phase: &str, logs: &[LogRecord]) {
+        for record in logs {
+            for line in driver_log_lines(phase, record) {
+                self.line(&line);
+            }
+        }
+    }
+
+    /// The two lines of [`offer_lines`].
+    pub fn offer(&self, offer: &ContextOffer) {
+        for line in offer_lines(offer) {
+            self.line(&line);
         }
     }
 
@@ -113,6 +137,72 @@ pub fn log_text(phase: &str, record: &LogRecord) -> String {
         record.source,
         escape(&record.text)
     )
+}
+
+/// Text of a log record of the core that names the GL version of its
+/// context. The API and the major version are the kind of the context that
+/// the core got; the minor version is a fact of the GL driver.
+pub const GL_VERSION_MARKS: [&str; 2] = ["OpenGL ES version ", "OpenGL version "];
+
+/// Text of a log record of the core that names only facts of the GL
+/// driver: the names of the vendor, the renderer and the version (the
+/// renderer name of software GL holds the vector width of the CPU), and a
+/// capability that the driver lacks.
+pub const GL_DRIVER_MARKS: [&str; 2] = ["Vendor '", "does not support 'Per-Pixel' Alpha Sorting"];
+
+/// The lines of a log record of a phase where the core reads the GL driver
+/// (`context_reset`).
+///
+/// An `Info` or `Debug` record of the core with a [`GL_DRIVER_MARKS`]
+/// text is a [`HOST_PREFIX`] line. One with a [`GL_VERSION_MARKS`] text
+/// and a digit after it gives two lines: the [`log_text`] line cut after
+/// the major version, which is compared, and the whole record as a
+/// [`HOST_PREFIX`] line. With no digit after the mark the record names no
+/// version of the driver, and its whole line is compared.
+/// Every other record is the [`log_text`] line: a record of the host, a
+/// `Warn` or `Error` record, and any other text of the core.
+pub fn driver_log_lines(phase: &str, record: &LogRecord) -> Vec<String> {
+    let text = log_text(phase, record);
+    let of_driver = record.source == LogSource::Core
+        && matches!(record.level, LogLevel::Debug | LogLevel::Info);
+    if !of_driver {
+        return vec![text];
+    }
+    if GL_DRIVER_MARKS.iter().any(|m| record.text.contains(m)) {
+        return vec![format!("{HOST_PREFIX}{text}")];
+    }
+    let major = GL_VERSION_MARKS.iter().find_map(|mark| {
+        let at = text.find(mark)? + mark.len();
+        let digits = text[at..].bytes().take_while(u8::is_ascii_digit).count();
+        (digits > 0).then(|| &text[..at + digits])
+    });
+    match major {
+        Some(compared) => vec![compared.to_owned(), format!("{HOST_PREFIX}{text}")],
+        None => vec![text],
+    }
+}
+
+/// The lines of the GL offer of the display: `offer <api>...`, the APIs
+/// that it offers (or `offer none`), then the versions in a
+/// [`HOST_PREFIX`] line, because each GL driver gives other versions.
+pub fn offer_lines(offer: &ContextOffer) -> [String; 2] {
+    let apis: Vec<&str> = [
+        ("gles", offer.gles),
+        ("gl_core", offer.gl_core),
+        ("gl_compatibility", offer.gl_compatibility),
+    ]
+    .into_iter()
+    .filter_map(|(name, version)| version.map(|_| name))
+    .collect();
+    let apis = if apis.is_empty() {
+        "none".to_owned()
+    } else {
+        apis.join(" ")
+    };
+    [
+        format!("offer {apis}"),
+        format!("{HOST_PREFIX}offer {offer:?}"),
+    ]
 }
 
 /// The text of one declared option.
@@ -268,6 +358,7 @@ pub fn frame_hash(frame: &Frame<'_>) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use neptron_backend::GlVersion;
 
     #[test]
     fn the_hash_is_fnv_1a() {
@@ -309,6 +400,118 @@ mod tests {
             ]
         );
         assert_eq!(controller_lines(&[], &[1]), ["port_devices 1"]);
+    }
+
+    #[test]
+    fn the_offer_line_names_the_apis_and_the_versions_are_a_host_line() {
+        let v = |major, minor| Some(GlVersion { major, minor });
+        let softpipe = ContextOffer {
+            gles: v(3, 1),
+            gl_core: v(3, 3),
+            gl_compatibility: v(3, 3),
+        };
+        let llvmpipe = ContextOffer {
+            gles: v(3, 2),
+            gl_core: v(4, 6),
+            gl_compatibility: v(4, 6),
+        };
+        let [apis, versions] = offer_lines(&softpipe);
+        assert_eq!(apis, "offer gles gl_core gl_compatibility");
+        assert_eq!(offer_lines(&llvmpipe)[0], apis);
+        assert!(versions.starts_with(HOST_PREFIX), "{versions}");
+        assert!(versions.contains("minor: 1"), "{versions}");
+        let gles_only = ContextOffer {
+            gles: v(2, 0),
+            ..ContextOffer::default()
+        };
+        assert_eq!(offer_lines(&gles_only)[0], "offer gles");
+        assert_eq!(offer_lines(&ContextOffer::default())[0], "offer none");
+    }
+
+    fn core(level: LogLevel, text: &str) -> LogRecord {
+        LogRecord {
+            level,
+            source: LogSource::Core,
+            text: text.to_owned(),
+        }
+    }
+
+    fn reset_lines(record: &LogRecord) -> Vec<String> {
+        driver_log_lines("context_reset", record)
+    }
+
+    #[test]
+    fn the_names_of_the_driver_are_host_lines() {
+        for text in [
+            "[RENDERER] Vendor 'Mesa' Renderer 'llvmpipe (LLVM 22.1.8, 256 bits)' Version 'x'",
+            "[RENDERER] Current renderer does not support 'Per-Pixel' Alpha Sorting.",
+        ] {
+            for level in [LogLevel::Info, LogLevel::Debug] {
+                let lines = reset_lines(&core(level, text));
+                assert_eq!(lines.len(), 1, "{lines:?}");
+                assert!(lines[0].starts_with("host log context_reset "), "{lines:?}");
+            }
+        }
+        assert_eq!(
+            reset_lines(&core(LogLevel::Info, "Vendor 'Mesa'")),
+            ["host log context_reset Info Core Vendor \\'Mesa\\'"]
+        );
+    }
+
+    #[test]
+    fn the_api_and_the_major_gl_version_stay_compared() {
+        let gles_3_1 = reset_lines(&core(LogLevel::Info, "[RENDERER] OpenGL ES version 3.1"));
+        assert_eq!(
+            gles_3_1,
+            [
+                "log context_reset Info Core [RENDERER] OpenGL ES version 3",
+                "host log context_reset Info Core [RENDERER] OpenGL ES version 3.1",
+            ]
+        );
+        let gles_3_2 = reset_lines(&core(LogLevel::Info, "[RENDERER] OpenGL ES version 3.2"));
+        assert_eq!(
+            gles_3_2[0], gles_3_1[0],
+            "the minor version is a fact of the driver"
+        );
+        for other in [
+            "[RENDERER] OpenGL ES version 2.0",
+            "[RENDERER] OpenGL version 3.3",
+            "[RENDERER] OpenGL version 4.6",
+        ] {
+            let lines = reset_lines(&core(LogLevel::Info, other));
+            assert_ne!(lines[0], gles_3_1[0], "{other}");
+            assert!(!lines[0].starts_with(HOST_PREFIX), "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn a_version_mark_with_no_digit_stays_compared_whole() {
+        for text in [
+            "[RENDERER] OpenGL ES version ",
+            "[RENDERER] OpenGL version unknown",
+        ] {
+            let record = core(LogLevel::Info, text);
+            assert_eq!(reset_lines(&record), [log_text("context_reset", &record)]);
+        }
+    }
+
+    #[test]
+    fn other_records_of_the_core_and_every_host_record_are_compared() {
+        let blit = core(
+            LogLevel::Info,
+            "[RENDERER] glBlitFramebuffer test successful",
+        );
+        assert_eq!(reset_lines(&blit), [log_text("context_reset", &blit)]);
+        for level in [LogLevel::Warn, LogLevel::Error] {
+            let vendor = core(level, "Vendor 'Mesa'");
+            assert_eq!(reset_lines(&vendor), [log_text("context_reset", &vendor)]);
+        }
+        let host = LogRecord {
+            level: LogLevel::Info,
+            source: LogSource::Host,
+            text: "Vendor 'Mesa' OpenGL ES version 3.1".to_owned(),
+        };
+        assert_eq!(reset_lines(&host), [log_text("context_reset", &host)]);
     }
 
     #[test]
