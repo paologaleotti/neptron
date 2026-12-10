@@ -213,7 +213,7 @@ The script writes one line for each decision to the console (`ttyS0`) and to sys
 | From | To | Condition | Constant = value | On the wire, on disk |
 | --- | --- | --- | --- | --- |
 | Firmware | GRUB | BIOS: GRUB boot code in the MBR gap. UEFI: `EFI/BOOT/bootx64.efi` on the FAT partition. | | No change |
-| GRUB | Kernel | At once, entry `NEPTRON` | `timeout=0` | Kernel line: `root=PARTUUID=<signature>-02 rootfstype=erofs ro rootwait quiet console=ttyS0,115200 panic=10` |
+| GRUB | Kernel | At once, entry `NEPTRON` | `timeout=0` | Kernel line: `root=PARTUUID=<signature>-02 rootfstype=erofs ro rootwait quiet console=ttyS0,115200 panic=10 usbcore.old_scheme_first=1 mitigations=off` (ADR 0033) |
 | Kernel | Reboot | Kernel panic | `panic=10` (10 s) | |
 | Kernel | BusyBox init | Root mounted read-only | | Root filesystem EROFS, never written |
 | init | rcS | After the sysinit lines: mount `/proc`, `mount -a`, hostname | | |

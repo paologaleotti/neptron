@@ -1535,3 +1535,9 @@ The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a 
 - [ ] `needs-hardware` **The folders of the core.** Do: play a Dreamcast game and a Naomi game, then list the share and the state area. Expect: no file of the core outside `state/system/<system>/dc/` and the save folder of the game; the content and BIOS folders do not change.
 - [ ] `needs-hardware` **The GL version on the Pi 4 and the Pi 5.** `v3d`. Expect: Flycast sees `GL_VERSION` 3.0 or later and takes the GLES 3 path (OP-149). Record: the log line of the version.
 - [ ] `needs-hardware` **The GL version on the PC.** PC i3-6100T (`iris`). Expect: as on the Pi (OP-149). Record: the log line of the version.
+
+## The PC kernel line (T140)
+
+- [ ] `needs-hardware` **The mitigations are off on a PC.** Do: start the PC image and read `/proc/cmdline` and the files of `/sys/devices/system/cpu/vulnerabilities/`. Expect: the line has `mitigations=off`, and `spectre_v2` and `retbleed` read "Vulnerable" on an affected CPU.
+- [ ] `needs-hardware` **The speed of a 3D game on the bench PC.** PC i3-6100T. Do: play a busy scene of a Naomi game for 20 s. Expect: full speed, and the emulation thread of Flycast near 31 % of a core (ADR 0033). Record: the frame rate and the two thread loads.
+- [ ] `needs-hardware` **Another CPU family.** Do: the same measure on an older Intel PC and on an AMD PC, with the line as shipped and with `mitigations=auto`. Record: the two thread loads of each case, for ADR 0033.
