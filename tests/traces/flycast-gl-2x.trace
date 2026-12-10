@@ -1,9 +1,10 @@
-format 1
+format 2
 arch aarch64
 core flycast_libretro.so
 content neptron-fill.elf
 run frames=240 hash_every=30
-offer ContextOffer { gles: Some(GlVersion { major: 3, minor: 1 }), gl_core: Some(GlVersion { major: 3, minor: 3 }), gl_compatibility: Some(GlVersion { major: 3, minor: 3 }) }
+offer gles gl_core gl_compatibility
+host offer ContextOffer { gles: Some(GlVersion { major: 3, minor: 1 }), gl_core: Some(GlVersion { major: 3, minor: 3 }), gl_compatibility: Some(GlVersion { major: 3, minor: 3 }) }
 system name="Flycast" version="v0.0.0-0-g000000000" need_fullpath=true block_extract=true
 extensions chd|cdi|elf|cue|gdi|lst|bin|dat|zip|7z|m3u
 log open Warn Host unknown environment call 0x1002d
@@ -81,10 +82,11 @@ controller 3 2305 Densha de Go!
 controller 3 2561 Full Controller
 port_devices 1 1 1 1
 hw_request ContextRequest { api: Gles, version: GlVersion { major: 2, minor: 0 }, depth: true, stencil: true, origin: BottomLeft }
-log context_reset Info Core [RENDERER] OpenGL ES version 3.1
-log context_reset Info Core [RENDERER] Vendor \'Mesa\' Renderer \'softpipe\' Version \'OpenGL ES 3.1 Mesa 26.1.8\'
+log context_reset Info Core [RENDERER] OpenGL ES version 3
+host log context_reset Info Core [RENDERER] OpenGL ES version 3.1
+host log context_reset Info Core [RENDERER] Vendor \'Mesa\' Renderer \'softpipe\' Version \'OpenGL ES 3.1 Mesa 26.1.8\'
 log context_reset Info Core [RENDERER] glBlitFramebuffer test successful
-log context_reset Info Core [RENDERER] Current renderer does not support \'Per-Pixel\' Alpha Sorting.
+host log context_reset Info Core [RENDERER] Current renderer does not support \'Per-Pixel\' Alpha Sorting.
 event 0 geometry base=640x480 max=1706x1706 aspect_milli=1333
 log 0 Warn Host unknown environment call 0x10031
 log 0 Info Core [REIOS] -----------------

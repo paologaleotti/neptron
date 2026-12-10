@@ -1,4 +1,4 @@
-format 1
+format 2
 arch aarch64
 core fceumm_libretro.so
 content fceumm-zip.zip

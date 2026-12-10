@@ -37,15 +37,23 @@ The traces run the defaults of each core, not the values of `data/cores`; the da
 
 The `flycast` case is step A of the Dreamcast trace (`docs/spec/dreamcast.md`, section 9): the trace host offers no GL context. Flycast reads only the extension of the content, then asks for a GLES 2 context with depth, stencil and the bottom-left origin, and refuses the load when the host refuses the context. So the content is a stub that `xtask` writes (`dreamcast/neptron-stub.elf`, an ELF magic and no program), and the trace ends with the refusal, `load error` and `exit 1`: it has no frames, no AV info and no save state run. It covers the load of the library, the system info, every option that the core declares, and the context request, which the refusal line names.
 
-The `flycast-gl` case is step B, with GL. The program is `core_trace_gl`, an example of `apps/neptron` that hosts the core as the session does: the offer of the display before the load, the context on `KmsDisplay` (Mesa `softpipe` on the `vkms` device of the guest), and each core call inside it. It runs 240 frames with the options of `data/cores/flycast.toml`, as the session holds them. The content is an SH4 ELF that `xtask` writes (`xtask/src/os/dc_elf.rs`): the core boots it with its own BIOS. The program sets a 640x480 interlaced frame buffer, fills it with blue, and changes to the 263-line progressive timing and back, so the trace shows a 640x240 window. The trace has the same lines as the others, with these changes:
+The `flycast-gl` case is step B, with GL. The program is `core_trace_gl`, an example of `apps/neptron` that hosts the core as the session does: the offer of the display before the load, the context on `KmsDisplay` (software GL of Mesa on the `vkms` device of the guest), and each core call inside it. It runs 240 frames with the options of `data/cores/flycast.toml`, as the session holds them. The content is an SH4 ELF that `xtask` writes (`xtask/src/os/dc_elf.rs`): the core boots it with its own BIOS. The program sets a 640x480 interlaced frame buffer, fills it with blue, and changes to the 263-line progressive timing and back, so the trace shows a 640x240 window. The trace has the same lines as the others, with these changes:
 
-- `offer`, `hw_request` and `options held=<n>` after the load, and the `controller` and `port_devices` lines of `SET_CONTROLLER_INFO`.
+- `offer <api>...`, the GL APIs that the display offers (`gles`, `gl_core`, `gl_compatibility`, or `none`), `hw_request` and `options held=<n>` after the load, and the `controller` and `port_devices` lines of `SET_CONTROLLER_INFO`.
 - `picture <frame> <w>x<h> <fnv>` in place of `hash`: the GPU picture is read back only at a hash point, so the hash is that of the one frame, as XRGB8888.
 - `gl_errors`, `state_size`, and a `file` line for each file and each folder of the content folder, of the system folder and of the save folder after the unload, with `kept`, `new`, `changed` or `removed`. The name of a folder ends with `/`, and its line has `bytes=0`.
 - `folder content unchanged=<bool>` and `folder bios unchanged=<bool>`. The run fails when an entry of the content folder changes or goes, or a new file or folder appears there, or when a file of the system folder that was there before (`dc/dc_boot.bin`, an invented stand-in of the BIOS) changes or goes.
 - `host timing ...`: the wall time of the frames. The comparison skips every line that starts with `host `.
 
-The comparison also skips the text after `Vendor '` in a log line: the renderer name of software GL holds the vector width of the CPU, which differs between architectures.
+### The facts of the GL driver
+
+The GL driver of the guest is not part of NEPTRON or of the core, and it differs between the guests: Mesa gives `softpipe` (GLES 3.1, GL 3.3) on aarch64 and `llvmpipe` (GLES 3.2, GL 4.6) on x86\_64. One rule keeps these facts out of the comparison: the trace program writes each fact of the GL driver as a `host ` line, and the comparison skips every `host ` line. These are the facts:
+
+- `host offer ContextOffer { ... }`: the versions of the offer. The `offer` line before it keeps the APIs, which NEPTRON decides.
+- `host log context_reset ...`: a log record of the core at level `Info` or `Debug` in `context_reset` that names only facts of the driver (`GL_DRIVER_MARKS` in `crates/neptron-libretro/src/trace.rs`): the vendor, renderer and version names (the renderer name of `llvmpipe` holds the vector width of the CPU), and that the renderer does not support per-pixel alpha sorting (`check_per_pixel_opt` in `shell/libretro/libretro.cpp`). That capability only removes the value `per-pixel (accurate)` from the option `reicast_alpha_sorting`, whose value stays the default `per-triangle (normal)` on both drivers, so the run is the same.
+- The GL version of the context (`GL_VERSION_MARKS`): the record gives a compared `log` line cut after the major version (`OpenGL ES version 3`), so the kind of the context that the core got stays checked, and the whole record as a `host log` line with the minor version.
+
+Every other line is compared: the `glBlitFramebuffer` test, every `Warn` or `Error` record, and every record of the host. A fault of the context fails the check.
 
 ## The cases at an internal resolution
 
@@ -76,7 +84,7 @@ The program writes the lines in this order. Text from the core or the host is es
 
 | Line | Meaning |
 | --- | --- |
-| `format 1` | The version of the trace text |
+| `format 2` | The version of the trace text (`TRACE_FORMAT`) |
 | `arch <arch>` | The guest architecture of the run. The comparison skips this line, because the traces must be equal on every architecture |
 | `core`, `content` | The file names of the core library and of the content |
 | `run frames=<n> hash_every=<n>` | The frame count, and the interval of the hashes |

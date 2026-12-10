@@ -1,4 +1,4 @@
-format 1
+format 2
 arch aarch64
 core fbneo_libretro.so
 content robby.zip

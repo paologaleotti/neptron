@@ -1,4 +1,4 @@
-format 1
+format 2
 arch aarch64
 core genesis_plus_gx_libretro.so
 content genesis_plus_gx-zip.zip

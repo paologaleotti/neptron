@@ -23,7 +23,9 @@
 //! of the core file. A `--set-at` value goes to the core before the run
 //! of frame `FRAME`, as a live change of a core option page does, and
 //! writes a `set` line. Lines that start with `host ` depend on the
-//! machine, and `xtask` does not compare them.
+//! machine (the time of the frames, the GL versions of the offer and what
+//! the core logs of the GL driver in `context_reset`), and `xtask` does
+//! not compare them.
 
 #![forbid(unsafe_code)]
 
@@ -337,7 +339,7 @@ mod linux {
         content: &Path,
     ) -> bool {
         let offer = display.offer();
-        out.line(&format!("offer {offer:?}"));
+        out.offer(&offer);
         let config = HostConfig {
             system_dir: folders.system.clone(),
             save_dir: folders.saves.clone(),
@@ -384,7 +386,7 @@ mod linux {
         let max = (av.geometry.max_width, av.geometry.max_height);
         let ran = match start(display, &mut host, &request, max) {
             Ok(()) => {
-                out.logs("context_reset", host.logs());
+                out.driver_logs("context_reset", host.logs());
                 run_frames(args, out, display, &mut host, request)
             }
             Err(e) => {

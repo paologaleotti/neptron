@@ -13,7 +13,9 @@ use crate::{
 };
 
 /// The version of the trace text. A change to the lines adds a version.
-pub const TRACE_FORMAT: u32 = 1;
+/// Version 2: the `offer` line names the APIs, and the facts of the GL
+/// driver are `host offer` and `host log` lines.
+pub const TRACE_FORMAT: u32 = 2;
 
 /// The start of a line that holds a fact of the machine that runs the
 /// trace: a time, or a fact of its GL driver. `cargo xtask core-trace`

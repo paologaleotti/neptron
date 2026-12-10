@@ -25,7 +25,9 @@ pub const PROGRAM_GL: &str = "core_trace_gl";
 /// Dreamcast frame in about a tenth of a second.
 pub const GL_FRAMES: u32 = 240;
 /// The trace lines that depend on the machine, as the arch line does: the
-/// time of a run. The comparison skips them.
+/// time of a run, and the facts of the GL driver of the guest
+/// (`HOST_PREFIX` of `neptron_libretro::trace`, which `xtask` does not
+/// depend on). The comparison skips them.
 pub const HOST_PREFIX: &str = "host ";
 /// The frame of the state of the save state round trip: after the input
 /// of every case.
@@ -957,11 +959,6 @@ pub struct Difference {
 /// build of the core with the same source.
 pub const BUILD_TIME_MARK: &str = "Core build time: ";
 
-/// The text that the Flycast log line of the GL driver has before the
-/// names of the driver. The renderer name of software GL holds the vector
-/// width of the host CPU, which differs between two architectures.
-pub const GL_DRIVER_MARK: &str = "Vendor '";
-
 /// The lines that differ, the `arch` and [`HOST_PREFIX`] lines excluded.
 /// Empty means equal. A line is compared as [`normalised`] gives it.
 pub fn compare(expected: &str, actual: &[String]) -> Vec<Difference> {
@@ -980,14 +977,11 @@ pub fn compare(expected: &str, actual: &[String]) -> Vec<Difference> {
         .collect()
 }
 
-/// `line` with the text after [`BUILD_TIME_MARK`] or [`GL_DRIVER_MARK`]
-/// removed, so two builds of one source and two hosts compare equal; any
-/// other line as it is.
+/// `line` with the text after [`BUILD_TIME_MARK`] removed, so two builds
+/// of one source compare equal; any other line as it is.
 pub fn normalised(line: &str) -> &str {
-    [BUILD_TIME_MARK, GL_DRIVER_MARK]
-        .into_iter()
-        .find_map(|mark| line.find(mark).map(|at| &line[..at + mark.len()]))
-        .unwrap_or(line)
+    line.find(BUILD_TIME_MARK)
+        .map_or(line, |at| &line[..at + BUILD_TIME_MARK.len()])
 }
 
 /// The lines of a trace that the content path cannot change: the frame
@@ -1578,22 +1572,22 @@ mod tests {
     }
 
     #[test]
-    fn compare_skips_the_host_lines_and_the_names_of_the_gl_driver() {
+    fn compare_skips_the_host_lines_and_nothing_else_of_the_gl_driver() {
         let expected = "format 1\nhost timing frames=240 elapsed_ms=9\n\
-                        log load Notice Core Vendor 'Mesa' Renderer 'llvmpipe (128 bits)'\nend\n";
+                        host log context_reset Info Core Vendor \\'Mesa\\' Renderer \\'softpipe\\'\n\
+                        log context_reset Warn Core Vendor 'Mesa' Renderer 'softpipe'\nend\n";
         let other_host = lines(
             "format 1\nhost timing frames=240 elapsed_ms=31\n\
-             log load Notice Core Vendor 'Mesa' Renderer 'llvmpipe (256 bits)'\nend",
+             host log context_reset Info Core Vendor \\'Mesa\\' Renderer \\'llvmpipe\\'\n\
+             log context_reset Warn Core Vendor 'Mesa' Renderer 'softpipe'\nend",
         );
         assert!(compare(expected, &other_host).is_empty());
+        let other_warning =
+            lines("format 1\nlog context_reset Warn Core Vendor 'Mesa' Renderer 'llvmpipe'\nend");
         assert_eq!(
-            compare(
-                expected,
-                &lines("format 1\nlog load Notice Core Vendor 'x'\nend")
-            )
-            .len(),
-            0,
-            "the host line is not counted on either side"
+            compare(expected, &other_warning).len(),
+            1,
+            "a line of the core that is not a host line is compared in full"
         );
         assert_eq!(
             compare(expected, &lines("format 1\nlog other\nend")).len(),
@@ -1655,7 +1649,7 @@ mod tests {
         let dir = repo_dir().join("tests/traces");
         for case in CASES.iter().chain(&SCALE_CASES) {
             let text = std::fs::read_to_string(dir.join(format!("{}.trace", case.name))).unwrap();
-            assert!(text.starts_with("format 1\n"), "{}", case.name);
+            assert!(text.starts_with("format 2\n"), "{}", case.name);
             if case.load == Load::RefusedWithNoGl {
                 assert!(text.ends_with("exit 1\n"), "{}", case.name);
                 assert!(

@@ -1,9 +1,10 @@
-format 1
+format 2
 arch aarch64
 core mednafen_psx_hw_libretro.so
 content neptron-bars.exe
 run frames=240 hash_every=30
-offer ContextOffer { gles: Some(GlVersion { major: 3, minor: 1 }), gl_core: Some(GlVersion { major: 3, minor: 3 }), gl_compatibility: Some(GlVersion { major: 3, minor: 3 }) }
+offer gles gl_core gl_compatibility
+host offer ContextOffer { gles: Some(GlVersion { major: 3, minor: 1 }), gl_core: Some(GlVersion { major: 3, minor: 3 }), gl_compatibility: Some(GlVersion { major: 3, minor: 3 }) }
 system name="Beetle PSX HW" version="0.9.44.1-GLES3 b76bfc5" need_fullpath=true block_extract=false
 extensions exe|cue|toc|ccd|m3u|pbp|chd|bin|img|iso
 log open Warn Host unknown environment call 0x1002d

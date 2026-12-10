@@ -1,4 +1,4 @@
-format 1
+format 2
 arch aarch64
 core flycast_libretro.so
 content neptron-stub.elf

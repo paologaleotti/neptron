@@ -1,4 +1,4 @@
-format 1
+format 2
 arch aarch64
 core pcsx_rearmed_libretro.so
 content neptron-bars.exe
