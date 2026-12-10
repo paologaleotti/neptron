@@ -267,6 +267,11 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: LANDSCAPE,
     },
     SceneDef {
+        name: "screens/notice-slow-internal-resolution",
+        build: notice_slow_internal_resolution,
+        forms: LANDSCAPE,
+    },
+    SceneDef {
         name: "screens/quick-menu",
         build: quick_menu,
         forms: BOTH,
@@ -344,6 +349,21 @@ pub(super) const SCENES: &[SceneDef] = &[
     SceneDef {
         name: "screens/restart-notice",
         build: option_scenes::restart_notice,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/internal-resolution-system",
+        build: option_scenes::resolution_system_page,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/internal-resolution-game",
+        build: option_scenes::resolution_game_options,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/internal-resolution-values",
+        build: option_scenes::resolution_values_list,
         forms: BOTH,
     },
     SceneDef {
@@ -2445,6 +2465,29 @@ fn notice_slow_speed(frame: &mut UiFrame, theme: &Theme, form: Form) {
         "This game runs at 41% speed. This machine is too slow for it.",
         NoticeKind::Warning,
     );
+}
+
+/// The system of the fixture list of 3D games.
+const PLAYSTATION: SystemId = SystemId(10);
+
+/// The notice of a slow game whose core draws above its native resolution,
+/// with a speed of two digits, the longest text of that notice, over the
+/// list of a 3D system after a launch from it.
+fn notice_slow_internal_resolution(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let mut snap = Snapshot {
+        systems: vec![SystemEntry::new(PLAYSTATION, "PlayStation", 120)],
+        ..Snapshot::default()
+    };
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &[UiAction::Accept], frame);
+    snap.games = window(GameSource::System(PLAYSTATION), 0, 120, WINDOW_ROWS);
+    screens.update(&snap, &[UiAction::Down, UiAction::Accept], frame);
+    snap.notices = vec![Notice::new(
+        NoticeId(1),
+        "This game runs at 99% speed. Lower Internal resolution in Game options.",
+        NoticeKind::Warning,
+    )];
+    screens.update(&snap, &[], frame);
 }
 
 /// A notice over the NES list, after a launch from it.

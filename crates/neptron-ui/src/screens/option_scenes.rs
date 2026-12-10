@@ -1,6 +1,7 @@
 //! The scenes of the core options (`docs/spec/core-options.md`): the
 //! Systems panel, the page of a system, the Game options page of the quick
-//! menu and the restart notice.
+//! menu, the restart notice, and the Internal resolution row
+//! (`docs/spec/internal-resolution.md`).
 
 use crate::frame::UiFrame;
 use crate::input::UiAction;
@@ -193,4 +194,156 @@ pub(super) fn restart_notice_of(id: NoticeId) -> Notice {
         .with_title("Restart the game now?")
         .with_cancel("Later")
         .with_choice("Restart")
+}
+
+/// The page of the PlayStation under the Systems panel, as the app numbers
+/// it.
+const PLAYSTATION_PAGE: PageId = PageId(0x0301);
+
+/// The Internal resolution row of the Game options page.
+const GAME_RESOLUTION: SettingKey = SettingKey(0x0002_FFFF);
+
+/// The help of the Internal resolution row.
+const RESOLUTION_HELP: &str = "Native: the lines of the console. Higher: sharper 3D, slower.";
+
+/// The values of the Internal resolution row for a game of `native` lines,
+/// for the scales of `scales`: their lines and helps, and the reason of
+/// each scale in `greyed`.
+fn resolution_values(native: u32, scales: &[u32], greyed: &[(u32, &str)]) -> Vec<ChoiceOption> {
+    scales
+        .iter()
+        .map(|&k| {
+            let (label, help) = match k {
+                1 => ("Native", "The picture of the real console, line for line."),
+                2 => (
+                    "2x",
+                    "Two times the lines of the console. Sharper 3D, more work for the graphics card.",
+                ),
+                3 => (
+                    "3x",
+                    "Three times the lines of the console. Sharper 3D, more work for the graphics card.",
+                ),
+                _ => (
+                    "4x",
+                    "Four times the lines of the console. Sharper 3D, more work for the graphics card.",
+                ),
+            };
+            let option = ChoiceOption::new(label)
+                .with_detail(format!("{} lines", k * native))
+                .with_help(help);
+            match greyed.iter().find(|(g, _)| *g == k) {
+                Some((_, reason)) => option.unavailable(*reason),
+                None => option,
+            }
+        })
+        .collect()
+}
+
+/// The Internal resolution row with the values `options` at `index`, from
+/// `source`.
+fn resolution_row(
+    key: SettingKey,
+    index: usize,
+    options: Vec<ChoiceOption>,
+    source: Level,
+    scopes: Scopes,
+) -> MenuItem {
+    let mut row = MenuItem::new(
+        key,
+        "Internal resolution",
+        SettingValue::Choice { index, options },
+    )
+    .with_help(RESOLUTION_HELP);
+    row.source = source;
+    row.scopes = scopes;
+    row.live = true;
+    row
+}
+
+/// The rows of the page of the PlayStation: its DualShock, its Internal
+/// resolution set to 2x for the system on a 1080p panel, and two shown
+/// options.
+fn playstation_rows() -> Vec<MenuItem> {
+    let mut controller = option_row(
+        SettingKey(0x0003_0100),
+        "Controller",
+        0,
+        vec![
+            ChoiceOption::new("DualShock"),
+            ChoiceOption::new("Digital pad"),
+        ],
+    );
+    controller.scopes = Scopes {
+        system: true,
+        ..Scopes::NONE
+    };
+    let resolution = resolution_row(
+        SettingKey(0x0003_01FF),
+        1,
+        resolution_values(240, &[1, 2, 4], &[]),
+        Level::System,
+        Scopes {
+            system: true,
+            ..Scopes::NONE
+        },
+    );
+    let mut rows = vec![controller, resolution];
+    rows.extend(game_option_rows().into_iter().take(2).map(|mut row| {
+        row.key = SettingKey(row.key.0 - 0x0002_0000 + 0x0003_0101);
+        row.source = Level::Default;
+        row.scopes = Scopes {
+            system: true,
+            ..Scopes::NONE
+        };
+        row
+    }));
+    rows
+}
+
+/// The page of the PlayStation, opened from the Systems panel, with the
+/// focus on the Internal resolution.
+pub(super) fn resolution_system_page(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let mut snap = with_systems_panel();
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_SYSTEMS, frame);
+    screens.update(&snap, &[UiAction::Down, UiAction::Accept], frame);
+    snap.settings = SettingsPage::new(PLAYSTATION_PAGE, "PlayStation", playstation_rows());
+    screens.update(&snap, &[], frame);
+    screens.update(&snap, &[UiAction::Down], frame);
+}
+
+/// The Game options page of a Dreamcast game on a 1080p panel: the
+/// Internal resolution first, set to 2x for this game, then the shown
+/// options of the core.
+fn resolution_game_options_of(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    form: Form,
+) -> (Screens, Snapshot) {
+    let (screens, mut snap) = game_options_of(frame, theme, form);
+    let more = "More than screen lines";
+    let mut rows = vec![resolution_row(
+        GAME_RESOLUTION,
+        1,
+        resolution_values(480, &[1, 2, 3, 4], &[(3, more), (4, more)]),
+        Level::Game,
+        SYSTEM_SCOPES,
+    )];
+    rows.extend(game_option_rows());
+    snap.settings = SettingsPage::new(GAME_OPTIONS_PAGE, "Game options", rows);
+    (screens, snap)
+}
+
+/// The Game options page with the Internal resolution row, focused.
+pub(super) fn resolution_game_options(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let (mut screens, snap) = resolution_game_options_of(frame, theme, form);
+    screens.update(&snap, &[], frame);
+}
+
+/// The option list of the Internal resolution of a Dreamcast game on a
+/// 1080p panel: 3x and 4x are more lines than the screen has.
+pub(super) fn resolution_values_list(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let (mut screens, snap) = resolution_game_options_of(frame, theme, form);
+    screens.update(&snap, &[], frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
 }
