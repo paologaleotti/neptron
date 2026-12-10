@@ -13,8 +13,7 @@ use neptron_library::arcade::{self, ArcadeIndex, Verdict};
 use neptron_library::bios::BiosSurvey;
 use neptron_library::cache::{self, CacheError, CacheLoad};
 use neptron_library::{Catalog, Changes, CoreDef, Game, Index, SystemDef, changes, refresh};
-use neptron_platform::Timings;
-use neptron_types::ConsoleTiming;
+use neptron_platform::{TimingFile, Timings};
 use neptron_ui::snapshot::{
     GameEntry, GameId, GameMarks, GameSource, GameWindow, SystemEntry, SystemId,
 };
@@ -108,18 +107,21 @@ pub fn runs_arcade_boards(catalog: &Catalog, system: &str) -> bool {
     catalog.system(system).is_some_and(|s| s.arcade_sets)
 }
 
-/// The console timing of a game (`data/timing`): the board of the set in
-/// a folder of arcade boards, read from the index of its core in
-/// `arcade_folder`, else the system. The video policy gives the picture
-/// its active time on a 15 kHz CRT. `None` with a log line when the index
-/// or the timing data cannot be read: the game then keeps the width of
-/// the preset.
+/// The console timing file of a game (`data/timing`): in a folder of
+/// arcade boards, the file of the board of the set, read from the index
+/// of its core in `arcade_folder` (the FinalBurn Neo driver, or the BIOS
+/// set of a Naomi or Atomiswave game); in a console folder, the file of
+/// the system. The video policy gives the picture the active time of the
+/// 15 kHz rows on a 15 kHz CRT, and of the 31 kHz rows on a CRT at the
+/// console's VGA line. `None` for a board in no file, and with a log line
+/// when the index or the timing data cannot be read: the game then keeps
+/// the width of the preset.
 pub fn console_timing(
     catalog: &Catalog,
     system: &str,
     stem: &str,
     arcade_folder: &Path,
-) -> (Option<&'static ConsoleTiming>, Option<String>) {
+) -> (Option<&'static TimingFile>, Option<String>) {
     let timings = match Timings::shared() {
         Ok(timings) => timings,
         Err(e) => {
@@ -139,10 +141,7 @@ pub fn console_timing(
     } else {
         (None, None)
     };
-    let timing = timings
-        .for_game(system, board.as_deref(), boards)
-        .map(|file| &file.timing);
-    (timing, issue)
+    (timings.for_game(system, board.as_deref(), boards), issue)
 }
 
 /// The arcade index of the frontend. The first scan thread of the process
@@ -1096,14 +1095,14 @@ mod tests {
         for stem in ["mslug", "KOF98A", "ms5pcb"] {
             for system in ["neogeo", "arcade"] {
                 let (got, issue) = console_timing(&catalog, system, stem, &dir);
-                assert_eq!(got, Some(neogeo), "{system}/{stem}");
+                assert_eq!(got.map(|f| &f.timing), Some(neogeo), "{system}/{stem}");
                 assert_eq!(issue, None);
             }
         }
         for stem in ["sf2", "ssf2t"] {
             let (got, _) = console_timing(&catalog, "arcade", stem, &dir);
             assert_eq!(
-                got.and_then(|t| t.time_for(384, 59_637)),
+                got.and_then(|f| f.timing.time_for(384, 59_637)),
                 Some(neptron_types::ActiveTime::DotClockHz(8_000_000)),
                 "{stem}"
             );
@@ -1117,7 +1116,7 @@ mod tests {
             (None, None)
         );
         let (snes, _) = console_timing(&catalog, "snes", "mslug", &dir);
-        assert_eq!(snes, timings.for_system("snes").map(|f| &f.timing));
+        assert_eq!(snes, timings.for_system("snes"));
         let (none, issue) = console_timing(&catalog, "neogeo", "mslug", &dir.join("missing"));
         assert_eq!(none, None);
         assert!(issue.is_some_and(|i| i.contains("mslug")));
@@ -1250,6 +1249,40 @@ mod tests {
             (None, None),
             "the BIOS zbios of the test index is no board of the timing data, and the index is read"
         );
+    }
+
+    /// Every board that the Flycast index gives a Naomi or Atomiswave set,
+    /// its BIOS set (`naomi` for a set with no BIOS), has the timing of the
+    /// chip: the list is the BIOS sets of the core in the catalog, and the
+    /// Dreamcast file names exactly these boards. No timing file names a
+    /// folder of boards as a system: the board decides there.
+    #[test]
+    fn every_bios_set_of_flycast_is_a_board_of_the_dreamcast_timing() {
+        let catalog = Catalog::builtin().expect("catalog");
+        let timings = Timings::shared().expect("the timing data");
+        for folder in ["naomi", "atomiswave"] {
+            assert!(!catalog.bios_sets(folder).is_empty(), "{folder}");
+            for &bios in catalog.bios_sets(folder) {
+                assert_eq!(
+                    timings
+                        .for_game(folder, Some(bios), true)
+                        .map(|f| f.id.as_str()),
+                    Some("dreamcast"),
+                    "{folder} {bios}"
+                );
+            }
+        }
+        let dreamcast = timings.for_system("dreamcast").expect("dreamcast");
+        assert_eq!(dreamcast.boards, catalog.bios_sets("naomi"));
+        for file in timings.files() {
+            for system in &file.systems {
+                assert!(
+                    !runs_arcade_boards(&catalog, system),
+                    "data/timing/{}.toml names the folder of boards {system} as a system",
+                    file.id
+                );
+            }
+        }
     }
 
     #[test]

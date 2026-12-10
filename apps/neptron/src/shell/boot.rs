@@ -144,16 +144,16 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             let (console, issue) =
                 console_timing(&catalog, &g.system, &f.stem, &paths.arcade_folder());
             found.warn_all(issue);
-            GameContext {
-                system: g.system.clone(),
-                game: f.key(),
-                arcade: runs_arcade_boards(&catalog, &g.system),
-                widths: catalog
+            GameContext::at_launch(
+                g.system.clone(),
+                f.key(),
+                runs_arcade_boards(&catalog, &g.system),
+                catalog
                     .system(&g.system)
                     .map(|s| s.widths.clone())
                     .unwrap_or_default(),
                 console,
-            }
+            )
         });
         let (mut config, issues) = Config::load(&storage, context);
         found.warn_all(issues);

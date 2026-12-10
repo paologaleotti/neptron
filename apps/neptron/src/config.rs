@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use neptron_platform::TimingFile;
 use neptron_settings::{
     AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
     DISPLAY_OUTPUT, DISPLAY_PANEL_SCALE, DISPLAY_PICTURE_H, DISPLAY_PICTURE_V,
@@ -44,6 +45,32 @@ pub struct GameContext {
     /// ([`console_timing`](crate::library::console_timing)): the policy of
     /// the game gives a 15 kHz CRT mode this time.
     pub console: Option<&'static ConsoleTiming>,
+    /// The active time of the picture of the console's 31 kHz output, for
+    /// a console that has one: the policy of the game gives a CRT mode at
+    /// the VGA line this time.
+    pub console_31khz: Option<&'static ConsoleTiming>,
+}
+
+impl GameContext {
+    /// The context of a game at launch, with the rows of each output of its
+    /// timing file: the 15 kHz rows in `console`, the 31 kHz rows of a
+    /// console with a VGA output in `console_31khz`.
+    pub fn at_launch(
+        system: String,
+        game: String,
+        arcade: bool,
+        widths: Vec<u16>,
+        timing: Option<&'static TimingFile>,
+    ) -> Self {
+        Self {
+            system,
+            game,
+            arcade,
+            widths,
+            console: timing.map(|f| &f.timing),
+            console_31khz: timing.and_then(|f| f.timing_31khz.as_ref()),
+        }
+    }
 }
 
 /// One key that a write changed, with its value before and after, for the
@@ -479,6 +506,7 @@ impl Config {
         Ok(PolicySettings {
             arcade: self.context.as_ref().is_some_and(|c| c.arcade),
             console: self.context.as_ref().and_then(|c| c.console),
+            console_31khz: self.context.as_ref().and_then(|c| c.console_31khz),
             picture: self.picture_up_to(Level::Game),
             ..settings
         })
@@ -532,6 +560,7 @@ impl Config {
         Ok(PolicySettings {
             arcade: game.is_some_and(|c| c.arcade),
             console: game.and_then(|c| c.console),
+            console_31khz: game.and_then(|c| c.console_31khz),
             picture: self.picture_up_to(level),
             ..settings
         })
@@ -913,6 +942,7 @@ mod tests {
             arcade: false,
             widths: Vec::new(),
             console: None,
+            console_31khz: None,
         };
         let mut c = Config::load(&Storage::new("/nonexistent/config"), Some(context)).0;
         assert_eq!(c.orientation(), Orientation::NORMAL);
@@ -1075,12 +1105,72 @@ mod tests {
             arcade: false,
             widths: Vec::new(),
             console: None,
+            console_31khz: None,
         };
         let (config, issues) = Config::load(&Storage::new(&dir), Some(context));
         assert!(issues.is_empty(), "{issues:?}");
         // The folder is the test's own; a failed removal leaves a temp folder.
         let _ = std::fs::remove_dir_all(&dir);
         config
+    }
+
+    /// The policy of a Dreamcast game holds both outputs of its console;
+    /// the global level has no game and no timing.
+    #[test]
+    fn the_policy_of_a_game_holds_the_timing_of_both_outputs() {
+        let dir =
+            std::env::temp_dir().join(format!("neptron-config-timing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = neptron_platform::Timings::shared()
+            .expect("timing data")
+            .for_system("dreamcast")
+            .expect("dreamcast");
+        let context = GameContext {
+            system: "dreamcast".to_owned(),
+            game: "Game".to_owned(),
+            arcade: false,
+            widths: Vec::new(),
+            console: Some(&file.timing),
+            console_31khz: file.timing_31khz.as_ref(),
+        };
+        let (c, _) = Config::load(&Storage::new(&dir), Some(context));
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = std::fs::remove_dir_all(&dir);
+        for policy in [
+            c.policy().expect("policy"),
+            c.policy_up_to(Level::Game).expect("policy"),
+        ] {
+            assert_eq!(policy.console, Some(&file.timing));
+            assert!(policy.console_31khz.is_some());
+            assert_eq!(policy.console_31khz, file.timing_31khz.as_ref());
+        }
+        let global = c.global_policy().expect("policy");
+        assert_eq!((global.console, global.console_31khz), (None, None));
+    }
+
+    #[test]
+    fn the_launch_context_takes_the_rows_of_each_output() {
+        let timings = neptron_platform::Timings::shared().expect("timing data");
+        let rows = |system: &str| {
+            let file = timings.for_system(system);
+            let c = GameContext::at_launch(
+                system.to_owned(),
+                "Game".to_owned(),
+                false,
+                Vec::new(),
+                file,
+            );
+            (c.console, c.console_31khz)
+        };
+        let dc = timings.for_system("dreamcast").expect("dreamcast");
+        assert!(dc.timing_31khz.is_some());
+        assert_eq!(
+            rows("dreamcast"),
+            (Some(&dc.timing), dc.timing_31khz.as_ref())
+        );
+        let snes = timings.for_system("snes").expect("snes");
+        assert_eq!(rows("snes"), (Some(&snes.timing), None));
+        assert_eq!(rows("no-such-system"), (None, None));
     }
 
     #[test]
@@ -1107,6 +1197,7 @@ mod tests {
             arcade: false,
             widths: Vec::new(),
             console: None,
+            console_31khz: None,
         };
         let (mut c, issues) = Config::load(&Storage::new(&dir), Some(context));
         // The folder is the test's own; a failed removal leaves a temp folder.

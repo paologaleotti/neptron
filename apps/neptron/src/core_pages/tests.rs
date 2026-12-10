@@ -81,6 +81,7 @@ fn config_in(dir: &Path, system: Option<&str>) -> Config {
         arcade: false,
         widths: Vec::new(),
         console: None,
+        console_31khz: None,
     });
     let (mut config, _) = Config::load(&storage, context);
     let issues = config.load_systems(&storage, &settable_ids(&catalog()));
