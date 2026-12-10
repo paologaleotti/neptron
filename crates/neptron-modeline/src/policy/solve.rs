@@ -1,8 +1,9 @@
 use neptron_types::{
-    ActiveTime, CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ, CrtRange, GpuCaps, Modeline, MonitorKind,
-    MonitorProfile, Rotation, SourceGeometry,
+    ActiveTime, CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ, ConsoleTiming, CrtRange, GpuCaps, Modeline,
+    MonitorKind, MonitorProfile, Rotation, SourceGeometry,
 };
 
+use super::cable::VGA_LINE_RATE_MHZ;
 use super::clock::{onto_line_band, whole_khz};
 use super::console_line::console_line;
 use super::crt::Crt;
@@ -28,6 +29,14 @@ const DYNAMIC_STEPS_MAX: usize = 16;
 const REQUEST_ASPECT_MILLI: u32 = 1_333;
 
 const PS_PER_S: u64 = 1_000_000_000_000;
+
+/// The line rates, in millihertz, of a mode at the line of the console's
+/// VGA output: its 525 lines at 59.43 Hz up to, not including, 60.38 Hz.
+/// The core runs those lines at 59.83 to 59.945 Hz (31.41 to 31.47 kHz)
+/// and Switchres keeps the field rate of the core; the margin takes the
+/// clock in whole kHz and the field-rate tolerance. Any other line is a
+/// line that the console never sends.
+const VGA_LINE_BAND_MHZ: std::ops::Range<u64> = 31_200_000..31_700_000;
 
 /// The outcome of step 5 for one candidate: a proposal, a reason to drop
 /// it, or an error of the profile that stops the whole plan.
@@ -61,7 +70,8 @@ pub(crate) fn solve(
         settings: &crt.settings,
         profile: crt.profile,
         caps,
-        console: console_time(shape, &crt.source, &crt.settings, strategy),
+        console: console_time(shape, &crt.source, crt.settings.console, strategy),
+        console_31khz: console_time(shape, &crt.source, crt.settings.console_31khz, strategy),
     };
     let picked = match strategy {
         _ if shape.base_width > caps.max_width => ask.at_floor(ask.fixed(caps.max_width)?),
@@ -89,10 +99,10 @@ pub(crate) fn solve(
 fn console_time(
     shape: &Shape,
     source: &OrientedSource,
-    settings: &Effective,
+    timing: Option<&ConsoleTiming>,
     strategy: HorizontalStrategy,
 ) -> Result<(ActiveTime, u16), SwitchresReason> {
-    let timing = settings.console.ok_or(SwitchresReason::NoTiming)?;
+    let timing = timing.ok_or(SwitchresReason::NoTiming)?;
     if source.turned || shape.base_width != source.width {
         return Err(SwitchresReason::Turned);
     }
@@ -118,6 +128,7 @@ struct Ask<'a> {
     profile: &'a MonitorProfile,
     caps: &'a GpuCaps,
     console: Result<(ActiveTime, u16), SwitchresReason>,
+    console_31khz: Result<(ActiveTime, u16), SwitchresReason>,
 }
 
 /// What decides the width of a CRT mode, and what the picture position
@@ -351,19 +362,33 @@ impl Ask<'_> {
     }
 
     /// The mode of Switchres with the active time of the console on a
-    /// 15 kHz range, else in whole kHz as it is, with the reason.
+    /// 15 kHz range, or of its 31 kHz output at its VGA line, else in whole
+    /// kHz as it is, with the reason.
     fn console_mode(&self, onto: Modeline, range: &CrtRange) -> (Modeline, ConsoleWidth) {
         // The step starts from the mode of Switchres in whole kHz, so the
         // sync and the centre it keeps are those of the mode it replaces.
         let today = whole_khz(onto, Some(range));
         let switchres = |reason| (today, ConsoleWidth::Switchres(reason));
-        let (time, frame_width) = match self.console {
+        let line_mhz = today.line_rate_mhz();
+        let console = if line_mhz < CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ {
+            self.console
+        } else {
+            match self.console_31khz {
+                Ok(found)
+                    if VGA_LINE_BAND_MHZ.contains(&line_mhz)
+                        && (range.h_min_mhz..=range.h_max_mhz).contains(&VGA_LINE_RATE_MHZ) =>
+                {
+                    Ok(found)
+                }
+                // A console with no 31 kHz rows, or a mode off the VGA line:
+                // the reason of the 15 kHz rows, else `NotFifteenKhz`.
+                _ => self.console.and(Err(SwitchresReason::NotFifteenKhz)),
+            }
+        };
+        let (time, frame_width) = match console {
             Ok(found) => found,
             Err(reason) => return switchres(reason),
         };
-        if today.line_rate_mhz() >= CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ {
-            return switchres(SwitchresReason::NotFifteenKhz);
-        }
         let pclock = time.pclock_for(today.hactive, frame_width);
         match console_line(today, range, pclock, REFRESH_MATCH_MHZ, 0) {
             Some(found) if found.clamped => (
@@ -525,6 +550,7 @@ mod tests {
         panel_scanlines: false,
         arcade: false,
         console: None,
+        console_31khz: None,
         picture: crate::policy::PictureAdjust::ZERO,
     };
 
@@ -608,6 +634,7 @@ mod tests {
             profile,
             caps: &CAPS,
             console: Err(SwitchresReason::NoTiming),
+            console_31khz: Err(SwitchresReason::NoTiming),
         }
     }
 
@@ -697,6 +724,92 @@ mod tests {
             a.check(&candidate(714, 536, false, 5_000_000), 160),
             Err(Dropped::RefreshMissed { .. })
         ));
+    }
+
+    /// A range of 15 to 38 kHz, which holds the VGA line, with porches
+    /// that leave room for 640 clocks of 27 MHz from 25 to 35 kHz.
+    fn wide_range(h_max_mhz: u64) -> CrtRange {
+        CrtRange {
+            h_min_mhz: 15_000_000,
+            h_max_mhz,
+            v_min_mhz: 40_000,
+            v_max_mhz: 80_000,
+            h_front_porch_ns: 500,
+            h_sync_ns: 2_000,
+            h_back_porch_ns: 1_000,
+            v_front_porch_ns: 0,
+            v_sync_ns: 0,
+            v_back_porch_ns: 0,
+            hsync_positive: false,
+            vsync_positive: false,
+            progressive_lines_min: 192,
+            progressive_lines_max: 600,
+            interlaced_lines_min: 0,
+            interlaced_lines_max: 0,
+        }
+    }
+
+    /// A 640x480 mode of 1,000 clocks a line: the clock in kHz is the line
+    /// rate in Hz, so `khz` 28,000 is a line of exactly 28.000 kHz.
+    fn mode_at(khz: u32) -> Modeline {
+        Modeline {
+            pclock_hz: khz * 1_000,
+            hactive: 640,
+            hsync_start: 680,
+            hsync_end: 760,
+            htotal: 1_000,
+            vactive: 480,
+            vsync_start: 490,
+            vsync_end: 492,
+            vtotal: 525,
+            interlace: false,
+            doublescan: false,
+            hsync_positive: false,
+            vsync_positive: false,
+        }
+    }
+
+    /// The width of `mode` on `range` for a console with both outputs:
+    /// 47.41 us on 15 kHz and 640 clocks of 27 MHz on its VGA output.
+    fn dreamcast_width(mode: Modeline, range: &CrtRange) -> ConsoleWidth {
+        let (s, p) = (shape(Rung::Native, 480, false), profile());
+        let a = Ask {
+            console: Ok((ActiveTime::DotClockHz(13_500_000), 640)),
+            console_31khz: Ok((ActiveTime::DotClockHz(27_000_000), 640)),
+            ..ask(&s, &p, true)
+        };
+        a.console_mode(mode, range).1
+    }
+
+    /// The 31 kHz rows run from a line of 31.200 kHz up to, not including,
+    /// 31.700 kHz, on a range that holds 31.469 kHz: a 25 kHz or a 28.5 kHz
+    /// mode of a range that holds the VGA line keeps the mode of Switchres.
+    #[test]
+    fn the_31_khz_rows_run_only_at_the_vga_line() {
+        let range = wide_range(38_000_000);
+        let kept = ConsoleWidth::Switchres(SwitchresReason::NotFifteenKhz);
+        for khz in [25_000, 28_000, 28_500, 31_199, 31_700, 35_000] {
+            assert_eq!(dreamcast_width(mode_at(khz), &range), kept, "{khz} Hz");
+        }
+        for khz in [31_200, 31_410, 31_469, 31_699] {
+            let width = dreamcast_width(mode_at(khz), &range);
+            assert!(
+                matches!(width, ConsoleWidth::Console { .. }),
+                "{khz} Hz: {width:?}"
+            );
+        }
+    }
+
+    /// A range that ends at the VGA line holds it; one that ends 1 mHz
+    /// below does not.
+    #[test]
+    fn a_range_that_ends_at_the_vga_line_holds_it() {
+        let at = dreamcast_width(mode_at(31_400), &wide_range(31_468_531));
+        assert!(matches!(at, ConsoleWidth::Console { .. }), "{at:?}");
+        assert_eq!(
+            dreamcast_width(mode_at(31_400), &wide_range(31_468_530)),
+            ConsoleWidth::Switchres(SwitchresReason::NotFifteenKhz)
+        );
     }
 
     #[test]

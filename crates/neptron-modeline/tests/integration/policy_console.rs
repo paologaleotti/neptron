@@ -7,7 +7,8 @@
 use std::path::Path;
 
 use neptron_modeline::policy::{
-    ConsoleWidth, GameWidths, HorizontalStrategy, PolicySettings, Proposal, SwitchresReason, decide,
+    CableSignal, ConsoleWidth, GameWidths, HorizontalStrategy, PolicySettings, Proposal,
+    SwitchresReason, VGA_LINE_RATE_MHZ, cable_signal, decide,
 };
 use neptron_safety::validate;
 use neptron_types::{
@@ -17,13 +18,25 @@ use neptron_types::{
 
 use crate::presets::{all_presets, gpu_table, intel_gen9, preset, source};
 
-/// The rows of `data/timing/<id>.toml`, read as the product reads them.
+/// The 15 kHz rows of `data/timing/<id>.toml`, read as the product reads
+/// them.
 fn timing(id: &str) -> ConsoleTiming {
+    timing_on(id, "15khz")
+}
+
+/// The rows of `output` (`15khz`, the default of a row, or `31khz`) of
+/// `data/timing/<id>.toml`.
+fn timing_on(id: &str, output: &str) -> ConsoleTiming {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../data/timing/{id}.toml"));
     let text = std::fs::read_to_string(&path).unwrap();
     let file: toml::Value = toml::from_str(&text).unwrap();
     let mut rows = Vec::new();
-    for row in file["active"].as_array().unwrap() {
+    for row in file["active"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row.get("output").map_or("15khz", |o| o.as_str().unwrap()) == output)
+    {
         let region = match row["region"].as_str().unwrap() {
             "ntsc" => TimingRegion::Ntsc,
             "pal" => TimingRegion::Pal,
@@ -447,4 +460,335 @@ fn the_ntsc_preset_keeps_its_one_field_rate() {
         p.console_width
     );
     assert_eq!(p.mode.field_rate_mhz(), 59_940);
+}
+
+/// The Dreamcast with both outputs, as the launch gives it.
+fn dreamcast() -> PolicySettings {
+    PolicySettings {
+        console_31khz: Some(Box::leak(Box::new(timing_on("dreamcast", "31khz")))),
+        ..with(timing("dreamcast"), &[])
+    }
+}
+
+fn without_31khz(settings: &PolicySettings) -> PolicySettings {
+    PolicySettings {
+        console_31khz: None,
+        ..*settings
+    }
+}
+
+/// The Dreamcast games: 640x480 progressive (VGA cable) and interlaced
+/// (TV cable), and the 320x240 game.
+fn dreamcast_games() -> [SourceGeometry; 3] {
+    [
+        source(640, 480, 59_944),
+        SourceGeometry {
+            interlaced: true,
+            ..source(640, 480, 59_944)
+        },
+        source(320, 240, 59_830),
+    ]
+}
+
+/// 640 clocks of 27 MHz, in picoseconds.
+const VGA_ACTIVE_PS: u64 = 23_703_703;
+
+fn holds_vga_line(range: &CrtRange) -> bool {
+    (range.h_min_mhz..=range.h_max_mhz).contains(&31_468_531)
+}
+
+/// A Dreamcast 480p game on each 31 kHz monitor gets the line of the
+/// console's VGA output: about 858 clocks of 27 MHz, 640 of them active,
+/// at the line and field rate of Switchres, and the validator takes it.
+#[test]
+fn a_dreamcast_on_a_31_khz_monitor_gets_the_line_of_its_vga_output() {
+    let caps = intel_gen9();
+    for id in ["arcade_31", "pc_31_120", "arcade_15_25_31", "d9800"] {
+        let profile = preset(id);
+        for game in [source(640, 480, 59_944), source(320, 240, 59_830)] {
+            let got = proposals(&game, &dreamcast(), &profile, &caps);
+            let today = proposals(&game, &without_31khz(&dreamcast()), &profile, &caps);
+            let p = got
+                .iter()
+                .find(|p| (31_200_000..31_700_000).contains(&p.mode.line_rate_mhz()))
+                .unwrap_or_else(|| panic!("{id} {}: no 31 kHz proposal", game.width));
+            let case = format!("{id} {}: {:?}", game.width, p.mode);
+            let ConsoleWidth::Console {
+                target_ps,
+                active_ps,
+            } = p.console_width
+            else {
+                panic!("{case}: {:?}", p.console_width);
+            };
+            assert_eq!(target_ps, VGA_ACTIVE_PS, "{case}");
+            assert!(
+                active_ps.abs_diff(target_ps) <= target_ps / 1_000 + ps(1, &p.mode),
+                "{case}"
+            );
+            assert!(validate(&p.mode, &profile, &caps).is_ok(), "{case}");
+            let t = twin(p, &today).unwrap();
+            assert_eq!(
+                t.console_width,
+                ConsoleWidth::Switchres(SwitchresReason::NotFifteenKhz)
+            );
+            assert!(
+                p.mode.line_rate_mhz().abs_diff(t.mode.line_rate_mhz()) < 10_000,
+                "{case}"
+            );
+            assert!(
+                p.mode.field_rate_mhz().abs_diff(t.mode.field_rate_mhz()) < 5,
+                "{case}"
+            );
+            // The VGA line of the console: 858 clocks of 27 MHz for 640
+            // active pixels, and the same time at the width of the mode.
+            let total_ps = ps(p.mode.htotal, &p.mode);
+            assert!(total_ps.abs_diff(31_777_777) < 120_000, "{case}");
+        }
+    }
+}
+
+/// Every Dreamcast game on every preset, on the PC and on the Raspberry
+/// Pi: a mode with the 31 kHz rows is only made on a range that holds the
+/// VGA line, keeps the range, the porch floors, the sync, the line rate
+/// and the field rate of the mode it replaces, and passes the validator
+/// wherever that mode passes. Off the VGA line the mode is the mode of
+/// today.
+#[test]
+fn the_31_khz_rows_never_leave_the_mode_of_the_range() {
+    let mut vga = 0;
+    for profile in all_presets() {
+        for gpu in ["intel_gen9", "pi_vc4_dpi"] {
+            let caps = caps(gpu);
+            for game in dreamcast_games() {
+                let got = proposals(&game, &dreamcast(), &profile, &caps);
+                let today = proposals(&game, &without_31khz(&dreamcast()), &profile, &caps);
+                assert_eq!(got.len(), today.len(), "{} {gpu}", profile.id);
+                for (p, same_place) in got.iter().zip(&today) {
+                    let case = format!("{} {gpu} {game:?}: {:?}", profile.id, p.mode);
+                    let line = p.mode.line_rate_mhz();
+                    let range = ranges(&profile).get(p.source_index);
+                    let at_vga = (31_200_000..31_700_000).contains(&line)
+                        && range.is_some_and(holds_vga_line);
+                    if !at_vga {
+                        assert_eq!(p.mode, same_place.mode, "{case}");
+                        assert_eq!(p.console_width, same_place.console_width, "{case}");
+                        continue;
+                    }
+                    // The console's clock can lift a narrower width over
+                    // the floor of the GPU, so the twin is the mode of
+                    // Switchres of the same width.
+                    let Some(t) = twin(p, &today) else {
+                        assert!(validate(&p.mode, &profile, &caps).is_ok(), "{case}");
+                        continue;
+                    };
+                    if p.mode == t.mode {
+                        continue;
+                    }
+                    vga += 1;
+                    assert!(
+                        matches!(
+                            p.console_width,
+                            ConsoleWidth::Console { .. } | ConsoleWidth::Clamped { .. }
+                        ),
+                        "{case}: {:?}",
+                        p.console_width
+                    );
+                    if validate(&t.mode, &profile, &caps).is_ok() {
+                        assert!(validate(&p.mode, &profile, &caps).is_ok(), "{case}");
+                    }
+                    let m = &p.mode;
+                    let range = range.unwrap();
+                    let floor = |ns: u32| u64::from(ns) * 900;
+                    assert!(ps(m.hsync_start - m.hactive, m) >= floor(range.h_front_porch_ns));
+                    assert!(ps(m.htotal - m.hsync_end, m) >= floor(range.h_back_porch_ns));
+                    let one = ps(1, m).max(ps(1, &t.mode));
+                    assert!(
+                        ps(m.hsync_end - m.hsync_start, m)
+                            .abs_diff(ps(t.mode.hsync_end - t.mode.hsync_start, &t.mode))
+                            <= one,
+                        "{case}"
+                    );
+                    assert_eq!(
+                        (
+                            m.hactive,
+                            m.vactive,
+                            m.vtotal,
+                            m.vsync_start,
+                            m.vsync_end,
+                            m.interlace
+                        ),
+                        (
+                            t.mode.hactive,
+                            t.mode.vactive,
+                            t.mode.vtotal,
+                            t.mode.vsync_start,
+                            t.mode.vsync_end,
+                            t.mode.interlace
+                        ),
+                        "{case}"
+                    );
+                    assert!(
+                        m.field_rate_mhz().abs_diff(t.mode.field_rate_mhz()) < 5,
+                        "{case}"
+                    );
+                    assert!(m.line_rate_mhz().abs_diff(line) < 10_000, "{case}");
+                }
+            }
+        }
+    }
+    assert!(vga > 10, "{vga}");
+}
+
+/// On a 25 kHz and on a 31 kHz monitor, each mode that the 31 kHz rows do
+/// not change keeps the mode of Switchres with a fixed reason: a game with
+/// no timing `NoTiming`, a turned game with timing `Turned` (with 31 kHz
+/// rows too), and a console with 15 kHz rows only `NotFifteenKhz` (or
+/// `Turned` for a shape with a border). Each mode is the mode of the plan
+/// with no timing, in the same order.
+#[test]
+fn a_mode_off_the_vga_line_keeps_the_mode_of_switchres_with_its_reason() {
+    let md = with(timing("megadrive"), &[]);
+    let turned = |game: SourceGeometry| SourceGeometry {
+        rotation: Rotation::R90,
+        ..game
+    };
+    let cases: [(&str, SourceGeometry, PolicySettings, SwitchresReason); 4] = [
+        (
+            "no timing",
+            source(320, 224, 59_922),
+            PolicySettings::default(),
+            SwitchresReason::NoTiming,
+        ),
+        (
+            "megadrive turned",
+            turned(source(320, 224, 59_922)),
+            md,
+            SwitchresReason::Turned,
+        ),
+        (
+            "dreamcast turned",
+            turned(source(640, 480, 59_944)),
+            dreamcast(),
+            SwitchresReason::Turned,
+        ),
+        (
+            "megadrive, 15 kHz rows only",
+            source(320, 224, 59_922),
+            md,
+            SwitchresReason::NotFifteenKhz,
+        ),
+    ];
+    for id in ["arcade_25", "arcade_31", "pc_31_120"] {
+        let profile = preset(id);
+        for (name, game, settings, reason) in &cases {
+            let case = format!("{id} {name}");
+            let got = proposals(game, settings, &profile, &intel_gen9());
+            let no_timing = PolicySettings {
+                console: None,
+                console_31khz: None,
+                ..*settings
+            };
+            let switchres = proposals(game, &no_timing, &profile, &intel_gen9());
+            assert!(!got.is_empty(), "{case}");
+            assert_eq!(got.len(), switchres.len(), "{case}");
+            let mut found = false;
+            for (g, t) in got.iter().zip(&switchres) {
+                assert_eq!(g.mode, t.mode, "{case}");
+                if g.mode.line_rate_mhz() < 20_000_000 {
+                    continue;
+                }
+                let ConsoleWidth::Switchres(got_reason) = g.console_width else {
+                    panic!("{case}: {:?}", g.console_width);
+                };
+                // A shape wider than the frame (a border) does not map the
+                // frame alone: `Turned`, before the line is read.
+                let border = *reason == SwitchresReason::NotFifteenKhz
+                    && got_reason == SwitchresReason::Turned;
+                assert!(got_reason == *reason || border, "{case}: {got_reason:?}");
+                found |= got_reason == *reason;
+            }
+            assert!(found, "{case}: no mode with {reason:?}");
+        }
+    }
+}
+
+/// The VGA line is the console's: 858 clocks of 27 MHz. The cable that
+/// each preset gets is the cable of the line of 31.469 kHz in whole Hz
+/// that it had before.
+#[test]
+fn the_vga_line_is_the_console_line_and_keeps_the_cable_of_each_preset() {
+    assert_eq!(VGA_LINE_RATE_MHZ, 27_000_000 * 1_000 / 858);
+    for profile in all_presets() {
+        let before = match &profile.kind {
+            MonitorKind::FlatPanel { .. } => CableSignal::Vga,
+            MonitorKind::Tv { .. } => CableSignal::Interlaced,
+            MonitorKind::Crt { ranges } => {
+                if ranges
+                    .iter()
+                    .any(|r| (r.h_min_mhz..=r.h_max_mhz).contains(&31_469_000))
+                {
+                    CableSignal::Vga
+                } else {
+                    CableSignal::Interlaced
+                }
+            }
+        };
+        assert_eq!(cable_signal(&profile), before, "{}", profile.id);
+    }
+}
+
+/// A range that does not hold the VGA line, and a range whose porches
+/// leave less than the console's time, never get a mode outside them: the
+/// first keeps the mode of today, the second the longest time its porch
+/// floors allow.
+#[test]
+fn a_31_khz_range_that_cannot_take_the_vga_line_keeps_its_mode() {
+    let caps = intel_gen9();
+    let game = source(640, 480, 59_944);
+    let base = ranges(&preset("arcade_31"))[0];
+    let low = CrtRange {
+        h_min_mhz: 28_000_000,
+        h_max_mhz: 30_000_000,
+        ..base
+    };
+    let long_porches = CrtRange {
+        h_front_porch_ns: 3_000,
+        h_sync_ns: 3_800,
+        h_back_porch_ns: 6_000,
+        ..base
+    };
+    for (name, range) in [("28 to 30 kHz", low), ("long porches", long_porches)] {
+        let profile = MonitorProfile {
+            kind: MonitorKind::Crt {
+                ranges: vec![range],
+            },
+            ..preset("arcade_31")
+        };
+        let got = proposals(&game, &dreamcast(), &profile, &caps);
+        let today = proposals(&game, &without_31khz(&dreamcast()), &profile, &caps);
+        assert!(!got.is_empty(), "{name}");
+        for p in &got {
+            assert!(
+                validate(&p.mode, &profile, &caps).is_ok(),
+                "{name}: {:?}",
+                p.mode
+            );
+        }
+        if name == "28 to 30 kHz" {
+            for (p, t) in got.iter().zip(&today) {
+                assert_eq!(p.mode, t.mode, "{name}");
+                assert_eq!(
+                    p.console_width,
+                    ConsoleWidth::Switchres(SwitchresReason::NotFifteenKhz)
+                );
+            }
+        } else {
+            assert!(
+                got.iter()
+                    .all(|p| !matches!(p.console_width, ConsoleWidth::Console { .. })),
+                "{name}: {:?}",
+                got.iter().map(|p| p.console_width).collect::<Vec<_>>()
+            );
+        }
+    }
 }

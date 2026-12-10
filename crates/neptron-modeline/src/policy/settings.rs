@@ -145,6 +145,12 @@ pub struct PolicySettings {
     /// A reference keeps the
     /// settings small: the timing lives for the whole process.
     pub console: Option<&'static ConsoleTiming>,
+    /// The active time of the picture of the console's 31 kHz output
+    /// (`data/timing`, the `31khz` rows): on a CRT mode at the VGA line of
+    /// the console the mode gives the picture this time. `None` for a
+    /// console with no 31 kHz output, which keeps the mode of Switchres
+    /// there.
+    pub console_31khz: Option<&'static ConsoleTiming>,
     /// The picture position and width of the player: the sum of the
     /// monitor, system and game levels (OP-123). A CRT changes the timing
     /// of the mode, a TV moves the picture in its fixed mode, and a flat
@@ -446,6 +452,7 @@ impl Default for PolicySettings {
             panel_scanlines: false,
             arcade: false,
             console: None,
+            console_31khz: None,
             picture: PictureAdjust::ZERO,
         }
     }
@@ -494,6 +501,7 @@ pub(crate) struct Effective {
     pub(crate) panel_scanlines: bool,
     pub(crate) arcade: bool,
     pub(crate) console: Option<&'static ConsoleTiming>,
+    pub(crate) console_31khz: Option<&'static ConsoleTiming>,
     pub(crate) picture: PictureAdjust,
 }
 
@@ -539,6 +547,7 @@ pub(crate) fn read_settings(settings: &PolicySettings, caps: &GpuCaps) -> Effect
         panel_scanlines: settings.panel_scanlines,
         arcade: settings.arcade,
         console: settings.console,
+        console_31khz: settings.console_31khz,
         picture: settings.picture,
     }
 }

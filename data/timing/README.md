@@ -14,7 +14,7 @@ One TOML file per console or per family of arcade boards. Each file gives the ti
 | `boards` | list of strings, optional | The `board` values of the arcade index (the `sourcefile` of the FinalBurn Neo DAT) that use this timing. |
 | `line_mhz` | integer, optional | The line rate of the hardware, in millihertz, when it is not that of the TV standard. Only the gate reference reads it. |
 | `[[active]]` | tables | One row per clock. |
-| `active.output` | `15khz` or `31khz`, optional, format 2 | The scan that the hardware sends with this row. `15khz` (the default): a TV output, read on a TV and on a CRT below 20 kHz. `31khz`: a VGA output, read on a CRT of 20 kHz or more and on a panel. |
+| `active.output` | `15khz` or `31khz`, optional, format 2 | The scan that the hardware sends with this row. `15khz` (the default): a TV output, read on a TV and on a CRT below 20 kHz. `31khz`: a VGA output, read on a CRT range that holds the VGA line (31.469 kHz), for a mode at that line, from 31.2 kHz up to, not including, 31.7 kHz (`docs/spec/console-line-width.md`, section 8.4). |
 | `active.region` | `ntsc`, `pal` or `any` | A game of 55.067 Hz or less reads a `pal` row, a faster game an `ntsc` row. `any` serves both. |
 | `active.widths` | list of integers, optional | The frame widths, in pixels, that the hardware draws at this clock. No key: every width. |
 | `active.dot_clock_hz` | integer | The dot clock, in hertz. A frame `w` pixels wide lasts `w / dot_clock_hz`. |

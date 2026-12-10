@@ -18,7 +18,10 @@ pub enum TimingOutput {
     /// A TV output: read on a TV and on a CRT below 20 kHz.
     #[serde(rename = "15khz")]
     Khz15,
-    /// A VGA output: read on a CRT of 20 kHz or more and on a panel.
+    /// A VGA output. The video policy reads it on a CRT range that holds
+    /// the VGA line (31.469 kHz), for a mode at that line, from 31.2 kHz up
+    /// to, not including, 31.7 kHz (`docs/spec/console-line-width.md`,
+    /// section 8.4).
     #[serde(rename = "31khz")]
     Khz31,
 }

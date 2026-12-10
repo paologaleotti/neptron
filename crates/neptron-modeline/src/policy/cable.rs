@@ -10,9 +10,9 @@ pub enum CableSignal {
     Interlaced,
 }
 
-/// The line rate of the VGA signal of the console, in millihertz: 525
-/// lines at 59.94 Hz.
-pub const VGA_LINE_RATE_MHZ: u64 = 31_469_000;
+/// The line rate of the VGA signal of the console, in millihertz: 858
+/// clocks of 27 MHz, twice the NTSC line, 525 lines at 59.94 Hz.
+pub const VGA_LINE_RATE_MHZ: u64 = 31_468_531;
 
 /// The cable that the console gets on `profile`, with no setting: VGA on a
 /// flat panel and on a CRT with a range that covers
