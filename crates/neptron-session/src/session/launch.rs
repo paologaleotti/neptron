@@ -27,8 +27,8 @@ use crate::source::{FrameRules, LaunchSettle, source_geometry};
 use crate::speed::Speed;
 use crate::start::{START_ERRORS_MAX, StartFacts, collect_errors};
 use crate::{
-    CoreFolder, Counters, Devices, GameLaunch, LaunchError, SessionOptions, VideoSetup,
-    check_core_folder,
+    CoreFolder, Counters, Devices, FlipSample, FrameSample, FrameTimes, GameLaunch, LaunchError,
+    SessionOptions, VideoSetup, check_core_folder,
 };
 
 /// The save file of a game and what it held at launch.
@@ -254,6 +254,10 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             after_load_buffer: vec![0; crate::after_load::AFTER_LOAD_CHUNK_SAMPLES],
             hidden_in_image: false,
             clean_unload,
+            frame_times: FrameTimes::new(),
+            frame_sample: FrameSample::default(),
+            queued_sample: FlipSample::default(),
+            queued_commit_ns: None,
             counters: Counters {
                 refused_options: refused_options as u64,
                 ..Counters::default()

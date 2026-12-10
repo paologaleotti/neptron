@@ -1,6 +1,6 @@
 use neptron_video::{Directive, Outcome, VideoError};
 
-use crate::{Flush, SaveStats};
+use crate::{Flush, FrameTimesReport, SaveStats};
 
 /// What one call of [`Session::run_frame`](crate::Session::run_frame) did.
 #[derive(Debug, Clone, PartialEq)]
@@ -154,6 +154,8 @@ pub struct ExitReport {
     pub save_stats: SaveStats,
     /// The counters of the session.
     pub counters: Counters,
+    /// The times of the frame path over the last frames of the session.
+    pub frame_times: FrameTimesReport,
     /// The write of the resume state at the end, when "Resume on start"
     /// asked for it: `Err` with the reason when it failed.
     pub resume: Option<Result<(), String>>,

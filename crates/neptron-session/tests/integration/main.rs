@@ -8,6 +8,7 @@ mod arcade;
 mod core_folders;
 mod discs;
 mod faults;
+mod frame_times;
 mod gl;
 mod harness;
 mod launch;

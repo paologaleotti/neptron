@@ -17,7 +17,7 @@ Game lifecycle: launch, the display-locked loop, pause, quick menu, exit and sav
   - `resume()`, `reset()`, `hide_picture(hide)` (while paused, frames show the UI with no game picture, for the screensaver), `set_start_hold_ns(ns)`, `set_volume_percent(percent)`, `write_cue(samples)` (a tone mixed into the next core frames), `quit() -> ExitReport`.
   - `slow_speed_percent()`: the speed of a game that the machine cannot keep at full speed, in percent of the mode's run rate, after 2 s of late pacing below 98% (`SLOW_NOTICE_PERMILLE`), else `None`. `sound_too_slow()`: the game runs below half speed and its sound is off.
   - Start failures: `start_errors()`, `start_dropped_logs()`, `last_message()`, `last_error()`.
-  - Reads for the UI snapshot and the control API: `paused()`, `ended()`, `video_status(&mut VideoStatusText)`, `video()`, `last_frame()` (a frame in memory), `read_picture()` (the last picture, read back from the image of a GL core on a request), `picture_scale()`, `hw_request()`, `source()`, `input_events()`, `ports()`, `input()`, `message()`, `host()`, `core_logs()`, `audio_stats()`, `audio_sink()`, `volume_percent()`, `run_rate_mhz()`, `save_stats()`, `counters()`.
+  - Reads for the UI snapshot and the control API: `paused()`, `ended()`, `video_status(&mut VideoStatusText)`, `video()`, `last_frame()` (a frame in memory), `read_picture()` (the last picture, read back from the image of a GL core on a request), `picture_scale()`, `hw_request()`, `source()`, `input_events()`, `ports()`, `input()`, `message()`, `host()`, `core_logs()`, `audio_stats()`, `audio_sink()`, `volume_percent()`, `run_rate_mhz()`, `save_stats()`, `counters()`, `frame_times()`.
   - Save states (`docs/spec/save-states.md`): `states()` (`StateSlots`: the `SlotView` of each of the 10 slots with its rank and picture, the job in flight, the undo flag), `states_off()` (`StatesOff::NotForThisGame`, `TrayOpen`), `save_state(slot)`, `load_state(slot)`, `undo_load()`, `take_state_event()` (`StateEvent`), `resume_outcome()` (`ResumeOutcome` of the launch), `set_resume_on_quit(on)`. `ExitReport::resume` holds the write of the resume state at `quit()`.
   - Discs (`docs/spec/disc-games.md`, section 9): `discs()` (`DiscState`: the count, the disc in the drive, the tray; `None` for a core with no disc control interface), `change_disc(index)` (opens the tray, sets the disc, and closes the tray after `DISC_TRAY_OPEN_FRAMES` (60) core frames of play), `disc_issues()` (an added disc that the core refused, a tray that did not close: lines for the log).
   - Live changes: `video_mut()` (`set_settings`, `set_monitor`, `retry` of the engine), `set_scanlines(ScanlineSettings)` (the engine's scanlines, and the internal resolution option of a GL core that they decide), `set_internal_resolution(wanted)` (the value of the player: the session picks `k` again and sets the core option when it changes), `internal_scale()` (the `k` that the session asks for), `take_scale_note()` (a `ScaleNote`, once, when a pick gave a `k` below the value of the player, with its `ScaleReason`, for the log), `set_flicker_filter(bool)` (the flicker filter of the engine), `host_mut()` (`set_option`).
@@ -26,6 +26,7 @@ Game lifecycle: launch, the display-locked loop, pause, quick menu, exit and sav
 - Module `states`: the file format (`encode`, `parse`, `decode`, `StateHeader`, `StateFault`), the folder (`StateStore` over `StateFs`, `RealFs`, `StateFile`, `SlotInfo`) and `scale_picture`, with their limits.
 - `VideoSetup<D>`: the display, the monitor, the policy settings and the scanline settings. The scanline settings are part of the launch because the engine draws none until it gets them.
 - `Devices<S, I, C>`, `SessionOptions` (`Resampling`, `RunRateSource`, the Start hold, the volume in percent), `RunRateSource::{ReadBack, Measured}`.
+- `FrameTimes`, `FrameTimesReport`, `Spread`, `FrameSample`, `FlipSample`, `FRAME_TIMES_WINDOW`: the times of the frame path. See "Frame times" below.
 - `FrameReport`, `PacingChange`, `EndReason`, `Counters`, `ExitReport`, `Flush`, `SaveStats`, `SaveError`, `LaunchError`, `SessionError`, `StartFacts`, `end_reason`.
 - `zip_entries`, `ZipDirectoryEntry`, `ZipError`: the zip listing of the core host, re-exported for the arcade set check of the app (`docs/spec/arcade.md`, section 10).
 - `source_geometry(width, height, &GameGeometry, &Timing, FrameRules) -> SourceGeometry` with `FrameRules { rotation, always_progressive, cable }` (`FrameRules::CONSOLE` for no turn). `cable` is the cable signal of the launch for a system with `tall_frame_scan = "cable"`: a tall frame is progressive on VGA.
@@ -155,3 +156,20 @@ A late flip takes one frame of audio (16.7 ms) from the 32 ms queue, and the law
 ## Status
 
 It runs the real cores on the i3-6100T and on a Pi 3 B. On composite NTSC on the Pi, NES, SNES and Mega Drive games hold 60.054 frames per second with no missed field (OP-103).
+
+## Frame times
+
+`Session::frame_times()` gives the median, the 99th percentile and the largest of each time of the frame path over the last `FRAME_TIMES_WINDOW` (600) loop frames and flips, in nanoseconds of the session clock (`CLOCK_MONOTONIC` on the device). `ExitReport::frame_times` holds the same at `quit()`, and the app writes it to the log at the end of each game. `frame_times.rs` keeps the samples in two rings made at launch and computes the spreads on a request only. Each sample is two clock reads around a call, so the counters are always on.
+
+| Time | Start | End |
+| --- | --- | --- |
+| `core_run` | after `CoreRender::begin` | `retro_run` returns, before `CoreRender::end` |
+| `core_begin` | before `CoreRender::begin` (make current, the GPU wait on the present fence) | it returns. A GL core only. |
+| `core_end` | before `CoreRender::end` (the core fence, the release) | it returns. A GL core only. |
+| `flip_wait` | each `wait_flip` of the frame starts | it returns. Added over the waits of the frame. |
+| `present` | the first present of the frame starts (scene, draw, `eglSwapBuffers`, atomic commit) | it returns |
+| `commit_phase` | the last flip event, on the session clock | the first present returns. No sample in a frame with a modeset. |
+| `commit_to_flip` | a present returns | the flip it queued, on the session clock |
+| `flip_gap` | a flip event | the next flip event, on the clock of the display. Only the flips of core frames after a flip in the same mode. |
+
+`late_gaps` counts the flips of the window that missed at least one field (`Counters::missed_fields`): for a progressive mode, a gap of two fields or more. `late_core_run` and `late_commit_phase` are `core_run` and `commit_phase` of the frames that queued those flips.

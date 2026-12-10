@@ -873,6 +873,7 @@ mod tests {
                 ..SaveStats::default()
             },
             counters: Counters::default(),
+            frame_times: neptron_session::FrameTimesReport::default(),
             resume: None,
         }
     }

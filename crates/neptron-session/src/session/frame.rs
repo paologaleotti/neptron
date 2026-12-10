@@ -13,7 +13,9 @@ use crate::pads::CORE_PORTS;
 use crate::save::SAVE_RAM_FLUSH_INTERVAL_NS;
 use crate::source::{FrameRules, source_geometry};
 use crate::speed::{self, SOUND_MUTE_PERMILLE, SOUND_RESUME_PERMILLE};
-use crate::{Counters, FrameReport, PacingChange, RunRateSource, SessionError};
+use crate::{
+    Counters, FlipSample, FrameReport, FrameSample, PacingChange, RunRateSource, SessionError,
+};
 
 impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
     /// Runs one frame of the loop, with `ui` drawn over the game (the
@@ -66,6 +68,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             deferred: false,
             pacing: None,
         };
+        self.frame_sample = FrameSample::default();
         self.read_input(now_ns, &mut report);
         self.follow_screen();
         self.poll_states();
@@ -138,6 +141,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             self.next_flush_ns = now_ns.saturating_add(SAVE_RAM_FLUSH_INTERVAL_NS);
         }
         self.message_frames = self.message_frames.saturating_sub(1);
+        self.frame_times.push_frame(self.frame_sample);
         self.check_stall(&report)?;
         Ok(report)
     }
@@ -148,12 +152,19 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
     /// [`Session::hw_fault`], and the core does not run when its context
     /// could not begin.
     pub(super) fn run_core(&mut self, feed_audio: bool) -> Result<(), RunError> {
+        let begin_ns = self.clock.now_ns();
         if !self.begin_core_frame() {
             return Ok(());
         }
+        let run_ns = self.clock.now_ns();
         let out = self.host.run_frame();
+        let ran_ns = self.clock.now_ns();
+        let sample = &mut self.frame_sample;
+        sample.core_run_ns = Some(ran_ns.saturating_sub(run_ns));
         if let Some(hw) = self.hw.as_mut() {
             super::hw::end(&mut self.engine, hw, &mut self.counters);
+            sample.core_begin_ns = Some(run_ns.saturating_sub(begin_ns));
+            sample.core_end_ns = Some(self.clock.now_ns().saturating_sub(ran_ns));
         }
         let out = out?;
         let counters = &mut self.counters;
@@ -329,7 +340,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             self.deferred = false;
             let wait_start_ns = self.clock.now_ns();
             work_ns = wait_start_ns.saturating_sub(self.cycle_start_ns);
-            match self.engine.wait_flip() {
+            match self.timed_wait_flip() {
                 Ok(flip) => self.flip_done(flip, report),
                 Err(error) => {
                     // The flip stays queued in the engine, which drains it
@@ -358,7 +369,9 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                 } else {
                     super::hw::game_picture(&self.picture, self.hw.as_ref())
                 };
+            let present_start_ns = self.clock.now_ns();
             let presented = self.engine.present_picture(game, self.picture_scale, ui);
+            let commit_ns = self.clock.now_ns();
             presents = presents.saturating_add(1);
             // The present only queues the GPU's work. The audio runs while
             // the GPU draws, off the path from the flip event to the GPU
@@ -379,6 +392,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                         self.last_flip = None;
                         report.modeset = presented.modeset;
                     }
+                    self.note_commit(present_start_ns, commit_ns, presents, report);
                 }
                 Err(error) => {
                     report.display_error = Some(error);
@@ -407,7 +421,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                 self.counters.late_frames += 1;
                 return;
             }
-            match self.engine.wait_flip() {
+            match self.timed_wait_flip() {
                 Ok(flip) => self.flip_done(flip, report),
                 Err(error) => {
                     report.display_error = Some(error);
@@ -466,13 +480,68 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
     /// input delay.
     fn flip_done(&mut self, flip: FlipEvent, report: &mut FrameReport) {
         self.meter.push(flip.time_ns);
+        let gap_ns = self
+            .last_flip
+            .map(|last| flip.time_ns.saturating_sub(last.time_ns));
         let missed = self.count_missed_fields(&flip, self.queued_ran_core);
         if self.queued_paced && self.pacing.on_flip(missed.is_some_and(|m| m > 0)) {
             self.counters.late_flips += 1;
         }
         self.note_latency(&flip);
+        if let (Some(missed_fields), Some(gap_ns)) = (missed, gap_ns) {
+            self.note_flip_times(gap_ns, missed_fields);
+        }
         report.flips = report.flips.saturating_add(1);
         self.counters.flips += 1;
+    }
+
+    /// Waits for the queued flip, and adds the wait to the flip wait of
+    /// the frame.
+    fn timed_wait_flip(&mut self) -> Result<FlipEvent, VideoError> {
+        let start_ns = self.clock.now_ns();
+        let flip = self.engine.wait_flip();
+        let waited_ns = self.clock.now_ns().saturating_sub(start_ns);
+        let sample = &mut self.frame_sample;
+        sample.flip_wait_ns = Some(sample.flip_wait_ns.unwrap_or(0).saturating_add(waited_ns));
+        flip
+    }
+
+    /// Keeps the times of a present that queued a flip: its length and
+    /// its commit phase for the first present of the frame, and the core
+    /// run and the commit phase for the flip sample of that flip. A
+    /// present with a modeset has no phase: the last flip was in the old
+    /// mode.
+    fn note_commit(&mut self, start_ns: u64, commit_ns: u64, presents: u8, report: &FrameReport) {
+        let phase_ns = self
+            .last_flip_session_ns
+            .filter(|_| report.modeset.is_none())
+            .map(|flip_ns| commit_ns.saturating_sub(flip_ns));
+        if presents == 1 {
+            self.frame_sample.present_ns = Some(commit_ns.saturating_sub(start_ns));
+            self.frame_sample.commit_phase_ns = phase_ns;
+        }
+        self.queued_sample = FlipSample {
+            core_run_ns: self.frame_sample.core_run_ns.filter(|_| report.ran_core),
+            commit_phase_ns: phase_ns,
+            ..FlipSample::default()
+        };
+        self.queued_commit_ns = Some(commit_ns);
+    }
+
+    /// Keeps the times of a flip of a core frame that came after a flip
+    /// in the same mode. Runs after [`Self::note_latency`], which put the
+    /// flip on the session clock.
+    fn note_flip_times(&mut self, gap_ns: u64, missed_fields: u64) {
+        let commit_to_flip_ns = self
+            .last_flip_session_ns
+            .zip(self.queued_commit_ns)
+            .map(|(flip_ns, commit_ns)| flip_ns.saturating_sub(commit_ns));
+        self.frame_times.push_flip(FlipSample {
+            gap_ns,
+            missed_fields,
+            commit_to_flip_ns,
+            ..self.queued_sample
+        });
     }
 
     /// Records the delay from the input poll of the frame whose `flip` just

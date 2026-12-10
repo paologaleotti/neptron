@@ -22,7 +22,10 @@ use crate::pads::PadMask;
 use crate::picture::Picture;
 use crate::save::SaveRamWriter;
 use crate::speed::{SLOW_NOTICE_PERMILLE, Speed};
-use crate::{Counters, ExitReport, Flush, RunRateSource, SaveStats};
+use crate::{
+    Counters, ExitReport, FlipSample, Flush, FrameSample, FrameTimes, FrameTimesReport,
+    RunRateSource, SaveStats,
+};
 
 /// Loop frames in a row with no completed flip before
 /// [`Session::run_frame`] gives up with
@@ -178,6 +181,15 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     /// runs its next frame.
     hidden_in_image: bool,
     counters: Counters,
+    /// The times of the frame path over the last frames and flips.
+    frame_times: FrameTimes,
+    /// The times of the loop frame in progress.
+    frame_sample: FrameSample,
+    /// The core run and the commit phase of the frame of the queued flip,
+    /// for its flip sample.
+    queued_sample: FlipSample,
+    /// The end of the present of the queued flip, on the session clock.
+    queued_commit_ns: Option<u64>,
     /// The clean-unload marker. It writes itself when it drops after a
     /// quit, so it must stay the last field: fields drop in order, and the
     /// host before it unloads the game.
@@ -255,6 +267,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             save,
             save_stats,
             counters: self.counters,
+            frame_times: self.frame_times.report(),
             resume,
         }
     }
@@ -448,6 +461,14 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
     /// The counters of the session.
     pub fn counters(&self) -> &Counters {
         &self.counters
+    }
+
+    /// The times of the frame path over the last
+    /// [`FRAME_TIMES_WINDOW`](crate::FRAME_TIMES_WINDOW) loop frames and
+    /// flips. It sorts the window, so it is for a request, not for every
+    /// frame.
+    pub fn frame_times(&self) -> FrameTimesReport {
+        self.frame_times.report()
     }
 
     fn finish_writer(&mut self) -> (Flush, SaveStats) {
