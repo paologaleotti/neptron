@@ -189,7 +189,9 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
         failures += 1;
     }
     for case in &cases {
-        failures += usize::from(!check_case(case, &output, &work, &traces, args.bless)?);
+        failures += usize::from(!check_case(
+            case, &output, &work, &traces, args.arch, args.bless,
+        )?);
     }
     for case in cases.iter().filter(|c| c.has_state_run()) {
         failures += usize::from(!check_states(case, &output, &work, &traces, args.bless)?);
@@ -509,12 +511,14 @@ fn build_program(
     Ok(())
 }
 
-/// Compares or writes the trace of one case. Returns whether it passed.
+/// Compares or writes the trace of one case on `arch`, the file
+/// [`Case::trace_file`] in `traces`. Returns whether it passed.
 fn check_case(
     case: &Case,
     output: &Output,
     work: &Path,
     traces: &Path,
+    arch: Arch,
     bless: bool,
 ) -> Result<bool, OsError> {
     let Some(actual) = output.traces.get(case.name) else {
@@ -550,7 +554,7 @@ fn check_case(
         eprintln!("xtask: FAIL {}: {e}", case.name);
         passed = false;
     }
-    let path = traces.join(format!("{}.trace", case.name));
+    let path = traces.join(case.trace_file(arch));
     if bless {
         super::write_file(&path, &text)?;
         eprintln!("xtask: wrote {}", path.display());
@@ -560,10 +564,8 @@ fn check_case(
         Ok(text) => text,
         Err(e) => {
             eprintln!(
-                "xtask: FAIL {}: no committed trace {} ({e}); read the trace of this run \
-                 in target/core-trace/actual and record it with --bless",
-                case.name,
-                path.display()
+                "xtask: {}",
+                trace::missing_trace_text(case, &path, arch, &e.to_string())
             );
             return Ok(false);
         }

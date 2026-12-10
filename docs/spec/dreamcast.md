@@ -391,7 +391,7 @@ The trace runs in the QEMU aarch64 test image, as for the other cores (`tests/tr
 - the files that the core makes: `dc/data`, and no file outside the system and save folders of the trace;
 - the folder rule of section 1.5: the content is a copy in a folder of its own, and the system folder holds `dc/dc_boot.bin`, an invented file in place of the BIOS. Both folders stay writable, so a write of the core shows as a change and not as a write error that the core can ignore. The trace hashes every file of both folders before the open and after the unload. In the content folder a changed, new or removed file fails the run. In the system folder a changed or removed file fails the run; a new file is listed, since the core makes `dc_nvmem.bin` and `dc/data` there by design (section 1.4).
 
-**Results of step B** (`tests/traces/flycast-gl.trace`, aarch64 guest):
+**Results of step B** (`tests/traces/flycast-gl.aarch64.trace`, aarch64 guest; the x86\_64 guest has its own `tests/traces/flycast-gl.x86_64.trace`, see `tests/traces/README.md`):
 
 - The display offers GLES 3.1, GL core 3.3 and GL compatibility 3.3. The core asks for GLES 2.0 with depth, stencil and the bottom-left origin, and logs `OpenGL ES version 3.1` (Mesa `softpipe`). So a GLES 2 request gets the highest ES version of the driver on this guest (OP-149, section 8).
 - The core reports 640x480 at load, `fps_mhz=59945`, 44.1 kHz, and a maximum of 853x853. The 263-line timing gives 640x240 frames, with a `SET_GEOMETRY` and no new rate: the core keeps 59.945 Hz (OP-150, section 4.5).

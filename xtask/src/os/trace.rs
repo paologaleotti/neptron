@@ -4,6 +4,9 @@
 //! the check writes.
 
 use std::collections::BTreeMap;
+use std::path::Path;
+
+use super::Arch;
 
 /// Frames that each case runs: 15 s of a 60 Hz system. The input scripts
 /// reach the audio sync test at about frame 450, and it beeps a few times
@@ -66,6 +69,16 @@ pub struct Case {
     /// file, each in place of the value of the core file
     /// ([`held_options`]).
     pub held: &'static [(&'static str, &'static str)],
+    /// The trace is stored once for each guest architecture
+    /// ([`Case::trace_file`]), not once for all, because the case is exact
+    /// on each architecture but not equal between them. For `flycast-gl`
+    /// and `flycast-gl-2x` the sound count of three windows differs by one
+    /// or two stereo frames. An x86\_64 run with the GL driver of the
+    /// aarch64 guest (`GALLIUM_DRIVER=softpipe`) gave the same counts as
+    /// with `llvmpipe`, so the cause is code of the host architecture in
+    /// the core, likely its SH4 recompiler, which can end a frame at
+    /// another emulated cycle (`tests/traces/README.md`).
+    pub per_arch: bool,
 }
 
 /// A case at an internal resolution: the option of the core file
@@ -168,6 +181,7 @@ pub const CASES: [Case; 11] = [
         load: Load::Runs,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     Case {
         name: "fceumm-zip",
@@ -179,6 +193,7 @@ pub const CASES: [Case; 11] = [
         load: Load::Runs,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     Case {
         name: "snes9x",
@@ -190,6 +205,7 @@ pub const CASES: [Case; 11] = [
         load: Load::Runs,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     Case {
         name: "snes9x-zip",
@@ -201,6 +217,7 @@ pub const CASES: [Case; 11] = [
         load: Load::Runs,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     Case {
         name: "genesis_plus_gx",
@@ -212,6 +229,7 @@ pub const CASES: [Case; 11] = [
         load: Load::Runs,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     Case {
         name: "genesis_plus_gx-zip",
@@ -223,6 +241,7 @@ pub const CASES: [Case; 11] = [
         load: Load::Runs,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     // An arcade set is a zip file that the core opens itself, so the
     // plain case already loads a zip and has no zip twin.
@@ -236,6 +255,7 @@ pub const CASES: [Case; 11] = [
         load: Load::Runs,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     // The PlayStation program is written by `xtask` (`psx_exe`), so it is
     // in no checksum list. With no BIOS file each core runs it with its
@@ -250,6 +270,7 @@ pub const CASES: [Case; 11] = [
         load: Load::Runs,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     Case {
         name: "beetle_psx_hw",
@@ -261,6 +282,7 @@ pub const CASES: [Case; 11] = [
         load: Load::Runs,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     // Flycast reads only the extension of the content before it asks for
     // a GL context, and with no GL it refuses the load, so the content is
@@ -275,6 +297,7 @@ pub const CASES: [Case; 11] = [
         load: Load::RefusedWithNoGl,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     // The program is written by `xtask` (`dc_elf`). An ELF boots with the
     // own BIOS of the core, so the case needs no BIOS file.
@@ -288,6 +311,7 @@ pub const CASES: [Case; 11] = [
         load: Load::RunsWithGl,
         scaled: None,
         held: NO_EMULATOR_THREAD,
+        per_arch: true,
     },
 ];
 
@@ -295,11 +319,12 @@ pub const CASES: [Case; 11] = [
 /// the session holds, as the product runs them: Beetle PSX HW with its GL
 /// renderer at native, at 2x from the open and with a live change to 2x,
 /// and Flycast at 2x from the open. They run only with
-/// `core-trace --scale`. Each has a committed trace of aarch64, as the GL
-/// cases of [`CASES`]. They stay out of the plain run for two reasons:
-/// the GL driver of the x86_64 guest (llvmpipe, not softpipe) gives other
-/// pictures, so their traces differ between the architectures, and the
-/// three Beetle cases take about seven minutes of software GL.
+/// `core-trace --scale`. Each Beetle case has one committed trace, of
+/// aarch64; Flycast has one for each architecture, as `flycast-gl`. They
+/// stay out of the plain run for two reasons: the GL driver of the x86_64
+/// guest (llvmpipe, not softpipe) gives other pictures, so the Beetle
+/// traces differ between the architectures, and the three Beetle cases
+/// take about seven minutes of software GL.
 ///
 /// Beetle runs with GL, as on the PC: with the renderer `hardware_gl`
 /// and no GL context it falls back to software, which takes the scale
@@ -317,6 +342,7 @@ pub const SCALE_CASES: [Case; 4] = [
         load: Load::RunsWithGl,
         scaled: None,
         held: &[],
+        per_arch: false,
     },
     Case {
         name: "beetle_psx_hw-gl-2x",
@@ -334,6 +360,7 @@ pub const SCALE_CASES: [Case; 4] = [
             proof: Proof::Frames,
         }),
         held: &[],
+        per_arch: false,
     },
     Case {
         name: "beetle_psx_hw-gl-live",
@@ -351,6 +378,7 @@ pub const SCALE_CASES: [Case; 4] = [
             proof: Proof::Frames,
         }),
         held: &[],
+        per_arch: false,
     },
     Case {
         name: "flycast-gl-2x",
@@ -368,6 +396,7 @@ pub const SCALE_CASES: [Case; 4] = [
             proof: Proof::AvMax,
         }),
         held: NO_EMULATOR_THREAD,
+        per_arch: true,
     },
 ];
 
@@ -410,6 +439,18 @@ impl Case {
     /// a load, so a case at an internal resolution has none.
     pub fn has_state_run(&self) -> bool {
         !self.zip && self.load == Load::Runs && self.scaled.is_none()
+    }
+
+    /// The file name of the committed trace of the case on `arch`, in
+    /// `tests/traces`: `<name>.<arch>.trace` for a [`Case::per_arch`]
+    /// case, `<name>.trace` for every other case, which must be equal on
+    /// every architecture.
+    pub fn trace_file(&self, arch: Arch) -> String {
+        if self.per_arch {
+            format!("{}.{}.trace", self.name, arch.name())
+        } else {
+            format!("{}.trace", self.name)
+        }
     }
 
     /// The plain case of a zip case.
@@ -992,6 +1033,18 @@ fn decode_hex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// The failure of a case whose committed trace `path` cannot be read on
+/// `arch`: the file, the reason and the command that records it.
+pub fn missing_trace_text(case: &Case, path: &Path, arch: Arch, reason: &str) -> String {
+    format!(
+        "FAIL {}: no committed trace {} ({reason}); read the trace of this run in \
+         target/core-trace/actual and record it with cargo xtask core-trace --arch {} --bless",
+        case.name,
+        path.display(),
+        arch.name()
+    )
+}
+
 /// The text of a trace file: the lines, each ended by a newline.
 pub fn trace_text(lines: &[String]) -> String {
     let mut text = lines.join("\n");
@@ -1433,10 +1486,12 @@ mod tests {
             .chain(&SCALE_CASES)
             .filter(|c| c.core_file() == "flycast" && c.load == Load::RunsWithGl);
         for case in flycast_gl {
-            let path = repo_dir().join(format!("tests/traces/{}.trace", case.name));
-            let trace = std::fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            gl_trace_agrees(&trace, &core, held_options(case, &file).len());
+            for arch in [Arch::Aarch64, Arch::X86_64] {
+                let path = repo_dir().join("tests/traces").join(case.trace_file(arch));
+                let trace = std::fs::read_to_string(&path)
+                    .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                gl_trace_agrees(&trace, &core, held_options(case, &file).len());
+            }
         }
     }
 
@@ -1761,10 +1816,218 @@ mod tests {
     }
 
     #[test]
+    fn a_recompiler_case_names_a_trace_for_each_architecture() {
+        let gl = CASES.iter().find(|c| c.name == "flycast-gl").unwrap();
+        assert!(gl.per_arch);
+        assert_eq!(gl.trace_file(Arch::Aarch64), "flycast-gl.aarch64.trace");
+        assert_eq!(gl.trace_file(Arch::X86_64), "flycast-gl.x86_64.trace");
+        let shared: Vec<&str> = CASES
+            .iter()
+            .filter(|c| !c.per_arch)
+            .map(|c| c.name)
+            .collect();
+        assert!(shared.contains(&"fceumm") && shared.contains(&"flycast"));
+        assert_eq!(CASES[0].trace_file(Arch::X86_64), "fceumm.trace");
+        assert_eq!(CASES[0].trace_file(Arch::Aarch64), "fceumm.trace");
+    }
+
+    /// The most that the count of stereo frames of one `audio` window may
+    /// differ between the two traces of a `per_arch` case: the measured
+    /// differences of `flycast-gl` and `flycast-gl-2x` are 1 and 2.
+    const ARCH_STEREO_FRAMES_DIFF_MAX: u64 = 2;
+
+    /// The `audio` windows whose count differs between the two traces of
+    /// each `per_arch` case, as `tests/traces/README.md` lists them.
+    const ARCH_AUDIO_WINDOWS: &[(&str, &[&str])] = &[
+        ("flycast-gl", &["0-29", "30-59", "150-179"]),
+        ("flycast-gl-2x", &["0-29", "30-59", "150-179"]),
+    ];
+
+    /// The fields of an `audio` line: the window, the count of stereo
+    /// frames and the count of samples that are not 0.
+    fn audio_fields(line: &str) -> Option<(&str, u64, &str)> {
+        let mut words = line.strip_prefix("audio ")?.split(' ');
+        let window = words.next()?;
+        let frames = words.next()?.strip_prefix("stereo_frames=")?.parse().ok()?;
+        let nonzero = words.next()?.strip_prefix("nonzero_samples=")?;
+        let _hash = words.next()?;
+        words.next().is_none().then_some((window, frames, nonzero))
+    }
+
+    /// The faults of an `audio` line `x` of one trace against `y` of the
+    /// other: the window and `nonzero_samples` are equal, and the counts
+    /// are at most [`ARCH_STEREO_FRAMES_DIFF_MAX`] apart; the hash may
+    /// differ. `None` when either line is no `audio` line.
+    fn audio_faults(x: &str, y: &str) -> Option<Vec<String>> {
+        let (a, b) = (audio_fields(x)?, audio_fields(y)?);
+        let mut faults = Vec::new();
+        if a.0 != b.0 {
+            faults.push(format!("the windows of {x:?} and {y:?} differ"));
+        }
+        if a.2 != b.2 {
+            faults.push(format!("the nonzero_samples of {x:?} and {y:?} differ"));
+        }
+        if a.1.abs_diff(b.1) > ARCH_STEREO_FRAMES_DIFF_MAX {
+            faults.push(format!(
+                "the stereo_frames of {x:?} and {y:?} are more than \
+                 {ARCH_STEREO_FRAMES_DIFF_MAX} apart"
+            ));
+        }
+        Some(faults)
+    }
+
+    /// The lines in which the traces of one `per_arch` case on two
+    /// architectures differ, beyond those that the reason of `per_arch`
+    /// allows: the `host` lines, the `arch` line of each file (which must
+    /// name its own architecture) and the stereo frame count and hash of
+    /// the `audio` lines of exactly the windows `windows`
+    /// ([`audio_faults`]).
+    fn arch_differences(files: [(Arch, &str); 2], windows: &[&str]) -> Vec<String> {
+        let mut faults = Vec::new();
+        let kept: Vec<Vec<&str>> = files
+            .iter()
+            .map(|(arch, text)| {
+                let own = format!("{ARCH_PREFIX}{}", arch.name());
+                if !text.lines().any(|l| l == own) {
+                    faults.push(format!("the {} trace has no line {own:?}", arch.name()));
+                }
+                text.lines()
+                    .filter(|l| !l.starts_with(HOST_PREFIX) && !l.starts_with(ARCH_PREFIX))
+                    .collect()
+            })
+            .collect();
+        let (a, b) = (&kept[0], &kept[1]);
+        let mut differing = Vec::new();
+        for i in 0..a.len().max(b.len()) {
+            let (x, y) = (a.get(i).copied(), b.get(i).copied());
+            if x == y {
+                continue;
+            }
+            match x.zip(y).and_then(|(x, y)| Some((x, audio_faults(x, y)?))) {
+                Some((x, audio)) => {
+                    differing.extend(audio_fields(x).map(|(window, _, _)| window));
+                    faults.extend(audio);
+                }
+                None => faults.push(format!("{x:?} against {y:?}")),
+            }
+        }
+        if differing != windows {
+            faults.push(format!(
+                "the audio windows {differing:?} differ, not the listed {windows:?}"
+            ));
+        }
+        faults
+    }
+
+    #[test]
+    fn the_traces_of_a_recompiler_case_differ_only_in_sound_counts() {
+        let aarch64 = "format 2\narch aarch64\nhost offer 3.1\nhost log softpipe\n\
+                       picture 29 1\naudio 0-29 stereo_frames=2 nonzero_samples=0 a\n\
+                       audio 30-59 stereo_frames=5 nonzero_samples=0 c\nend\n";
+        let x86 = "format 2\narch x86_64\nhost offer 3.2\n\
+                   picture 29 1\naudio 0-29 stereo_frames=4 nonzero_samples=0 b\n\
+                   audio 30-59 stereo_frames=5 nonzero_samples=0 c\nend\n";
+        let pair = |x86: &str| {
+            arch_differences([(Arch::Aarch64, aarch64), (Arch::X86_64, x86)], &["0-29"])
+        };
+        assert_eq!(pair(x86), Vec::<String>::new());
+        let other_picture = x86.replace("picture 29 1", "picture 29 2");
+        assert_eq!(
+            pair(&other_picture),
+            ["Some(\"picture 29 1\") against Some(\"picture 29 2\")"]
+        );
+        let one_arch = arch_differences([(Arch::Aarch64, aarch64), (Arch::X86_64, aarch64)], &[]);
+        assert_eq!(one_arch, ["the x86_64 trace has no line \"arch x86_64\""]);
+        assert_eq!(pair(&x86.replace("end\n", "")).len(), 1);
+
+        let other_window = x86.replace("audio 0-29", "audio 0-28");
+        assert!(
+            pair(&other_window)[0].contains("the windows of"),
+            "{:?}",
+            pair(&other_window)
+        );
+        let other_nonzero = x86.replace(
+            "stereo_frames=4 nonzero_samples=0",
+            "stereo_frames=4 nonzero_samples=2",
+        );
+        assert_eq!(pair(&other_nonzero).len(), 1, "{:?}", pair(&other_nonzero));
+        assert!(pair(&other_nonzero)[0].contains("nonzero_samples"));
+        let three_apart = x86.replace("stereo_frames=4", "stereo_frames=5");
+        assert_eq!(pair(&three_apart).len(), 1, "{:?}", pair(&three_apart));
+        assert!(pair(&three_apart)[0].contains("more than 2 apart"));
+        let fourth = x86.replace(
+            "stereo_frames=5 nonzero_samples=0 c",
+            "stereo_frames=6 nonzero_samples=0 d",
+        );
+        assert_eq!(
+            pair(&fourth),
+            ["the audio windows [\"0-29\", \"30-59\"] differ, not the listed [\"0-29\"]"]
+        );
+        let none = arch_differences(
+            [
+                (Arch::Aarch64, aarch64),
+                (Arch::X86_64, &aarch64.replace("aarch64", "x86_64")),
+            ],
+            &["0-29"],
+        );
+        assert_eq!(
+            none,
+            ["the audio windows [] differ, not the listed [\"0-29\"]"]
+        );
+
+        let per_arch: Vec<&str> = CASES
+            .iter()
+            .chain(&SCALE_CASES)
+            .filter(|c| c.per_arch)
+            .map(|c| c.name)
+            .collect();
+        let listed: Vec<&str> = ARCH_AUDIO_WINDOWS.iter().map(|(name, _)| *name).collect();
+        assert_eq!(per_arch, listed);
+        let dir = repo_dir().join("tests/traces");
+        for &(name, windows) in ARCH_AUDIO_WINDOWS {
+            let case = CASES
+                .iter()
+                .chain(&SCALE_CASES)
+                .find(|c| c.name == name)
+                .unwrap();
+            let read = |arch: Arch| {
+                let path = dir.join(case.trace_file(arch));
+                std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            };
+            let (a, x) = (read(Arch::Aarch64), read(Arch::X86_64));
+            let faults = arch_differences([(Arch::Aarch64, &a), (Arch::X86_64, &x)], windows);
+            assert!(faults.is_empty(), "{name}: {faults:#?}");
+        }
+    }
+
+    #[test]
+    fn a_missing_trace_names_the_file_and_the_bless_command() {
+        let gl = CASES.iter().find(|c| c.per_arch).unwrap();
+        let path = Path::new("/r/tests/traces").join(gl.trace_file(Arch::X86_64));
+        let text = missing_trace_text(gl, &path, Arch::X86_64, "No such file");
+        assert!(text.starts_with(&format!("FAIL {}: ", gl.name)), "{text}");
+        assert!(
+            text.contains("/r/tests/traces/flycast-gl.x86_64.trace"),
+            "{text}"
+        );
+        assert!(text.contains("No such file"), "{text}");
+        assert!(
+            text.contains("cargo xtask core-trace --arch x86_64 --bless"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn every_case_has_a_committed_trace_that_ran_to_the_end() {
         let dir = repo_dir().join("tests/traces");
-        for case in CASES.iter().chain(&SCALE_CASES) {
-            let text = std::fs::read_to_string(dir.join(format!("{}.trace", case.name))).unwrap();
+        let files = CASES.iter().chain(&SCALE_CASES).flat_map(|case| {
+            [Arch::Aarch64, Arch::X86_64]
+                .into_iter()
+                .map(move |arch| (case, case.trace_file(arch)))
+        });
+        for (case, file) in files {
+            let text =
+                std::fs::read_to_string(dir.join(&file)).unwrap_or_else(|e| panic!("{file}: {e}"));
             assert!(text.starts_with("format 2\n"), "{}", case.name);
             if case.load == Load::RefusedWithNoGl {
                 assert!(text.ends_with("exit 1\n"), "{}", case.name);
