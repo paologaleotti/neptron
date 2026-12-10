@@ -18,10 +18,11 @@ use neptron_gfx::gles::GbmTarget;
 use super::KmsError;
 use crate::{DRM_MAJOR, STANDARD_FD_MAX, is_drm_node};
 
-/// How the buffers were made linear.
+/// How the surface was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinearBy {
-    /// The surface was made with the modifier list `[DRM_FORMAT_MOD_LINEAR]`.
+    /// The surface was made with the modifier list of
+    /// [`crate::scanout_modifiers`]: linear, or X-tiled on i915.
     Modifier,
     /// The driver takes no modifiers; the surface was made with the usage
     /// flag `GBM_BO_USE_LINEAR`.
@@ -118,6 +119,9 @@ pub(super) struct Gbm {
     surface: NonNull<gbm::gbm_surface>,
     device: NonNull<gbm::gbm_device>,
     linear_by: LinearBy,
+    /// The modifier list of the surface; empty for a surface made with the
+    /// linear usage flag.
+    offered: &'static [u64],
     // Dropped after the device, which uses it.
     _fd: OwnedFd,
 }
@@ -140,12 +144,24 @@ pub(super) const FORMAT_XRGB8888: u32 = 0x3432_5258;
 const USE_SCANOUT: u32 = 1 << 0;
 const USE_RENDERING: u32 = 1 << 2;
 const USE_LINEAR: u32 = 1 << 4;
-const MOD_LINEAR: u64 = 0;
 
 impl Gbm {
     /// A device on `fd` (a duplicate of the display's descriptor) and a
-    /// linear surface of `width` by `height`.
-    pub(super) fn new(fd: OwnedFd, width: u32, height: u32) -> Result<Gbm, KmsError> {
+    /// surface of `width` by `height` with one of `modifiers`
+    /// ([`crate::scanout_modifiers`]); GBM picks the one it ranks best. A
+    /// driver that takes no modifiers gets a linear surface through the
+    /// usage flag.
+    pub(super) fn new(
+        fd: OwnedFd,
+        width: u32,
+        height: u32,
+        modifiers: &'static [u64],
+    ) -> Result<Gbm, KmsError> {
+        // Before the device, so that this error leaves nothing to destroy.
+        let count = u32::try_from(modifiers.len()).map_err(|_| KmsError::Gbm {
+            operation: "gbm_surface_create_with_modifiers",
+            reason: format!("{} modifiers do not fit the u32 count", modifiers.len()),
+        })?;
         // SAFETY: fd is an open DRM descriptor that this value owns and
         // keeps open for as long as the device lives.
         let device = NonNull::new(unsafe { gbm::gbm_create_device(fd.as_raw_fd()) }).ok_or(
@@ -154,9 +170,8 @@ impl Gbm {
                 reason: std::io::Error::last_os_error().to_string(),
             },
         )?;
-        let modifiers = [MOD_LINEAR];
         // SAFETY: device is a live GBM device; the modifier array holds
-        // the count of entries given.
+        // `count` entries.
         let with_modifier = unsafe {
             gbm::gbm_surface_create_with_modifiers(
                 device.as_ptr(),
@@ -164,11 +179,11 @@ impl Gbm {
                 height,
                 FORMAT_XRGB8888,
                 modifiers.as_ptr(),
-                1,
+                count,
             )
         };
-        let (surface, linear_by) = match NonNull::new(with_modifier) {
-            Some(s) => (s, LinearBy::Modifier),
+        let (surface, linear_by, offered) = match NonNull::new(with_modifier) {
+            Some(s) => (s, LinearBy::Modifier, modifiers),
             None => {
                 // SAFETY: device is a live GBM device; the flags are valid
                 // usage bits.
@@ -182,7 +197,7 @@ impl Gbm {
                     )
                 };
                 match NonNull::new(plain) {
-                    Some(s) => (s, LinearBy::UsageFlag),
+                    Some(s) => (s, LinearBy::UsageFlag, &[][..]),
                     None => {
                         let reason = std::io::Error::last_os_error().to_string();
                         // SAFETY: the device is live and has no surface.
@@ -199,13 +214,21 @@ impl Gbm {
             surface,
             device,
             linear_by,
+            offered,
             _fd: fd,
         })
     }
 
-    /// How the buffers were made linear.
+    /// How the surface was made: with a modifier list or with the linear
+    /// usage flag.
     pub(super) fn linear_by(&self) -> LinearBy {
         self.linear_by
+    }
+
+    /// The modifier list of the surface; empty for a surface made with the
+    /// linear usage flag.
+    pub(super) fn offered(&self) -> &'static [u64] {
+        self.offered
     }
 
     /// Locks the buffer that the last swap of the EGL surface finished.

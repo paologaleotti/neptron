@@ -31,6 +31,8 @@ mod probe;
 #[forbid(unsafe_code)]
 mod request;
 #[forbid(unsafe_code)]
+mod scanout;
+#[forbid(unsafe_code)]
 mod sequence;
 // Only the Linux backend sets a TV standard; the tests run on every host.
 #[cfg_attr(not(all(feature = "kms", target_os = "linux")), allow(dead_code))]
@@ -59,5 +61,9 @@ pub use other_crtcs::{
     ChosenCardSteps, OtherCrtcsError, crtcs_in, other_crtcs_off_commit, turn_off_other_crtcs,
 };
 pub use probe::{ConnectorProbe, ERRNO_NO_DEVICE, ERRNO_NO_ENTRY, ProbeError, ProbedStatus};
+pub use scanout::{
+    FramebufferLayout, MOD_I915_X_TILED, MOD_INVALID, MOD_LINEAR, framebuffer_layout,
+    scanout_modifiers,
+};
 pub use sequence::VblankCounter;
 pub use wire_mode::{NextStep, WireMode};

@@ -8,7 +8,7 @@ use std::os::unix::fs::FileTypeExt as _;
 use drm::control::{
     Device as ControlDevice, ResourceHandle, ResourceHandles, connector, crtc, plane, property,
 };
-use drm::{ClientCapability, Device};
+use drm::{ClientCapability, Device, DriverCapability};
 
 use super::KmsError;
 use crate::connector::DVI_I_TYPE;
@@ -66,6 +66,14 @@ impl Card {
         self.0
             .try_clone()
             .map_err(KmsError::io("duplicate the descriptor"))
+    }
+
+    /// True when the driver takes a modifier in `ADDFB2`
+    /// (`DRM_CAP_ADDFB2_MODIFIERS`). A failed read is false: the buffers
+    /// then stay linear.
+    pub(super) fn addfb2_modifiers(&self) -> bool {
+        self.get_driver_capability(DriverCapability::AddFB2Modifiers)
+            .is_ok_and(|value| value != 0)
     }
 
     /// The driver name, such as `i915` or `vkms`.

@@ -13,7 +13,7 @@ use super::device::{self, Card, Objects, PLANE_FB_ID};
 use super::events;
 use super::ffi::{self, Bo, Gbm, LinearBy};
 use super::request::{self, NONBLOCK, PAGE_FLIP_EVENT, Request};
-use crate::{ConnectorClass, FlipState, VblankCounter, WireMode};
+use crate::{ConnectorClass, FlipState, FramebufferLayout, VblankCounter, WireMode};
 
 /// What the caller decides for the display. The backend decides nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,7 +186,13 @@ impl KmsDisplay {
             config.writeback,
         )?;
         crate::turn_off_other_crtcs(&mut super::others::ChosenCard(&card), objects.crtc)?;
-        let gbm = Rc::new(Gbm::new(card.duplicate()?, u32::from(w), u32::from(h))?);
+        let modifiers = crate::scanout_modifiers(&driver, card.addfb2_modifiers());
+        let gbm = Rc::new(Gbm::new(
+            card.duplicate()?,
+            u32::from(w),
+            u32::from(h),
+            modifiers,
+        )?);
         let target: Rc<dyn GbmTarget> = gbm.clone();
         let renderer = GlesRenderer::on_gbm(target)?;
         Ok(KmsDisplay {
@@ -255,8 +261,9 @@ impl KmsDisplay {
         &self.driver
     }
 
-    /// True when the buffers got a linear layout through the modifier
-    /// list, false when through the linear usage flag.
+    /// True when the surface was made with a modifier list (linear, or
+    /// X-tiled on i915: [`crate::scanout_modifiers`]), false when with the
+    /// linear usage flag.
     pub fn linear_by_modifier(&self) -> bool {
         self.gbm.linear_by() == LinearBy::Modifier
     }
@@ -274,27 +281,44 @@ impl KmsDisplay {
             });
         };
         let modifier = self.gbm.modifier(bo);
-        if modifier != MOD_LINEAR && !(modifier == MOD_INVALID && !self.linear_by_modifier()) {
+        let Some(layout) = crate::framebuffer_layout(modifier, self.gbm.offered()) else {
             return Err(DisplayError::Device {
                 operation: "add a framebuffer",
-                reason: format!("the GBM buffer has the modifier {modifier:#x}, not linear"),
+                reason: format!(
+                    "the GBM buffer has the modifier {modifier:#x}, which the surface did not ask for"
+                ),
             });
-        }
+        };
         let info = self.gbm.info(bo);
-        let fb = drm_ffi::mode::add_fb(
-            std::os::fd::AsFd::as_fd(&self.card),
-            info.width,
-            info.height,
-            info.stride,
-            BITS_PER_PIXEL,
-            COLOUR_DEPTH,
-            info.handle,
-        )
-        .map_err(|e| DisplayError::Device {
+        let fd = std::os::fd::AsFd::as_fd(&self.card);
+        let added = match layout {
+            FramebufferLayout::Linear => drm_ffi::mode::add_fb(
+                fd,
+                info.width,
+                info.height,
+                info.stride,
+                BITS_PER_PIXEL,
+                COLOUR_DEPTH,
+                info.handle,
+            )
+            .map(|fb| fb.fb_id),
+            FramebufferLayout::Modifier(modifier) => drm_ffi::mode::add_fb2(
+                fd,
+                info.width,
+                info.height,
+                ffi::FORMAT_XRGB8888,
+                &[info.handle, 0, 0, 0],
+                &[info.stride, 0, 0, 0],
+                &[0; 4],
+                &[modifier, 0, 0, 0],
+                FB_MODIFIERS,
+            )
+            .map(|fb| fb.fb_id),
+        };
+        let fb = added.map_err(|e| DisplayError::Device {
             operation: "add a framebuffer",
             reason: e.to_string(),
-        })?
-        .fb_id;
+        })?;
         self.framebuffers[slot] = Some((key, fb));
         Ok(fb)
     }
@@ -335,12 +359,9 @@ impl KmsDisplay {
 }
 
 const BITS_PER_PIXEL: u32 = 32;
-/// `DRM_FORMAT_MOD_LINEAR`
-const MOD_LINEAR: u64 = 0;
-/// `DRM_FORMAT_MOD_INVALID`: an implicit layout. A surface made with the
-/// linear usage flag reports it, and its layout is linear.
-const MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 const COLOUR_DEPTH: u32 = 24;
+/// `DRM_MODE_FB_MODIFIERS`: the `modifier` field of `ADDFB2` is valid.
+const FB_MODIFIERS: u32 = 2;
 
 impl Display for KmsDisplay {
     fn caps(&self) -> &GpuCaps {
