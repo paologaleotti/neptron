@@ -442,6 +442,13 @@ pub fn run(
     for card in display.cards_left_on() {
         crate::say!("neptron: a card stays on beside the output: {card}");
     }
+    crate::say!(
+        "neptron: {}",
+        neptron_kms::scanout_line(
+            display.scanout_modifiers_asked(),
+            display.scanout_modifier()
+        )
+    );
     let output = display.connector_name().to_owned();
     // The card that opened, which `run/output` keeps: with no card from
     // the start, the backend opens the first card of the launcher.

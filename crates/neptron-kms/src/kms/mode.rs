@@ -241,7 +241,7 @@ fn kernel_record(r: &ModeRecord) -> drm_ffi::drm_mode_modeinfo {
 }
 
 /// A scene that shows nothing: black at every pixel.
-fn black() -> Scene<'static> {
+pub(super) fn black() -> Scene<'static> {
     let none = Rect {
         x: 0,
         y: 0,

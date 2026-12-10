@@ -13,7 +13,7 @@ use super::family::{Outcome, PlannedMode, PolicyFacts};
 use super::monitor::Setup;
 
 /// The version of the report format.
-pub const REPORT_VERSION: u32 = 2;
+pub const REPORT_VERSION: u32 = 3;
 
 /// The whole report of one run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,9 +116,15 @@ pub struct DisplayReport {
     pub driver: Option<String>,
     /// The connector the backend chose.
     pub connector: Option<String>,
-    /// True when the buffers are linear through the modifier list, false
-    /// through the linear usage flag.
+    /// True when the surface was made with a modifier list (linear, or
+    /// X-tiled on i915), false when with the linear usage flag.
     pub linear_by_modifier: Option<bool>,
+    /// Version 3: the modifier of the scanout buffers in hexadecimal, as
+    /// text so that a reader with 53-bit numbers keeps it whole:
+    /// `0x0` linear, `0x100000000000001` X-tiled, `0xffffffffffffff`
+    /// linear by the usage flag. A version 2 report reads as `null`.
+    #[serde(default)]
+    pub scanout_modifier: Option<String>,
 }
 
 /// What the plan gave for one family.
@@ -524,13 +530,27 @@ pub(crate) mod tests {
         assert_eq!(read(&path).unwrap(), report);
         let value: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(value["report_version"], 2);
+        assert_eq!(value["report_version"], 3);
         assert_eq!(value["state"], "planned");
         assert_eq!(value["profile"]["id"], "generic_15");
         assert!(value["modes"][0]["request"]["pclock_hz"].is_u64());
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert_eq!(left.len(), 1, "no temporary file is left");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_version_2_display_reads_with_no_scanout_modifier() {
+        let text = r#"{"device":"/dev/dri/card0","driver":"i915","connector":"VGA-1","linear_by_modifier":true}"#;
+        let display: DisplayReport = serde_json::from_str(text).unwrap();
+        assert_eq!(display.scanout_modifier, None);
+        assert_eq!(display.linear_by_modifier, Some(true));
+        let x_tiled = DisplayReport {
+            scanout_modifier: Some("0x100000000000001".into()),
+            ..display
+        };
+        let value = serde_json::to_value(&x_tiled).unwrap();
+        assert_eq!(value["scanout_modifier"], "0x100000000000001");
     }
 
     #[test]

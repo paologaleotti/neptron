@@ -55,6 +55,10 @@ pub struct KmsDisplay {
     pub(super) driver: String,
     pub(super) left_on: Vec<String>,
     pub(super) card_name: Option<String>,
+    /// The modifier list that the surface asked for.
+    pub(super) scanout_asked: &'static [u64],
+    /// The modifier of the first framebuffer, which open adds.
+    pub(super) scanout_modifier: Option<u64>,
 }
 
 /// The steps of [`crate::open_in_order`] on the descriptors of the
@@ -195,7 +199,7 @@ impl KmsDisplay {
         )?);
         let target: Rc<dyn GbmTarget> = gbm.clone();
         let renderer = GlesRenderer::on_gbm(target)?;
-        Ok(KmsDisplay {
+        let mut display = KmsDisplay {
             renderer,
             gbm,
             card,
@@ -210,7 +214,40 @@ impl KmsDisplay {
             driver,
             left_on: Vec::new(),
             card_name: None,
-        })
+            scanout_asked: modifiers,
+            scanout_modifier: None,
+        };
+        display
+            .first_framebuffer()
+            .map_err(KmsError::FirstFramebuffer)?;
+        Ok(display)
+    }
+
+    /// Draws black into one buffer of the surface and adds its
+    /// framebuffer, with no commit: the layout of the buffers is known,
+    /// and proven to go to the kernel, before the first mode.
+    fn first_framebuffer(&mut self) -> Result<(), DisplayError> {
+        let (w, h) = (self.config.buffer_width, self.config.buffer_height);
+        self.renderer
+            .draw_to_window(&super::mode::black(), u32::from(w), u32::from(h))
+            .map_err(render_error)?;
+        let (bo, _) = self.lock_swapped()?;
+        self.gbm.release(bo);
+        Ok(())
+    }
+
+    /// The modifier list that the surface asked for
+    /// ([`crate::scanout_modifiers`]).
+    pub fn scanout_modifiers_asked(&self) -> &[u64] {
+        self.scanout_asked
+    }
+
+    /// The modifier of the scanout buffers, from the first framebuffer:
+    /// `MOD_LINEAR`, `MOD_I915_X_TILED`, or `MOD_INVALID` for a surface
+    /// made with the linear usage flag. `None` only before that
+    /// framebuffer, which open adds.
+    pub fn scanout_modifier(&self) -> Option<u64> {
+        self.scanout_modifier
     }
 
     /// The connector in use, such as `VGA-1`.
@@ -289,6 +326,7 @@ impl KmsDisplay {
                 ),
             });
         };
+        self.scanout_modifier.get_or_insert(modifier);
         let info = self.gbm.info(bo);
         let fd = std::os::fd::AsFd::as_fd(&self.card);
         let added = match layout {

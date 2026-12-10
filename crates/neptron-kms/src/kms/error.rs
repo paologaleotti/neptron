@@ -1,5 +1,6 @@
 use std::io;
 
+use neptron_backend::DisplayError;
 use neptron_gfx::gles::GlesError;
 
 use crate::{CardListError, CardPlanError, ChoiceError, OtherCrtcsError};
@@ -125,6 +126,10 @@ pub enum KmsError {
     /// The renderer cannot start on the GBM surface.
     #[error("the renderer cannot start on the GBM surface: {0}")]
     Renderer(#[from] GlesError),
+    /// The first buffer of the surface cannot be drawn or cannot become a
+    /// framebuffer.
+    #[error("the first scanout framebuffer: {0}")]
+    FirstFramebuffer(DisplayError),
 }
 
 impl KmsError {

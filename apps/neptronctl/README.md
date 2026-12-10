@@ -117,11 +117,11 @@ A mode passes (`src/selftest/verdict.rs`) when both commits passed, the read bac
 
 ### The report
 
-One JSON file, written as a temporary file in the same folder, fsync, rename, and fsync of the folder, so a reader sees a whole report or the one before. `report_version` is 2; version 2 adds `timing.unit_assumed`, and a version 1 report reads it as false. The format is append-only: a new field gets a new version, and no field is renamed or removed. Every value is an integer or a text: rates in millihertz, times in nanoseconds, clocks in hertz. A value that the run did not measure is `null`.
+One JSON file, written as a temporary file in the same folder, fsync, rename, and fsync of the folder, so a reader sees a whole report or the one before. `report_version` is 3; version 2 adds `timing.unit_assumed`, and a version 1 report reads it as false; version 3 adds `display.scanout_modifier`, and a version 2 report reads it as `null`. The format is append-only: a new field gets a new version, and no field is renamed or removed. Every value is an integer or a text: rates in millihertz, times in nanoseconds, clocks in hertz. A value that the run did not measure is `null`.
 
 | Field | Meaning |
 | --- | --- |
-| `report_version` | 2 |
+| `report_version` | 3 |
 | `tool` | `name` and `version` of the program |
 | `dry_run` | True when no mode was set |
 | `state` | `planned` (dry run), `running` (written before the first mode and after each mode), `finished`, `stopped` |
@@ -130,7 +130,7 @@ One JSON file, written as a temporary file in the same folder, fsync, rename, an
 | `profile` | `id`, `source` (`preset` or `edid`), `edid_pclock_max_hz`, and the whole `profile` with its ranges |
 | `caps` | The GPU values that `validate` got |
 | `gpu` | From sysfs: `card`, `driver`, `pci_id`, the capability table `table_entry` and `table_name` (`null` for an unknown GPU), the `connector` and its `connector_status` |
-| `display` | From the KMS backend: `device`, `driver`, `connector`, `linear_by_modifier` |
+| `display` | From the KMS backend: `device`, `driver`, `connector`, `linear_by_modifier` (the surface was made with a modifier list), `scanout_modifier` (the modifier of the buffers as hexadecimal text: `0x0` linear, `0x100000000000001` X-tiled on i915, `0xffffffffffffff` linear by the usage flag) |
 | `families[]` | Each family: `family`, `result` (`planned`, `same_as`, `unsupported`), `same_as`, `reason` |
 | `modes[].family`, `.title`, `.policy` | The family, the text on the pattern, and the policy facts: `source`, `style`, `refresh_policy`, `horizontal`, `rung`, `refresh_kind`, `repeat`, `width_rule` |
 | `modes[].request`, `.request_rates` | The mode that `validate` approved, with `line_rate_mhz` and `field_rate_mhz` |

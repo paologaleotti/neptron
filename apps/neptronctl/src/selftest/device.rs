@@ -67,6 +67,7 @@ pub fn facts(path: &Path, display: &KmsDisplay) -> DisplayReport {
         driver: Some(display.driver_name().to_owned()),
         connector: Some(display.connector_name().to_owned()),
         linear_by_modifier: Some(display.linear_by_modifier()),
+        scanout_modifier: display.scanout_modifier().map(|m| format!("{m:#x}")),
     }
 }
 

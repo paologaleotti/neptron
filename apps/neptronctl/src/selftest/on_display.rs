@@ -238,6 +238,7 @@ mod tests {
                     driver: Some("fake".into()),
                     connector: Some("Virtual-1".into()),
                     linear_by_modifier: Some(false),
+                    scanout_modifier: Some("0xffffffffffffff".into()),
                 },
                 report_path: &path,
                 clock: &clock,

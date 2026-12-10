@@ -242,19 +242,37 @@ mod linux {
             }
         };
         println!(
-            "display: driver {}, connector {}, CRTC {}, buffers linear by {}",
+            "display: driver {}, connector {}, CRTC {}, surface made by {}, {}",
             display.driver_name(),
             display.connector_name(),
             display.crtc_id(),
             if display.linear_by_modifier() {
                 "the modifier list"
             } else {
-                "the usage flag (the driver takes no modifiers)"
-            }
+                "the linear usage flag (the driver takes no modifiers)"
+            },
+            neptron_kms::scanout_line(
+                display.scanout_modifiers_asked(),
+                display.scanout_modifier()
+            ),
         );
         check.report(
             "the driver is vkms",
             expect_eq(display.driver_name(), "vkms"),
+        );
+        check.report(
+            "the surface of vkms asks for linear buffers only",
+            expect_eq(
+                display.scanout_modifiers_asked(),
+                &[neptron_kms::MOD_LINEAR][..],
+            ),
+        );
+        check.report(
+            "the first framebuffer of open is linear",
+            match display.scanout_modifier() {
+                Some(neptron_kms::MOD_LINEAR | neptron_kms::MOD_INVALID) => Ok(String::new()),
+                other => Err(format!("{other:?}")),
+            },
         );
         check.report(
             "open sets no mode",

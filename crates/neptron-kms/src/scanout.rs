@@ -60,9 +60,57 @@ pub fn framebuffer_layout(modifier: u64, offered: &[u64]) -> Option<FramebufferL
     }
 }
 
+/// The name of a scanout modifier for a log line or a report.
+pub fn modifier_name(modifier: u64) -> &'static str {
+    match modifier {
+        MOD_LINEAR => "linear",
+        MOD_I915_X_TILED => "X-tiled",
+        MOD_INVALID => "linear by the usage flag",
+        _ => "not accepted",
+    }
+}
+
+/// The log line of the scanout buffers: the modifier of the first
+/// framebuffer and the list that the surface asked for.
+pub fn scanout_line(asked: &[u64], modifier: Option<u64>) -> String {
+    let asked: Vec<&str> = asked.iter().map(|&m| modifier_name(m)).collect();
+    let asked = asked.join(", ");
+    match modifier {
+        Some(m) => format!(
+            "scanout buffers {} ({m:#x}), asked for [{asked}]",
+            modifier_name(m)
+        ),
+        None => format!("scanout buffers with no framebuffer yet, asked for [{asked}]"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_line_names_the_layout_and_the_list() {
+        assert_eq!(
+            scanout_line(scanout_modifiers("i915", true), Some(MOD_I915_X_TILED)),
+            "scanout buffers X-tiled (0x100000000000001), asked for [X-tiled, linear]"
+        );
+        assert_eq!(
+            scanout_line(&[MOD_LINEAR], Some(MOD_INVALID)),
+            "scanout buffers linear by the usage flag (0xffffffffffffff), asked for [linear]"
+        );
+        assert_eq!(
+            scanout_line(&[MOD_LINEAR], None),
+            "scanout buffers with no framebuffer yet, asked for [linear]"
+        );
+    }
+
+    #[test]
+    fn each_modifier_has_its_name() {
+        assert_eq!(modifier_name(MOD_LINEAR), "linear");
+        assert_eq!(modifier_name(MOD_I915_X_TILED), "X-tiled");
+        assert_eq!(modifier_name(MOD_INVALID), "linear by the usage flag");
+        assert_eq!(modifier_name(0x0100_0000_0000_0002), "not accepted");
+    }
 
     #[test]
     fn i915_with_modifier_framebuffers_offers_x_tiled_and_linear() {
