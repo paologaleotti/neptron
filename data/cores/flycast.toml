@@ -34,6 +34,8 @@ system = ["dc/dc_nvmem.bin"]
 option = "reicast_internal_resolution"
 native_lines = 480
 values = { 1 = "640x480", 2 = "1280x960", 3 = "1920x1440", 4 = "2560x1920" }
+# Native on a Pi 4 and a Pi 5 until the bench measures a 3D game at 2x on each board.
+machine_max = { pi4 = 1, pi5 = 1 }
 
 [options]
 reicast_allow_service_buttons = "enabled"

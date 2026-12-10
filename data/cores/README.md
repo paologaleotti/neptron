@@ -13,7 +13,7 @@ One TOML file per libretro core. `neptron-library` embeds these files at build t
 | `systems` | list of strings | Systems that the core runs, by the `folder` of `data/systems`. |
 | `licence` | string | SPDX licence expression of the core. A licence with no SPDX id uses a `LicenseRef-` name. |
 | `options` | table of strings, optional | Default core options, `key = "value"`. The frontend passes them to the core at launch. A key is ASCII letters, digits, `_` and `-`; a value is not empty and holds no `\|` or `;`. Each key and value must be one that the core announces: check it against the `option` lines of `tests/traces`. |
-| `internal_resolution` | table, optional | The core option of a GL core that sets its internal resolution: `option` (the key), `native_lines` (the lines of the native picture of its systems, 1 to 1024) and `values` (a table from each whole scale `k`, 1 to 16, to the option value for it; it must hold `1`). The frontend sets the option at launch to the `k` of the rule of `docs/spec/hw-render.md`, section 4: 1 on a CRT and a TV, on a Raspberry Pi and with scanlines on; on a flat panel of a PC the largest `k` of the table with `k * native_lines` at most the panel lines, at most 4. A core with no table runs at its own default. |
+| `internal_resolution` | table, optional | The core option of a GL core that sets its internal resolution: `option` (the key), `native_lines` (the lines of the native picture of its systems, 1 to 1024), `values` (a table from each whole scale `k`, 1 to 16, to the option value for it; it must hold `1`), `machine_max` (optional: a table from a machine class, `pc`, `pi3`, `pi4` or `pi5`, to the largest `k` on that class, 1 to 16; a class with no entry has no limit of its own) and `apply` (optional, `live` or `restart`, default `live`: when the core takes a new value). The frontend sets the option by the rule of `docs/spec/internal-resolution.md`, section 2: native by default on every display; the value of the setting `display.internal_resolution` of the system or the game on a flat panel, at most 4x, at most `machine_max`, and at most the lines that the game covers on the screen; native on a CRT, on a TV and with scanlines on. With a limit of 1 on a class the row Internal resolution does not show there. A core with no table runs at its own default. |
 
 | `pad_device` | table, optional | The analog pad of the core (ADR 0024): `id`, the device id that the core announces in `SET_CONTROLLER_INFO` (not 0, not 1, the joypad), and `name`, its name in the menus (printable ASCII, 1 to 16 characters). The setting `input.pad_type` chooses it (`analog`) or the joypad (`digital`). A core with no table gives every port the joypad. |
 | `stick` | boolean, optional, default `false` | The pad of the consoles of the core has an analog stick. With `false`, the left stick of each player also moves the D-pad in a game, as it moves the menus. |
@@ -28,13 +28,14 @@ One TOML file per libretro core. `neptron-library` embeds these files at build t
 
 A key is added with a default or a new `format` value, and is never renamed. The parser refuses the key `states_after_load`, because every core gets the one rule of `neptron-session` after a state load (`docs/spec/save-states.md`, section 6.7).
 
-An example of the `internal_resolution` table, for a core whose option `core_internal_resolution` takes `1x`, `2x` and `4x`:
+An example of the `internal_resolution` table, for a core whose option `core_internal_resolution` takes `1x`, `2x` and `4x`, and that stays native on a Pi 4:
 
 ```toml
 [internal_resolution]
 option = "core_internal_resolution"
 native_lines = 240
 values = { 1 = "1x", 2 = "2x", 4 = "4x" }
+machine_max = { pi4 = 1 }
 ```
  A key is never renamed or removed. The parser rejects an unknown key. Each system has exactly one core on each machine class where it shows.
 

@@ -545,10 +545,50 @@ fn the_internal_resolution_of_a_core_is_read_sorted_by_scale() {
                 (2, "2x".to_owned()),
                 (4, "4x".to_owned())
             ],
+            machine_max: Vec::new(),
+            apply: Apply::Live,
         })
     );
     let md = catalog.core_for("megadrive").expect("the core");
     assert_eq!(md.internal_resolution, None, "no table gives none");
+}
+
+#[test]
+fn the_machine_limits_and_the_apply_of_an_internal_resolution_are_read() {
+    let table = "[internal_resolution]\noption = \"gl_res\"\nnative_lines = 480\nvalues = { 1 = \"1x\", 2 = \"2x\" }\nmachine_max = { pi5 = 2, pc = 16, pi4 = 1 }\napply = \"restart\"\n";
+    let text = format!("{CORE_NES}\n{table}");
+    let limited = catalog(
+        &ok_systems(),
+        &[src("nescore", &text), src("mdcore", CORE_MD)],
+    )
+    .expect("valid machine limits");
+    let scale = limited
+        .core_for("nes")
+        .and_then(|c| c.internal_resolution.clone())
+        .expect("the table");
+    assert_eq!(
+        scale.machine_max,
+        [
+            (MachineClass::Pc, 16),
+            (MachineClass::Pi4, 1),
+            (MachineClass::Pi5, 2)
+        ],
+        "in the order of the classes"
+    );
+    assert_eq!(scale.apply, Apply::Restart);
+    assert_eq!(scale.machine_limit(MachineClass::Pi4), Some(1));
+    assert_eq!(scale.machine_limit(MachineClass::Pi3), None, "no entry");
+    let live = "[internal_resolution]\noption = \"gl_res\"\nnative_lines = 480\nvalues = { 1 = \"1x\" }\napply = \"live\"\n";
+    let text = format!("{CORE_NES}\n{live}");
+    let catalog = catalog(
+        &ok_systems(),
+        &[src("nescore", &text), src("mdcore", CORE_MD)],
+    )
+    .expect("apply live");
+    let scale = catalog
+        .core_for("nes")
+        .and_then(|c| c.internal_resolution.clone());
+    assert_eq!(scale.map(|s| s.apply), Some(Apply::Live));
 }
 
 #[test]
@@ -565,6 +605,13 @@ fn a_bad_internal_resolution_is_rejected() {
         "option = \"res\"\nnative_lines = 240\nvalues = { 1 = \"a|b\" }",
         "option = \"res\"\nnative_lines = 240\nvalues = { 1 = \"1x\" }\nextra = 1",
         "option = \"res\"\nvalues = { 1 = \"1x\" }",
+        "option = \"res\"\nnative_lines = 240\nvalues = { 1 = \"1x\" }\nmachine_max = { pi6 = 1 }",
+        "option = \"res\"\nnative_lines = 240\nvalues = { 1 = \"1x\" }\nmachine_max = { pi4 = 0 }",
+        "option = \"res\"\nnative_lines = 240\nvalues = { 1 = \"1x\" }\nmachine_max = { pi4 = 17 }",
+        "option = \"res\"\nnative_lines = 240\nvalues = { 1 = \"1x\" }\nmachine_max = { pi4 = -1 }",
+        "option = \"res\"\nnative_lines = 240\nvalues = { 1 = \"1x\" }\nmachine_max = { pi4 = \"1\" }",
+        "option = \"res\"\nnative_lines = 240\nvalues = { 1 = \"1x\" }\napply = \"later\"",
+        "option = \"res\"\nnative_lines = 240\nvalues = { 1 = \"1x\" }\napply = \"Live\"",
     ] {
         let text = format!("{CORE_NES}\n[internal_resolution]\n{table}\n");
         let result = catalog(
@@ -809,6 +856,11 @@ fn playstation_runs_one_core_on_each_machine() {
     assert_eq!(gl.option, "beetle_psx_hw_internal_resolution");
     assert_eq!(gl.native_lines, 240);
     assert_eq!(gl.values[0], (1, "1x(native)".to_owned()));
+    assert!(
+        gl.machine_max.is_empty(),
+        "Beetle PSX HW runs on the PC only"
+    );
+    assert_eq!(gl.apply, Apply::Live);
     let pcsx = catalog.for_machine(MachineClass::Pi3);
     assert_eq!(pcsx.core_for("psx").unwrap().internal_resolution, None);
     assert!(
@@ -1163,6 +1215,13 @@ fn flycast_runs_the_dreamcast_naomi_and_atomiswave_on_the_pc_and_the_pi_4_and_5(
             (4, "2560x1920".to_owned()),
         ]
     );
+    assert_eq!(
+        scale.machine_max,
+        [(MachineClass::Pi4, 1), (MachineClass::Pi5, 1)],
+        "native on a Pi until the bench measures 2x"
+    );
+    assert_eq!(scale.machine_limit(MachineClass::Pc), None);
+    assert_eq!(scale.apply, Apply::Live);
     let pi3 = catalog.for_machine(MachineClass::Pi3);
     for system in ["dreamcast", "naomi", "atomiswave"] {
         assert!(pi3.system(system).is_none(), "{system} on a Pi 3");

@@ -168,17 +168,36 @@ pub const PAD_NAME_MAX_CHARS: usize = 16;
 const JOYPAD_DEVICE: u32 = 1;
 
 /// The core option of a GL core that draws its picture at a whole multiple
-/// `k` of its native size (`docs/spec/hw-render.md`, section 4).
+/// `k` of its native size (`docs/spec/internal-resolution.md`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InternalResolution {
     /// The key of the core option.
     pub option: String,
     /// The lines of the native picture of the core's systems, for the
-    /// rule that picks `k` before the game loads.
+    /// rule that picks `k` before the game loads, and for the lines that
+    /// the row of each value names.
     pub native_lines: u16,
     /// The value of the option for each `k` that the core offers, sorted
     /// by `k`. It always holds `k = 1`.
     pub values: Vec<(u8, String)>,
+    /// The largest `k` on each machine class that has a limit (the
+    /// `machine_max` table), in the order of [`MACHINE_CLASSES`]. A class
+    /// with no entry has no limit of its own.
+    pub machine_max: Vec<(MachineClass, u8)>,
+    /// When a new value reaches the core: at once, or at the next start of
+    /// the game. `live` when the file has no `apply` key.
+    pub apply: Apply,
+}
+
+impl InternalResolution {
+    /// The largest `k` that the core may draw at on `machine`, or `None`
+    /// when the class has no limit.
+    pub fn machine_limit(&self, machine: MachineClass) -> Option<u8> {
+        self.machine_max
+            .iter()
+            .find(|(class, _)| *class == machine)
+            .map(|(_, k)| *k)
+    }
 }
 
 /// The largest internal resolution that a definition can name.
@@ -627,6 +646,10 @@ struct InternalResolutionFile {
     option: String,
     native_lines: u16,
     values: BTreeMap<String, String>,
+    #[serde(default)]
+    machine_max: BTreeMap<String, i64>,
+    #[serde(default)]
+    apply: Option<String>,
 }
 
 fn parse_system(source: &Source<'_>) -> Result<SystemDef, CatalogError> {
@@ -979,10 +1002,45 @@ fn parse_internal_resolution(
             field: "internal_resolution.values.1",
         });
     }
+    let mut machine_max = Vec::with_capacity(table.machine_max.len());
+    for (name, k) in table.machine_max {
+        let class = MachineClass::from_name(&name).ok_or_else(|| {
+            bad_name(
+                source,
+                &name,
+                "internal resolution machine class (pc, pi3, pi4 or pi5)",
+            )
+        })?;
+        let k = u8::try_from(k)
+            .ok()
+            .filter(|k| (1..=INTERNAL_SCALE_MAX).contains(k))
+            .ok_or_else(|| {
+                bad_name(
+                    source,
+                    &k.to_string(),
+                    "internal resolution machine limit (1 to 16)",
+                )
+            })?;
+        machine_max.push((class, k));
+    }
+    machine_max.sort_by_key(|(class, _)| *class);
+    let apply = match table.apply.as_deref() {
+        None | Some("live") => Apply::Live,
+        Some("restart") => Apply::Restart,
+        Some(other) => {
+            return Err(bad_name(
+                source,
+                other,
+                "internal resolution apply (live or restart)",
+            ));
+        }
+    };
     Ok(InternalResolution {
         option: table.option,
         native_lines: table.native_lines,
         values,
+        machine_max,
+        apply,
     })
 }
 
