@@ -1541,3 +1541,10 @@ The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a 
 - [ ] `needs-hardware` **The mitigations are off on a PC.** Do: start the PC image and read `/proc/cmdline` and the files of `/sys/devices/system/cpu/vulnerabilities/`. Expect: the line has `mitigations=off`, and `spectre_v2` and `retbleed` read "Vulnerable" on an affected CPU.
 - [ ] `needs-hardware` **The speed of a 3D game on the bench PC.** PC i3-6100T. Do: play a busy scene of a Naomi game for 20 s. Expect: full speed, and the emulation thread of Flycast near 31 % of a core (ADR 0033). Record: the frame rate and the two thread loads.
 - [ ] `needs-hardware` **Another CPU family.** Do: the same measure on an older Intel PC and on an AMD PC, with the line as shipped and with `mitigations=auto`. Record: the two thread loads of each case, for ADR 0033.
+
+## The console line of the Dreamcast, Naomi and Atomiswave (T138)
+
+- [ ] `needs-hardware` **A Dreamcast game on a 15 kHz CRT.** Do: show the same game on NEPTRON and on a real Dreamcast on an RGB cable, on the same CRT. Expect: the same picture width.
+- [ ] `needs-hardware` **A Naomi game on a 15 kHz CRT.** Do: the same against a Naomi board set to 15 kHz. Expect: the same picture width.
+- [ ] `needs-hardware` **A Dreamcast game on a 31 kHz CRT or a VGA monitor.** Do: show a 640x480p game on NEPTRON and on a real Dreamcast on its VGA cable. Expect: the same picture width (the 27 MHz line, 23.70 us of 640 clocks), narrower than a PC 640x480 picture.
+- [ ] `needs-hardware` **A Naomi or Atomiswave game on 31 kHz.** Do: the same against a board set to 31 kHz. Expect: the same width. Record: whether the Atomiswave board has a 31 kHz output at all (not verified from a source).
