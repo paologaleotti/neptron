@@ -20,8 +20,8 @@ pub const HEADER_KEYWORD: &str = "neptron-testcore";
 /// `hw_render` and the actions `hw_null`, `hw_none`, `hw_dirty` and
 /// `hw_fbo0`, version 6 the setup line `discs`, version 7 the setup line
 /// `controllers`, version 8 the setup line `options_v2`, version 9 the
-/// setup line `states`.
-pub const SCRIPT_VERSION: u32 = 9;
+/// setup line `states`, version 10 the setup line `scale_live`.
+pub const SCRIPT_VERSION: u32 = 10;
 /// The first script version with the setup lines `load` and `load_error`.
 pub const LOAD_LINES_VERSION: u32 = 2;
 /// The first script version with the actions `log` and `message`.
@@ -39,6 +39,8 @@ pub const CONTROLLERS_VERSION: u32 = 7;
 pub const OPTIONS_V2_VERSION: u32 = 8;
 /// The first script version with the setup line `states`.
 pub const STATES_VERSION: u32 = 9;
+/// The first script version with the setup line `scale_live`.
+pub const SCALE_LIVE_VERSION: u32 = 10;
 /// The most discs that a `discs` line gives the core at load.
 pub const MAX_DISCS: u32 = 16;
 /// Largest GL version number of a `hw_render` line, major or minor.
@@ -330,6 +332,9 @@ pub struct Script {
     pub options_v2: bool,
     /// The core makes save states (`states`).
     pub states: bool,
+    /// A GL core reads its internal resolution again after each
+    /// `GET_VARIABLE_UPDATE`, not only at load (`scale_live`).
+    pub scale_live: bool,
     /// A line that `retro_load_game` logs at error level, if any.
     pub load_error: Option<String>,
     /// The texts of the `log` and `message` actions.
@@ -567,6 +572,31 @@ impl Script {
         self
     }
 
+    /// The script at scale `to` from a script at scale `from`: every size
+    /// of [`Script::scaled`] divided by `from`, then times `to`.
+    pub fn rescaled(self, from: u32, to: u32) -> Script {
+        let from = from.max(1);
+        let mut native = self;
+        let down = |size: Size| Size {
+            width: size.width / from,
+            height: size.height / from,
+        };
+        native.av.geometry.size = down(native.av.geometry.size);
+        native.av.max = down(native.av.max);
+        for event in &mut native.events {
+            match &mut event.action {
+                Action::Geometry(g) => g.size = down(g.size),
+                Action::AvInfo(av) => {
+                    av.geometry.size = down(av.geometry.size);
+                    av.max = down(av.max);
+                }
+                Action::Size(size) => *size = down(*size),
+                _ => {}
+            }
+        }
+        native.scaled(to)
+    }
+
     /// The largest maximum size in the script: the size of the frame buffer
     /// that the core allocates at load.
     pub fn buffer_size(&self) -> Size {
@@ -637,6 +667,7 @@ struct Builder {
     controllers: Option<()>,
     options_v2: Option<()>,
     states: Option<()>,
+    scale_live: Option<()>,
     texts: Vec<String>,
     max_line: usize,
     events: Vec<(usize, Event)>,
@@ -681,6 +712,7 @@ impl Builder {
             || (keyword == "controllers" && self.version < CONTROLLERS_VERSION)
             || (keyword == "options_v2" && self.version < OPTIONS_V2_VERSION)
             || (keyword == "states" && self.version < STATES_VERSION)
+            || (keyword == "scale_live" && self.version < SCALE_LIVE_VERSION)
         {
             return Err(ScriptError::UnknownKeyword {
                 line,
@@ -745,6 +777,7 @@ impl Builder {
             "controllers" => set_once(&mut self.controllers, &a, |a| a.count(0)),
             "options_v2" => set_once(&mut self.options_v2, &a, |a| a.count(0)),
             "states" => set_once(&mut self.states, &a, |a| a.count(0)),
+            "scale_live" => set_once(&mut self.scale_live, &a, |a| a.count(0)),
             _ => Err(ScriptError::UnknownKeyword {
                 line,
                 keyword: keyword.to_owned(),
@@ -950,6 +983,7 @@ impl Builder {
             controllers: self.controllers.is_some(),
             options_v2: self.options_v2.is_some(),
             states: self.states.is_some(),
+            scale_live: self.scale_live.is_some(),
             load_error: self.load_error,
             texts: self.texts,
             events: self.events.into_iter().map(|(_, e)| e).collect(),
@@ -966,7 +1000,7 @@ fn hw_action_name(action: Action) -> &'static str {
     }
 }
 
-const SETUP_KEYWORDS: [&str; 16] = [
+const SETUP_KEYWORDS: [&str; 17] = [
     "pixel_format",
     "geometry",
     "max_size",
@@ -983,6 +1017,7 @@ const SETUP_KEYWORDS: [&str; 16] = [
     "controllers",
     "options_v2",
     "states",
+    "scale_live",
 ];
 
 /// The setup keywords that a script of version 1 does not have.
@@ -1630,10 +1665,10 @@ rotation 2"
             Err(ScriptError::Header { .. })
         ));
         assert_eq!(
-            Script::parse("neptron-testcore 10"),
+            Script::parse("neptron-testcore 11"),
             Err(ScriptError::Version {
                 line: 1,
-                version: 10
+                version: 11
             })
         );
         assert!(matches!(
@@ -2059,5 +2094,34 @@ rotation 2"
         ] {
             assert!(Script::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn version_10_has_the_scale_live_line() {
+        assert!(
+            Script::parse("neptron-testcore 10\nscale_live\n")
+                .unwrap()
+                .scale_live
+        );
+        assert!(!parse("").unwrap().scale_live);
+        for bad in [
+            "neptron-testcore 9\nscale_live\n",
+            "neptron-testcore 10\nscale_live on\n",
+            "neptron-testcore 10\nscale_live\nscale_live\n",
+        ] {
+            assert!(Script::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_rescaled_script_is_the_native_script_at_the_new_scale() {
+        let text = "neptron-testcore 5\nhw_render gles2 2 0\ngeometry 320 224 0\nmax_size 640 480\n\
+                    at 2 geometry 256 224 0\nat 3 size 300 200\n";
+        let native = Script::parse(text).expect("a valid script");
+        assert_eq!(
+            native.clone().scaled(3).rescaled(3, 2),
+            native.clone().scaled(2)
+        );
+        assert_eq!(native.clone().scaled(2).rescaled(2, 1), native);
     }
 }

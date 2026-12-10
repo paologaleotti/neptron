@@ -203,6 +203,12 @@ pub struct Core {
     audio_buffer: Vec<i16>,
     requests: Vec<Request>,
     save_ram: SaveRam,
+    /// The internal resolution that the core draws at.
+    scale: u32,
+    /// A new internal resolution and the frame in which the core read it:
+    /// the core sends that frame at the old size, as a GL core finishes
+    /// the frame it drew, and draws at the new one from the next frame.
+    pending_scale: Option<(u32, u64)>,
 }
 
 impl Core {
@@ -253,7 +259,30 @@ impl Core {
             requests,
             save_ram,
             script,
+            scale: 1,
+            pending_scale: None,
         }
+    }
+
+    /// The core with a script already [`Script::scaled`] by `k`.
+    pub fn at_scale(mut self, k: u32) -> Self {
+        self.scale = k.max(1);
+        self
+    }
+
+    /// True when the core reads its internal resolution after each
+    /// `GET_VARIABLE_UPDATE` (`scale_live`).
+    pub fn reads_scale_live(&self) -> bool {
+        self.script.scale_live
+    }
+
+    /// The internal resolution `k` that the core read in this frame. The
+    /// core sends this frame at the old size and announces the sizes of
+    /// `k` with `SET_SYSTEM_AV_INFO` in the next frame, which it draws at
+    /// `k`.
+    pub fn set_scale(&mut self, k: u32) {
+        let k = k.max(1);
+        self.pending_scale = (k != self.scale).then_some((k, self.frame));
     }
 
     /// The pixel format of the script.
@@ -285,6 +314,7 @@ impl Core {
         if mem::take(&mut self.announce_av) {
             requests.push(Request::AvInfo(self.av));
         }
+        self.apply_scale(&mut requests);
         let mut texts = Vec::new();
         let flags = self.run_events(&mut requests, &mut texts);
         let mut frame_buffer = mem::take(&mut self.frame_buffer);
@@ -447,6 +477,30 @@ impl Core {
             self.av = self.script.av;
             self.announce_av = true;
         }
+    }
+
+    /// Takes a new internal resolution read in an earlier frame: every
+    /// size of the script and the reported sizes at the new scale, and an
+    /// AV announce. It allocates, as a core that rebuilds its buffers.
+    fn apply_scale(&mut self, requests: &mut Vec<Request>) {
+        let Some((k, read_at)) = self.pending_scale else {
+            return;
+        };
+        if self.frame <= read_at {
+            return;
+        }
+        self.pending_scale = None;
+        let from = self.scale;
+        let resize = |size: Size| Size {
+            width: size.width / from * k,
+            height: size.height / from * k,
+        };
+        self.script = self.script.clone().rescaled(from, k);
+        self.av.geometry.size = resize(self.av.geometry.size);
+        self.av.max = resize(self.av.max);
+        self.size = resize(self.size);
+        self.scale = k;
+        requests.push(Request::AvInfo(self.av));
     }
 
     /// Applies the events of this frame and returns the video actions
@@ -754,6 +808,57 @@ mod tests {
             );
         }
         assert_eq!(c.frame(), 3);
+    }
+
+    /// A core with `scale_live` sends the frame in which it reads a new
+    /// scale at the old size, then announces the new sizes and draws at
+    /// them; a read of the scale in use changes nothing.
+    #[test]
+    fn a_live_scale_takes_effect_in_the_frame_after_the_read() {
+        let script = Script::parse(
+            "neptron-testcore 10\nhw_render gles2 2 0\nmax_size 640 480\nscale_live\n",
+        )
+        .unwrap();
+        let mut c = Core::new(script.scaled(1), true).at_scale(1);
+        assert!(c.reads_scale_live());
+        let size = |step: &Step| match step.video {
+            Video::Hardware { size, .. } => size,
+            _ => Size {
+                width: 0,
+                height: 0,
+            },
+        };
+        let first = run(&mut c, 0);
+        assert_eq!(size(&first), QVGA);
+        c.set_scale(3);
+        let read = run(&mut c, 0);
+        assert_eq!(size(&read), QVGA, "the frame of the read keeps its size");
+        assert!(read.requests.is_empty());
+        let next = run(&mut c, 0);
+        let tripled = Size {
+            width: 960,
+            height: 720,
+        };
+        assert_eq!(size(&next), tripled);
+        let announced = next.requests.iter().find_map(|r| match r {
+            Request::AvInfo(av) => Some((av.geometry.size, av.max)),
+            _ => None,
+        });
+        assert_eq!(
+            announced,
+            Some((
+                tripled,
+                Size {
+                    width: 1_920,
+                    height: 1_440
+                }
+            ))
+        );
+        c.set_scale(3);
+        assert!(run(&mut c, 0).requests.is_empty(), "the same scale");
+        c.set_scale(1);
+        let _ = run(&mut c, 0);
+        assert_eq!(size(&run(&mut c, 0)), QVGA);
     }
 
     #[test]

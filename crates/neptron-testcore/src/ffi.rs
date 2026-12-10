@@ -424,7 +424,13 @@ pub extern "C" fn retro_run() {
         if with_global(|g| g.core.as_ref().is_some_and(Core::reports_input)) == Some(true) {
             report_input(&callbacks);
         }
-        if with_global(|g| g.core.as_ref().is_some_and(Core::reports_options)) == Some(true) {
+        let (options, scale) = with_global(|g| {
+            g.core.as_ref().map_or((false, false), |c| {
+                (c.reports_options(), c.reads_scale_live())
+            })
+        })
+        .unwrap_or((false, false));
+        if options || scale {
             let mut updated = false;
             if env(
                 &callbacks,
@@ -432,7 +438,15 @@ pub extern "C" fn retro_run() {
                 &raw mut updated,
             ) && updated
             {
-                report_options(&callbacks, true);
+                if options {
+                    report_options(&callbacks, true);
+                }
+                if scale {
+                    let value = variable_value(&callbacks, SCALE_INDEX).and_then(Result::ok);
+                    let k = scale_of(value.as_deref());
+                    log(&callbacks, RETRO_LOG_INFO, &format!("scale {k}"));
+                    with_global(|g| g.core.as_mut().map(|core| core.set_scale(k)));
+                }
             }
         }
         let Some(Some(step)) = with_global(|g| g.core.as_mut().map(|core| core.step(buttons)))
@@ -551,10 +565,12 @@ pub extern "C" fn retro_load_game(_game: *const retro_game_info) -> bool {
             log_option_values(&callbacks);
         }
         let mut script = script;
+        let mut scale = 1;
         if script.hw_render.is_some() {
             declare_options(&callbacks, OPTION_KEYS.len());
             let value = variable_value(&callbacks, SCALE_INDEX).and_then(Result::ok);
-            script = script.scaled(scale_of(value.as_deref()));
+            scale = scale_of(value.as_deref());
+            script = script.scaled(scale);
         }
         if let Some(mut rotation) = script.rotation {
             // The core sends its frames as drawn whatever the answer.
@@ -615,7 +631,7 @@ pub extern "C" fn retro_load_game(_game: *const retro_game_info) -> bool {
                 let _asked = env::<c_void>(&callbacks, RETRO_ENVIRONMENT_SHUTDOWN, ptr::null_mut());
             }
         }
-        let core = Core::new(script, can_dupe);
+        let core = Core::new(script, can_dupe).at_scale(scale);
         with_global(|g| g.core = Some(core)).is_some()
     })
 }
