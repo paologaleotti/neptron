@@ -1365,11 +1365,11 @@ status = "merged"
 id = "T124"
 wave = 17
 release = "0.2"
-name = "Clear names in the settings: one pass over the name of each row and each value of the settings pages (for example auto in lower case, Monitor profile, Picture mode, TV picture width, Panel scale, the three orientation rows), so that no two rows read as the same thing. The owner approved on 2026-12-09 the table of the design step with its eight choices: Screen for the device, Picture style, Video output (also in the info box), Picture shape, readable names for the 12 generic screen types, the quick menu page Picture, the source All, and a help line for each row in its own commit. The code follows T123. Also here, by the owner: the notice of a refused save says the reason in plain words for the player, with no internal text"
+name = "Clear names in the settings: one pass over the name of each row and each value of the settings pages (for example auto in lower case, Monitor profile, Picture mode, TV picture width, Panel scale, the three orientation rows), so that no two rows read as the same thing. The owner approved on 2026-12-09 the table of the design step with its eight choices: Screen for the device, Picture style, Video output (also in the info box), Picture shape, readable names for the 12 generic screen types, the quick menu page Picture, the source All, and a help line for each row in its own commit. The code follows T123. Also here, by the owner: the notice of a refused save says the reason in plain words for the player, with no internal text. State on 2026-12-10: the owner approved the names table; no code is built yet"
 owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/spec", "docs/flows"]
 needs = ["S09"]
 gate = "T2"
-status = "in_progress"
+status = "pending"
 priority = 13
 
 [[task]]
