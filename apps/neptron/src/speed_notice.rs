@@ -20,9 +20,14 @@ pub enum SpeedNotice {
 }
 
 impl SpeedNotice {
-    /// The text for the player and the log.
-    pub fn text(self) -> String {
+    /// The text for the player and the log. `raised` is true when the core
+    /// draws above its native resolution: the text then names the setting
+    /// that lowers the cost.
+    pub fn text(self, raised: bool) -> String {
         match self {
+            Self::Slow(percent) if raised => format!(
+                "This game runs at {percent}% speed. Lower Internal resolution in Game options."
+            ),
             Self::Slow(percent) => {
                 format!("This game runs at {percent}% speed. This machine is too slow for it.")
             }
@@ -110,9 +115,20 @@ mod tests {
             Some(SpeedNotice::Slow(76))
         );
         assert_eq!(
-            SpeedNotice::Slow(76).text(),
+            SpeedNotice::Slow(76).text(false),
             "This game runs at 76% speed. This machine is too slow for it."
         );
+    }
+
+    #[test]
+    fn a_slow_game_above_native_names_the_internal_resolution() {
+        let text = SpeedNotice::Slow(100).text(true);
+        assert_eq!(
+            text,
+            "This game runs at 100% speed. Lower Internal resolution in Game options."
+        );
+        assert_eq!(text.chars().count(), 72, "the length of the spec");
+        assert_eq!(SpeedNotice::SoundOff.text(true), SOUND_OFF_TEXT);
     }
 
     #[test]
@@ -166,7 +182,7 @@ mod tests {
             Some(SpeedNotice::SoundOff)
         );
         assert_eq!(
-            SpeedNotice::SoundOff.text(),
+            SpeedNotice::SoundOff.text(false),
             "Sound off: the game runs at less than half speed."
         );
     }

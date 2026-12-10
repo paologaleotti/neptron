@@ -636,8 +636,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         };
         let slow = game.session.slow_speed_percent();
         let sound_off = game.session.sound_too_slow();
+        let raised = game.session.picture_scale() > 1;
         if let Some(notice) = self.speed_notices.step(slow, sound_off, now_ns) {
-            self.notice(NoticeKind::Warning, notice.text());
+            self.notice(NoticeKind::Warning, notice.text(raised));
         }
     }
 }
