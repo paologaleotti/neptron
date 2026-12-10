@@ -6,7 +6,7 @@
 
 use neptron_types::TvStandard;
 
-use super::consoles::Console;
+use super::consoles::{Console, LINE_525_MHZ};
 use super::glass::{Glass, TUBE_ASPECT, Tube, TubeClass};
 use super::image::Rgb;
 use super::json::{Json, object};
@@ -171,6 +171,14 @@ pub fn lit_centre(img: &Rgb) -> Option<(u32, u32)> {
 /// than the 288 lines of a 625-line field.
 const TALL_FRAME_LINES: u16 = 289;
 
+/// The lines of the frame of a console's 31 kHz output: a frame of fewer
+/// lines sends each line twice.
+const VGA_FRAME_LINES: u16 = 480;
+
+/// The line rate of a console's 31 kHz output, in millihertz: twice the
+/// NTSC line (858 clocks of 27 MHz on the Dreamcast).
+const VGA_LINE_MHZ: u64 = 2 * LINE_525_MHZ;
+
 /// A glass pixel with a channel above this is lit: the darkest part of the
 /// card is 0x20.
 const LIT_MIN_LEVEL: u8 = 16;
@@ -185,7 +193,9 @@ const LIT_MIN_LEVEL: u8 = 16;
 /// console had on the TV it was made for. A console with a 31 kHz output
 /// sends it to a PC monitor and a panel: the monitor is sized to that
 /// picture and the panel scales it, so a frame `width` by `height` fills
-/// the 4:3 of the screen.
+/// the 4:3 of the screen. A PC monitor set up for one mode
+/// ([`TubeClass::SetUp`]) has a fixed window, and the console's 31 kHz
+/// line runs in it.
 pub fn console_pixel_aspect(
     console: &Console,
     (width, height): (u16, u16),
@@ -193,6 +203,16 @@ pub fn console_pixel_aspect(
     glass: &Glass,
 ) -> Option<(u32, f64)> {
     let tube = match glass {
+        Glass::Tube(t) if t.class == TubeClass::SetUp => {
+            if let Some(clock) = console.dot_clock_31khz_hz(width) {
+                let dot = 1e9 / f64::from(clock) / t.h_len_ns * f64::from(TUBE_ASPECT.0);
+                let per_row = (VGA_FRAME_LINES / height.max(1)).max(1);
+                let line_ns = 1e12 / VGA_LINE_MHZ as f64;
+                let line = f64::from(per_row) * line_ns / t.v_len_ns * f64::from(TUBE_ASPECT.1);
+                return Some((clock, dot / line));
+            }
+            Tube::tv(TvStandard::Ntsc, 0)
+        }
         Glass::Tube(t) if t.class != TubeClass::PerMode => *t,
         _ => {
             if let Some(clock) = console.dot_clock_31khz_hz(width) {
@@ -539,6 +559,32 @@ mod tests {
         let (clock, par) = console_pixel_aspect(&snes, (256, 224), false, &panel).unwrap();
         assert_eq!(clock, 5_369_318);
         assert!((par - 8.0 / 7.0).abs() < 2e-3, "{par}");
+    }
+
+    /// A PC monitor set up for the VGA picture: the 640 clocks of 27 MHz
+    /// fill 23.70 us of its 25.42 us window, so the pixel is 0.932 as wide
+    /// as high, and a 240-line frame at 13.5 MHz has its lines doubled
+    /// with the same shape.
+    #[test]
+    fn the_dreamcast_on_a_monitor_set_up_for_vga_is_narrower() {
+        let dc = super::super::consoles::console_of("dc_480p", 59_945).unwrap();
+        let tube = Tube {
+            class: TubeClass::SetUp,
+            h_start_ns: 0.0,
+            h_len_ns: 640.0 * 1e9 / 25_175_000.0,
+            v_start_ns: 0.0,
+            v_len_ns: 480.0 * 1e12 / VGA_LINE_MHZ as f64,
+            spot_lines: 480.0,
+            overscan_permille: 0,
+        };
+        let glass = Glass::Tube(tube);
+        let expected = 25_175_000.0 / 27_000_000.0;
+        let (clock, par) = console_pixel_aspect(&dc, (640, 480), false, &glass).unwrap();
+        assert_eq!(clock, 27_000_000);
+        assert!((par - expected).abs() < 1e-9, "{par}");
+        let (clock, par) = console_pixel_aspect(&dc, (320, 240), false, &glass).unwrap();
+        assert_eq!(clock, 13_500_000);
+        assert!((par - expected).abs() < 1e-9, "{par}");
     }
 
     /// A circle twice as wide on the glass as the core asks is an error of

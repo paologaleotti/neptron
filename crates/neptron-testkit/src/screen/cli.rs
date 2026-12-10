@@ -770,6 +770,7 @@ impl Args {
             label: settings.label(&defaults),
             settings,
             card_pixel_aspect: None,
+            tube_setup: None,
         })
     }
 }
@@ -1089,6 +1090,7 @@ mod tests {
             source,
             settings,
             card_pixel_aspect: None,
+            tube_setup: None,
         };
         let options = GlassOptions {
             overscan_permille: None,

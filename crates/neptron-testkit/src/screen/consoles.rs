@@ -148,6 +148,12 @@ pub fn console_timing_of(name: &str) -> Option<&'static ConsoleTiming> {
     timing_of(name).map(|f| &f.timing)
 }
 
+/// The rows of the 31 kHz output that the policy of the source reads:
+/// `None` for a console with no such output.
+pub fn console_timing_31khz_of(name: &str) -> Option<&'static ConsoleTiming> {
+    timing_of(name).and_then(|f| f.timing_31khz.as_ref())
+}
+
 /// The console of the simulator source `name` for a game at `game_mhz`.
 pub fn console_of(name: &str, game_mhz: u32) -> Option<Console> {
     timing_of(name).map(|file| Console {

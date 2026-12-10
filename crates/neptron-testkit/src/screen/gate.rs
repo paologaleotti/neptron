@@ -13,11 +13,12 @@ use neptron_types::CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ;
 
 use super::cli::{GOLDEN_COUNT, GoldenCase, golden_case};
 use super::fields::{FilterCheck, field_picture};
-use super::glass::Glass;
+use super::glass::DMT_640X480;
 use super::image::{Rgb, Turn};
 use super::measure::{Edges, Measures, Picture, milli_text, scan_letter};
 use super::run::{
-    Case, GlassOptions, Outcome, RunError, Tables, measure_card, simulate_with_reference_card,
+    Case, GlassOptions, Outcome, RunError, Tables, glass_of, measure_card,
+    simulate_with_reference_card,
 };
 use super::sheet::{Cell, card_legend, sheet};
 use super::survey::{LABEL_COLOR, LOOK_COLOR, Label, NOTE_COLOR};
@@ -67,7 +68,7 @@ pub const SPEED_MATCH_PPM: i64 = 1_000;
 /// 480i at 1:1 where the GPU sends interlace, 480p at 1:1 on a VGA tube,
 /// 240 lines at 1:1 and at 2x, the TV rules, a panel, and a turned Naomi
 /// set on a horizontal and on a turned tube.
-pub const GATE_CASES: [GoldenCase; 57] = [
+pub const GATE_CASES: [GoldenCase; 59] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
@@ -240,6 +241,8 @@ pub const GATE_CASES: [GoldenCase; 57] = [
         "naomi_480p",
         &[],
     ),
+    ("naomi_480p-pc_31_120", "pc_31_120", None, "naomi_480p", &[]),
+    ("naomi_480p-d9800", "d9800", None, "naomi_480p", &[]),
     ("dc_480i-ntsc", "ntsc", None, "dc_480i", &[]),
     ("dc_480i-pal", "pal", None, "dc_480i", &[]),
     ("dc_240p-ntsc", "ntsc", None, "dc_240p", &[]),
@@ -274,6 +277,38 @@ pub const GATE_CASES: [GoldenCase; 57] = [
         &["orientation=90"],
     ),
 ];
+
+/// The stored cases on a PC or multisync CRT that the user has set up for
+/// the VGA picture ([`DMT_640X480`]): a Dreamcast or Naomi frame on its
+/// 31 kHz line shows in that window, so the line of the console is judged
+/// against the standard mode of the monitor. Every other case has a tube
+/// sized to its mode.
+pub const SET_UP_FOR_VGA: [&str; 10] = [
+    "dc_480p-pc_31_120",
+    "dc_480p-arcade_31",
+    "naomi_480p-arcade_31",
+    "dc_240p-arcade_31",
+    "dc_480p-arcade_15_25_31",
+    "dc_480p-d9800",
+    "naomi_480p-arcade_15_25_31",
+    "naomi_480p-pc_31_120",
+    "naomi_480p-d9800",
+    "naomi_480p_r270-arcade_31-o90",
+];
+
+/// The stored case `case`, with the set-up of its tube.
+///
+/// # Errors
+///
+/// [`RunError`] when the case does not resolve.
+pub fn stored_case(tables: &Tables, case: &GoldenCase) -> Result<Case, RunError> {
+    let &(name, display, gpu, source, sets) = case;
+    let mut case = tables.named_case_on(display, gpu, source, sets)?;
+    if SET_UP_FOR_VGA.contains(&name) {
+        case.tube_setup = Some(DMT_640X480);
+    }
+    Ok(case)
+}
 
 /// The GPU of a Raspberry Pi 5 on its DPI output, which sends interlace.
 const PI5: &str = "pi5_rp1_dpi";
@@ -1156,8 +1191,9 @@ pub const PINNED: &[Pinned] = &[
         false,
     ),
     // The Dreamcast and Naomi cases: 480i at 1:1 where the GPU sends
-    // interlace, 480p at 1:1 on 31 kHz, 240 lines doubled on 31 kHz, the
-    // TV rules, a 1080p panel, and a turned Naomi game.
+    // interlace, 480p at 1:1 on the console's VGA line on 31 kHz, 240
+    // lines doubled on 31 kHz, the TV rules, a 1080p panel, and a turned
+    // Naomi game.
     // The Dreamcast and the Naomi draw 640 clocks of 13.5 MHz, 47.41 us:
     // about 3.5 % of the visible line of a 15 kHz tube stays black.
     pin(
@@ -1208,10 +1244,13 @@ pub const PINNED: &[Pinned] = &[
         0,
         false,
     ),
+    // On 31 kHz the console's VGA line: 640 clocks of 27 MHz, 23.70 us,
+    // on a monitor set up for the 640x480 of a PC (25.42 us), so the
+    // picture is 93.2 % of the width, centred, as a real Dreamcast.
     pin(
         "dc_480p-pc_31_120",
         [0, 0, 0, 0],
-        (1000, 1000),
+        (932, 1000),
         (500, 500),
         0,
         false,
@@ -1219,7 +1258,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "dc_480p-arcade_31",
         [0, 0, 0, 0],
-        (1000, 1000),
+        (932, 1000),
         (500, 500),
         0,
         false,
@@ -1227,7 +1266,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "naomi_480p-arcade_31",
         [0, 0, 0, 0],
-        (1000, 1000),
+        (932, 1000),
         (500, 500),
         0,
         false,
@@ -1235,7 +1274,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "dc_240p-arcade_31",
         [0, 0, 0, 0],
-        (1000, 1000),
+        (933, 1000),
         (500, 500),
         0,
         false,
@@ -1243,7 +1282,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "dc_480p-arcade_15_25_31",
         [0, 0, 0, 0],
-        (1000, 1000),
+        (932, 1000),
         (500, 500),
         0,
         false,
@@ -1251,7 +1290,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "dc_480p-d9800",
         [0, 0, 0, 0],
-        (1000, 1000),
+        (932, 1000),
         (500, 500),
         0,
         false,
@@ -1259,7 +1298,23 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "naomi_480p-arcade_15_25_31",
         [0, 0, 0, 0],
-        (1000, 1000),
+        (932, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "naomi_480p-pc_31_120",
+        [0, 0, 0, 0],
+        (932, 1000),
+        (500, 500),
+        0,
+        false,
+    ),
+    pin(
+        "naomi_480p-d9800",
+        [0, 0, 0, 0],
+        (932, 1000),
         (500, 500),
         0,
         false,
@@ -1320,10 +1375,12 @@ pub const PINNED: &[Pinned] = &[
         0,
         false,
     ),
+    // The turned Naomi game on a turned 31 kHz tube: the board line is the
+    // mode line, so it gets the console's VGA line, 93.2 % of the line.
     pin(
         "naomi_480p_r270-arcade_31-o90",
         [0, 0, 0, 0],
-        (1000, 1000),
+        (932, 1000),
         (500, 500),
         0,
         false,
@@ -1443,8 +1500,9 @@ pub fn run_cases(
         tiles: Vec::new(),
         fields: Vec::new(),
     };
-    for &(name, display, gpu, source, sets) in cases {
-        let mut case = tables.named_case_on(display, gpu, source, sets)?;
+    for stored in cases {
+        let name = stored.0;
+        let mut case = stored_case(tables, stored)?;
         // The glass turns after it is drawn: a screen on its side draws
         // into the box turned, so the picture fits the tile once turned.
         let size = if case.settings.orientation()?.screen.across() {
@@ -1462,7 +1520,7 @@ pub fn run_cases(
             }
         }
         if let Some(shown) = outcome.wire.shown.as_ref().filter(|s| s.mode.interlace) {
-            let glass = Glass::of(&case.screen.profile, &shown.mode, None);
+            let glass = glass_of(&case, &shown.mode, None);
             let size = glass.picture_size(FIELD_PICTURE_SIZE);
             let fb = &shown.frame_buffer;
             run.fields.push(FieldPictures {
@@ -2184,6 +2242,56 @@ mod tests {
         assert_eq!(console("rtype-generic_15"), None, "a board with no timing");
     }
 
+    /// A Dreamcast or Naomi frame on a 31 kHz monitor set up for the VGA
+    /// picture gets the line of the console's VGA output: 640 clocks of
+    /// 27 MHz (320 of 13.5 MHz) within 0.1 % at about the VGA line, the
+    /// console's shape, and 23.70 us of the 25.42 us window, so it is
+    /// about 932 per mille wide.
+    #[test]
+    fn a_dreamcast_on_a_monitor_set_up_for_vga_gets_its_vga_line() {
+        let tables = Tables::load(&workspace_root()).unwrap();
+        let cases: Vec<GoldenCase> = gate_cases()
+            .into_iter()
+            .filter(|c| SET_UP_FOR_VGA.contains(&c.0))
+            .collect();
+        assert_eq!(cases.len(), SET_UP_FOR_VGA.len());
+        let run = run_cases(&tables, &cases, (64, 48)).unwrap();
+        for row in &run.rows {
+            let p = picture(&row.measures);
+            let m = p.mode;
+            let active_ps = u64::from(m.hactive) * 1_000_000_000_000 / u64::from(m.pclock_hz);
+            assert!(
+                active_ps.abs_diff(23_703_703) <= 23_704,
+                "{}: {} active clocks of {} Hz, {active_ps} ps",
+                row.name,
+                m.hactive,
+                m.pclock_hz
+            );
+            // The line of Switchres stays: the field rate of the core over
+            // the lines of the mode, within 0.5 % of the VGA line.
+            assert!(
+                m.line_rate_mhz.abs_diff(31_468_531) < 157_000,
+                "{}: {} mHz",
+                row.name,
+                m.line_rate_mhz
+            );
+            let shape = p.glass_shape.expect("the card on the glass");
+            assert_eq!(shape.verdict_reference(), "console", "{}", row.name);
+            assert!(
+                shape.verdict_error_permille().abs() <= SHAPE_MAX_PERMILLE,
+                "{}: {}",
+                row.name,
+                shape.verdict_error_permille()
+            );
+            assert!(
+                (925..=940).contains(&p.fill_w_permille),
+                "{}: {}",
+                row.name,
+                p.fill_w_permille
+            );
+        }
+    }
+
     /// Every stored case whose source has a console timing finds a row
     /// for the width and the rate of its frame, so no case that the gate
     /// judges against the console falls to the reference of the core for
@@ -2253,9 +2361,8 @@ mod tests {
     /// picture disagree.
     fn mutated(name: &str, redraw_fb: bool, change: impl FnOnce(&mut Shown, &Rgb)) -> Measures {
         let tables = Tables::load(&workspace_root()).unwrap();
-        let (_, display, gpu, source, sets) =
-            gate_cases().into_iter().find(|c| c.0 == name).unwrap();
-        let mut case = tables.named_case_on(display, gpu, source, sets).unwrap();
+        let stored = gate_cases().into_iter().find(|c| c.0 == name).unwrap();
+        let mut case = stored_case(&tables, &stored).unwrap();
         let options = GlassOptions {
             overscan_permille: None,
             size: (64, 48),

@@ -193,6 +193,7 @@ fn play(
     let settings = PolicySettings {
         horizontal: wide_strategy(source_of(tables, first)?.widths),
         console: consoles::console_timing_of(&case.source.name),
+        console_31khz: consoles::console_timing_31khz_of(&case.source.name),
         ..case.settings.policy(case.source.arcade)?
     };
     let tv_standards = match &case.screen.profile.kind {

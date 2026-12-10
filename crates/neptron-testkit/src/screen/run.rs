@@ -6,7 +6,7 @@ use std::{fs, io};
 
 use neptron_platform::Matrix;
 use neptron_settings::Schema;
-use neptron_types::{MonitorKind, MonitorProfile, Orientation, Rotation, VerticalBlend};
+use neptron_types::{Modeline, MonitorKind, MonitorProfile, Orientation, Rotation, VerticalBlend};
 use neptron_video::{PolicySettings, wide_strategy};
 
 use super::card;
@@ -77,6 +77,11 @@ pub struct Case {
     /// over its height: the shape of the real console. `None` for the
     /// shape of the display aspect of the core.
     pub card_pixel_aspect: Option<f64>,
+    /// The mode that the user has set up the size of a PC or multisync
+    /// CRT for, when the case names one: a different mode of that range
+    /// shows in the window of this mode ([`Glass::set_up_for`]). `None`
+    /// for a tube sized to each mode.
+    pub tube_setup: Option<Modeline>,
 }
 
 /// What a case gives.
@@ -173,8 +178,20 @@ impl Tables {
             label: settings.label(&defaults),
             settings,
             card_pixel_aspect: None,
+            tube_setup: None,
         })
     }
+}
+
+/// The glass of the screen of `case` in `mode`, with the set-up of its
+/// tube.
+pub fn glass_of(case: &Case, mode: &Modeline, overscan_permille: Option<u32>) -> Glass {
+    Glass::set_up_for(
+        &case.screen.profile,
+        mode,
+        case.tube_setup.as_ref(),
+        overscan_permille,
+    )
 }
 
 /// The class name of a screen: `crt`, `tv` or `panel`.
@@ -208,6 +225,7 @@ pub fn wire_of(case: &Case, frame: &Rgb) -> Result<Wire, RunError> {
     let settings = PolicySettings {
         horizontal: wide_strategy(case.source.widths),
         console: consoles::console_timing_of(&case.source.name),
+        console_31khz: consoles::console_timing_31khz_of(&case.source.name),
         ..case.settings.policy(case.source.arcade)?
     };
     Ok(wire::run(
@@ -237,7 +255,7 @@ pub fn finish(
     let glass = wire
         .shown
         .as_ref()
-        .map(|s| Glass::of(&case.screen.profile, &s.mode, options.overscan_permille));
+        .map(|s| glass_of(case, &s.mode, options.overscan_permille));
     let bare = glass.as_ref().map(Glass::without_overscan);
     let glass_image = wire.shown.as_ref().zip(glass.as_ref()).map(|(shown, g)| {
         let size = g.picture_size(options.size);
@@ -318,7 +336,7 @@ pub fn measure_card(
     if *frame != card_of(case) {
         return;
     }
-    let glass = Glass::of(&case.screen.profile, &shown.mode, overscan_permille);
+    let glass = glass_of(case, &shown.mode, overscan_permille);
     let size = glass.picture_size(CARD_MEASURE_SIZE);
     let image = glass.render(&shown.mode, &shown.frame_buffer, size);
     p.border_on_glass = Some(card::border_seen(&image));
@@ -384,7 +402,7 @@ pub fn console_pixel_shape(case: &Case, outcome: &Outcome) -> Option<f64> {
     let shown = outcome.wire.shown.as_ref()?;
     let g = case.source.geometry;
     let console = consoles::console_of(&case.source.name, g.refresh_mhz)?;
-    let glass = Glass::of(&case.screen.profile, &shown.mode, None);
+    let glass = glass_of(case, &shown.mode, None);
     card::console_pixel_aspect(&console, (g.width, g.height), g.interlaced, &glass)
         .map(|(_, par)| par)
 }
@@ -456,6 +474,7 @@ pub fn survey_rows(
                     label: settings.label(&defaults),
                     settings,
                     card_pixel_aspect: None,
+                    tube_setup: None,
                 };
                 let outcome = simulate(&case, &frame, &options)?;
                 rows.push(Row {

@@ -37,6 +37,24 @@ pub const PICTURE_LINES_625: u32 = 288;
 pub const TUBE_ASPECT: (u32, u32) = (4, 3);
 /// The size of the glass picture, in pixels.
 pub const GLASS_SIZE: (u32, u32) = (1440, 1080);
+/// The 640x480 mode at 59.94 Hz of VESA DMT: 25.175 MHz, 800 clocks a
+/// line, 31.469 kHz. A PC monitor that has its size set up once for the
+/// VGA picture keeps that window for each other mode at that line rate.
+pub const DMT_640X480: Modeline = Modeline {
+    pclock_hz: 25_175_000,
+    hactive: 640,
+    hsync_start: 656,
+    hsync_end: 752,
+    htotal: 800,
+    vactive: 480,
+    vsync_start: 490,
+    vsync_end: 492,
+    vtotal: 525,
+    interlace: false,
+    doublescan: false,
+    hsync_positive: false,
+    vsync_positive: false,
+};
 
 /// The named model of the part of the scan that a tube shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +71,11 @@ pub enum TubeClass {
     /// monitor sets the size of each mode, so the window is the active area
     /// of the mode, less its own blank.
     PerMode,
+    /// A PC or multisync CRT that the user has set up once for one mode
+    /// and then shows a different mode of the same range: the window is
+    /// the active area of the set-up mode, so a mode with a shorter active
+    /// time is narrower.
+    SetUp,
 }
 
 /// A tube for one mode: where the visible window lies in the scan, and the
@@ -121,6 +144,52 @@ impl Glass {
                 Self::Tube(Tube::crt(ranges, mode, overscan_permille.unwrap_or(0)))
             }
         }
+    }
+
+    /// The glass of `profile` in `mode`, as [`Self::of`], on a PC or
+    /// multisync CRT that the user has set up for the mode `setup`: when
+    /// the range that holds `mode` also holds `setup`, the window is as
+    /// wide and as high as the active area of `setup`
+    /// ([`TubeClass::SetUp`]). The user centres the picture: the window
+    /// sits at the centre of the line and of the field that the porches of
+    /// the range leave, at the rates of `mode`. Any other screen or range
+    /// is as [`Self::of`].
+    pub fn set_up_for(
+        profile: &MonitorProfile,
+        mode: &Modeline,
+        setup: Option<&Modeline>,
+        overscan_permille: Option<u32>,
+    ) -> Self {
+        let glass = Self::of(profile, mode, overscan_permille);
+        let (Self::Tube(tube), Some(setup), MonitorKind::Crt { ranges }) =
+            (glass, setup, &profile.kind)
+        else {
+            return glass;
+        };
+        let held = |m: &Modeline| holding_range(ranges, m.line_rate_mhz(), m.field_rate_mhz());
+        let range = match (held(mode), held(setup)) {
+            (Some(a), Some(b)) if std::ptr::eq(a, b) => a,
+            _ => return glass,
+        };
+        if tube.class != TubeClass::PerMode {
+            return glass;
+        }
+        let line_ns = 1e12 / mode.line_rate_mhz().max(1) as f64;
+        let field_ns = 1e12 / mode.field_rate_mhz().max(1) as f64;
+        let h_blank = f64::from(range.h_front_porch_ns + range.h_sync_ns + range.h_back_porch_ns);
+        let h_centre = f64::from(range.h_back_porch_ns) + (line_ns - h_blank) / 2.0;
+        let v_centre = f64::from(range.v_back_porch_ns) + (field_ns - v_blank_ns(range)) / 2.0;
+        let h_len = f64::from(setup.hactive) * 1e9 / f64::from(setup.pclock_hz.max(1));
+        let v_len = f64::from(setup.vactive) * 1e12 / setup.line_rate_mhz().max(1) as f64;
+        Self::Tube(Tube {
+            class: TubeClass::SetUp,
+            h_start_ns: h_centre - h_len / 2.0,
+            h_len_ns: h_len.max(1.0),
+            v_start_ns: v_centre - v_len / 2.0,
+            v_len_ns: v_len.max(1.0),
+            spot_lines: tube.spot_lines,
+            overscan_permille: tube.overscan_permille,
+        })
     }
 
     /// The left edge of column edge `column` of `mode`, in fractions of
@@ -735,6 +804,59 @@ mod tests {
         assert!(close(glass.x(&vga, 640.0), 1.0, 1e-9));
         assert!(close(glass.y(&vga, 0.0), 0.0, 1e-9));
         assert!(close(glass.y(&vga, 480.0), 1.0, 1e-9));
+    }
+
+    /// A PC monitor set up for the VGA picture shows the line of the
+    /// Dreamcast, 640 clocks of 27 MHz in 858, narrower: 23.70 us of the
+    /// 25.42 us window. A mode of a different range gets its own window.
+    #[test]
+    fn a_pc_monitor_set_up_for_vga_keeps_its_window() {
+        let vga_range = CrtRange {
+            h_min_mhz: 30_000_000,
+            h_max_mhz: 32_000_000,
+            v_min_mhz: 50_000,
+            v_max_mhz: 120_000,
+            ..range_320()
+        };
+        let profile = MonitorProfile {
+            id: "t".into(),
+            kind: MonitorKind::Crt {
+                ranges: vec![range_320(), vga_range],
+            },
+        };
+        let console = Modeline {
+            pclock_hz: 27_000_000,
+            hactive: 640,
+            hsync_start: 656,
+            hsync_end: 720,
+            htotal: 858,
+            ..DMT_640X480
+        };
+        let glass = Glass::set_up_for(&profile, &console, Some(&DMT_640X480), None);
+        let Glass::Tube(tube) = glass else {
+            panic!("a tube: {glass:?}");
+        };
+        assert_eq!(tube.class, TubeClass::SetUp);
+        let width = glass.x(&console, 640.0) - glass.x(&console, 0.0);
+        assert!(
+            close(width, 640.0 / 27.0 / (640.0 / 25.175), 1e-9),
+            "{width}"
+        );
+        let vga = Glass::set_up_for(&profile, &DMT_640X480, Some(&DMT_640X480), None);
+        let full = vga.x(&DMT_640X480, 640.0) - vga.x(&DMT_640X480, 0.0);
+        assert!(close(full, 1.0, 1e-9), "{full}");
+        let high = vga.y(&DMT_640X480, 480.0) - vga.y(&DMT_640X480, 0.0);
+        assert!(close(high, 1.0, 1e-9), "{high}");
+        assert_eq!(
+            Glass::set_up_for(&profile, &MODE_320, Some(&DMT_640X480), None),
+            Glass::of(&profile, &MODE_320, None),
+            "a 15 kHz mode keeps the window of its range"
+        );
+        assert_eq!(
+            Glass::set_up_for(&profile, &console, None, None),
+            Glass::of(&profile, &console, None),
+            "no set-up: sized to the mode"
+        );
     }
 
     #[test]
