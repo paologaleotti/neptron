@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use neptron_audio::Resampling;
 use neptron_backend::ContextOffer;
 
+use crate::InternalScale;
 use crate::rules::RuleOption;
 use crate::saves::{KeptFiles, SaveRoots};
-use crate::{InternalScale, Machine};
 use neptron_video::{Monitor, PolicySettings, ScanlineSettings};
 
 /// The game to launch: the core, the content and the folders.
@@ -63,8 +63,10 @@ pub struct GameLaunch<'a> {
     /// The file name of the game has the region `pal`.
     pub pal: bool,
     /// The core option that sets the internal resolution of a GL core, from
-    /// the core data. The session holds its value for the `k` of
-    /// [`internal_scale`](crate::internal_scale) with the core options.
+    /// the core data, with the machine limit and the value of the player.
+    /// The session holds its value for the `k` of
+    /// [`internal_scale`](crate::internal_scale) with the core options, and
+    /// picks `k` again at each change of the screen or of the value.
     /// `None` for a core with no such option.
     pub internal_scale: Option<InternalScale<'a>>,
     /// The discs after the first of a group of disc files, in order. The
@@ -178,8 +180,6 @@ pub struct SessionOptions {
     /// From `audio.volume`, in percent: 100 is the core's own level, 0 is
     /// silence. The pipeline starts at it with no ramp.
     pub volume_percent: u32,
-    /// The machine, for the internal resolution of a GL core.
-    pub machine: Machine,
 }
 
 /// Where the session takes the run rate (core frames per second of real
@@ -201,7 +201,6 @@ impl Default for SessionOptions {
             run_rate: RunRateSource::ReadBack,
             start_hold_ns: 0,
             volume_percent: neptron_audio::VOLUME_MAX_PERCENT,
-            machine: Machine::Pc,
         }
     }
 }

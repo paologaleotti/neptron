@@ -67,7 +67,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             pacing: None,
         };
         self.read_input(now_ns, &mut report);
-        self.follow_monitor();
+        self.follow_screen();
         self.poll_states();
 
         // With the output off nothing paces the core, so it waits with the
@@ -231,7 +231,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             .picture
             .size()
             .unwrap_or((self.geometry.base_width, self.geometry.base_height));
-        self.picture_scale = match (self.hw.as_ref(), self.picture.gpu_size()) {
+        self.picture_scale = match (self.hw.as_mut(), self.picture.gpu_size()) {
             (Some(hw), Some(_)) => {
                 let max = (self.geometry.max_width, self.geometry.max_height);
                 let scale = hw.frame_scale((width, height), max);

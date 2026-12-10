@@ -69,8 +69,12 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     /// GL core whose picture is that many times its source.
     picture_scale: u16,
     /// The rule of the internal resolution of a GL core with such an
-    /// option, for a live change of the scanlines.
+    /// option, for a live change of the value, the scanlines, the monitor
+    /// or the placement.
     scale_rule: Option<hw::ScaleRule>,
+    /// Why the last pick gave a scale below the value of the player, until
+    /// the app takes it for the log.
+    scale_note: Option<crate::ScaleNote>,
     /// A GL core sent no picture in its first core frames: the session
     /// ended the game.
     no_picture: bool,

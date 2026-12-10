@@ -51,6 +51,10 @@ pub use neptron_libretro::{HwApi, HwRefusal, HwRefusalReason};
 /// The zip listing of the core host, for the arcade set check of the app,
 /// which reaches the host only through the session.
 pub use neptron_libretro::{ZipDirectoryEntry, ZipError, zip_entries};
+pub use neptron_video::{
+    INTERNAL_SCALE_LIMIT, ScaleInputs, ScalePick, ScaleReason, ScreenLines, internal_scale,
+    value_reason,
+};
 pub use pacing::{
     HOLD_DECAY_FRAMES, LATE_FLIPS_TO_ENTER, LATE_HOLD_FRAMES, LATE_HOLD_MAX_FRAMES,
     TRY_MARGIN_PERMILLE,
@@ -59,7 +63,7 @@ pub use pads::{CORE_PORTS, LATE_PRESS_MAX_FRAMES, LATE_PRESS_MIN_FRAMES};
 pub use report::{Counters, EndReason, ExitReport, FrameReport, PacingChange};
 pub use rules::{LaunchRules, RuleOption};
 pub use save::{Flush, SAVE_RAM_FLUSH_INTERVAL_NS, SaveError, SaveStats};
-pub use scale::{INTERNAL_SCALE_LIMIT, InternalScale, Machine, internal_scale, scale_value};
+pub use scale::{InternalScale, ScaleNote, scale_value};
 pub use session::{CONTEXT_RECOVERIES_MAX, DISC_TRAY_OPEN_FRAMES, FLIPLESS_FRAMES_LIMIT, Session};
 pub use source::{
     FrameRules, INTERLACE_MIN_LINES, LAUNCH_SETTLE_MAX_FRAMES, LAUNCH_STABLE_FRAMES,

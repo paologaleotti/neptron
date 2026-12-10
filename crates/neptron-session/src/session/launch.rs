@@ -117,11 +117,10 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                 .core_render()
                 .map_or(ContextOffer::NONE, |render| render.offer())
         });
-        let mut scale_rule = game
-            .internal_scale
-            .map(|scale| ScaleRule::new(&scale, options.machine));
-        let (scale, scale_pair) = scale_rule.as_mut().map_or((1, None), |rule| {
-            rule.pick(video.monitor.profile(), video.scanlines.mode)
+        let mut scale_rule = game.internal_scale.map(|scale| ScaleRule::new(&scale));
+        let (scale, scale_pair, scale_note) = scale_rule.as_mut().map_or((1, None, None), |rule| {
+            let pick = rule.pick(video.monitor.profile(), video.scanlines.mode, None);
+            (pick.k, rule.option_pair(pick.k), rule.note(pick))
         });
         // One signal for the cable option and the scan: the core reads its
         // cable only at the first start, so a later monitor change keeps it.
@@ -199,6 +198,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             hw: None,
             picture_scale: 1,
             scale_rule,
+            scale_note,
             no_picture: false,
             geometry,
             timing: av.timing,

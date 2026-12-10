@@ -14,8 +14,8 @@ use neptron_audio::Resampling;
 use neptron_backend::{AudioSink, Clock, InputSource};
 use neptron_session::saves::{KeptFiles, SaveRoots};
 use neptron_session::{
-    Devices, GameLaunch, InternalScale, LaunchError, Machine, PadSetup, RuleOption, RunRateSource,
-    Session, SessionOptions, StateSetup, VideoSetup,
+    Devices, GameLaunch, InternalScale, LaunchError, PadSetup, RuleOption, RunRateSource, Session,
+    SessionOptions, StateSetup, VideoSetup,
 };
 use neptron_testcore::{
     PixelFormat as CoreFormat, SCALE_OPTION, SCRIPT_ENV, Size, expected_hash, hash,
@@ -307,8 +307,10 @@ pub struct Setup {
     /// The internal resolution option of the core data: the native lines
     /// and the value of each scale.
     pub internal_scale: Option<(u16, Vec<(u8, String)>)>,
-    /// The machine of the internal resolution rule.
-    pub machine: Machine,
+    /// The largest internal resolution of the core on the machine.
+    pub machine_max: Option<u8>,
+    /// The internal resolution that the player asks for: 1 for native.
+    pub internal_resolution: u8,
     /// The first `create` of a core context fails with this reason.
     pub core_create_fault: Option<String>,
     /// The `end` calls of the core context (from 0) that report a lost
@@ -352,6 +354,8 @@ impl Setup {
                 option: SCALE_OPTION.key,
                 native_lines: *native_lines,
                 values,
+                machine_max: self.machine_max,
+                wanted: self.internal_resolution,
             })
     }
 }
@@ -391,7 +395,8 @@ impl Default for Setup {
             pad: PadSetup::default(),
             monitor_profile: None,
             internal_scale: None,
-            machine: Machine::Pc,
+            machine_max: None,
+            internal_resolution: 1,
             core_create_fault: None,
             core_losses: Vec::new(),
             core_begin_losses: Vec::new(),
@@ -487,7 +492,6 @@ pub fn launch_on<S: AudioSink>(
     let options = SessionOptions {
         resampling: setup.resampling,
         run_rate: setup.run_rate,
-        machine: setup.machine,
         ..SessionOptions::default()
     };
     let session = Session::launch(&game, video, devices, options).expect("launch");
@@ -603,7 +607,6 @@ impl Rig {
             run_rate: setup.run_rate,
             start_hold_ns: setup.start_hold_ns,
             volume_percent: setup.volume_percent,
-            machine: setup.machine,
         };
         match Session::launch(&game, video, devices, options) {
             Ok(session) => Ok(Self {

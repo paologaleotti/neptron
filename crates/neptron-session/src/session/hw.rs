@@ -13,8 +13,9 @@ use neptron_video::VideoEngine;
 
 use super::{Session, State};
 use crate::picture::Picture;
-use crate::scale::{InternalScale, Machine, frame_scale, internal_scale, scale_value};
-use crate::{Counters, LaunchError, START_WINDOW_NS, SessionError};
+use crate::scale::{InternalScale, frame_scale, scale_value};
+use crate::{Counters, LaunchError, START_WINDOW_NS, ScaleNote, SessionError};
+use neptron_video::{ScaleInputs, ScalePick, ScreenLines, internal_scale, panel_lines};
 
 /// The times the session makes the context of a GL core again after the
 /// GPU lost it. The next loss ends the game.
@@ -32,9 +33,14 @@ pub(crate) struct Hw {
     grow_to: Option<(u16, u16)>,
     /// The internal resolution that the core option asks for.
     scale: u8,
+    /// The internal resolution before the last change of the option: a
+    /// core sends a frame or more at it after the change.
+    previous_scale: u8,
     /// The internal resolution of the launch: a core that takes a new
     /// value of the option only at its next launch still draws at it.
     launch_scale: u8,
+    /// The native size of the last GL frame, `None` before the first.
+    last_native: Option<(u16, u16)>,
     /// The lines of the native picture, from the core data.
     native_lines: u16,
     losses: u32,
@@ -55,27 +61,37 @@ enum Fault {
 }
 
 /// The rule of the internal resolution for a game, kept for a live change
-/// of the scanlines or of the monitor, and what it last picked for.
+/// of the value of the player, the scanlines, the monitor or the
+/// placement, and what it last picked for.
 #[derive(Debug, Clone)]
 pub(crate) struct ScaleRule {
     option: String,
     native_lines: u16,
     values: Vec<(u8, String)>,
-    machine: Machine,
+    /// The scales of `values`, for the rule.
+    offered: Vec<u8>,
+    machine_max: Option<u8>,
+    /// The scale that the player asks for.
+    wanted: u8,
     /// The id and the class of the monitor of the last pick.
     monitor: (String, Discriminant<MonitorKind>),
     /// The scanline mode of the last pick.
     scanlines: ScanlineMode,
+    /// The game lines on the screen and the native lines of the last pick;
+    /// `None` before the first placement.
+    placed: Option<ScreenLines>,
 }
 
 impl ScaleRule {
-    /// The rule of `scale` on `machine`.
-    pub(crate) fn new(scale: &InternalScale<'_>, machine: Machine) -> Self {
+    /// The rule of `scale`.
+    pub(crate) fn new(scale: &InternalScale<'_>) -> Self {
         Self {
             option: scale.option.to_owned(),
             native_lines: scale.native_lines,
             values: scale.values.to_vec(),
-            machine,
+            offered: scale.values.iter().map(|(k, _)| *k).collect(),
+            machine_max: scale.machine_max,
+            wanted: scale.wanted,
             monitor: (
                 String::new(),
                 std::mem::discriminant(&MonitorKind::Tv {
@@ -83,6 +99,7 @@ impl ScaleRule {
                 }),
             ),
             scanlines: ScanlineMode::Off,
+            placed: None,
         }
     }
 
@@ -92,31 +109,55 @@ impl ScaleRule {
         self.monitor.0 != monitor.id || self.monitor.1 != std::mem::discriminant(&monitor.kind)
     }
 
-    /// The scale for `monitor` with the scanlines `mode`, and the option
-    /// pair that sets it. It keeps both for the next look.
+    /// The scale for `monitor` with the scanlines `mode` and the game lines
+    /// `placed` of the placement on the screen (`None` before the first
+    /// placement: the lines of the largest mode and the native lines of the
+    /// core data). It keeps the three for the next look.
     pub(crate) fn pick(
         &mut self,
         monitor: &MonitorProfile,
         mode: ScanlineMode,
-    ) -> (u8, Option<(String, String)>) {
+        placed: Option<ScreenLines>,
+    ) -> ScalePick {
         if self.new_monitor(monitor) {
             self.monitor = (monitor.id.clone(), std::mem::discriminant(&monitor.kind));
         }
         self.scanlines = mode;
-        let k = internal_scale(
-            &monitor.kind,
-            self.machine,
-            mode,
-            self.native_lines,
-            &self.values,
-        );
+        self.placed = placed;
+        let lines = placed.unwrap_or(ScreenLines {
+            screen: panel_lines(&monitor.kind),
+            native: self.native_lines,
+        });
+        internal_scale(&ScaleInputs {
+            monitor: &monitor.kind,
+            scanlines: mode,
+            wanted: self.wanted,
+            machine_max: self.machine_max,
+            lines,
+            offered: &self.offered,
+        })
+    }
+
+    /// The option pair that sets the scale `k`; `None` for a scale that
+    /// the core data does not list.
+    pub(crate) fn option_pair(&self, k: u8) -> Option<(String, String)> {
         let scale = InternalScale {
             option: &self.option,
             native_lines: self.native_lines,
             values: &self.values,
+            machine_max: self.machine_max,
+            wanted: self.wanted,
         };
-        let pair = scale_value(&scale, k).map(|v| (self.option.clone(), v.to_owned()));
-        (k, pair)
+        scale_value(&scale, k).map(|v| (self.option.clone(), v.to_owned()))
+    }
+
+    /// The note of `pick` for the log, when it is below the wanted scale.
+    pub(crate) fn note(&self, pick: ScalePick) -> Option<ScaleNote> {
+        pick.reason.map(|reason| ScaleNote {
+            k: pick.k,
+            wanted: self.wanted,
+            reason,
+        })
     }
 }
 
@@ -134,7 +175,9 @@ impl Hw {
             storage,
             grow_to: None,
             scale,
+            previous_scale: scale,
             launch_scale: scale,
+            last_native: None,
             native_lines,
             losses: 0,
             dark_frames: Some(0),
@@ -144,15 +187,32 @@ impl Hw {
     }
 
     /// The scale of a GL frame of `size` when the core's largest frame is
-    /// `max`: the scale that the option asks for, or the one of the launch
-    /// (a core can take a new value only at its next launch), when the
-    /// frame is that many times a native size; else 1.
-    pub(crate) fn frame_scale(&self, size: (u16, u16), max: (u16, u16)) -> u16 {
-        [self.scale, self.launch_scale]
-            .into_iter()
-            .map(|k| frame_scale(size, k, max, self.native_lines))
-            .find(|&k| k > 1)
-            .unwrap_or(1)
+    /// `max`, and keeps the native size for the next frame. The candidates
+    /// are the scale that the option asks for, the scale before the last
+    /// change (a core sends a frame or more at it after a change), the
+    /// scale of the launch (a core can take a new value only at its next
+    /// launch) and 1, each when the frame is that many times a native
+    /// size. The candidate that gives the native size of the last frame
+    /// wins, so a change of the option does not change the source; with
+    /// none, the first of the three above 1, else 1.
+    pub(crate) fn frame_scale(&mut self, size: (u16, u16), max: (u16, u16)) -> u16 {
+        let candidates = [self.scale, self.previous_scale, self.launch_scale, 1];
+        let fits = |k: u8| k == 1 || frame_scale(size, k, max, self.native_lines) > 1;
+        let native = |k: u8| (size.0 / u16::from(k), size.1 / u16::from(k));
+        let same = self.last_native.and_then(|last| {
+            candidates
+                .into_iter()
+                .find(|&k| fits(k) && native(k) == last)
+        });
+        let k = same.unwrap_or_else(|| {
+            candidates[..3]
+                .iter()
+                .copied()
+                .find(|&k| k > 1 && fits(k))
+                .unwrap_or(1)
+        });
+        self.last_native = Some(native(k));
+        u16::from(k)
     }
 
     /// The internal resolution that the core option asks for.
@@ -458,35 +518,82 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         self.pick_scale(scanlines.mode);
     }
 
+    /// Sets the internal resolution that the player asks for
+    /// (`display.internal_resolution`, 1 for native) and picks the scale of
+    /// a GL core again: the core takes the new option value when it reads
+    /// its options. Nothing changes for a core with no such option.
+    pub fn set_internal_resolution(&mut self, wanted: u8) {
+        let Some(rule) = self.scale_rule.as_mut() else {
+            return;
+        };
+        rule.wanted = wanted;
+        let mode = rule.scanlines;
+        self.pick_scale(mode);
+    }
+
+    /// The scale that the session asks the GL core to draw at: 1 for a core
+    /// with no internal resolution option. The frames show it only once
+    /// the core takes the option ([`Session::picture_scale`]).
+    pub fn internal_scale(&self) -> u8 {
+        self.hw.as_ref().map_or(1, Hw::scale)
+    }
+
+    /// Why the last pick of the internal resolution gave a scale below the
+    /// value of the player, once, for the log of the game.
+    pub fn take_scale_note(&mut self) -> Option<ScaleNote> {
+        self.scale_note.take()
+    }
+
     /// Picks the internal resolution of a GL core again when the monitor
-    /// of the engine changed since the last pick: a guard revert or the
-    /// blind recovery can turn a panel into a CRT in a game, and a CRT
-    /// takes 1x. A look is a compare of the monitor id, with no
-    /// allocation.
-    pub(super) fn follow_monitor(&mut self) {
+    /// of the engine or the game lines of the placement changed since the
+    /// last pick: a guard revert or the blind recovery can turn a panel
+    /// into a CRT in a game, and a CRT takes 1x; a new mode, picture mode
+    /// or turn gives the game another number of lines. A look compares the
+    /// monitor id and two numbers, with no allocation.
+    pub(super) fn follow_screen(&mut self) {
         let Some(rule) = self.scale_rule.as_ref() else {
             return;
         };
-        if self.hw.is_some() && rule.new_monitor(self.engine.odren().monitor().profile()) {
+        if self.hw.is_none() {
+            return;
+        }
+        let placed = self.placed_lines();
+        if rule.new_monitor(self.engine.odren().monitor().profile()) || rule.placed != placed {
             let mode = rule.scanlines;
             self.pick_scale(mode);
         }
     }
 
-    /// Picks the internal resolution for the monitor of the engine and the
-    /// scanline `mode`, and sets the core option when the scale changes.
+    /// The game lines of the placement on the screen and the lines of the
+    /// native picture, or `None` before the first placement.
+    fn placed_lines(&self) -> Option<ScreenLines> {
+        self.engine.current().map(|current| ScreenLines {
+            screen: current.game_lines(),
+            native: self.source.height,
+        })
+    }
+
+    /// Picks the internal resolution for the monitor of the engine, the
+    /// scanline `mode` and the placement, sets the core option when the
+    /// scale changes, and keeps the note of a scale below the value of the
+    /// player.
     fn pick_scale(&mut self, mode: ScanlineMode) {
+        let placed = self.placed_lines();
         let (Some(rule), Some(hw)) = (self.scale_rule.as_mut(), self.hw.as_mut()) else {
             return;
         };
-        let (k, pair) = rule.pick(self.engine.odren().monitor().profile(), mode);
-        if k == hw.scale {
+        let pick = rule.pick(self.engine.odren().monitor().profile(), mode, placed);
+        if let Some(note) = rule.note(pick) {
+            self.scale_note = Some(note);
+        }
+        if pick.k == hw.scale {
             return;
         }
-        if let Some((key, value)) = pair
+        if let Some((key, value)) = rule.option_pair(pick.k)
             && self.host.set_option(&key, &value).is_ok()
         {
-            hw.scale = k;
+            hw.previous_scale = hw.scale;
+            hw.scale = pick.k;
         }
     }
 }

@@ -20,6 +20,17 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.runtime.machine.unwrap_or(MachineClass::Pc)
     }
 
+    /// Each game frame: the line of the log when the session picked an
+    /// internal resolution below the value of the player, with the reason.
+    pub(super) fn poll_scale_note(&mut self) {
+        let Stage::Game(game) = &mut self.stage else {
+            return;
+        };
+        if let Some(note) = game.session.take_scale_note() {
+            self.log(note.to_string());
+        }
+    }
+
     /// Carries out a set (`Some`) or a reset (`None`) of a row of the core
     /// option pages at `level`. Returns false for a key of another page.
     pub(super) fn core_option_change(

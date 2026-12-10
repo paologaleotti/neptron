@@ -14,7 +14,7 @@ use neptron_library::disc::{self, Region};
 use neptron_library::{Catalog, CoreDef, MachineClass, OptionRule, TallFrameScan};
 use neptron_session::saves::{KeptFiles, SaveRoots};
 use neptron_session::{
-    Devices as SessionDevices, GameLaunch, InternalScale, Machine, PadSetup, RuleOption, Session,
+    Devices as SessionDevices, GameLaunch, InternalScale, PadSetup, RuleOption, Session,
     SessionOptions, StateSetup, VideoSetup,
 };
 use neptron_settings::{Level, Storage};
@@ -752,15 +752,6 @@ fn load_theme(path: &Path, found: &mut Found) -> Theme {
     })
 }
 
-/// The machine for the internal resolution of a GL core. The ARM images
-/// are the Raspberry Pi images, whose GPU cost of a larger picture is not
-/// measured yet.
-const MACHINE: Machine = if cfg!(any(target_arch = "aarch64", target_arch = "arm")) {
-    Machine::RaspberryPi
-} else {
-    Machine::Pc
-};
-
 /// The pad of a game of `core`: its analog pad when it names one and
 /// `analog` is on (`input.pad_type`), and the left stick as the D-pad when
 /// its consoles have no stick.
@@ -815,9 +806,10 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         );
         (text, Vec::new())
     })?;
+    let machine = runtime.machine.unwrap_or(MachineClass::Pc);
     let options = core.resolve_options(
         &system.folder,
-        runtime.machine.unwrap_or(MachineClass::Pc),
+        machine,
         &config.core_values(Level::Game, &core.id),
         &config.core_values(Level::System, &core.id),
     );
@@ -867,6 +859,8 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
             option: &r.option,
             native_lines: r.native_lines,
             values: &r.values,
+            machine_max: r.machine_limit(machine),
+            wanted: config.internal_resolution(),
         }),
         more_discs: &discs.more_discs,
         save_name: system.has_discs().then_some(files.stem.as_str()),
@@ -905,7 +899,6 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         run_rate: runtime.run_rate,
         start_hold_ns: config.start_hold_ns(),
         volume_percent: config.volume_percent(),
-        machine: MACHINE,
     };
     let mut devices = devices;
     devices.input.set_shoulder_triggers(core.shoulder_triggers);

@@ -223,6 +223,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 self.notice_speed(now_ns);
                 self.poll_states();
                 self.poll_saves();
+                self.poll_scale_note();
                 if let Some(reason) = report.ended {
                     self.end_by_core(reason);
                 } else if report.blanked {

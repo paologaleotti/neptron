@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 
 use neptron_platform::TimingFile;
 use neptron_settings::{
-    AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
-    DISPLAY_OUTPUT, DISPLAY_PANEL_SCALE, DISPLAY_PICTURE_H, DISPLAY_PICTURE_V,
-    DISPLAY_PICTURE_WIDTH, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
-    DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
-    DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL, GAME_RESUME_ON_START,
-    INPUT_MENU_HOLD_START_SECONDS, INPUT_PAD_TYPE, Layer, Layers, Level, PICTURE_MODE_COVERS,
-    Resolved, Schema, SetError, Storage, Target, Value, resolve_key,
+    AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_INTERNAL_RESOLUTION,
+    DISPLAY_MONITOR, DISPLAY_ORIENTATION, DISPLAY_OUTPUT, DISPLAY_PANEL_SCALE, DISPLAY_PICTURE_H,
+    DISPLAY_PICTURE_V, DISPLAY_PICTURE_WIDTH, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION,
+    DISPLAY_SCANLINE_STRENGTH, DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES,
+    DISPLAY_STYLE, DISPLAY_TV, DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DISPLAY_VERTICAL,
+    GAME_RESUME_ON_START, INPUT_MENU_HOLD_START_SECONDS, INPUT_PAD_TYPE, Layer, Layers, Level,
+    PICTURE_MODE_COVERS, Resolved, Schema, SetError, Storage, Target, Value,
+    internal_resolution_scale, resolve_key,
 };
 use neptron_types::{ConsoleTiming, Orientation, Rotation};
 use neptron_video::{
@@ -623,6 +624,13 @@ impl Config {
         self.text(INPUT_PAD_TYPE) != "digital"
     }
 
+    /// The internal resolution that the player asks for in the context
+    /// (`display.internal_resolution`): 1 for native, 2 to 4 for `2x` to
+    /// `4x`.
+    pub fn internal_resolution(&self) -> u8 {
+        wanted_scale(&self.text(DISPLAY_INTERNAL_RESOLUTION))
+    }
+
     /// True when "Resume on start" is on for the game of the context
     /// (`game.resume_on_start`).
     pub fn resume_on_start(&self) -> bool {
@@ -880,6 +888,12 @@ impl Config {
     }
 }
 
+/// The scale of a value of `display.internal_resolution`: 1 to 4, and 1
+/// for a text that the schema does not list.
+pub fn wanted_scale(value: &str) -> u8 {
+    internal_resolution_scale(value).unwrap_or(1)
+}
+
 /// The profile ids of the files in `monitors/`, from their names. A
 /// folder that cannot be read gives none: every profile then has no
 /// picture position, and the boot goes on.
@@ -907,6 +921,20 @@ mod tests {
     use neptron_settings::Source;
 
     use super::*;
+
+    #[test]
+    fn each_internal_resolution_value_gives_its_scale() {
+        for (value, k) in [
+            ("native", 1),
+            ("2x", 2),
+            ("3x", 3),
+            ("4x", 4),
+            ("8x", 1),
+            ("", 1),
+        ] {
+            assert_eq!(wanted_scale(value), k, "{value}");
+        }
+    }
 
     fn text(v: &str) -> Value {
         Value::Text(v.to_owned())

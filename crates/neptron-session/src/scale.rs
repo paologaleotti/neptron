@@ -1,26 +1,12 @@
 //! The internal resolution of a GL core: the whole scale `k` at which it
-//! draws its picture (`docs/spec/hw-render.md`, section 4). Pure code.
+//! draws its picture (`docs/spec/internal-resolution.md`). Pure code; the
+//! rule itself is `neptron_video::internal_scale`.
 
-use neptron_types::{MonitorKind, ScanlineMode};
-
-/// The largest internal resolution that the session sets: 4x of 240 lines
-/// is 960, the largest whole multiple below 1080.
-pub const INTERNAL_SCALE_LIMIT: u8 = 4;
-
-/// The machine the frontend runs on, as the rule of the internal
-/// resolution sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Machine {
-    /// A PC: its GPU draws a GL core above its native size on a flat
-    /// panel.
-    Pc,
-    /// A Raspberry Pi. The cost of a larger picture is not measured on its
-    /// GPU, so a GL core draws at its native size.
-    RaspberryPi,
-}
+use neptron_video::ScaleReason;
 
 /// The core option that sets the internal resolution of a GL core, from
-/// the core data.
+/// the core data, with the limit of the machine and the value of the
+/// player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InternalScale<'a> {
     /// The key of the core option.
@@ -30,38 +16,34 @@ pub struct InternalScale<'a> {
     /// The value of the option for each scale `k` that the core offers,
     /// sorted by `k`, with `k = 1`.
     pub values: &'a [(u8, String)],
+    /// The largest scale of the core on the machine class of the run
+    /// (`machine_max` of the core data), or `None` with no limit.
+    pub machine_max: Option<u8>,
+    /// The scale that the player asks for (`display.internal_resolution`
+    /// of the game or the system): 1 for native.
+    pub wanted: u8,
 }
 
-/// The internal resolution for a game on `monitor`:
-///
-/// - 1 on a CRT and a TV: the mode carries the native lines.
-/// - 1 on a Raspberry Pi.
-/// - 1 on a flat panel with the scanlines on: the scanlines follow the
-///   native lines only at 1x.
-/// - Else, on a flat panel, the largest `k` of `offered` with
-///   `k * native_lines` at most the lines of the largest mode of the
-///   panel, and at most [`INTERNAL_SCALE_LIMIT`]; 1 when none fits.
-pub fn internal_scale(
-    monitor: &MonitorKind,
-    machine: Machine,
-    scanlines: ScanlineMode,
-    native_lines: u16,
-    offered: &[(u8, String)],
-) -> u8 {
-    let MonitorKind::FlatPanel { modes } = monitor else {
-        return 1;
-    };
-    if machine == Machine::RaspberryPi || scanlines == ScanlineMode::On || native_lines == 0 {
-        return 1;
+/// Why the core of the game draws at a smaller scale than the player asks
+/// for, from a pick of the session, for the log of the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScaleNote {
+    /// The scale that the core gets.
+    pub k: u8,
+    /// The scale that the player asks for.
+    pub wanted: u8,
+    /// Why.
+    pub reason: ScaleReason,
+}
+
+impl std::fmt::Display for ScaleNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "internal resolution {}x in place of {}x: {}",
+            self.k, self.wanted, self.reason
+        )
     }
-    let panel_lines = modes.iter().map(|m| m.vactive).max().unwrap_or(0);
-    let fits = panel_lines / native_lines;
-    offered
-        .iter()
-        .map(|(k, _)| *k)
-        .filter(|&k| k <= INTERNAL_SCALE_LIMIT && u16::from(k) <= fits)
-        .max()
-        .unwrap_or(1)
 }
 
 /// The option value of `scale` for scale `k`, or `None` when the core
@@ -100,138 +82,10 @@ pub(crate) fn frame_scale(
 
 #[cfg(test)]
 mod tests {
-    use neptron_types::{CrtRange, Modeline, TvStandard};
-
     use super::*;
-
-    fn panel(lines: &[u16]) -> MonitorKind {
-        MonitorKind::FlatPanel {
-            modes: lines
-                .iter()
-                .map(|&vactive| Modeline {
-                    pclock_hz: 148_500_000,
-                    hactive: 1_920,
-                    hsync_start: 2_008,
-                    hsync_end: 2_052,
-                    htotal: 2_200,
-                    vactive,
-                    vsync_start: vactive + 4,
-                    vsync_end: vactive + 9,
-                    vtotal: vactive + 45,
-                    interlace: false,
-                    doublescan: false,
-                    hsync_positive: true,
-                    vsync_positive: true,
-                })
-                .collect(),
-        }
-    }
 
     fn values(ks: &[u8]) -> Vec<(u8, String)> {
         ks.iter().map(|k| (*k, format!("{k}x"))).collect()
-    }
-
-    const ALL: [u8; 5] = [1, 2, 3, 4, 8];
-
-    #[test]
-    fn a_crt_and_a_tv_always_take_1x() {
-        let crt = MonitorKind::Crt {
-            ranges: Vec::<CrtRange>::new(),
-        };
-        let tv = MonitorKind::Tv {
-            standard: TvStandard::Ntsc,
-        };
-        for monitor in [crt, tv] {
-            for scanlines in [ScanlineMode::Auto, ScanlineMode::Off, ScanlineMode::On] {
-                assert_eq!(
-                    internal_scale(&monitor, Machine::Pc, scanlines, 240, &values(&ALL)),
-                    1
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_pc_panel_takes_the_largest_whole_multiple_that_fits_up_to_4x() {
-        let offered = values(&ALL);
-        let pc = |lines: &[u16], native| {
-            internal_scale(
-                &panel(lines),
-                Machine::Pc,
-                ScanlineMode::Auto,
-                native,
-                &offered,
-            )
-        };
-        assert_eq!(pc(&[720, 1080], 240), 4, "960 of 1080");
-        assert_eq!(pc(&[720], 240), 3, "720 of 720");
-        assert_eq!(pc(&[1080], 288), 3, "864 of 1080");
-        assert_eq!(pc(&[2160], 240), 4, "9x fits; the limit is 4");
-        assert_eq!(pc(&[480], 480), 1);
-        assert_eq!(pc(&[200], 240), 1, "a panel below the native lines");
-        assert_eq!(pc(&[], 240), 1, "a panel with no mode");
-    }
-
-    #[test]
-    fn a_pc_panel_takes_only_a_scale_that_the_core_offers() {
-        let offered = values(&[1, 2, 4]);
-        let at = |lines| {
-            internal_scale(
-                &panel(&[lines]),
-                Machine::Pc,
-                ScanlineMode::Off,
-                240,
-                &offered,
-            )
-        };
-        assert_eq!(at(720), 2, "3x fits, and the core has no 3x");
-        assert_eq!(at(1080), 4);
-        assert_eq!(
-            internal_scale(
-                &panel(&[1080]),
-                Machine::Pc,
-                ScanlineMode::Off,
-                240,
-                &values(&[1])
-            ),
-            1
-        );
-    }
-
-    #[test]
-    fn a_pi_and_scanlines_on_a_panel_take_1x() {
-        let offered = values(&ALL);
-        assert_eq!(
-            internal_scale(
-                &panel(&[1080]),
-                Machine::RaspberryPi,
-                ScanlineMode::Off,
-                240,
-                &offered
-            ),
-            1
-        );
-        assert_eq!(
-            internal_scale(
-                &panel(&[1080]),
-                Machine::Pc,
-                ScanlineMode::On,
-                240,
-                &offered
-            ),
-            1
-        );
-        assert_eq!(
-            internal_scale(
-                &panel(&[1080]),
-                Machine::Pc,
-                ScanlineMode::Auto,
-                240,
-                &offered
-            ),
-            4,
-            "auto draws no scanlines on a panel"
-        );
     }
 
     #[test]
@@ -241,9 +95,24 @@ mod tests {
             option: "res",
             native_lines: 240,
             values: &offered,
+            machine_max: None,
+            wanted: 1,
         };
         assert_eq!(scale_value(&scale, 2), Some("2x"));
         assert_eq!(scale_value(&scale, 3), None);
+    }
+
+    #[test]
+    fn a_note_names_the_scale_the_wanted_scale_and_the_reason() {
+        let note = ScaleNote {
+            k: 2,
+            wanted: 4,
+            reason: ScaleReason::PictureLines,
+        };
+        assert_eq!(
+            note.to_string(),
+            "internal resolution 2x in place of 4x: it gives more lines than the screen shows of the game"
+        );
     }
 
     #[test]
