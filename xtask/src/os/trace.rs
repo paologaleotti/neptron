@@ -278,9 +278,11 @@ pub const CASES: [Case; 11] = [
 /// the session holds, as the product runs them: Beetle PSX HW with its GL
 /// renderer at native, at 2x from the open and with a live change to 2x,
 /// and Flycast at 2x from the open. They run only with
-/// `core-trace --scale`: a case has a committed trace, and the traces of
-/// these come from the first run in the guest. A case moves to [`CASES`]
-/// in the commit of its trace.
+/// `core-trace --scale`. Each has a committed trace of aarch64, as the GL
+/// cases of [`CASES`]. They stay out of the plain run for two reasons:
+/// the GL driver of the x86_64 guest (llvmpipe, not softpipe) gives other
+/// pictures, so their traces differ between the architectures, and the
+/// three Beetle cases take about seven minutes of software GL.
 ///
 /// Beetle runs with GL, as on the PC: with the renderer `hardware_gl`
 /// and no GL context it falls back to software, which takes the scale
@@ -1651,7 +1653,7 @@ mod tests {
     #[test]
     fn every_case_has_a_committed_trace_that_ran_to_the_end() {
         let dir = repo_dir().join("tests/traces");
-        for case in CASES {
+        for case in CASES.iter().chain(&SCALE_CASES) {
             let text = std::fs::read_to_string(dir.join(format!("{}.trace", case.name))).unwrap();
             assert!(text.starts_with("format 1\n"), "{}", case.name);
             if case.load == Load::RefusedWithNoGl {

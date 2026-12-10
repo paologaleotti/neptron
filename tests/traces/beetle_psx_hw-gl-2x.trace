@@ -1,0 +1,99 @@
+format 1
+arch aarch64
+core mednafen_psx_hw_libretro.so
+content neptron-bars.exe
+run frames=240 hash_every=30
+offer ContextOffer { gles: Some(GlVersion { major: 3, minor: 1 }), gl_core: Some(GlVersion { major: 3, minor: 3 }), gl_compatibility: Some(GlVersion { major: 3, minor: 3 }) }
+system name="Beetle PSX HW" version="0.9.44.1-GLES3 b76bfc5" need_fullpath=true block_extract=false
+extensions exe|cue|toc|ccd|m3u|pbp|chd|bin|img|iso
+log open Warn Host unknown environment call 0x1002d
+log open Warn Host unknown environment call 0x1002e
+log open Warn Host unknown environment call 0x1c
+log open Warn Host unknown environment call 0x3b
+log open Warn Host unknown environment call 0x10069
+log open Warn Host unknown environment call 0x8
+log load Warn Host unknown environment call 0x17
+log load Info Core Checking if required firmware is present...
+log load Info Core Searching for firmware checksum: 0555C6FAE8906F3F09BAF5988F00E55F88E9F30B
+log load Info Core Firmware is missing: scph5501.bin
+log load Debug Core PC=0x80010000\nSP=0x801fff00\nTextStart=0x80010000\nTextSize=0x00000800
+log load Info Core Controller 1: PlayStation Controller
+log load Info Core Controller 2: PlayStation Controller
+log load Info Core Controller 3: PlayStation Controller
+log load Info Core Controller 4: PlayStation Controller
+log load Info Core Controller 5: PlayStation Controller
+log load Info Core Controller 6: PlayStation Controller
+log load Info Core Controller 7: PlayStation Controller
+log load Info Core Controller 8: PlayStation Controller
+log load Info Core [rhi_gl_open] requesting hardware render context: OpenGL ES 3.x
+log load Info Host hardware context accepted: ContextRequest { api: Gles, version: GlVersion { major: 3, minor: 0 }, depth: true, stencil: false, origin: BottomLeft }
+log load Info Host environment call 0x10024 refused: memory maps are not used
+options held=34
+av base=320x240 max=1400x1152 aspect_milli=1219 fps_mhz=59940 sample_rate_mhz=44100000
+pixel_format Xrgb8888
+controller 0 1 PlayStation Controller
+controller 0 517 DualShock
+controller 0 261 Analog Controller
+controller 0 773 Analog Joystick
+controller 0 260 Guncon / G-Con 45
+controller 0 516 Justifier
+controller 0 258 Mouse
+controller 0 1029 neGcon
+controller 0 1285 neGcon Rumble
+controller 1 1 PlayStation Controller
+controller 1 517 DualShock
+controller 1 261 Analog Controller
+controller 1 773 Analog Joystick
+controller 1 260 Guncon / G-Con 45
+controller 1 516 Justifier
+controller 1 258 Mouse
+controller 1 1029 neGcon
+controller 1 1285 neGcon Rumble
+port_devices 1 1 1 1
+hw_request ContextRequest { api: Gles, version: GlVersion { major: 3, minor: 0 }, depth: true, stencil: false, origin: BottomLeft }
+log context_reset Info Core [gl_caps] Mesa | softpipe | OpenGL ES 3.1 Mesa 26.1.8
+log context_reset Info Core [gl_caps] api=GLES profile=ES version=3.1 (packed 0x0301)
+log context_reset Info Core [gl_caps] glBlitFramebuffer:  available
+log context_reset Info Core [gl_caps] glCopyImageSubData: available
+log context_reset Info Core [gl_caps] compute shaders: no (analog chroma trap unavailable - composite/RF will show hanging dots)
+log context_reset Debug Core Building OpenGL state (2x internal res., 16bpp)
+log context_reset Debug Core Binding program for first time: 3
+log context_reset Debug Core Unbinding program for first time: 3
+log context_reset Debug Core Binding program for first time: 4
+log context_reset Debug Core Unbinding program for first time: 4
+log context_reset Debug Core Binding program for first time: 5
+log context_reset Debug Core Unbinding program for first time: 5
+log context_reset Info Core num hd textures: 0
+log context_reset Info Core num hd page textures: 0
+log context_reset Info Core hd texture io pool: 1 worker(s)
+event 0 geometry base=320x240 max=1400x1152 aspect_milli=1219
+log 0 Warn Host unknown environment call 0x1006a
+event 8 geometry base=320x240 max=1400x1152 aspect_milli=1219
+video 0-7 hardware 512x480
+picture 29 1280x960 d941b38715603f65
+audio 0-29 stereo_frames=22800 nonzero_samples=28542 c9ef2b42fc3939d1
+picture 59 1280x960 92ce07176da52965
+audio 30-59 stereo_frames=22072 nonzero_samples=44126 d90491dfaf9d55bd
+picture 89 1280x960 20cf35fbe555fdc3
+audio 60-89 stereo_frames=22072 nonzero_samples=44124 19cdc012d1a00a65
+picture 119 1280x960 f8d9c6b9c2f69fac
+audio 90-119 stereo_frames=22073 nonzero_samples=44132 3cf5afb882109923
+picture 149 1280x960 61682c073a2cf491
+audio 120-149 stereo_frames=22072 nonzero_samples=44128 9764f28c72b633b5
+picture 179 1280x960 002eb67df37f1b7d
+audio 150-179 stereo_frames=22072 nonzero_samples=44108 9931f1c2a7655645
+picture 209 1280x960 c4fa23df583872ac
+audio 180-209 stereo_frames=22072 nonzero_samples=44126 2016a05f22dd68a1
+picture 239 1280x960 58d9f056955474fe
+audio 210-239 stereo_frames=22072 nonzero_samples=44128 c637600b0d2416d1
+video 8-239 hardware 1280x960
+gl_errors 0
+host timing frames=240 elapsed_ms=241167
+state_size 16777216
+file content/neptron-bars.exe kept bytes=4096
+file system/dc/ kept bytes=0
+file system/dc/dc_boot.bin kept bytes=28
+folder content unchanged=true
+folder bios unchanged=true
+end
+exit 0

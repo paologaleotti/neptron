@@ -49,7 +49,7 @@ The comparison also skips the text after `Vendor '` in a log line: the renderer 
 
 ## The cases at an internal resolution
 
-`cargo xtask core-trace --scale` also runs the cases at an internal resolution (`docs/spec/internal-resolution.md`). They are not in the default run until their traces are committed:
+`cargo xtask core-trace --scale` also runs the cases at an internal resolution (`docs/spec/internal-resolution.md`). Their committed traces come from aarch64, as for the other GL cases. They are not in the plain run: the GL driver of the x86_64 guest (llvmpipe) is not the one of the aarch64 guest (softpipe), so the offer line, the renderer log lines and every picture hash differ between the architectures, and the three Beetle cases take about seven minutes of software GL. On x86_64 the scale proof of each case holds, but the comparison with its committed trace fails until the cases have a trace for each architecture. The cases:
 
 | Case | Core | Option | Case at native | Proof |
 | --- | --- | --- | --- | --- |
