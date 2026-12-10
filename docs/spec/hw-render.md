@@ -186,21 +186,23 @@ The policy always sees the native size: the frame size over the scale factor `k`
 
 NEPTRON sets `k` itself, through the core option that the core metadata names (a new key in `data/cores`, append-only). It does not guess `k` from the frame. When the frame size is not `k` times a size the native geometry allows, the session uses `k = 1` for that frame and logs it once.
 
-As built:
+The rule:
 
-- "Fits" counts lines only: the largest whole `k` of the core data with `k * native_lines` at most the lines of the largest mode of the panel (`vactive`), at most 4. The width does not count: the policy scales the columns. `native_lines` comes from the core data, because the session sets the option before the load, when the core has reported no geometry yet.
+- `k` is native (1) by default on every display. The player can raise it with the setting `display.internal_resolution`, per system and per game. The session gives the core the largest whole `k` of the core data that is at most the value of the player, at most 4, at most the machine limit, and that fits the lines that the game covers on the screen; 1 on a CRT, on a TV and with scanlines on. `docs/spec/internal-resolution.md`, section 2, has the full rule. "Fits" counts lines only: the width does not count, because the policy scales the columns. Before the first placement, `native_lines` comes from the core data, because the session sets the option before the load, when the core has reported no geometry yet.
 - A frame counts as `k` times its source only when the core's largest frame has at least `k * native_lines` lines (a core that ignored the option reports its native maximum), both sides are multiples of `k`, and the native size fits the native maximum.
 - The scene: every rule runs on the native size, and the crop is `k` times the native crop. The filter of the placement stays when the destination is a whole multiple of the scaled crop on both axes (a 4x picture in a 4x destination is nearest, 1:1); otherwise it is sharp bilinear (a 4x picture in a 4.5x fit, or 4x columns in a 5x destination).
-- `k` is picked again on a live change of the scanlines and on a change of the monitor or of its class in a game.
+- `k` is picked again on a change of the value of the player in a game, on a live change of the scanlines, on a change of the monitor or of its class in a game, and on a change of the placement of the picture.
 
-### 4.2 Default per display class (proposal, Q3 to Q6)
+### 4.2 Per display class
 
 | Display class | Internal resolution | Why |
 | --- | --- | --- |
 | CRT (15, 25, 31 kHz) and TV | 1x, always | The mode carries the native lines. A larger frame has no place on the tube and costs GPU time |
-| Flat panel, PC | the largest whole `k` with `k * native lines <= panel lines`, at most 4 | 240 lines on 1080: 4x |
-| Flat panel, Pi 4 and Pi 5 | 1x until S02 measures (W6) | Not measured |
+| Flat panel | native by default; the value of the player, within the limits of `docs/spec/internal-resolution.md`, section 2 | The picture of the console. The player chooses the cost of a sharper 3D picture |
+| Flat panel, Pi 4 and Pi 5 | 1x while the machine limit of the core is 1 (`machine_max`) | Not measured |
 | Flat panel, scanlines on | 1x | The scanline rule needs `dest.h / T.h >= 2`; at `k` above 1 the lines would not follow the native lines |
+
+The picture on the screen has the same size and position at every `k`: the placement comes from the native size. `docs/spec/internal-resolution.md`, section 4.1, gives the numbers for a 1080p, a 1440p and a 4K panel.
 
 ## 5. Context loss and mode changes
 
@@ -331,7 +333,6 @@ Out of 0.2:
 - Shader passes (CRT shaders, the core's own shader presets).
 - Shared contexts (`SET_HW_SHARED_CONTEXT`) and GL calls of a core on its own thread.
 - Desktop GL on the Pi.
-- A user setting for internal resolution, if the owner takes Q5 (a).
 - Frame history (a ring of framebuffers) for effects that need old frames.
 - Hardware frames on the desktop window backend.
 - `crocus` for Intel GPUs before Gen 8.
@@ -400,10 +401,10 @@ The watchdog watches a game only, from its launch to its end. The boot, the game
 
 - Q1 (a): Beetle PSX HW on the PC, PCSX ReARMed on the Pi 3, 4 and 5.
 - Q2 (a): Dreamcast and Naomi are hidden on a Pi 3.
-- Q3 (b): on a panel, the PC takes the largest whole multiple that fits, at most 4x; a Pi 4 or 5 takes 1x until it is measured.
+- Q3: replaced by the owner on 2026-12-10. The internal resolution is native by default on every display (`docs/spec/internal-resolution.md`). The answer of 2026-11-26 was (b): on a panel, the PC took the largest whole multiple that fits, at most 4x.
 - Q4 (a): a CRT and a TV always get 1x.
-- Q5 (a): no user setting for internal resolution in 0.2.
-- Q6 (a): scanlines force 1x.
+- Q5: replaced by the owner on 2026-12-10. The player has a row "Internal resolution" per system, with an override per game (`docs/spec/internal-resolution.md`, section 3). The answer of 2026-11-26 was (a): no user setting in 0.2.
+- Q6 (a): scanlines force 1x. The owner kept it on 2026-12-10 (decision B of `docs/spec/internal-resolution.md`); scanlines that follow the console lines at any scale are a later task.
 - Q7 (b): a system is hidden where no game of it can run; the notice H1 for the rest.
 - Q8 (b): a core with no picture ends after 10 s with the notice H3.
 - Q9 (a): one recovery of a lost context; the game ends at the second loss.
