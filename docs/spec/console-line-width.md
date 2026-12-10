@@ -51,7 +51,7 @@ A row has exactly one of `dot_clock_hz` and `active_ns`. A system id or a board 
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `active.output` | `15khz`, `31khz` | The scan that the hardware sends with this row. `15khz`: a TV output, read on a TV and on a CRT below 20 kHz. `31khz`: a VGA output, read on a CRT of 20 kHz or more and on a panel. No key: `15khz` |
+| `active.output` | `15khz`, `31khz` | The scan that the hardware sends with this row. `15khz`: a TV output, read on a TV and on a CRT below 20 kHz. `31khz`: a VGA output, read on a CRT range that holds the VGA line (31.469 kHz) for a mode at that line, from 31.2 kHz up to, not including, 31.7 kHz (section 8.4), and by the screen simulator on a panel. No key: `15khz` |
 
 A format 1 file refuses the key, so every row of a format 1 file is a `15khz` row, as before. A file has at least one `15khz` row. The policy reads the `15khz` rows exactly as it reads a format 1 file. The other files stay at format 1 and do not change.
 
@@ -96,7 +96,7 @@ A 47.68 µs console is never clamped. On a short-blank preset the change is larg
 **Fall-back** to the mode of Switchres, unchanged, with its reason (`ConsoleWidth::Switchres`):
 
 1. `NoTiming`: no timing for the game (the system is in no file; the set is not in the index; its board is in no file).
-2. `NotFifteenKhz`: the range of the mode is 20 kHz or more. A TV and a panel never reach the step.
+2. `NotFifteenKhz`: the range of the mode is 20 kHz or more, and the game has no `31khz` row or the mode is not at the VGA line (section 8.4). A TV and a panel never reach the step.
 3. `NoRow`: the frame width has no row (the 348-pixel Mega Drive overscan frame).
 4. `Turned`: the frame is turned for the screen, so the mode line is not the board line; or the shape is wider than the frame (a border), so the mode does not map the frame alone.
 5. `NoMode`: no `htotal` keeps the rules of step 2 and 4.
@@ -165,8 +165,16 @@ The pixel clock is 27 MHz on the VGA output and 13.5 MHz on the TV outputs (F, K
 
 - **15 kHz CRT.** The `15khz` rows go into the `ConsoleTiming` of the game, so the step of section 2 gives the picture 47.41 µs, as for every other console. No new rule and no new code in the policy. Each mode still goes through the validator. A turned Naomi game keeps the mode of Switchres (section 5, `Turned`).
 - **TV.** The TV policy reads the same rows (`clock_width` in `crates/neptron-modeline/src/policy/tv.rs`): 640 clocks at 13.5 MHz are 640 samples. That is the picture of today, so the product does not change on a TV. The gate now judges the TV cases against the console, and they pass exactly.
-- **31 kHz CRT and panel.** The policy does not change: section 1, decision 2, keeps the mode of Switchres at 20 kHz or more. The `31khz` rows are data for the gate in this task. The screen simulator models a CRT of 20 kHz or more as a tube that the user sizes to each mode (`TubeClass::PerMode`), and the console's VGA picture fills such a tube as the 4:3 of the core does. So on these screens the reference of the console is the console's own VGA picture on a tube sized to it: a frame pixel is `(4 / width) / (3 / height)` of the frame, and a case that judges against it shows `console` as its reference.
-- **A 31 kHz mode with the console's line.** A mode of 858 clocks at 27 MHz with 640 active would give the 93.2 % width of a real Dreamcast on a monitor that the player set up for the 640x480 of a PC. The simulator cannot show it (above), and the rule needs a second `ConsoleTiming` in `PolicySettings` (`crates/neptron-modeline`) and in the launch (`apps/neptron`). Open point for the orchestrator, with the default: keep the mode of Switchres on 31 kHz.
+- **Panel.** No change: a panel scales the picture to its own pixels. The gate judges a console with a `31khz` row against its VGA picture scaled to the 4:3: a frame pixel is `(4 / width) / (3 / height)`.
+- **31 kHz CRT.** The owner asked for the most accurate picture on 31 kHz too (2026-12-10), so section 1, decision 2, gets one exception. `PolicySettings` holds the `31khz` rows beside the `15khz` rows (`console_31khz`), and the launch puts both there. The step of section 2 runs with the `31khz` rows when the mode of Switchres is at the console's VGA line: the range of the mode holds 31.469 kHz, and the line rate of the mode is from 31.2 kHz up to, not including, 31.7 kHz: the 525 lines of the console at 59.43 to 60.38 Hz. The core runs them at 59.83 to 59.945 Hz (31.41 to 31.47 kHz), and the margin takes the clock in whole kHz and the field-rate tolerance. A mode at any other line, for example 28.5 kHz on a multisync range, is a line that the console never sends, so it keeps the mode of Switchres. It is the same step with the same code (`console_line`): the line rate, the field rate, the sync and the centre of Switchres stay, each porch keeps 90 % of the nominal time of the range, and the mode stays inside the range. So a Dreamcast 640x480p game on a 31.469 kHz range gets about 858 clocks at 27 MHz, 640 active: 23.70 µs, the line of the console. On a monitor set up for the 640x480 of a PC (25.175 MHz, 800 clocks, 25.42 µs) the picture is 93.2 % of the width, as a real Dreamcast is on that monitor.
+- **The mode of today stays** (`ConsoleWidth::Switchres`, with the reasons of section 5):
+  - the game has no `31khz` row (every other console, and a Dreamcast width with no row): the mode and the reason are those of today, `NotFifteenKhz` when the game has `15khz` rows;
+  - the mode of Switchres is not at the VGA line: a range that does not hold 31.469 kHz (a 25 kHz monitor, a 28 to 30 kHz range), a mode off that line on a range that holds it (a 25 kHz or a 28.5 kHz mode of a multisync range), or a mode of twice the lines at about 63 kHz: `NotFifteenKhz`;
+  - the frame is turned for the screen: `Turned`;
+  - no `htotal` keeps the rules of section 2 in the range of the mode (a range whose porches leave no room): `NoMode`. When the floors of the porches cut the time, the mode gets the longest time that they allow (`Clamped`), as on 15 kHz.
+  The step never makes a line rate or a field rate: a monitor whose ranges do not hold 31.469 kHz never gets the console's line, and the mode keeps the range that holds it. Every mode still goes through the validator and `ValidatedMode`.
+- **A 240-line game on 31 kHz.** On VGA the console doubles its lines: a 320x240 frame becomes 480 lines at 31.469 kHz, with 640 clocks of 27 MHz per line (the `31khz` row of 320 is 13.5 MHz). The policy already shows a 240-line source with its lines doubled on 31 kHz (the 2x rule); the step gives that mode the console's 23.70 µs. The field rate stays that of the core (59.83 Hz, OP-150): the console on VGA runs 525 lines at 59.94 Hz, and the policy does not change the speed of a game.
+- **The simulator.** A CRT of 20 kHz or more is a tube that the user sizes to each mode (`TubeClass::PerMode`), so it shows every active time as the full width. To show the console's line, a case can name the mode that the tube is set up for. The gate cases of the Dreamcast and the Naomi on 31 kHz set it to the standard 640x480 at 31.469 kHz (25.175 MHz, 800 clocks, porches 16, 96 and 48 pixels): the window is the 25.42 µs of that mode. On such a tube the reference of the console is its own picture on that window, the same rule as on a 15 kHz tube: one dot is `1 / clock` of the window across, one frame line `480 / height` lines of the 480 down. Every other case keeps the tube sized to its own mode, so its numbers do not change.
 
 ### 8.5 The gate cases
 
@@ -188,3 +196,5 @@ On 31 kHz the mode of Switchres stays: `dc_480p-arcade_31` is 640x480p at 25.491
 ### 8.6 Bench
 
 For `docs/hardware-checklist.md`, `needs-hardware`: a Dreamcast game on a 15 kHz CRT next to a real Dreamcast on an RGB cable, the same width; the same for a Naomi game against a Naomi board on 15 kHz.
+
+For the same list, `needs-hardware`: a Dreamcast game in 640x480p on a 31 kHz CRT or a VGA monitor next to a real Dreamcast on its VGA cable, the same width (the 27 MHz line, 23.70 µs of 640 clocks); the same for a Naomi game against a Naomi board set to 31 kHz.
