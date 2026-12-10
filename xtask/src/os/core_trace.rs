@@ -5,14 +5,14 @@
 //! QEMU guest, and compares each trace with the committed one in
 //! `tests/traces`. `--bless` writes the traces of this run instead.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 use super::host::{Cache, MachineLock};
 use super::qemu::{Job, QemuArgs};
-use super::trace::{self, CASES, Case, Load, Output};
+use super::trace::{self, CASES, Case, Load, Output, Proof, SCALE_CASES};
 use super::{Arch, OsError, build, cross, image_cores};
 use crate::repo::Repo;
 use crate::sha256;
@@ -22,7 +22,8 @@ use crate::sha256;
 pub struct TraceArgs {
     /// The target.
     pub arch: Arch,
-    /// The guest deadline.
+    /// The guest deadline: [`DEFAULT_TIMEOUT_SECS`], or
+    /// [`SCALE_TIMEOUT_SECS`] with `--scale`, unless `--timeout` gives one.
     pub timeout: Duration,
     /// Write the traces of this run to `tests/traces`.
     pub bless: bool,
@@ -32,11 +33,13 @@ pub struct TraceArgs {
     /// reported as skipped and does not fail the run. A ROM with a wrong
     /// checksum still fails it, and so does a run with no case at all.
     pub allow_missing_roms: bool,
+    /// Also run the cases at an internal resolution ([`SCALE_CASES`]).
+    pub scale: bool,
 }
 
 impl TraceArgs {
     /// Parses `[--arch A] [--timeout SECS] [--bless] [--dump FRAME[,FRAME...]]
-    /// [--allow-missing-roms]`.
+    /// [--allow-missing-roms] [--scale]`.
     pub fn parse(args: &[&str], default_arch: Arch) -> Result<Self, OsError> {
         let mut out = Self {
             arch: default_arch,
@@ -44,7 +47,9 @@ impl TraceArgs {
             bless: false,
             dumps: Vec::new(),
             allow_missing_roms: false,
+            scale: false,
         };
+        let mut timeout_given = false;
         let mut it = args.iter();
         while let Some(&arg) = it.next() {
             let mut value = || {
@@ -55,6 +60,7 @@ impl TraceArgs {
             match arg {
                 "--arch" => out.arch = Arch::parse(value()?)?,
                 "--timeout" => {
+                    timeout_given = true;
                     let text = value()?;
                     out.timeout = match text.parse::<u64>() {
                         Ok(secs) if secs > 0 => Duration::from_secs(secs),
@@ -63,6 +69,7 @@ impl TraceArgs {
                 }
                 "--bless" => out.bless = true,
                 "--allow-missing-roms" => out.allow_missing_roms = true,
+                "--scale" => out.scale = true,
                 "--dump" => {
                     for frame in value()?.split(',') {
                         match frame.parse::<u32>() {
@@ -74,6 +81,9 @@ impl TraceArgs {
                 other => return Err(OsError::Usage(format!("unknown argument {other:?}"))),
             }
         }
+        if out.scale && !timeout_given {
+            out.timeout = Duration::from_secs(SCALE_TIMEOUT_SECS);
+        }
         Ok(out)
     }
 }
@@ -81,6 +91,11 @@ impl TraceArgs {
 /// Runs a whole case set and every core in about 30 s on an Apple Silicon
 /// Mac; the margin covers a slow CI host.
 const DEFAULT_TIMEOUT_SECS: u64 = 600;
+/// The deadline with `--scale`: each GL case of the scale runs about a
+/// minute under the CPU emulation of an x86_64 guest on an Apple Silicon
+/// Mac, and the default deadline ended a run of the cases at 2x during the
+/// save state runs.
+const SCALE_TIMEOUT_SECS: u64 = 1_500;
 const EXAMPLE: &str = "core_trace";
 /// The package of the GL trace program, and the feature that gives it the
 /// display.
@@ -112,7 +127,8 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
     // A case of a core that the image does not hold does not run. A core
     // that the image holds and that does not load still fails its case.
     let libraries = image_cores::read(&repo.root, args.arch)?;
-    let absent: Vec<&Case> = CASES
+    let list = case_list(args.scale);
+    let absent: Vec<&Case> = list
         .iter()
         .filter(|c| !libraries.contains(c.library))
         .collect();
@@ -124,7 +140,7 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
             args.arch.defconfig()
         );
     }
-    let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &libraries)?;
+    let (cases, skipped) = stage_content(&list, &roms, &rom_cache, &share, &libraries)?;
     for skip in &skipped {
         eprintln!("xtask: SKIPPED {}: {}", skip.case, skip.reason);
     }
@@ -175,13 +191,13 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
     for case in &cases {
         failures += usize::from(!check_case(case, &output, &work, &traces, args.bless)?);
     }
-    for case in cases.iter().filter(|c| !c.zip && c.load == Load::Runs) {
+    for case in cases.iter().filter(|c| c.has_state_run()) {
         failures += usize::from(!check_states(case, &output, &work, &traces, args.bless)?);
     }
     eprintln!(
         "xtask: core-trace on {}: {} cases, {} not in the image, {} ran, {} skipped, {} failures{}",
         args.arch.name(),
-        CASES.len(),
+        list.len(),
         absent.len(),
         cases.len(),
         skipped.len(),
@@ -189,6 +205,12 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
         if args.bless { " (traces written)" } else { "" }
     );
     Ok(super::exit_code(failures == 0))
+}
+
+/// The cases of a run: [`CASES`], and with `scale` also [`SCALE_CASES`].
+fn case_list(scale: bool) -> Vec<Case> {
+    let extra: &[Case] = if scale { &SCALE_CASES } else { &[] };
+    CASES.iter().chain(extra).copied().collect()
 }
 
 /// The rule of the session after a load, the same for every core.
@@ -332,6 +354,7 @@ fn find_rom(case: &Case, roms: &Path, rom_cache: &Path) -> Option<PathBuf> {
 /// writes the zip file of each zip case. Only the cases whose core is in
 /// `libraries` count. Returns the cases to run and the skipped ones.
 fn stage_content(
+    list: &[Case],
     roms: &Path,
     rom_cache: &Path,
     share: &Path,
@@ -349,7 +372,7 @@ fn stage_content(
         })?;
     let mut cases = Vec::new();
     let mut skipped = Vec::new();
-    for case in CASES.into_iter().filter(|c| libraries.contains(c.library)) {
+    for &case in list.iter().filter(|c| libraries.contains(c.library)) {
         if let Some(bytes) = trace::generated_content(case.rom) {
             write_bytes(&share.join("roms").join(case.rom), &bytes)?;
             cases.push(case);
@@ -409,20 +432,28 @@ fn stage_content(
     Ok((cases, skipped))
 }
 
-/// The options of the core file of the GL case, which the session holds
-/// for each game of the core. Empty when no GL case runs.
-fn gl_options(repo: &Path, cases: &[Case]) -> Result<Vec<(String, String)>, OsError> {
-    let Some(case) = cases.iter().find(|c| c.load == Load::RunsWithGl) else {
-        return Ok(Vec::new());
-    };
-    let name = case.name.trim_end_matches("-gl");
-    let path = repo.join("data").join("cores").join(format!("{name}.toml"));
-    let text = std::fs::read_to_string(&path).map_err(|source| OsError::Io {
-        path: path.clone(),
-        source,
-    })?;
-    trace::core_options(&text)
-        .map_err(|reason| OsError::Usage(format!("{}: {reason}", path.display())))
+/// The options of the core file of each GL case, by core file, which the
+/// session holds for each game of the core. Empty when no GL case runs.
+fn gl_options(
+    repo: &Path,
+    cases: &[Case],
+) -> Result<BTreeMap<String, Vec<(String, String)>>, OsError> {
+    let mut out = BTreeMap::new();
+    for case in cases.iter().filter(|c| c.load == Load::RunsWithGl) {
+        let file = case.core_file();
+        if out.contains_key(file) {
+            continue;
+        }
+        let path = repo.join("data").join("cores").join(format!("{file}.toml"));
+        let text = std::fs::read_to_string(&path).map_err(|source| OsError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        let options = trace::core_options(&text)
+            .map_err(|reason| OsError::Usage(format!("{}: {reason}", path.display())))?;
+        out.insert(file.to_owned(), options);
+    }
+    Ok(out)
 }
 
 /// Builds the example for the guest and puts it in the shared directory;
@@ -513,6 +544,12 @@ fn check_case(
         );
         passed = false;
     }
+    if let Some(scaled) = case.scaled
+        && let Err(e) = check_scaled(case, scaled, output, &text)
+    {
+        eprintln!("xtask: FAIL {}: {e}", case.name);
+        passed = false;
+    }
     let path = traces.join(format!("{}.trace", case.name));
     if bless {
         super::write_file(&path, &text)?;
@@ -556,6 +593,50 @@ fn check_case(
 }
 
 const SHOWN_DIFFERENCES: usize = 10;
+
+/// The checks of a case at an internal resolution against its case at
+/// native, which must have run, and for a live change, the announce of the
+/// new sizes after the change.
+fn check_scaled(
+    case: &Case,
+    scaled: trace::Scaled,
+    output: &Output,
+    text: &str,
+) -> Result<(), String> {
+    let native = case
+        .native()
+        .ok_or_else(|| format!("no case {} in CASES or SCALE_CASES", scaled.native))?;
+    let native_lines = output.traces.get(native.name).ok_or_else(|| {
+        format!(
+            "its case at native {} did not run, so the scale is not checked",
+            native.name
+        )
+    })?;
+    let native_text = trace::trace_text(native_lines);
+    match scaled.proof {
+        Proof::Frames => {
+            trace::scaled_matches_native(&native_text, text, scaled.k, scaled.at.is_none())
+                .map_err(|e| {
+                    format!(
+                        "the frames are not {}x those of {}: {e}",
+                        scaled.k, native.name
+                    )
+                })?;
+        }
+        Proof::AvMax => {
+            trace::av_max_matches_native(&native_text, text, scaled.k).map_err(|e| {
+                format!(
+                    "the av max is not {}x that of {}: {e}",
+                    scaled.k, native.name
+                )
+            })?
+        }
+    }
+    match scaled.at {
+        Some(at) => trace::announced_after(text, at),
+        None => Ok(()),
+    }
+}
 
 /// Writes each dumped frame as a PNG file.
 fn write_dumps(dir: &Path, output: &Output) -> Result<(), OsError> {
@@ -612,6 +693,7 @@ mod tests {
         assert_eq!(a.timeout, Duration::from_secs(600));
         assert!(!a.bless);
         assert!(!a.allow_missing_roms);
+        assert!(!a.scale);
         assert!(a.dumps.is_empty());
         let a = TraceArgs::parse(
             &[
@@ -623,6 +705,7 @@ mod tests {
                 "--timeout",
                 "90",
                 "--allow-missing-roms",
+                "--scale",
             ],
             Arch::Aarch64,
         )
@@ -632,6 +715,9 @@ mod tests {
         assert_eq!(a.dumps, [59, 899]);
         assert_eq!(a.timeout, Duration::from_secs(90));
         assert!(a.allow_missing_roms);
+        assert!(a.scale);
+        let a = TraceArgs::parse(&["--scale"], Arch::Aarch64).unwrap();
+        assert_eq!(a.timeout, Duration::from_secs(SCALE_TIMEOUT_SECS));
         for bad in [
             &["--dump", "900"][..],
             &["--dump", "x"],
@@ -641,6 +727,69 @@ mod tests {
         ] {
             assert!(TraceArgs::parse(bad, Arch::Aarch64).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_scaled_case_fails_when_its_native_case_did_not_run() {
+        let lines = |text: &str| -> Vec<String> { text.lines().map(str::to_owned).collect() };
+        let scaled_case = SCALE_CASES[1];
+        let scaled = scaled_case.scaled.unwrap();
+        let alone = Output::parse(&lines(
+            "TRACE beetle_psx_hw-gl-2x video 0-239 hardware 1280x960",
+        ));
+        let err = check_scaled(
+            &scaled_case,
+            scaled,
+            &alone,
+            "video 0-239 hardware 1280x960\n",
+        )
+        .unwrap_err();
+        assert!(err.contains("beetle_psx_hw-gl did not run"), "{err}");
+        let both = Output::parse(&lines(
+            "TRACE beetle_psx_hw-gl video 0-239 hardware 640x480\n\
+             TRACE beetle_psx_hw-gl-2x video 0-239 hardware 1280x960",
+        ));
+        assert_eq!(
+            check_scaled(
+                &scaled_case,
+                scaled,
+                &both,
+                "video 0-239 hardware 1280x960\n"
+            ),
+            Ok(())
+        );
+        assert!(
+            check_scaled(
+                &scaled_case,
+                scaled,
+                &both,
+                "video 0-239 hardware 640x480\n"
+            )
+            .is_err()
+        );
+        let live_case = SCALE_CASES[2];
+        let live = live_case.scaled.unwrap();
+        let unannounced = "video 0-120 hardware 640x480\nvideo 121-239 hardware 1280x960\n";
+        assert!(check_scaled(&live_case, live, &both, unannounced).is_err());
+        let announced = "video 0-120 hardware 640x480\nevent 121 av_info base=1280x960\n\
+                         video 121-239 hardware 1280x960\n";
+        assert_eq!(check_scaled(&live_case, live, &both, announced), Ok(()));
+    }
+
+    #[test]
+    fn the_flycast_case_at_2x_is_checked_by_its_av_max() {
+        let lines = |text: &str| -> Vec<String> { text.lines().map(str::to_owned).collect() };
+        let case = SCALE_CASES[3];
+        let scaled = case.scaled.unwrap();
+        let output = Output::parse(&lines(
+            "TRACE flycast-gl av base=640x480 max=853x853 aspect_milli=1333\n\
+             TRACE flycast-gl video 1-239 hardware 640x480",
+        ));
+        let twice = "av base=640x480 max=1706x1706 aspect_milli=1333\n\
+                     video 1-239 hardware 640x480\n";
+        assert_eq!(check_scaled(&case, scaled, &output, twice), Ok(()));
+        let same = "av base=640x480 max=853x853 aspect_milli=1333\n";
+        assert!(check_scaled(&case, scaled, &output, same).is_err());
     }
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -670,7 +819,8 @@ mod tests {
             sha256::hex(set)
         );
         write_bytes(&roms.join("SHA256SUMS"), sums.as_bytes()).unwrap();
-        let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &every_core()).unwrap();
+        let (cases, skipped) =
+            stage_content(&CASES, &roms, &rom_cache, &share, &every_core()).unwrap();
         let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
         assert_eq!(
             names,
@@ -717,7 +867,8 @@ mod tests {
         assert_eq!(zip, trace::stored_zip("240pee.nes", nes).unwrap());
 
         std::fs::remove_dir_all(&rom_cache).unwrap();
-        let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &every_core()).unwrap();
+        let (cases, skipped) =
+            stage_content(&CASES, &roms, &rom_cache, &share, &every_core()).unwrap();
         assert_eq!(cases.len(), 6, "the generated programs need no ROM");
         assert_eq!(skipped.len(), 5);
         assert!(skipped.iter().all(|s| s.missing));
@@ -748,7 +899,7 @@ mod tests {
             Arch::X86_64,
         )
         .unwrap();
-        let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &pc).unwrap();
+        let (cases, skipped) = stage_content(&CASES, &roms, &rom_cache, &share, &pc).unwrap();
         let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
         assert_eq!(
             names,
@@ -759,8 +910,23 @@ mod tests {
             skipped.iter().all(|s| s.case != "pcsx_rearmed"),
             "a core that is not in the image is no skipped case"
         );
+        let (cases, _) = stage_content(&case_list(true), &roms, &rom_cache, &share, &pc).unwrap();
+        let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
+        assert_eq!(
+            names,
+            [
+                "beetle_psx_hw",
+                "flycast",
+                "flycast-gl",
+                "beetle_psx_hw-gl",
+                "beetle_psx_hw-gl-2x",
+                "beetle_psx_hw-gl-live",
+                "flycast-gl-2x"
+            ],
+            "--scale adds the cases at 2x and their native case"
+        );
         let fceumm: BTreeSet<String> = ["fceumm_libretro.so".to_owned()].into();
-        let (cases, skipped) = stage_content(&roms, &rom_cache, &share, &fceumm).unwrap();
+        let (cases, skipped) = stage_content(&CASES, &roms, &rom_cache, &share, &fceumm).unwrap();
         assert!(cases.is_empty());
         let names: Vec<&str> = skipped.iter().map(|s| s.case).collect();
         assert_eq!(names, ["fceumm", "fceumm-zip"]);
@@ -787,7 +953,7 @@ mod tests {
         assert!(roms.join("nes/240pee.nes").is_file());
         let share = temp_dir("repo-share");
         let no_cache = temp_dir("no-cache");
-        let (cases, _) = stage_content(&roms, &no_cache, &share, &every_core()).unwrap();
+        let (cases, _) = stage_content(&CASES, &roms, &no_cache, &share, &every_core()).unwrap();
         let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
         assert!(
             names.contains(&"fceumm") && names.contains(&"fceumm-zip"),

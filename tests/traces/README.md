@@ -47,6 +47,25 @@ The `flycast-gl` case is step B, with GL. The program is `core_trace_gl`, an exa
 
 The comparison also skips the text after `Vendor '` in a log line: the renderer name of software GL holds the vector width of the CPU, which differs between architectures.
 
+## The cases at an internal resolution
+
+`cargo xtask core-trace --scale` also runs the cases at an internal resolution (`docs/spec/internal-resolution.md`). They are not in the default run until their traces are committed:
+
+| Case | Core | Option | Case at native | Proof |
+| --- | --- | --- | --- | --- |
+| `beetle_psx_hw-gl` | Beetle PSX HW with GL | none | (it is the case at native) | |
+| `beetle_psx_hw-gl-2x` | Beetle PSX HW with GL | `beetle_psx_hw_internal_resolution=2x`, after the options of the core file | `beetle_psx_hw-gl` | frames |
+| `beetle_psx_hw-gl-live` | Beetle PSX HW with GL | the same value, sent to the core before frame 120 (`--set-at`), as a live change of the Game options page | `beetle_psx_hw-gl` | frames, announce |
+| `flycast-gl-2x` | Flycast with GL | `reicast_internal_resolution=1280x960`, after the options of the core file | `flycast-gl` | AV maximum |
+
+Each case runs with GL and holds the options of its core file, as the product runs it. Beetle needs GL for this: its core file sets the renderer `hardware_gl`, and with no GL context the core falls back to software with the scale of the renderer choice at the load, which is native. The option and its value come from the `[internal_resolution]` table of the core file; a test holds that they agree. The check compares each case with its case at native, which must run in the same run (else the case fails).
+
+- Proof "frames": the last `video` line of each has the same kind, and the size at 2x is twice the size at native. For a case at 2x from the open, it also starts at the same frame.
+- Proof "announce": the live case writes a `set <frame> <key>=<value>` line, and it fails without an `event` line with `geometry` or `av_info` at that frame or later.
+- Proof "AV maximum": the maximum size of the `av` line is twice the one at native. Flycast draws at its internal resolution only a 3D frame of the PowerVR. The test program writes the frame buffer directly, and Flycast shows such a frame at the size of the frame buffer registers at every scale. For the same reason Flycast has no live case: it announces a new size only at a 3D frame.
+
+A case at 2x has no save state run, because the scale does not change the rule after a load. With `--scale` the guest deadline is 1500 s in place of 600 s.
+
 ## The SNES and Mega Drive ROMs
 
 The SNES and Mega Drive ROMs are not in the repository (`tests/roms/README.md` says why and where to put them). Their traces are: a trace holds hashes and text, not the art of the ROM.

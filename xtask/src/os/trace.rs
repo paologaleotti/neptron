@@ -57,7 +57,46 @@ pub struct Case {
     pub presses: &'static [&'static str],
     /// What the load of the content does in the trace host.
     pub load: Load,
+    /// The case draws at an internal resolution above native; `None` for
+    /// a case at the default of the core, which is native.
+    pub scaled: Option<Scaled>,
 }
+
+/// A case at an internal resolution: the option of the core file
+/// (`[internal_resolution]` in `data/cores`) set to the value of scale `k`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scaled {
+    /// The case of the same core and content at native.
+    pub native: &'static str,
+    /// The scale: each side of a frame is `k` times the side at native.
+    pub k: u8,
+    /// The core option and its value for `k`.
+    pub option: (&'static str, &'static str),
+    /// The frame before which the value goes to the core, as a live change
+    /// of a core option page; `None` to hold it from the open. Only
+    /// [`PROGRAM_GL`] takes a live change.
+    pub at: Option<u32>,
+    /// What in the trace shows that the core took the value.
+    pub proof: Proof,
+}
+
+/// What in a trace shows that a core took its internal resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proof {
+    /// The steady frames are `k` times the size of the frames at native.
+    Frames,
+    /// The maximum size of the `av` line is `k` times the one at native.
+    /// Flycast draws a frame at its internal resolution only for a 3D
+    /// frame of the PowerVR. The test program writes the frame buffer
+    /// itself, which Flycast shows at the size that the frame buffer
+    /// registers give, at every scale (`renderFramebuffer` in
+    /// `core/hw/pvr/Renderer_if.cpp`). The maximum of its AV info comes
+    /// from the internal resolution (`retro_get_system_av_info`).
+    AvMax,
+}
+
+/// The frame of the live change of the scale: half the frames of a GL case.
+pub const LIVE_SCALE_AT: u32 = GL_FRAMES / 2;
 
 /// What the load of the content of a case does in the trace host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +160,7 @@ pub const CASES: [Case; 11] = [
         zip: false,
         presses: NES_PRESSES,
         load: Load::Runs,
+        scaled: None,
     },
     Case {
         name: "fceumm-zip",
@@ -130,6 +170,7 @@ pub const CASES: [Case; 11] = [
         zip: true,
         presses: NES_PRESSES,
         load: Load::Runs,
+        scaled: None,
     },
     Case {
         name: "snes9x",
@@ -139,6 +180,7 @@ pub const CASES: [Case; 11] = [
         zip: false,
         presses: SNES_PRESSES,
         load: Load::Runs,
+        scaled: None,
     },
     Case {
         name: "snes9x-zip",
@@ -148,6 +190,7 @@ pub const CASES: [Case; 11] = [
         zip: true,
         presses: SNES_PRESSES,
         load: Load::Runs,
+        scaled: None,
     },
     Case {
         name: "genesis_plus_gx",
@@ -157,6 +200,7 @@ pub const CASES: [Case; 11] = [
         zip: false,
         presses: MD_PRESSES,
         load: Load::Runs,
+        scaled: None,
     },
     Case {
         name: "genesis_plus_gx-zip",
@@ -166,6 +210,7 @@ pub const CASES: [Case; 11] = [
         zip: true,
         presses: MD_PRESSES,
         load: Load::Runs,
+        scaled: None,
     },
     // An arcade set is a zip file that the core opens itself, so the
     // plain case already loads a zip and has no zip twin.
@@ -177,6 +222,7 @@ pub const CASES: [Case; 11] = [
         zip: false,
         presses: ARCADE_PRESSES,
         load: Load::Runs,
+        scaled: None,
     },
     // The PlayStation program is written by `xtask` (`psx_exe`), so it is
     // in no checksum list. With no BIOS file each core runs it with its
@@ -189,6 +235,7 @@ pub const CASES: [Case; 11] = [
         zip: false,
         presses: PSX_PRESSES,
         load: Load::Runs,
+        scaled: None,
     },
     Case {
         name: "beetle_psx_hw",
@@ -198,6 +245,7 @@ pub const CASES: [Case; 11] = [
         zip: false,
         presses: PSX_PRESSES,
         load: Load::Runs,
+        scaled: None,
     },
     // Flycast reads only the extension of the content before it asks for
     // a GL context, and with no GL it refuses the load, so the content is
@@ -210,6 +258,7 @@ pub const CASES: [Case; 11] = [
         zip: false,
         presses: &[],
         load: Load::RefusedWithNoGl,
+        scaled: None,
     },
     // The program is written by `xtask` (`dc_elf`). An ELF boots with the
     // own BIOS of the core, so the case needs no BIOS file.
@@ -221,6 +270,81 @@ pub const CASES: [Case; 11] = [
         zip: false,
         presses: &[],
         load: Load::RunsWithGl,
+        scaled: None,
+    },
+];
+
+/// The cases at an internal resolution, with the core file options that
+/// the session holds, as the product runs them: Beetle PSX HW with its GL
+/// renderer at native, at 2x from the open and with a live change to 2x,
+/// and Flycast at 2x from the open. They run only with
+/// `core-trace --scale`: a case has a committed trace, and the traces of
+/// these come from the first run in the guest. A case moves to [`CASES`]
+/// in the commit of its trace.
+///
+/// Beetle runs with GL, as on the PC: with the renderer `hardware_gl`
+/// and no GL context it falls back to software, which takes the scale
+/// only at a later options update. Flycast has no live case: its frames
+/// of the test program never show the scale (see [`Proof::AvMax`]), and
+/// it announces a new size only at a 3D frame.
+pub const SCALE_CASES: [Case; 4] = [
+    Case {
+        name: "beetle_psx_hw-gl",
+        library: "mednafen_psx_hw_libretro.so",
+        rom: super::psx_exe::PATH,
+        extensions: "exe",
+        zip: false,
+        presses: PSX_PRESSES,
+        load: Load::RunsWithGl,
+        scaled: None,
+    },
+    Case {
+        name: "beetle_psx_hw-gl-2x",
+        library: "mednafen_psx_hw_libretro.so",
+        rom: super::psx_exe::PATH,
+        extensions: "exe",
+        zip: false,
+        presses: PSX_PRESSES,
+        load: Load::RunsWithGl,
+        scaled: Some(Scaled {
+            native: "beetle_psx_hw-gl",
+            k: 2,
+            option: ("beetle_psx_hw_internal_resolution", "2x"),
+            at: None,
+            proof: Proof::Frames,
+        }),
+    },
+    Case {
+        name: "beetle_psx_hw-gl-live",
+        library: "mednafen_psx_hw_libretro.so",
+        rom: super::psx_exe::PATH,
+        extensions: "exe",
+        zip: false,
+        presses: PSX_PRESSES,
+        load: Load::RunsWithGl,
+        scaled: Some(Scaled {
+            native: "beetle_psx_hw-gl",
+            k: 2,
+            option: ("beetle_psx_hw_internal_resolution", "2x"),
+            at: Some(LIVE_SCALE_AT),
+            proof: Proof::Frames,
+        }),
+    },
+    Case {
+        name: "flycast-gl-2x",
+        library: "flycast_libretro.so",
+        rom: super::dc_elf::PATH,
+        extensions: "chd,cdi,gdi,cue,m3u,elf",
+        zip: false,
+        presses: &[],
+        load: Load::RunsWithGl,
+        scaled: Some(Scaled {
+            native: "flycast-gl",
+            k: 2,
+            option: ("reicast_internal_resolution", "1280x960"),
+            at: None,
+            proof: Proof::AvMax,
+        }),
     },
 ];
 
@@ -243,6 +367,28 @@ pub fn generated_content(rom: &str) -> Option<Vec<u8>> {
 }
 
 impl Case {
+    /// The case at native of a case at an internal resolution.
+    pub fn native(&self) -> Option<&'static Case> {
+        let scaled = self.scaled?;
+        CASES
+            .iter()
+            .chain(&SCALE_CASES)
+            .find(|c| c.name == scaled.native)
+    }
+
+    /// The name of the core file in `data/cores`: the case name up to its
+    /// first `-`.
+    pub fn core_file(&self) -> &'static str {
+        self.name.split('-').next().unwrap_or(self.name)
+    }
+
+    /// The case has a save state round trip: a plain case that runs with
+    /// no GL context, at native. The scale does not change the rule after
+    /// a load, so a case at an internal resolution has none.
+    pub fn has_state_run(&self) -> bool {
+        !self.zip && self.load == Load::Runs && self.scaled.is_none()
+    }
+
     /// The plain case of a zip case.
     pub fn plain(&self) -> Option<&'static Case> {
         if !self.zip {
@@ -309,8 +455,13 @@ pub fn core_options(core_file: &str) -> Result<Vec<(String, String)>, String> {
 
 /// The shell script that the guest runs: one process for each case, since
 /// a process hosts one core. Each case ends with its exit code in the trace.
-/// A GL case also holds `gl_options` ([`core_options`]).
-pub fn guest_script(cases: &[Case], dumps: &[u32], gl_options: &[(String, String)]) -> String {
+/// A GL case also holds the options of its core file in `gl_options`, by
+/// [`Case::core_file`] ([`core_options`]).
+pub fn guest_script(
+    cases: &[Case],
+    dumps: &[u32],
+    gl_options: &BTreeMap<String, Vec<(String, String)>>,
+) -> String {
     let mut s = String::from("#!/bin/sh\ncd /\nrm -rf /tmp/core-trace\n");
     for case in cases {
         let (program, frames) = match case.load {
@@ -338,11 +489,26 @@ pub fn guest_script(cases: &[Case], dumps: &[u32], gl_options: &[(String, String
             words.push("--press".to_owned());
             words.push((*press).to_owned());
         }
-        if case.load == Load::RunsWithGl {
-            for (key, value) in gl_options {
-                words.push("--option".to_owned());
-                words.push(format!("'{key}={value}'"));
-            }
+        let opened = case.scaled.filter(|s| s.at.is_none()).map(|s| s.option);
+        let held = gl_options
+            .get(case.core_file())
+            .into_iter()
+            .flatten()
+            .filter(|_| case.load == Load::RunsWithGl)
+            .filter(|(key, _)| opened.is_none_or(|(k, _)| k != key))
+            .map(|(key, value)| (key.as_str(), value.as_str()));
+        for (key, value) in held.chain(opened) {
+            words.push("--option".to_owned());
+            words.push(format!("'{key}={value}'"));
+        }
+        if let Some(Scaled {
+            option: (key, value),
+            at: Some(at),
+            ..
+        }) = case.scaled
+        {
+            words.push("--set-at".to_owned());
+            words.push(format!("'{at}:{key}={value}'"));
         }
         if !case.zip {
             for frame in dumps {
@@ -361,7 +527,7 @@ pub fn guest_script(cases: &[Case], dumps: &[u32], gl_options: &[(String, String
 /// is also hashed as one stream.
 pub fn state_script(cases: &[Case], stream_from: u32) -> String {
     let mut s = String::new();
-    for case in cases.iter().filter(|c| !c.zip && c.load == Load::Runs) {
+    for case in cases.iter().filter(|c| c.has_state_run()) {
         let file = format!("/tmp/core-trace/{}-state/state.bin", case.name);
         for (suffix, mode) in [
             (STATE_SAVE_SUFFIX, "--state-save"),
@@ -860,6 +1026,107 @@ pub fn zip_matches_plain(plain: &str, zip: &str) -> Result<(), String> {
     }
 }
 
+/// Checks that a trace at scale `k` shows the frames of its trace at
+/// native at `k` times the size: the last `video` line of each, which
+/// holds the steady frames of the content, has the same kind and its
+/// width and height are `k` times those at native. With `same_start`
+/// (a scale held from the open), it also starts at the same frame.
+pub fn scaled_matches_native(
+    native: &str,
+    scaled: &str,
+    k: u8,
+    same_start: bool,
+) -> Result<(), String> {
+    let n = last_video(native).ok_or("the trace at native has no video line")?;
+    let s = last_video(scaled).ok_or("the scaled trace has no video line")?;
+    let k = u32::from(k);
+    let want = (n.size.0 * k, n.size.1 * k);
+    if n.kind != s.kind || (same_start && n.first != s.first) || s.size != want {
+        return Err(format!(
+            "native {} {} {}x{}, scaled {} {} {}x{}, expected {}x{} at {k}x",
+            n.first,
+            n.kind,
+            n.size.0,
+            n.size.1,
+            s.first,
+            s.kind,
+            s.size.0,
+            s.size.1,
+            want.0,
+            want.1
+        ));
+    }
+    Ok(())
+}
+
+/// Checks that the maximum size of the `av` line of a trace at scale `k`
+/// is `k` times the one of its trace at native.
+pub fn av_max_matches_native(native: &str, scaled: &str, k: u8) -> Result<(), String> {
+    let n = av_max(native).ok_or("the trace at native has no av line")?;
+    let s = av_max(scaled).ok_or("the scaled trace has no av line")?;
+    let k = u32::from(k);
+    let want = (n.0 * k, n.1 * k);
+    if s != want {
+        return Err(format!(
+            "native av max {}x{}, scaled {}x{}, expected {}x{} at {k}x",
+            n.0, n.1, s.0, s.1, want.0, want.1
+        ));
+    }
+    Ok(())
+}
+
+/// The `max=WxH` of the `av` line of `trace`.
+fn av_max(trace: &str) -> Option<(u32, u32)> {
+    let line = trace.lines().find(|l| l.starts_with("av "))?;
+    let size = line.split(' ').find_map(|w| w.strip_prefix("max="))?;
+    let (w, h) = size.split_once('x')?;
+    Some((w.parse().ok()?, h.parse().ok()?))
+}
+
+/// Checks that `trace` has an `event` line with `geometry` or `av_info` at
+/// frame `at` or later: the core announced the sizes of a live change.
+pub fn announced_after(trace: &str, at: u32) -> Result<(), String> {
+    let announced = trace.lines().any(|line| {
+        let mut words = line.split(' ');
+        words.next() == Some("event")
+            && words
+                .next()
+                .and_then(|frame| frame.parse::<u32>().ok())
+                .is_some_and(|frame| frame >= at)
+            && matches!(words.next(), Some("geometry" | "av_info"))
+    });
+    if announced {
+        Ok(())
+    } else {
+        Err(format!(
+            "no geometry or av_info event at frame {at} or later"
+        ))
+    }
+}
+
+/// A `video FIRST-LAST KIND WxH` line of a trace.
+struct VideoLine<'a> {
+    first: &'a str,
+    kind: &'a str,
+    size: (u32, u32),
+}
+
+/// The last `video` line of `trace` with a size: `hardware` or `frame`.
+fn last_video(trace: &str) -> Option<VideoLine<'_>> {
+    trace.lines().rev().find_map(|line| {
+        let mut words = line.strip_prefix("video ")?.split(' ');
+        let range = words.next()?;
+        let kind = words.next()?;
+        let (w, h) = words.next()?.split_once('x')?;
+        let first = range.split('-').next()?;
+        Some(VideoLine {
+            first,
+            kind,
+            size: (w.parse().ok()?, h.parse().ok()?),
+        })
+    })
+}
+
 /// The entries of a `SHA256SUMS` file: hash and relative path.
 pub fn parse_sums(text: &str) -> Result<Vec<(String, String)>, String> {
     text.lines()
@@ -961,11 +1228,12 @@ mod tests {
 
     #[test]
     fn the_cases_match_the_core_and_system_files() {
-        for case in CASES {
-            let core = std::fs::read_to_string(repo_dir().join("data/cores").join(format!(
-                "{}.toml",
-                case.name.trim_end_matches("-zip").trim_end_matches("-gl")
-            )))
+        for case in CASES.into_iter().chain(SCALE_CASES) {
+            let core = std::fs::read_to_string(
+                repo_dir()
+                    .join("data/cores")
+                    .join(format!("{}.toml", case.core_file())),
+            )
             .unwrap();
             assert!(
                 core.contains(&format!("library = \"{}\"", case.library)),
@@ -1003,7 +1271,7 @@ mod tests {
             presses: &[],
             ..CASES[1]
         };
-        let script = guest_script(&[case, zip], &[59], &[]);
+        let script = guest_script(&[case, zip], &[59], &BTreeMap::new());
         assert!(script.starts_with("#!/bin/sh\n"));
         assert!(script.contains(
             "/mnt/host/core_trace --case fceumm --core /usr/lib/libretro/fceumm_libretro.so \
@@ -1139,7 +1407,8 @@ mod tests {
             ]
         );
         let gl = CASES.iter().find(|c| c.load == Load::RunsWithGl).unwrap();
-        let script = guest_script(&[*gl, CASES[0]], &[], &options);
+        let by_core = BTreeMap::from([("flycast".to_owned(), options.clone())]);
+        let script = guest_script(&[*gl, CASES[0]], &[], &by_core);
         let lines: Vec<&str> = script.lines().collect();
         let gl_line = lines.iter().find(|l| l.contains(PROGRAM_GL)).unwrap();
         assert!(gl_line.contains("--frames 240 "), "{gl_line}");
@@ -1158,6 +1427,152 @@ mod tests {
                 .unwrap()
                 .contains(&("reicast_per_content_vmus".to_owned(), "All VMUs".to_owned()))
         );
+    }
+
+    /// Each case at 2x names its case at native, which runs the same core
+    /// and content, and sets the option of the scale table of its core
+    /// file to the value of 2x. Its line holds the options of its own core
+    /// file and then that option, in place of a held value of the same
+    /// key; a live case holds the value of the core file and sets the
+    /// option before its frame.
+    #[test]
+    fn a_case_at_2x_sets_the_option_of_its_core_file_after_the_held_options() {
+        assert!(CASES.iter().all(|c| c.scaled.is_none()));
+        let names: Vec<&str> = SCALE_CASES.iter().map(|c| c.name).collect();
+        assert_eq!(
+            names,
+            [
+                "beetle_psx_hw-gl",
+                "beetle_psx_hw-gl-2x",
+                "beetle_psx_hw-gl-live",
+                "flycast-gl-2x"
+            ]
+        );
+        for case in SCALE_CASES.iter().filter(|c| c.scaled.is_some()) {
+            let s = case.scaled.unwrap();
+            let native = case.native().unwrap();
+            assert_eq!(s.k, 2);
+            assert_eq!(
+                (native.library, native.rom, native.load, native.scaled),
+                (case.library, case.rom, Load::RunsWithGl, None),
+                "{}",
+                case.name
+            );
+            let file = std::fs::read_to_string(
+                repo_dir().join(format!("data/cores/{}.toml", case.core_file())),
+            )
+            .unwrap();
+            let table: toml::Table = file.parse().unwrap();
+            let scales = table["internal_resolution"].as_table().unwrap();
+            assert_eq!(scales["option"].as_str(), Some(s.option.0), "{}", case.name);
+            assert_eq!(
+                scales["values"]["2"].as_str(),
+                Some(s.option.1),
+                "{}",
+                case.name
+            );
+            assert!(!case.has_state_run(), "{}", case.name);
+        }
+        let held = BTreeMap::from([
+            (
+                "flycast".to_owned(),
+                vec![
+                    ("a".to_owned(), "1".to_owned()),
+                    (
+                        "reicast_internal_resolution".to_owned(),
+                        "640x480".to_owned(),
+                    ),
+                ],
+            ),
+            (
+                "beetle_psx_hw".to_owned(),
+                vec![(
+                    "beetle_psx_hw_renderer".to_owned(),
+                    "hardware_gl".to_owned(),
+                )],
+            ),
+        ]);
+        let flycast = guest_script(&[SCALE_CASES[3]], &[], &held);
+        assert!(
+            flycast.contains(
+                "--work /tmp/core-trace/flycast-gl-2x --option 'a=1' \
+                 --option 'reicast_internal_resolution=1280x960'\n"
+            ),
+            "{flycast}"
+        );
+        let beetle = guest_script(&[SCALE_CASES[1]], &[], &held);
+        assert!(
+            beetle.contains(
+                "--work /tmp/core-trace/beetle_psx_hw-gl-2x \
+                 --option 'beetle_psx_hw_renderer=hardware_gl' \
+                 --option 'beetle_psx_hw_internal_resolution=2x'\n"
+            ),
+            "each case holds the options of its own core file: {beetle}"
+        );
+        let live = guest_script(&[SCALE_CASES[2]], &[], &held);
+        assert!(
+            live.contains(
+                "--work /tmp/core-trace/beetle_psx_hw-gl-live \
+                 --option 'beetle_psx_hw_renderer=hardware_gl' \
+                 --set-at '120:beetle_psx_hw_internal_resolution=2x'\n"
+            ),
+            "a live change starts from the held value: {live}"
+        );
+        assert!(state_script(&SCALE_CASES, 451).is_empty());
+        assert_eq!(CASES[0].core_file(), "fceumm");
+        assert_eq!(SCALE_CASES[0].core_file(), "beetle_psx_hw");
+        assert_eq!(SCALE_CASES[3].core_file(), "flycast");
+    }
+
+    #[test]
+    fn the_av_max_at_2x_is_twice_the_av_max_at_native() {
+        let native = "format 1\nav base=640x480 max=853x853 aspect_milli=1333 fps_mhz=59945\n";
+        let twice = "av base=640x480 max=1706x1706 aspect_milli=1333 fps_mhz=59945\n";
+        assert_eq!(av_max_matches_native(native, twice, 2), Ok(()));
+        assert!(av_max_matches_native(native, native, 2).is_err());
+        assert!(av_max_matches_native("format 1\n", twice, 2).is_err());
+        assert!(av_max_matches_native(native, "av base=640x480 max=x\n", 2).is_err());
+    }
+
+    #[test]
+    fn a_live_change_needs_an_announce_at_or_after_its_frame() {
+        let trace = "event 3 geometry base=640x480 max=640x480 aspect_milli=1333\n\
+                     set 120 reicast_internal_resolution=1280x960\n\
+                     event 121 av_info base=1280x960 max=1280x960 aspect_milli=1333 \
+                     fps_mhz=59940 sample_rate_mhz=44100000\n";
+        assert_eq!(announced_after(trace, 120), Ok(()));
+        assert_eq!(announced_after(trace, 121), Ok(()));
+        assert!(announced_after(trace, 122).is_err());
+        assert!(announced_after("event 130 message frames=60 x\n", 120).is_err());
+        assert!(announced_after("", 0).is_err());
+    }
+
+    #[test]
+    fn the_frames_at_2x_are_twice_the_frames_at_native() {
+        let native = "format 1\nvideo 0-17 hardware 640x480\nvideo 18-239 hardware 640x240\nend\n";
+        let twice = "format 1\nvideo 0-17 hardware 1280x960\nvideo 18-239 hardware 1280x480\nend\n";
+        assert_eq!(scaled_matches_native(native, twice, 2, true), Ok(()));
+        assert!(
+            scaled_matches_native(native, native, 2, true).is_err(),
+            "no scale"
+        );
+        let later = "video 18-119 hardware 640x240\nvideo 120-239 hardware 1280x480\n";
+        assert!(
+            scaled_matches_native(native, later, 2, true).is_err(),
+            "the steady frames start at another frame"
+        );
+        assert_eq!(
+            scaled_matches_native(native, later, 2, false),
+            Ok(()),
+            "a live change"
+        );
+        let memory = "video 18-239 frame 1280x480\n";
+        assert!(
+            scaled_matches_native(native, memory, 2, false).is_err(),
+            "another kind"
+        );
+        assert!(scaled_matches_native("format 1\n", twice, 2, true).is_err());
+        assert!(scaled_matches_native(native, "video 18-239 hardware 1280\n", 2, true).is_err());
     }
 
     #[test]
@@ -1500,7 +1915,7 @@ mod tests {
     #[test]
     fn the_guest_script_runs_a_round_trip_for_each_plain_case() {
         let script = state_script(&CASES, 451);
-        for case in CASES.iter().filter(|c| !c.zip && c.load == Load::Runs) {
+        for case in CASES.iter().filter(|c| c.has_state_run()) {
             assert!(
                 script.contains(&format!("--case {}.state ", case.name)),
                 "{}",
