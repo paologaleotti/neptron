@@ -227,13 +227,35 @@ pub const DISPLAY_PICTURE_V: &str = "display.picture_v";
 /// The key of the picture width, in steps wider. As [`DISPLAY_PICTURE_H`]. A TV ignores it.
 pub const DISPLAY_PICTURE_WIDTH: &str = "display.picture_width";
 
+/// The key of the internal resolution of a 3D core (`docs/spec/internal-resolution.md`): one
+/// of [`INTERNAL_RESOLUTIONS`]. `native` draws at the resolution of the console; `2x`, `3x`
+/// and `4x` ask for that many times its lines. The session gives the core the largest scale
+/// that the core offers, the machine allows and the screen shows, at most this value, and
+/// native on a CRT, on a TV and with scanlines on a flat panel. A game and a system can set
+/// it; there is no global value, as the owner decided. A change in a game applies at once.
+///
+/// Help text: "Native: the lines of the console. Higher: sharper 3D, slower."
+pub const DISPLAY_INTERNAL_RESOLUTION: &str = "display.internal_resolution";
+
+/// The choices of [`DISPLAY_INTERNAL_RESOLUTION`], in menu order: the wanted scale is 1 to 4.
+pub const INTERNAL_RESOLUTIONS: &[&str] = &["native", "2x", "3x", "4x"];
+
+/// The scale of a value of [`DISPLAY_INTERNAL_RESOLUTION`]: 1 for `native`, 2 to 4 for `2x`
+/// to `4x`; `None` for a text that is not in [`INTERNAL_RESOLUTIONS`].
+pub fn internal_resolution_scale(value: &str) -> Option<u8> {
+    INTERNAL_RESOLUTIONS
+        .iter()
+        .zip(1..)
+        .find_map(|(choice, k)| (*choice == value).then_some(k))
+}
+
 /// The picture position keys, in the order of the values on the screen.
 pub const PICTURE_KEYS: [&str; 3] = [DISPLAY_PICTURE_H, DISPLAY_PICTURE_V, DISPLAY_PICTURE_WIDTH];
 
 /// The most steps of a picture key at one level, either way.
 pub const PICTURE_STEPS_MAX: i64 = 20;
 
-static BUILTIN: [Entry; 25] = [
+static BUILTIN: [Entry; 26] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Output",
@@ -531,6 +553,23 @@ static BUILTIN: [Entry; 25] = [
         applies_to: AppliesTo::Every,
         expert: false,
     },
+    // The owner asked for a value of each system with an override of each game. The scale
+    // changes the pixels that the core draws, never the mode or the place of the picture, so
+    // it has no safety class. The row shows on every display: on a CRT or a TV its values
+    // above native are greyed, and the value stays for a machine that also drives a panel.
+    Entry {
+        key: DISPLAY_INTERNAL_RESOLUTION,
+        label: "Internal resolution",
+        kind: Kind::Choice {
+            choices: INTERNAL_RESOLUTIONS,
+            default: "native",
+        },
+        levels: Levels::new(true, true, false),
+        live: true,
+        safety: Safety::None,
+        applies_to: AppliesTo::Every,
+        expert: false,
+    },
 ];
 
 /// A picture position key: a whole number of steps at every level, applied at once, by
@@ -566,6 +605,16 @@ mod tests {
     use super::*;
     use crate::schema::{DisplayClass, Invalid, Level, Source, Value, ValueType};
     use crate::{Change, Issue, IssueKind, Layer, Layers, edit, parse_layer, resolve_key};
+
+    #[test]
+    fn each_internal_resolution_gives_its_scale_and_another_text_none() {
+        for (value, k) in [("native", 1), ("2x", 2), ("3x", 3), ("4x", 4)] {
+            assert_eq!(internal_resolution_scale(value), Some(k), "{value}");
+        }
+        for value in ["8x", "1x", "", "Native"] {
+            assert_eq!(internal_resolution_scale(value), None, "{value}");
+        }
+    }
 
     /// One line per key, with the parts that a file depends on: type, levels and choices.
     fn describe(entry: &Entry) -> String {
@@ -637,6 +686,131 @@ mod tests {
         assert_eq!(default(DISPLAY_PICTURE_V), "0");
         assert_eq!(default(DISPLAY_PICTURE_WIDTH), "0");
         assert_eq!(default(GAME_RESUME_ON_START), "false");
+        assert_eq!(default(DISPLAY_INTERNAL_RESOLUTION), "native");
+    }
+
+    #[test]
+    fn the_internal_resolution_belongs_to_a_game_or_a_system_and_is_live() {
+        let schema = Schema::builtin();
+        let entry = schema.get(DISPLAY_INTERNAL_RESOLUTION).unwrap();
+        assert_eq!(entry.label, "Internal resolution");
+        assert_eq!(entry.levels, Levels::new(true, true, false));
+        assert_eq!(entry.safety, Safety::None);
+        assert!(entry.live && !entry.expert);
+        assert_eq!(
+            entry.kind,
+            Kind::Choice {
+                choices: &["native", "2x", "3x", "4x"],
+                default: "native",
+            }
+        );
+        for class in [DisplayClass::Crt, DisplayClass::Tv, DisplayClass::FlatPanel] {
+            assert!(entry.shown(class), "{class:?}");
+            assert!(entry.applies_to.applies(class), "{class:?}");
+        }
+    }
+
+    #[test]
+    fn a_game_internal_resolution_wins_over_the_system_one() {
+        let schema = Schema::builtin();
+        let system = parse_layer(
+            &schema,
+            Level::System,
+            "[display]\ninternal_resolution = \"2x\"\n",
+        );
+        let game = parse_layer(
+            &schema,
+            Level::Game,
+            "[display]\ninternal_resolution = \"4x\"\n",
+        );
+        assert_eq!(system.issues, []);
+        assert_eq!(game.issues, []);
+        let both = Layers::try_new(None, Some(&system.layer), Some(&game.layer)).unwrap();
+        let resolved = resolve_key(&schema, &both, DISPLAY_INTERNAL_RESOLUTION).unwrap();
+        assert_eq!(
+            (resolved.value, resolved.source),
+            (Value::Text("4x".into()), Source::Game)
+        );
+        let system_only = Layers::try_new(None, Some(&system.layer), None).unwrap();
+        let resolved = resolve_key(&schema, &system_only, DISPLAY_INTERNAL_RESOLUTION).unwrap();
+        assert_eq!(
+            (resolved.value, resolved.source),
+            (Value::Text("2x".into()), Source::System)
+        );
+    }
+
+    #[test]
+    fn with_no_file_the_internal_resolution_is_native() {
+        let schema = Schema::builtin();
+        let none = Layers::try_new(None, None, None).unwrap();
+        let resolved = resolve_key(&schema, &none, DISPLAY_INTERNAL_RESOLUTION).unwrap();
+        assert_eq!(
+            (resolved.value, resolved.source),
+            (Value::Text("native".into()), Source::Default)
+        );
+    }
+
+    #[test]
+    fn the_internal_resolution_refuses_a_global_value_and_a_value_out_of_the_choices() {
+        let schema = Schema::builtin();
+        let global = parse_layer(
+            &schema,
+            Level::Global,
+            "[display]\ninternal_resolution = \"2x\"\n",
+        );
+        assert_eq!(global.layer.get(DISPLAY_INTERNAL_RESOLUTION), None);
+        assert_eq!(
+            global.issues[0].kind,
+            IssueKind::LevelNotAllowed {
+                level: Level::Global
+            }
+        );
+        let mut layer = Layer::new(Level::Global);
+        assert!(
+            layer
+                .set(
+                    &schema,
+                    DISPLAY_INTERNAL_RESOLUTION,
+                    Value::Text("2x".into())
+                )
+                .is_err()
+        );
+        for value in ["\"8x\"", "\"1x\"", "\"auto\"", "2"] {
+            let src = format!("[display]\ninternal_resolution = {value}\n");
+            let parsed = parse_layer(&schema, Level::Game, &src);
+            assert_eq!(parsed.layer.get(DISPLAY_INTERNAL_RESOLUTION), None, "{src}");
+            assert_eq!(parsed.issues.len(), 1, "{src}");
+            assert!(
+                matches!(parsed.issues[0].kind, IssueKind::Invalid { .. }),
+                "{src}: {:?}",
+                parsed.issues
+            );
+        }
+    }
+
+    #[test]
+    fn the_internal_resolution_round_trips_through_a_system_file() {
+        let schema = Schema::builtin();
+        let text = edit(
+            &schema,
+            Level::System,
+            "",
+            &[Change::Set {
+                key: DISPLAY_INTERNAL_RESOLUTION,
+                value: Value::Text("3x".into()),
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            text,
+            "schema_version = 1\n\n[display]\ninternal_resolution = \"3x\"\n"
+        );
+        let parsed = parse_layer(&schema, Level::System, &text);
+        assert_eq!(parsed.issues, []);
+        assert_eq!(
+            parsed.layer.get(DISPLAY_INTERNAL_RESOLUTION),
+            Some(&Value::Text("3x".into()))
+        );
     }
 
     #[test]
