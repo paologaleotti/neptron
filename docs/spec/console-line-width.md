@@ -174,11 +174,11 @@ The pixel clock is 27 MHz on the VGA output and 13.5 MHz on the TV outputs (F, K
   - no `htotal` keeps the rules of section 2 in the range of the mode (a range whose porches leave no room): `NoMode`. When the floors of the porches cut the time, the mode gets the longest time that they allow (`Clamped`), as on 15 kHz.
   The step never makes a line rate or a field rate: a monitor whose ranges do not hold 31.469 kHz never gets the console's line, and the mode keeps the range that holds it. Every mode still goes through the validator and `ValidatedMode`.
 - **A 240-line game on 31 kHz.** On VGA the console doubles its lines: a 320x240 frame becomes 480 lines at 31.469 kHz, with 640 clocks of 27 MHz per line (the `31khz` row of 320 is 13.5 MHz). The policy already shows a 240-line source with its lines doubled on 31 kHz (the 2x rule); the step gives that mode the console's 23.70 µs. The field rate stays that of the core (59.83 Hz, OP-150): the console on VGA runs 525 lines at 59.94 Hz, and the policy does not change the speed of a game.
-- **The simulator.** A CRT of 20 kHz or more is a tube that the user sizes to each mode (`TubeClass::PerMode`), so it shows every active time as the full width. To show the console's line, a case can name the mode that the tube is set up for. The gate cases of the Dreamcast and the Naomi on 31 kHz set it to the standard 640x480 at 31.469 kHz (25.175 MHz, 800 clocks, porches 16, 96 and 48 pixels): the window is the 25.42 µs of that mode. On such a tube the reference of the console is its own picture on that window, the same rule as on a 15 kHz tube: one dot is `1 / clock` of the window across, one frame line `480 / height` lines of the 480 down. Every other case keeps the tube sized to its own mode, so its numbers do not change.
+- **The simulator.** A CRT of 20 kHz or more is a tube that the user sizes to each mode (`TubeClass::PerMode`), so it shows every active time as the full width. To show the console's line, a case can name the mode that the tube is set up for. The gate cases of the Dreamcast and the Naomi on 31 kHz set it to the standard 640x480 at 31.469 kHz (25.175 MHz, 800 clocks, porches 16, 96 and 48 pixels): the window is as wide as the 25.42 µs of that mode and as high as its 480 lines. The user centres the picture, so the window sits at the centre of the line and of the field that the porches of the range leave (`TubeClass::SetUp`). The ranges of `pc_31_120` have a longer back porch than the DMT mode, so a window at the DMT porches would put the centred picture of Switchres 4 % to the right and cut it. On such a tube the reference of the console is its own picture on that window, the same rule as on a 15 kHz tube: one dot is `1 / clock` of the window across, one frame line `480 / height` lines of the 480 down. Every other case keeps the tube sized to its own mode, so its numbers do not change.
 
 ### 8.5 The gate cases
 
-Measured with `cargo xtask screen gate` (113 cases: 90 pass, 23 accepted, 0 fail). The line rate, the field rate and the speed of every case stay as before: the step changes only `htotal` and the clock.
+Measured with `cargo xtask screen gate` (115 cases: 92 pass, 23 accepted, 0 fail). The line rate, the field rate and the speed of every case stay as before: the step changes only `htotal`, the porches and the clock.
 
 | Case | Mode now | Fill across, before / now | Shape against the console |
 | --- | --- | --- | --- |
@@ -187,11 +187,21 @@ Measured with `cargo xtask screen gate` (113 cases: 90 pass, 23 accepted, 0 fail
 | `dc_240p-generic_15` | 1280x240p, 26.993 MHz, `htotal` 1722: 15.675 kHz, 59.83 Hz, 47.42 µs | 1000 / 966 | -0.3 % |
 | `dc_480i-arcade_15` | 1280x248p, 26.993 MHz, `htotal` 1674, 59.94 Hz | 998 / 1000 | -0.4 % |
 | `dc_480i-ntsc`, `dc_480i-pal`, `dc_240p-ntsc` | not changed: 640 of the 704 samples at 13.5 MHz | 1000 / 1000 | accepted -9.1 % against the core, now +0.0 % against the console |
-| the 31 kHz, multi-sync and panel cases of `docs/spec/dreamcast.md`, section 4.5 | not changed | not changed | +0.0 %, as against the core before |
+| the panel cases and `naomi_480p_r270-arcade_31` (turned, `Turned`) | not changed | not changed | +0.0 %, as against the core before |
 
-The turned Naomi case on a turned 15 kHz tube (`-o90`) is not `Turned` for the step: the board line is the mode line, so it gets the console's width. Its source is the progressive 480-line frame; the reference counts a frame of more than 288 lines as interlaced on the 15 kHz output, as the Naomi sends it there.
+The turned Naomi case on a turned 15 kHz tube (`-o90`) is not `Turned` for the step: the board line is the mode line, so it gets the console's width. Its source is the progressive 480-line frame; the reference counts a frame of more than 288 lines as interlaced on the 15 kHz output, as the Naomi sends it there. This rule of the test card applies to every console, and no other stored case has a frame of more than 288 lines on a 15 kHz tube, so no other stored case changes.
 
-On 31 kHz the mode of Switchres stays: `dc_480p-arcade_31` is 640x480p at 25.491 MHz, `htotal` 810, 31.47 kHz, 25.11 µs active. The console's VGA line would be 23.70 µs, 94.4 % of it (section 8.4).
+On 31 kHz the step gives the console's VGA line (section 8.4). The line rate and the field rate of Switchres stay. The tube is set up for the 640x480 of VESA DMT (25.42 µs), so the picture fills 93.2 % of the width, centred, and the shape is that of the console within 0.2 %. The Naomi cases get the same modes as the Dreamcast cases on the same profile. The turned Naomi game on the turned `arcade_31` tube (`-o90`) gets the step too: its board line is the mode line. On the horizontal tube it stays `Turned`.
+
+| Profile (cases) | Mode before | Mode now | Fill across, before / now |
+| --- | --- | --- | --- |
+| `pc_31_120` (`dc_480p`, `naomi_480p`) | 25.474 MHz, `htotal` 811: 31.411 kHz, 25.12 µs | 27.013 MHz, `htotal` 860: 31.410 kHz, 23.69 µs | 1000 / 932 |
+| `arcade_31` (`dc_480p`, `naomi_480p`, and `naomi_480p_r270` on the turned tube, `-o90`) | 25.491 MHz, `htotal` 810: 31.470 kHz, 25.11 µs | 27.002 MHz, `htotal` 858: 31.471 kHz, 23.70 µs | 1000 / 932 |
+| `arcade_31` (`dc_240p`, lines doubled, 59.83 Hz) | 25.380 MHz, `htotal` 808: 31.411 kHz, 25.22 µs | 26.982 MHz, `htotal` 859: 31.411 kHz, 23.72 µs | 1000 / 933 |
+| `arcade_15_25_31` (`dc_480p`, `naomi_480p`) | 25.491 MHz, `htotal` 810: 31.470 kHz, 25.11 µs | 27.002 MHz, `htotal` 858: 31.471 kHz, 23.70 µs | 1000 / 932 |
+| `d9800` (`dc_480p`, `naomi_480p`) | 25.208 MHz, `htotal` 801: 31.471 kHz, 25.39 µs | 27.002 MHz, `htotal` 858: 31.471 kHz, 23.70 µs | 1000 / 932 |
+
+Each mode is 640x480p and passes the validator. The "before" fill is that of a tube sized to each mode; on the set-up tube the old modes would fill 98.8 % to 99.9 %.
 
 ### 8.6 Bench
 
