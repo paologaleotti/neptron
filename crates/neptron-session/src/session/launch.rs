@@ -197,6 +197,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             picture: Picture::new(geometry.max_width, geometry.max_height),
             hw: None,
             picture_scale: 1,
+            gl_picture: crate::gl_picture::GlPictureNote::default(),
             scale_rule,
             scale_note,
             no_picture: false,

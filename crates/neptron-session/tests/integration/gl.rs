@@ -10,7 +10,7 @@
 
 use neptron_backend::{ContextOffer, GlApi, GlVersion};
 use neptron_libretro::{HwApi, HwRefusalReason};
-use neptron_session::{EndReason, LaunchError, ScaleReason, SessionError};
+use neptron_session::{EndReason, GlPicture, LaunchError, ScaleReason, SessionError};
 use neptron_testcore::{Size, gl_card_pixel};
 use neptron_testkit::{CoreCall, DisplayOptions, RgbImage};
 use neptron_types::{
@@ -340,6 +340,65 @@ fn a_new_placement_in_a_game_picks_the_scale_again() {
             );
         }
     );
+}
+
+#[test]
+fn the_first_frame_and_each_change_report_the_gl_picture() {
+    with_script!(
+        "the_first_frame_and_each_change_report_the_gl_picture",
+        GL_SCRIPT,
+        |dir| {
+            let mut rig = Rig::launch(dir, panel_at(4));
+            let first = rig.session.run_frame(None).expect("frame");
+            assert_eq!(
+                first.gl_picture,
+                Some(GlPicture {
+                    wanted: 4,
+                    scale: 4,
+                    reason: None,
+                    frame: (1_280, 960),
+                    taken_scale: 4,
+                    base: (1_280, 960),
+                    max: (1_280, 960),
+                    image: (1_280, 960),
+                }),
+                "the launch facts come with the first frame"
+            );
+            let steady = rig.session.run_frame(None).expect("frame");
+            assert_eq!(steady.gl_picture, None, "no change, no report");
+            rig.session.set_scanlines(ScanlineSettings {
+                mode: ScanlineMode::On,
+                strength_percent: 50,
+            });
+            let asked = rig.session.run_frame(None).expect("frame");
+            assert_eq!(
+                asked
+                    .gl_picture
+                    .map(|p| (p.wanted, p.scale, p.reason, p.frame)),
+                Some((4, 1, Some(ScaleReason::Scanlines), (1_280, 960))),
+                "the new option value and its reason show while the core still draws at 4x"
+            );
+        }
+    );
+}
+
+#[test]
+fn a_native_game_reports_1x_as_asked() {
+    with_script!("a_native_game_reports_1x_as_asked", GL_SCRIPT, |dir| {
+        let mut rig = Rig::launch(dir, panel_setup());
+        let first = rig.session.run_frame(None).expect("frame");
+        let picture = first.gl_picture.expect("the launch facts");
+        assert_eq!(
+            (picture.wanted, picture.scale, picture.reason),
+            (1, 1, None)
+        );
+        assert!(
+            picture
+                .to_string()
+                .starts_with("internal resolution 1x as asked, frame 320x240 taken at 1x"),
+            "{picture}"
+        );
+    });
 }
 
 #[test]

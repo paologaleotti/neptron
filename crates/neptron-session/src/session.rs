@@ -71,6 +71,8 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     /// The internal resolution of the last picture: 1, or the scale of a
     /// GL core whose picture is that many times its source.
     picture_scale: u16,
+    /// The facts of the GL picture that the last frame report gave.
+    gl_picture: crate::gl_picture::GlPictureNote,
     /// The rule of the internal resolution of a GL core with such an
     /// option, for a live change of the value, the scanlines, the monitor
     /// or the placement.

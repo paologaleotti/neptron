@@ -1,6 +1,6 @@
 use neptron_video::{Directive, Outcome, VideoError};
 
-use crate::{Flush, FrameTimesReport, SaveStats};
+use crate::{Flush, FrameTimesReport, GlPicture, SaveStats};
 
 /// What one call of [`Session::run_frame`](crate::Session::run_frame) did.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +25,9 @@ pub struct FrameReport {
     pub deferred: bool,
     /// The loop changed its pacing in this frame.
     pub pacing: Option<PacingChange>,
+    /// The facts of the picture of a GL core, in the first frame and in
+    /// each frame in which one of them changed.
+    pub gl_picture: Option<GlPicture>,
     /// The outcome of a modeset in this frame.
     pub modeset: Option<Outcome>,
     /// The first display error of this frame.

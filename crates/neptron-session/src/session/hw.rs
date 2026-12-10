@@ -14,7 +14,7 @@ use neptron_video::VideoEngine;
 use super::{Session, State};
 use crate::picture::Picture;
 use crate::scale::{InternalScale, frame_scale, scale_value};
-use crate::{Counters, LaunchError, START_WINDOW_NS, ScaleNote, SessionError};
+use crate::{Counters, GlPicture, LaunchError, START_WINDOW_NS, ScaleNote, SessionError};
 use neptron_video::{ScaleInputs, ScalePick, ScreenLines, internal_scale, panel_lines};
 
 /// The times the session makes the context of a GL core again after the
@@ -80,6 +80,8 @@ pub(crate) struct ScaleRule {
     /// The game lines on the screen and the native lines of the last pick;
     /// `None` before the first placement.
     placed: Option<ScreenLines>,
+    /// The last pick, for the report of the GL picture.
+    last: Option<ScalePick>,
 }
 
 impl ScaleRule {
@@ -100,6 +102,7 @@ impl ScaleRule {
             ),
             scanlines: ScanlineMode::Off,
             placed: None,
+            last: None,
         }
     }
 
@@ -128,14 +131,16 @@ impl ScaleRule {
             screen: panel_lines(&monitor.kind),
             native: self.native_lines,
         });
-        internal_scale(&ScaleInputs {
+        let pick = internal_scale(&ScaleInputs {
             monitor: &monitor.kind,
             scanlines: mode,
             wanted: self.wanted,
             machine_max: self.machine_max,
             lines,
             offered: &self.offered,
-        })
+        });
+        self.last = Some(pick);
+        pick
     }
 
     /// The option pair that sets the scale `k`; `None` for a scale that
@@ -542,6 +547,30 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
     /// value of the player, once, for the log of the game.
     pub fn take_scale_note(&mut self) -> Option<ScaleNote> {
         self.scale_note.take()
+    }
+
+    /// The facts of the GL picture when they differ from what the last
+    /// frame report gave; `None` for a core that draws in memory.
+    pub(super) fn gl_picture_change(&mut self) -> Option<GlPicture> {
+        let hw = self.hw.as_ref()?;
+        let rule = self.scale_rule.as_ref();
+        // A pick whose option the core refused leaves the scale before it,
+        // and its reason is not the reason of that scale.
+        let reason = rule
+            .and_then(|r| r.last)
+            .filter(|pick| pick.k == hw.scale)
+            .and_then(|pick| pick.reason);
+        let now = GlPicture {
+            wanted: rule.map_or(1, |r| r.wanted),
+            scale: hw.scale,
+            reason,
+            frame: self.picture.gpu_size().unwrap_or((0, 0)),
+            taken_scale: self.picture_scale,
+            base: (self.geometry.base_width, self.geometry.base_height),
+            max: (self.geometry.max_width, self.geometry.max_height),
+            image: hw.storage,
+        };
+        self.gl_picture.changed(now)
     }
 
     /// Picks the internal resolution of a GL core again when the monitor

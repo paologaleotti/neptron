@@ -67,6 +67,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             drained_flips: 0,
             deferred: false,
             pacing: None,
+            gl_picture: None,
         };
         self.frame_sample = FrameSample::default();
         self.read_input(now_ns, &mut report);
@@ -104,6 +105,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             self.start.picture |= self.picture.frame().is_some();
         }
         self.counters.loop_frames += 1;
+        report.gl_picture = self.gl_picture_change();
 
         report.directive = self.engine.begin_frame(self.source);
         // The mute comes before the present, so its silence covers a

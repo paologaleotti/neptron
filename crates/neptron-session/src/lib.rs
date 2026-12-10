@@ -14,6 +14,7 @@ mod config;
 mod core_folders;
 mod error;
 mod frame_times;
+mod gl_picture;
 mod pacing;
 mod pads;
 mod picture;
@@ -40,6 +41,7 @@ pub use error::{LaunchError, SessionError};
 pub use frame_times::{
     FRAME_TIMES_WINDOW, FlipSample, FrameSample, FrameTimes, FrameTimesReport, Spread,
 };
+pub use gl_picture::GlPicture;
 /// The error of a state call of the core host.
 pub use neptron_libretro::StateError;
 /// The options of the core and the log of its last call, for the Game
