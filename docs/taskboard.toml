@@ -1503,7 +1503,7 @@ name = "A Dreamcast game on a 15 kHz TV has the width of the console: the timing
 owns = ["data/timing", "crates/neptron-video", "crates/neptron-platform", "crates/neptron-testkit", "xtask", "docs/spec"]
 needs = ["S11"]
 gate = "T2; the screen gate"
-status = "pending"
+status = "in_progress"
 priority = 4
 
 [[task]]
@@ -1536,7 +1536,7 @@ name = "A 3D game renders at the resolution of the console by default, and the p
 owns = ["apps/neptron", "crates/neptron-session", "crates/neptron-video", "crates/neptron-library", "crates/neptron-settings", "crates/neptron-ui", "data/cores", "docs/spec"]
 needs = ["S11"]
 gate = "T2; the screen gate; core-trace"
-status = "pending"
+status = "in_progress"
 priority = 5
 
 [[task]]
