@@ -1587,5 +1587,5 @@ name = "A 3D game runs smooth on every graphics chip, not only on the one measur
 owns = ["crates/neptron-kms", "crates/neptron-gfx", "crates/neptron-backend", "crates/neptron-session", "crates/neptron-ipc", "apps/neptron", "apps/neptronctl", "docs/spec", "docs/hardware-checklist.md"]
 needs = ["T145"]
 gate = "T2; kms-check; core-trace; the speed on the bench PC and a Pi"
-status = "pending"
+status = "in_progress"
 priority = 2
