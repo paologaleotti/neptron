@@ -15,6 +15,7 @@ mod cache;
 mod decision;
 mod engine;
 mod guard;
+mod internal;
 mod menu;
 mod monitor;
 mod odren;
@@ -31,6 +32,10 @@ pub use guard::{
     CONFIRM_WINDOW_NS, ConfirmError, DisplayConfig, GOOD_BOOT_PICTURE_NS, Guard, GuardEvent,
     GuardRecord, GuardStep, Health, NO_PICTURE_LIMIT_NS, PENDING_LIMIT_NS, Phase, Prompt, PromptId,
     RevertReason, SAFE_MODE_FAILED_BOOTS, SafeReason,
+};
+pub use internal::{
+    INTERNAL_SCALE_LIMIT, ScaleInputs, ScalePick, ScaleReason, ScreenLines, internal_scale,
+    panel_lines, value_reason,
 };
 pub use menu::{Content, form_of, menu_source, turned_canvas};
 pub use monitor::Monitor;

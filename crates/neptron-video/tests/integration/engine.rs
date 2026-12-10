@@ -39,6 +39,11 @@ fn the_engine_sets_the_token_of_the_winner() {
     assert_eq!(current.chosen.token.mode(), &current.chosen.proposal.mode);
     assert_eq!(current.read_back, *current.chosen.token.mode());
     assert_eq!(current.source, MD_H40);
+    assert_eq!(
+        current.game_lines(),
+        current.chosen.proposal.placement.dest.h,
+        "the lines of an upright game run down the screen"
+    );
 }
 
 #[test]
@@ -295,6 +300,11 @@ fn a_turned_game_is_shown_upright() {
         }
     );
     assert_eq!(placement.dest.h, 320, "the 320 upright lines 1:1");
+    assert_eq!(
+        current.game_lines(),
+        placement.dest.w,
+        "the 240 frame lines run across the screen"
+    );
     let shown = rig.fake.frames().last().unwrap().scene;
     assert_eq!(shown.rotation, Rotation::R90);
     assert_eq!(shown.dest, placement.dest);

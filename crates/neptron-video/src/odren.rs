@@ -50,6 +50,20 @@ pub struct Current {
     pub source: SourceGeometry,
 }
 
+impl Current {
+    /// The screen lines that the lines of the game cover: the height of the
+    /// destination, or its width for a picture that turns across the
+    /// lines. The internal resolution of a GL core never gives more lines.
+    pub fn game_lines(&self) -> u32 {
+        let dest = self.chosen.proposal.placement.dest;
+        if self.source.rotation.across() {
+            dest.w
+        } else {
+            dest.h
+        }
+    }
+}
+
 /// What a core frame does to the display.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Directive {
