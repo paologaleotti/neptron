@@ -692,14 +692,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         // and with it the DRM master: the thread ends before the display
         // goes with `stage`. The join waits for at most one probe.
         self.display_watch = None;
-        let Self { stage, outbox, .. } = self;
         let mut messages = Vec::new();
-        if let Stage::Game(game) = stage {
+        if let Stage::Game(game) = std::mem::replace(&mut self.stage, Stage::Ended) {
             let report = game.session.quit();
+            self.log(intents::frame_times_line(&report.frame_times));
             if let Some(text) = intents::lost_save(&report) {
                 messages.push(text);
             }
         }
+        let Self { outbox, .. } = self;
         messages.extend(outbox.finish());
         messages
     }

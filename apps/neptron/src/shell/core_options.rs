@@ -346,6 +346,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.runtime.pulse.leave_game();
         let reference = game.reference.clone();
         let report = game.session.quit();
+        self.log(super::intents::frame_times_line(&report.frame_times));
         let lost = super::intents::lost_save(&report);
         if let Some(text) = &lost {
             self.log(format!("restart: {text}"));

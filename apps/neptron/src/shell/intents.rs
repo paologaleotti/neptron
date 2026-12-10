@@ -2,7 +2,7 @@
 
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::PadRoster;
-use neptron_session::{ExitReport, Flush};
+use neptron_session::{ExitReport, Flush, FrameTimesReport};
 use neptron_settings::{
     AUDIO_VOLUME, DISPLAY_MONITOR, DISPLAY_ORIENTATION, DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY,
     DISPLAY_STYLE, DISPLAY_TV_60HZ_GAMES, INPUT_MENU_HOLD_START_SECONDS, Level, Safety, Value,
@@ -470,6 +470,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         // The last save RAM flush can take longer than the watchdog waits.
         self.runtime.pulse.leave_game();
         let report = game.session.quit();
+        self.log(frame_times_line(&report.frame_times));
         let mut picked = pick_notice(notice, lost_save(&report));
         if let Some(Err(reason)) = &report.resume {
             let text = format!("The game could not keep its place: {reason}.");
@@ -846,6 +847,12 @@ pub(super) fn pick_notice(end: EndNotice, lost_save: Option<String>) -> Picked {
     }
 }
 
+/// The log line of the frame times of a game at its end, so that a run
+/// with no control tool keeps them.
+pub(super) fn frame_times_line(times: &FrameTimesReport) -> String {
+    format!("frame times at the end of the game: {times}")
+}
+
 /// The notice of a save RAM that the save file does not hold at the end of
 /// the game. Only the last flush decides: a failed write in the game that a
 /// later write repaired lost nothing.
@@ -977,5 +984,19 @@ mod tests {
             let text = lost_save(&report(flush, copy_error())).expect("a notice");
             assert!(text.starts_with("The game was not saved: "), "{text}");
         }
+    }
+
+    #[test]
+    fn the_end_of_a_game_logs_its_frame_times() {
+        let times = FrameTimesReport {
+            late_gaps: 3,
+            ..FrameTimesReport::default()
+        };
+        let line = frame_times_line(&times);
+        assert!(
+            line.starts_with("frame times at the end of the game: core_run [n=0 "),
+            "{line}"
+        );
+        assert!(line.contains(" late_gaps 3 "), "{line}");
     }
 }
