@@ -104,7 +104,7 @@ The timing file `data/timing/playstation.toml` exists and names `psx`.
 
 | Machine | Core | Internal resolution | Notes |
 | --- | --- | --- | --- |
-| PC | Beetle PSX HW, GLES 3 | The rule of `hw-render.md`, section 4: 1x on a CRT and a TV, up to 4x on a panel | "Steady 3D" is shown |
+| PC | Beetle PSX HW, GLES 3 | The rule of `internal-resolution.md`, section 2: native by default; on a panel the value of the row Internal resolution (Native, 2x, 4x) of the system or the game; 1x on a CRT and a TV | "Steady 3D" is shown |
 | Pi 3 | PCSX ReARMed, software, 1x | None: the core has no internal resolution with the enhancement off | OP-127 point 8: no frame skip; the bench decides whether PlayStation stays on the Pi 3 |
 | Pi 4, Pi 5 | PCSX ReARMed | None | The Pi 4 and 5 images are task S09 |
 | QEMU aarch64 test image | PCSX ReARMed (machine class `pi3`, the ARM default); the image also holds Beetle PSX HW for `cargo xtask core-trace` | | |

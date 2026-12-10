@@ -248,7 +248,7 @@ Naomi and Atomiswave take the arcade rules of the policy (`PolicySettings::arcad
 
 ### 4.3 Internal resolution
 
-The internal resolution rule of `docs/spec/hw-render.md` applies: 1x on a CRT and a TV (Q4), up to 4x for the PC on a panel and 1x for a Pi (Q3), and 1x when scanlines are on (Q6). The `k` check of `hw-render.md`, section 4.1, assumes a native maximum. Flycast reports `max_height = max_width` and raises it as frames grow. The GL trace must show that `k` is right. If it is not, `k` falls back to 1: a soft picture on a panel, not a fault.
+The internal resolution rule of `docs/spec/internal-resolution.md` applies: native (1x) by default on every display; the value of the row Internal resolution (Native, 2x, 3x, 4x) of the system or the game on a flat panel of the PC, at most the lines that the game covers on the screen; 1x on a CRT and a TV (decision A), with the scanlines on (decision B), and on a Pi 4 and a Pi 5 (`machine_max`, decision E). The `k` check of `hw-render.md`, section 4.1, assumes a native maximum. Flycast reports `max_height = max_width` and raises it as frames grow. The GL trace must show that `k` is right. If it is not, `k` falls back to 1: a soft picture on a panel, not a fault.
 
 ### 4.4 Turned Naomi games
 
@@ -496,7 +496,7 @@ For a later step, into `docs/hardware-checklist.md`, each labelled `needs-hardwa
 - A Naomi game on a multi-sync arcade monitor: 480p at 1:1.
 - A vertical Naomi game (`ROT270`) on a horizontal 31 kHz tube and on a turned tube: upright, right way round.
 - A Dreamcast game on a TV on composite (Pi composite out): 480i.
-- A Dreamcast game on a 1080p panel: 2x on a Pi, up to 4x on the PC.
+- A Dreamcast game on a 1080p panel: native by default; with the value 4x on the PC, 2x in a destination of 960 lines; native on a Pi 4 and a Pi 5.
 - The Pi 4 and the Pi 5 run a 3D Dreamcast game at full speed at 1x; the machine values of section 3.4 from the bench.
 - The Pi 4 with 1 GB: the core reserves its address space and loads a Naomi game.
 - A VMU save, then a restart: the card holds the save, and the `.bak` holds the state before the session.
