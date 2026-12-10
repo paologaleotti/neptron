@@ -62,6 +62,10 @@ pub struct Case {
     /// The case draws at an internal resolution above native; `None` for
     /// a case at the default of the core, which is native.
     pub scaled: Option<Scaled>,
+    /// The options that a GL case holds after the options of its core
+    /// file, each in place of the value of the core file
+    /// ([`held_options`]).
+    pub held: &'static [(&'static str, &'static str)],
 }
 
 /// A case at an internal resolution: the option of the core file
@@ -163,6 +167,7 @@ pub const CASES: [Case; 11] = [
         presses: NES_PRESSES,
         load: Load::Runs,
         scaled: None,
+        held: &[],
     },
     Case {
         name: "fceumm-zip",
@@ -173,6 +178,7 @@ pub const CASES: [Case; 11] = [
         presses: NES_PRESSES,
         load: Load::Runs,
         scaled: None,
+        held: &[],
     },
     Case {
         name: "snes9x",
@@ -183,6 +189,7 @@ pub const CASES: [Case; 11] = [
         presses: SNES_PRESSES,
         load: Load::Runs,
         scaled: None,
+        held: &[],
     },
     Case {
         name: "snes9x-zip",
@@ -193,6 +200,7 @@ pub const CASES: [Case; 11] = [
         presses: SNES_PRESSES,
         load: Load::Runs,
         scaled: None,
+        held: &[],
     },
     Case {
         name: "genesis_plus_gx",
@@ -203,6 +211,7 @@ pub const CASES: [Case; 11] = [
         presses: MD_PRESSES,
         load: Load::Runs,
         scaled: None,
+        held: &[],
     },
     Case {
         name: "genesis_plus_gx-zip",
@@ -213,6 +222,7 @@ pub const CASES: [Case; 11] = [
         presses: MD_PRESSES,
         load: Load::Runs,
         scaled: None,
+        held: &[],
     },
     // An arcade set is a zip file that the core opens itself, so the
     // plain case already loads a zip and has no zip twin.
@@ -225,6 +235,7 @@ pub const CASES: [Case; 11] = [
         presses: ARCADE_PRESSES,
         load: Load::Runs,
         scaled: None,
+        held: &[],
     },
     // The PlayStation program is written by `xtask` (`psx_exe`), so it is
     // in no checksum list. With no BIOS file each core runs it with its
@@ -238,6 +249,7 @@ pub const CASES: [Case; 11] = [
         presses: PSX_PRESSES,
         load: Load::Runs,
         scaled: None,
+        held: &[],
     },
     Case {
         name: "beetle_psx_hw",
@@ -248,6 +260,7 @@ pub const CASES: [Case; 11] = [
         presses: PSX_PRESSES,
         load: Load::Runs,
         scaled: None,
+        held: &[],
     },
     // Flycast reads only the extension of the content before it asks for
     // a GL context, and with no GL it refuses the load, so the content is
@@ -261,6 +274,7 @@ pub const CASES: [Case; 11] = [
         presses: &[],
         load: Load::RefusedWithNoGl,
         scaled: None,
+        held: &[],
     },
     // The program is written by `xtask` (`dc_elf`). An ELF boots with the
     // own BIOS of the core, so the case needs no BIOS file.
@@ -273,6 +287,7 @@ pub const CASES: [Case; 11] = [
         presses: &[],
         load: Load::RunsWithGl,
         scaled: None,
+        held: NO_EMULATOR_THREAD,
     },
 ];
 
@@ -301,6 +316,7 @@ pub const SCALE_CASES: [Case; 4] = [
         presses: PSX_PRESSES,
         load: Load::RunsWithGl,
         scaled: None,
+        held: &[],
     },
     Case {
         name: "beetle_psx_hw-gl-2x",
@@ -317,6 +333,7 @@ pub const SCALE_CASES: [Case; 4] = [
             at: None,
             proof: Proof::Frames,
         }),
+        held: &[],
     },
     Case {
         name: "beetle_psx_hw-gl-live",
@@ -333,6 +350,7 @@ pub const SCALE_CASES: [Case; 4] = [
             at: Some(LIVE_SCALE_AT),
             proof: Proof::Frames,
         }),
+        held: &[],
     },
     Case {
         name: "flycast-gl-2x",
@@ -349,6 +367,7 @@ pub const SCALE_CASES: [Case; 4] = [
             at: None,
             proof: Proof::AvMax,
         }),
+        held: NO_EMULATOR_THREAD,
     },
 ];
 
@@ -457,6 +476,48 @@ pub fn core_options(core_file: &str) -> Result<Vec<(String, String)>, String> {
         .collect()
 }
 
+/// The options of a Flycast case that runs the emulator on the frame
+/// thread.
+///
+/// Flycast runs the emulator on a thread of its own by default
+/// (`config::ThreadedRendering` in `core/cfg/option.cpp`). The thread
+/// starts in `retro_load_game` and writes the sound into a buffer that
+/// `retro_run` takes, so the sound of each frame depends on the race
+/// between that thread and the frame thread: on aarch64, where the GL
+/// context takes long to make, the first 30 frames hold 23868 stereo
+/// frames, on a fast x86\_64 guest 22659. With the option disabled,
+/// `retro_run` runs the emulator to the next frame itself, and the trace
+/// is the same at every speed.
+pub const NO_EMULATOR_THREAD: &[(&str, &str)] = &[("reicast_threaded_rendering", "disabled")];
+
+/// The options that `case` holds from the open: none for a case with no
+/// GL context; else `core_file` ([`core_options`] of its core file), then
+/// [`Case::held`], then the option of a [`Scaled`] case that holds its
+/// scale from the open. A later option replaces an earlier one with the
+/// same key, so the scale option wins over a `held` entry of its key.
+pub fn held_options<'a>(
+    case: &'a Case,
+    core_file: &'a [(String, String)],
+) -> Vec<(&'a str, &'a str)> {
+    if case.load != Load::RunsWithGl {
+        return Vec::new();
+    }
+    let opened = case.scaled.filter(|s| s.at.is_none()).map(|s| s.option);
+    let later: Vec<(&str, &str)> = case
+        .held
+        .iter()
+        .copied()
+        .filter(|(key, _)| opened.is_none_or(|(k, _)| k != *key))
+        .chain(opened)
+        .collect();
+    core_file
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .filter(|(key, _)| later.iter().all(|(k, _)| k != key))
+        .chain(later.iter().copied())
+        .collect()
+}
+
 /// The shell script that the guest runs: one process for each case, since
 /// a process hosts one core. Each case ends with its exit code in the trace.
 /// A GL case also holds the options of its core file in `gl_options`, by
@@ -493,15 +554,10 @@ pub fn guest_script(
             words.push("--press".to_owned());
             words.push((*press).to_owned());
         }
-        let opened = case.scaled.filter(|s| s.at.is_none()).map(|s| s.option);
-        let held = gl_options
+        let core_file = gl_options
             .get(case.core_file())
-            .into_iter()
-            .flatten()
-            .filter(|_| case.load == Load::RunsWithGl)
-            .filter(|(key, _)| opened.is_none_or(|(k, _)| k != key))
-            .map(|(key, value)| (key.as_str(), value.as_str()));
-        for (key, value) in held.chain(opened) {
+            .map_or(&[][..], Vec::as_slice);
+        for (key, value) in held_options(case, core_file) {
             words.push("--option".to_owned());
             words.push(format!("'{key}={value}'"));
         }
@@ -1370,9 +1426,21 @@ mod tests {
 
     #[test]
     fn the_gl_trace_agrees_with_the_core_file() {
-        let trace =
-            std::fs::read_to_string(repo_dir().join("tests/traces/flycast-gl.trace")).unwrap();
         let core = std::fs::read_to_string(repo_dir().join("data/cores/flycast.toml")).unwrap();
+        let file = core_options(&core).unwrap();
+        let flycast_gl = CASES
+            .iter()
+            .chain(&SCALE_CASES)
+            .filter(|c| c.core_file() == "flycast" && c.load == Load::RunsWithGl);
+        for case in flycast_gl {
+            let path = repo_dir().join(format!("tests/traces/{}.trace", case.name));
+            let trace = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            gl_trace_agrees(&trace, &core, held_options(case, &file).len());
+        }
+    }
+
+    fn gl_trace_agrees(trace: &str, core: &str, held: usize) {
         // The core file names no analog pad, so every port keeps the joypad.
         assert!(!core.contains("[pad_device]"));
         assert!(trace.contains("\nport_devices 1 1 1 1\n"));
@@ -1386,9 +1454,53 @@ mod tests {
             size < STATE_LIMIT_BYTES,
             "a Dreamcast game has save states: {size}"
         );
-        let held = core_options(&core).unwrap().len();
         assert!(trace.contains(&format!("\noptions held={held}\n")));
         assert!(!trace.contains("\noption error "));
+    }
+
+    #[test]
+    fn a_flycast_gl_case_runs_the_core_on_the_frame_thread() {
+        let off = ("reicast_threaded_rendering", "disabled");
+        let gl = CASES.iter().find(|c| c.name == "flycast-gl").unwrap();
+        let file = vec![
+            ("a".to_owned(), "1".to_owned()),
+            (off.0.to_owned(), "enabled".to_owned()),
+        ];
+        assert_eq!(held_options(gl, &file), [("a", "1"), off]);
+        let scaled = SCALE_CASES
+            .iter()
+            .find(|c| c.name == "flycast-gl-2x")
+            .unwrap();
+        assert_eq!(
+            held_options(scaled, &file),
+            [("a", "1"), off, ("reicast_internal_resolution", "1280x960")]
+        );
+        for case in CASES.iter().chain(&SCALE_CASES) {
+            let flycast_gl = case.core_file() == "flycast" && case.load == Load::RunsWithGl;
+            let expected: &[(&str, &str)] = if flycast_gl { NO_EMULATOR_THREAD } else { &[] };
+            assert_eq!(case.held, expected, "{}", case.name);
+        }
+        assert_eq!(held_options(&CASES[0], &file), []);
+        const SCALE_KEY_HELD: &[(&str, &str)] =
+            &[("reicast_internal_resolution", "640x480"), ("b", "2")];
+        let both = Case {
+            held: SCALE_KEY_HELD,
+            ..*scaled
+        };
+        assert_eq!(
+            held_options(&both, &file),
+            [
+                ("a", "1"),
+                (off.0, "enabled"),
+                ("b", "2"),
+                ("reicast_internal_resolution", "1280x960")
+            ],
+            "the scale option drops the held value of its key"
+        );
+        let flycast = std::fs::read_to_string(repo_dir().join("data/cores/flycast.toml")).unwrap();
+        let file = core_options(&flycast).unwrap();
+        assert!(file.iter().all(|(k, _)| k != off.0));
+        assert_eq!(held_options(gl, &file).len(), file.len() + 1);
     }
 
     #[test]
@@ -1409,7 +1521,10 @@ mod tests {
         let gl_line = lines.iter().find(|l| l.contains(PROGRAM_GL)).unwrap();
         assert!(gl_line.contains("--frames 240 "), "{gl_line}");
         assert!(
-            gl_line.ends_with("--option 'a=All VMUs' --option 'b=200'"),
+            gl_line.ends_with(
+                "--option 'a=All VMUs' --option 'b=200' \
+                 --option 'reicast_threaded_rendering=disabled'"
+            ),
             "{gl_line}"
         );
         let plain = lines.iter().find(|l| l.contains("--case fceumm ")).unwrap();
@@ -1492,6 +1607,7 @@ mod tests {
         assert!(
             flycast.contains(
                 "--work /tmp/core-trace/flycast-gl-2x --option 'a=1' \
+                 --option 'reicast_threaded_rendering=disabled' \
                  --option 'reicast_internal_resolution=1280x960'\n"
             ),
             "{flycast}"

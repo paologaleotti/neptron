@@ -138,7 +138,7 @@ Tests (`cargo xtask test -p neptron-libretro`):
 
 ### P3: a trace case for the mode of the product (after Q1)
 
-With Q1 = keep the thread (the recommendation): a case `flycast-gl-thread` in `xtask/src/os/trace.rs` that holds the options of the core file with no `GL_TRACE_OPTIONS`. Its run is not the same at every speed (the audio counts and the frame of each event move), so it is not compared line by line. Its proof, in the way of the scale cases (`Proof`):
+With Q1 = keep the thread (the recommendation): a case `flycast-gl-thread` in `xtask/src/os/trace.rs` that holds the options of the core file with no `NO_EMULATOR_THREAD` (`Case::held`). Its run is not the same at every speed (the audio counts and the frame of each event move), so it is not compared line by line. Its proof, in the way of the scale cases (`Proof`):
 
 - the `av_info` events show the rates of the `flycast-gl` case in the same order (59.827, 29.970, 59.945 Hz), at any frame;
 - the `[REIOS]` log lines are there;
