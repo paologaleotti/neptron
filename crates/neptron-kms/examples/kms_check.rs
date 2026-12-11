@@ -777,6 +777,21 @@ mod linux {
                     ))
                 },
             );
+            check.report(
+                &format!(
+                    "walk {}: the kernel holds the new framebuffers and none of the old",
+                    count + 1
+                ),
+                kernel_framebuffers().and_then(|held| {
+                    if after.iter().all(|fb| held.contains(fb))
+                        && before.iter().all(|fb| !held.contains(fb))
+                    {
+                        Ok(format!("{held:?}"))
+                    } else {
+                        Err(format!("the kernel holds {held:?}"))
+                    }
+                }),
+            );
             if set.is_err() {
                 return;
             }
@@ -1767,6 +1782,29 @@ mod linux {
             pitch: usize::from(SOURCE_W) * 4,
             format: PixelFormat::Xrgb8888,
         }
+    }
+
+    /// The framebuffer ids that the kernel holds for `vkms`, from the
+    /// `framebuffer` file of its debugfs folder: one line
+    /// `framebuffer[ID]:` for each.
+    fn kernel_framebuffers() -> Result<Vec<u32>, String> {
+        let entries = std::fs::read_dir("/sys/kernel/debug/dri").map_err(|e| e.to_string())?;
+        let dir = entries
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| std::fs::read_to_string(p.join("name")).is_ok_and(|n| n.starts_with("vkms")))
+            .ok_or("no vkms folder in debugfs")?;
+        let text = std::fs::read_to_string(dir.join("framebuffer")).map_err(|e| e.to_string())?;
+        Ok(text
+            .lines()
+            .filter_map(|line| {
+                line.strip_prefix("framebuffer[")?
+                    .split(']')
+                    .next()?
+                    .parse()
+                    .ok()
+            })
+            .collect())
     }
 
     /// The frame CRCs of CRTC 0 in debugfs.
