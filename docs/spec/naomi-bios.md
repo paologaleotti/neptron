@@ -1,6 +1,6 @@
 # The BIOS sets of Naomi and Atomiswave
 
-Task T143 of release 0.2. The BIOS files page tells the player which BIOS zip a Naomi or Atomiswave game needs, where it must be, and whether it is there. A check before launch stops a game whose BIOS zip is not there, with a clear text. This spec records the facts, the design, the questions for the owner and the work packages. Section 6 lists the questions. The defaults of section 6 are built until the owner answers.
+Task T143 of release 0.2. The BIOS files page tells the player which BIOS zip a Naomi or Atomiswave game needs, where it must be, and whether it is there. A check before launch stops a game whose BIOS zip is not there, with a clear text. This spec records the facts, the design, the questions for the owner and the work packages. Section 6 lists the questions and the answers of the owner (2026-12-11).
 
 ## 1. What happens today
 
@@ -50,11 +50,11 @@ The check must agree with the core and never be stricter: a false stop is worse 
 
 ### 3.1 Rows
 
-The rows keep the catalog order of the systems. In the catalog, `dreamcast`, `naomi` and `atomiswave` follow each other, so the page shows "Dreamcast" (the `dc_boot.bin` row), then the Naomi rows, then the Atomiswave rows.
+The rows of BIOS files come first, then the rows of BIOS sets, each in catalog order. In the catalog every system with BIOS files (`psx`, `dreamcast`) comes before `naomi` and `atomiswave`, so the page is in catalog order: "Dreamcast" (the `dc_boot.bin` row), then the Naomi rows, then the Atomiswave rows.
 
-- One row for each BIOS set that a game of the list needs (default of Q1). The sets of one system are in the order of their names.
+- One row for each BIOS set that a game of the list needs (answer to Q1). The sets of one system are in the order of their names.
 - The label is the system name: `Naomi`, `Atomiswave`. A game in an alias folder (`naomi2`, `naomigd`, `aw`) belongs to its system.
-- The value is `Found: <archive>.zip` when the archive is in one of the places of section 1.1 for every folder that holds a game that needs it, else `Missing: <archive>.zip` (default of Q2). A `.7z` archive counts as found; the row still names the `.zip`.
+- The value is `Found: <archive>.zip` when the archive is in one of the places of section 1.1 for every folder that holds a game that needs it, else `Missing: <archive>.zip` (answer to Q2). A `.7z` archive counts as found; the row still names the `.zip`.
 - The page does not read the game zips. A full non-merged set with no BIOS archive shows `Missing`, and the game starts (section 4). The row then names a file that the player can add; it never says `Found` for a game that the check stops.
 - The help line:
 
@@ -68,7 +68,7 @@ The rows keep the catalog order of the systems. In the catalog, `dreamcast`, `na
 `<folder>` is the first folder, in path order, that needs the archive and does not have it, relative to `share/roms`, with `/`. When the zip is in some folders and not in others, the value is `Missing` and the help names the first folder without it.
 
 - With no Naomi or Atomiswave game, no row of these systems shows. With no row at all on the page, the page keeps its row `BIOS files: None needed`.
-- When the Flycast index cannot be read, the page shows no row of these systems, and the log gets one line. The game list then shows file names with no titles already (`ArcadeState::Failed`).
+- When the Flycast index cannot be read, the page shows no row of these systems, and the survey records why in `BiosSurvey::unreadable`. With no Naomi or Atomiswave game in the list, the survey does not read the index and records nothing. The game list then shows file names with no titles already (`ArcadeState::Failed`).
 
 ### 3.2 Text lengths
 
@@ -92,7 +92,7 @@ Goldens are made at the build step, not in this spec. The scenes go in `crates/n
 
 ## 4. The check before launch
 
-A Naomi or Atomiswave game gets a check before launch, on the thread of the set check (default of Q4):
+A Naomi or Atomiswave game gets a check before launch, on the thread of the set check (answer to Q4):
 
 1. With no Flycast index, the game starts. Find the BIOS set of the game (section 2). No set: the game starts.
 2. One of the four places of section 1.1 holds the BIOS archive: the game starts.
@@ -104,11 +104,11 @@ A Naomi or Atomiswave game gets a check before launch, on the thread of the set 
 
 Message 9 is `Verdict::MissingBoardBios` of `crates/neptron-library/src/arcade/check.rs`. The table of messages in `docs/spec/arcade.md`, section 10, has its row.
 
-The decision is the pure function `board_verdict` of `crates/neptron-library/src/bios/boards.rs`: it takes the results of the `stat` calls and of the zip reads. The thread of the set check does the I/O: it reads the Flycast index (the library holds it after a scan, else the thread reads it), makes the four `stat` calls, and lists the central directory of the game zip and of the parent zip only when step 2 found nothing. It checks for cancellation before each read. It reads no file content and opens no BIOS archive (default of Q6). The rules of `docs/spec/dreamcast.md`, section 1.3, and OP-146 change with this package: "NEPTRON does not check a Naomi BIOS before launch" becomes this section.
+The decision is the pure function `board_verdict` of `crates/neptron-library/src/bios/boards.rs`: it takes the results of the `stat` calls and of the zip reads. The thread `neptron-set-check` does the I/O, never the frame thread, and stops when it is cancelled (a drop of the check): it reads the Flycast index (the library holds it after a scan, else the thread reads it and the library keeps it), makes the four `stat` calls, and lists the central directory of the game zip and of the parent zip only when step 2 found nothing. It checks for cancellation before each read. It reads no file content and opens no BIOS archive (answer to Q6). The rules of `docs/spec/dreamcast.md`, section 1.3, and OP-146 change with this package: "NEPTRON does not check a Naomi BIOS before launch" becomes this section.
 
 ## 5. Work packages
 
-| WP | What | Where | Tests | Waits for |
+| WP | What | Where | Tests | Answers it uses |
 | --- | --- | --- | --- | --- |
 | 1 | The data: the BIOS set of a game and its archive name, the sets that the games of the list need by system and folder (pure), the places of section 1.1, and the `stat` of each place. | `crates/neptron-library/src/bios/boards.rs` | `bios/boards/tests.rs`: a set with a BIOS field, a set with none (`naomi`), a clone, an unknown set, an alias folder, games in two folders, a system of another core, a zip found in one folder only, a link to a zip, a `.7z` archive, an archive in `dc`, the archive name of `naomidev`, a cancelled survey. | nothing |
 | 2 | The library holds the result beside the `BiosSurvey`: made on the scan thread after the games, and on the thread of `request_bios`, with the Flycast index read there when no scan read it. A new result moves `bios_changes`. | `apps/neptron/src/library.rs` | a scan of a test folder with `naomi.zip` in one of two folders; `request_bios` with no scan. | Q1 |
@@ -119,35 +119,37 @@ The gate is T2. WP 3 changes what the screen shows, so the orchestrator looks at
 
 ## 6. Questions for the owner
 
+The owner answered on 2026-12-11: (a) for every question. The text of each question stays for the record.
+
 **Q1. Which sets the page lists.**
 - (a) Only the sets that a game of the list needs. Recommended: the page stays short, and each row asks for a file that the player can use.
 - (b) All ten sets of Flycast on every machine with the core, found or missing.
 - (c) The sets that a game needs, plus each BIOS zip found in a game folder that no game needs.
-Default: (a).
+Answer: (a).
 
 **Q2. Games in more than one folder.** The core looks only in the folder of the game, so `roms/naomi/shmups/ikaruga.zip` needs `roms/naomi/shmups/naomi.zip`.
 - (a) One row for each set. `Found` only when every folder has the zip. The help names the first folder without it. Recommended: one row is enough for the usual case of one folder.
 - (b) One row for each set and each folder.
-Default: (a).
+Answer: (a).
 
 **Q3. The words for the place.**
 - (a) Name the folder: `Put it in roms/naomi, next to the games.` Recommended: the player sees where to copy it, and that it is not `bios`.
 - (b) `Put it in the folder of the game.`
 - (c) `Put it next to the games.`
-Default: (a). The labels stay the system names, and the values follow the other rows (`Found: <file>`, `Missing: <file>`).
+Answer: (a). The labels stay the system names, and the values follow the other rows (`Found: <file>`, `Missing: <file>`).
 
 **Q4. A missing BIOS zip at launch.**
 - (a) The game does not start, and the notice of section 4 names the zip. Recommended: the same as a missing PlayStation BIOS and a missing FinalBurn Neo BIOS.
 - (b) The notice offers to start the game anyway.
 - (c) No check: the core fails, as today.
-Default: (a).
+Answer: (a).
 
 **Q5. The FinalBurn Neo BIOS sets (`neogeo.zip`, `pgm.zip` and others).**
 - (a) Not on the page in this task. Recommended: the FinalBurn Neo set check already names them at launch, and they have more places (`share/bios/fbneo`, `share/bios`).
 - (b) Also on the page, with the places of the FinalBurn Neo core.
-Default: (a).
+Answer: (a).
 
 **Q6. The content of the zip.**
 - (a) Only that the file is there. Recommended: no zip is opened, and the check is fast on a share.
 - (b) Also the CRC-32 of the ROMs of the BIOS set from the index, with a state `Wrong file` as for the other rows.
-Default: (a).
+Answer: (a).
