@@ -1,7 +1,7 @@
 //! A handler that serves every command from fixed data, for the server and
 //! socket tests.
 
-use neptron_ipc::CanvasSize;
+use neptron_ipc::{CanvasSize, GpuStats};
 use neptron_ipc::{
     ClockStepArgs, ErrorBody, ErrorCode, FrameReached, Handler, InputQueued, InputScriptArgs,
     InputSendArgs, LogLines, LogTailArgs, Screenshot, ScreenshotArgs, ScriptQueued,
@@ -111,6 +111,17 @@ impl Handler for FixedHandler {
             fields_missed: Some(3),
             late_frames: Some(5),
             late_flips: Some(2),
+            gpu: Some(GpuStats {
+                samples: 600,
+                core_p50_ns: Some(3_000_000),
+                core_p99_ns: Some(3_400_000),
+                compose_p50_ns: 1_100_000,
+                compose_p99_ns: 1_300_000,
+                gap_p50_ns: Some(40_000),
+                gap_p99_ns: Some(90_000),
+                span_p50_ns: Some(4_150_000),
+                span_p99_ns: Some(4_700_000),
+            }),
         })
     }
 

@@ -44,7 +44,7 @@ fn hello_names_the_protocol_and_the_server() {
     let Reply::Hello(hello) = reply else {
         panic!("{reply:?}")
     };
-    assert_eq!(hello.protocol, 5);
+    assert_eq!(hello.protocol, 6);
     assert_eq!(hello.server, "empty");
 }
 
@@ -215,13 +215,13 @@ fn a_write_failure_ends_the_connection_with_an_error() {
 #[test]
 fn a_hello_of_a_newer_client_learns_the_versions_the_server_speaks() {
     let responses = serve(
-        br#"{"v":6,"id":1,"cmd":"hello"}"#,
+        br#"{"v":7,"id":1,"cmd":"hello"}"#,
         &mut FixedHandler::default(),
     );
-    assert_eq!(responses[0].version, 5);
+    assert_eq!(responses[0].version, 6);
     let error = responses[0].outcome.as_ref().unwrap_err();
     assert_eq!(error.code, ErrorCode::UnsupportedVersion);
-    assert_eq!((error.min_version, error.max_version), (Some(1), Some(5)));
+    assert_eq!((error.min_version, error.max_version), (Some(1), Some(6)));
 }
 
 #[test]
@@ -246,8 +246,8 @@ fn stats_at(version: u32) -> Response {
 }
 
 /// `fields_missed` came with version 2, `late_frames` and `late_flips`
-/// with version 3: a request of an older version gets the stats reply
-/// with no such key, as that version defines it.
+/// with version 3, `gpu` with version 6: a request of an older version
+/// gets the stats reply with no such key, as that version defines it.
 #[test]
 fn a_field_of_a_later_version_is_not_sent_to_an_older_request() {
     let v1 = stats_at(1);
@@ -268,6 +268,19 @@ fn a_field_of_a_later_version_is_not_sent_to_an_older_request() {
         panic!("{v3:?}");
     };
     assert_eq!((stats.late_frames, stats.late_flips), (Some(5), Some(2)));
+    assert_eq!(stats.gpu, None);
+    let v5 = stats_at(5);
+    let Ok(Reply::Stats(stats)) = v5.outcome else {
+        panic!("{v5:?}");
+    };
+    assert_eq!(stats.gpu, None, "the GPU times came with version 6");
+    assert_eq!(stats.late_flips, Some(2));
+    let v6 = stats_at(6);
+    let Ok(Reply::Stats(stats)) = v6.outcome else {
+        panic!("{v6:?}");
+    };
+    assert_eq!(stats.gpu.map(|g| g.compose_p50_ns), Some(1_100_000));
+    assert_eq!(stats.late_flips, Some(2));
 }
 
 fn tree_at(version: u32) -> Response {

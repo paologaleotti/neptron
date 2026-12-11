@@ -10,8 +10,8 @@ use std::thread;
 use std::time::Duration;
 
 use neptron_ipc::{
-    CanvasSize, ClockStepArgs, ControlListener, ErrorBody, ErrorCode, FrameReached, Handler,
-    InputScriptArgs, Screenshot, ScreenshotArgs, ScriptQueued, Stats, UiTree, WaitArgs,
+    CanvasSize, ClockStepArgs, ControlListener, ErrorBody, ErrorCode, FrameReached, GpuStats,
+    Handler, InputScriptArgs, Screenshot, ScreenshotArgs, ScriptQueued, Stats, UiTree, WaitArgs,
     serve_stream,
 };
 use serde_json::Value;
@@ -49,6 +49,17 @@ impl Handler for Fixture {
             fields_missed: Some(1068),
             late_frames: Some(2100),
             late_flips: Some(3),
+            gpu: Some(GpuStats {
+                samples: 600,
+                core_p50_ns: Some(3_000_000),
+                core_p99_ns: Some(3_400_000),
+                compose_p50_ns: 1_100_000,
+                compose_p99_ns: 1_300_000,
+                gap_p50_ns: Some(40_000),
+                gap_p99_ns: Some(90_000),
+                span_p50_ns: Some(4_150_000),
+                span_p99_ns: Some(4_700_000),
+            }),
         })
     }
 
@@ -146,6 +157,19 @@ fn stats_print_the_late_pacing_counters() {
     assert_eq!(stats["fields_missed"], 1068, "{stats}");
 }
 
+/// The stats print the GPU times of protocol version 6.
+#[test]
+fn stats_print_the_gpu_times() {
+    let dir = TempDir::new();
+    let out = run_with_server(&dir, &["stats"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    let gpu = &json(&out.stdout)["gpu"];
+    assert_eq!(gpu["samples"], 600, "{gpu}");
+    assert_eq!(gpu["compose_p50_ns"], 1_100_000, "{gpu}");
+    assert_eq!(gpu["gap_p99_ns"], 90_000, "{gpu}");
+    assert_eq!(gpu["span_p50_ns"], 4_150_000, "{gpu}");
+}
+
 /// The tree prints the size of the canvas that its row bounds are in.
 #[test]
 fn the_tree_prints_the_canvas_size() {
@@ -164,7 +188,7 @@ fn hello_names_the_server() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(
         json(&out.stdout),
-        serde_json::json!({"protocol": 5, "server": "cli fixture"})
+        serde_json::json!({"protocol": 6, "server": "cli fixture"})
     );
 }
 

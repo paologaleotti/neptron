@@ -50,7 +50,7 @@ One JSON object per line, in UTF-8, ended by `\n`. A `\r` before the `\n` is rem
 | `session_launch` | `core`, `rom` | `state`, `core`, `rom`, `frame` |
 | `session_state` | none | `state`, `core`, `rom`, `frame` |
 | `video_state` | none | `mode`, `line_rate_mhz`, `field_rate_mhz`, `profile`, `verdicts`, `switch_count` |
-| `stats` | none | `frames_presented`, `frames_dropped`, `frames_repeated`, `audio_underruns`, `audio_queued_frames`, `input_to_frame_ns` (the last delay from the input poll that saw a change to the flip of the frame that shows it); from version 2 also `fields_missed`; from version 3 also `late_frames` and `late_flips` |
+| `stats` | none | `frames_presented`, `frames_dropped`, `frames_repeated`, `audio_underruns`, `audio_queued_frames`, `input_to_frame_ns` (the last delay from the input poll that saw a change to the flip of the frame that shows it); from version 2 also `fields_missed`; from version 3 also `late_frames` and `late_flips`; from version 6 also `gpu` |
 | `settings_get` | `key`, optional `level` | `key`, `value`, `source` |
 | `settings_set` | `key`, `level`, `value` | `key`, `level` |
 | `log_tail` | `lines` | `lines` |
@@ -93,6 +93,7 @@ The protocol is append-only. A new version adds commands, reply fields, enum val
 | 3 | `late_frames` and `late_flips` in `stats`: the core frames whose flip the loop did not wait for (late pacing), and the flips that landed after their blank although the work of their frame fit (`LATE_PACING_VERSION`) |
 | 4 | `canvas` in `ui_tree`: the size of the UI canvas that the row bounds are in, 320x240 or 240x320 (`CANVAS_SIZE_VERSION`, ADR 0021) |
 | 5 | the controls `l2_analog` and `r2_analog` in `input_send` and `input_script`: the travel of a trigger, 0 to 32767 (`TRIGGER_AXES_VERSION`, ADR 0024). A request of an older version that names one is refused with `invalid_arguments` |
+| 6 | `gpu` in `stats` (`GpuStats`): the frames with a GPU time in the window of the frame times (`samples`), and the median and the 99th percentile, in ns, of the composite (`compose_p50_ns`, `compose_p99_ns`) and, with a GPU core, of the core, the hand-over and the whole frame (`core_*`, `gap_*`, `span_*`). No key when the display measures nothing (`GPU_TIMES_VERSION`, ADR 0034) |
 
 `Reply::for_version` removes the fields of a later version from a reply to an older request, and `handle_line` applies it to every reply.
 

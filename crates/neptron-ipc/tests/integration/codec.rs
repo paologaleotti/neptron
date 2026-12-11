@@ -21,9 +21,9 @@ fn an_unsupported_version_error_line_carries_the_range() {
     assert_eq!(
         String::from_utf8(line).unwrap(),
         concat!(
-            r#"{"v":5,"id":3,"error":{"code":"unsupported_version","#,
-            r#""message":"version 7 is not served; this server speaks 1 to 5","#,
-            r#""min_version":1,"max_version":5}}"#,
+            r#"{"v":6,"id":3,"error":{"code":"unsupported_version","#,
+            r#""message":"version 7 is not served; this server speaks 1 to 6","#,
+            r#""min_version":1,"max_version":6}}"#,
             "\n"
         )
     );
@@ -63,8 +63,8 @@ fn refusal(line: &str) -> Refusal {
 }
 
 #[test]
-fn the_protocol_version_is_five() {
-    assert_eq!(PROTOCOL_VERSION, 5);
+fn the_protocol_version_is_six() {
+    assert_eq!(PROTOCOL_VERSION, 6);
     assert_eq!(MIN_PROTOCOL_VERSION, 1);
 }
 

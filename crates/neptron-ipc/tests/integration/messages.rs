@@ -4,7 +4,7 @@
 use std::fmt::Debug;
 
 use neptron_ipc::{
-    CanvasSize, ClockStepArgs, Command, ErrorBody, ErrorCode, FrameReached, HelloReply,
+    CanvasSize, ClockStepArgs, Command, ErrorBody, ErrorCode, FrameReached, GpuStats, HelloReply,
     InputQueued, InputScriptArgs, InputSendArgs, LogLines, LogTailArgs, Reply, Screenshot,
     ScreenshotArgs, ScriptQueued, ScriptedInput, SessionLaunchArgs, SessionState, SessionStatus,
     SettingLevel, SettingValue, SettingWritten, SettingsGetArgs, SettingsSetArgs, Stage, Stats,
@@ -250,6 +250,7 @@ pub fn replies() -> Vec<(Reply, String)> {
                 fields_missed: Some(4),
                 late_frames: Some(30),
                 late_flips: Some(2),
+                gpu: None,
             }),
             concat!(
                 r#"{"reply":"stats","data":{"frames_presented":1000,"frames_dropped":1,"#,
@@ -430,5 +431,41 @@ fn a_missing_optional_reply_field_reads_as_none() {
             value: None,
             source: None,
         })
+    );
+}
+
+/// A stats reply with GPU times and no GPU core: the times of the core
+/// leave no key.
+#[test]
+fn the_gpu_stats_have_their_literal_json() {
+    pin(
+        &Reply::Stats(Stats {
+            frames_presented: 1000,
+            frames_dropped: 1,
+            frames_repeated: 2,
+            audio_underruns: 0,
+            audio_queued_frames: 1600,
+            input_to_frame_ns: 16_683_333,
+            fields_missed: Some(4),
+            late_frames: Some(30),
+            late_flips: Some(2),
+            gpu: Some(GpuStats {
+                samples: 600,
+                core_p50_ns: None,
+                core_p99_ns: None,
+                compose_p50_ns: 1_100_000,
+                compose_p99_ns: 1_300_000,
+                gap_p50_ns: None,
+                gap_p99_ns: None,
+                span_p50_ns: None,
+                span_p99_ns: None,
+            }),
+        }),
+        concat!(
+            r#"{"reply":"stats","data":{"frames_presented":1000,"frames_dropped":1,"#,
+            r#""frames_repeated":2,"audio_underruns":0,"audio_queued_frames":1600,"#,
+            r#""input_to_frame_ns":16683333,"fields_missed":4,"late_frames":30,"late_flips":2,"#,
+            r#""gpu":{"samples":600,"compose_p50_ns":1100000,"compose_p99_ns":1300000}}}"#
+        ),
     );
 }

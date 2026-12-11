@@ -58,6 +58,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             fields_missed: Some(0),
             late_frames: Some(0),
             late_flips: Some(0),
+            gpu: None,
         };
         if let Stage::Game(game) = &self.stage {
             let counters = game.session.counters();

@@ -210,6 +210,44 @@ pub struct Stats {
     /// `None` in a reply to an older request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub late_flips: Option<u64>,
+    /// The GPU times of the frames of the window of the frame times, when
+    /// the display measures them. Added in protocol version
+    /// [`GPU_TIMES_VERSION`]; `None` in a reply to an older request, and
+    /// when the display gave no GPU time in the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<GpuStats>,
+}
+
+/// The GPU times of [`Stats::gpu`], in nanoseconds of the GPU clock: the
+/// median and the 99th percentile of each time over the window of the
+/// frame times. The times of the core are `None` when no frame of the
+/// window had a GPU core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GpuStats {
+    /// Frames of the window with a GPU time.
+    pub samples: u32,
+    /// The median of the GPU work of the core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_p50_ns: Option<u64>,
+    /// The 99th percentile of the GPU work of the core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_p99_ns: Option<u64>,
+    /// The median of the clear and the draw of the display.
+    pub compose_p50_ns: u64,
+    /// The 99th percentile of the clear and the draw of the display.
+    pub compose_p99_ns: u64,
+    /// The median of the hand-over from the core to the display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap_p50_ns: Option<u64>,
+    /// The 99th percentile of the hand-over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap_p99_ns: Option<u64>,
+    /// The median of the GPU time of the whole frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span_p50_ns: Option<u64>,
+    /// The 99th percentile of the GPU time of the whole frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span_p99_ns: Option<u64>,
 }
 
 /// The protocol version that added [`Stats::fields_missed`].
@@ -221,6 +259,9 @@ pub const LATE_PACING_VERSION: u32 = 3;
 
 /// The protocol version that added [`UiTree::canvas`].
 pub const CANVAS_SIZE_VERSION: u32 = 4;
+
+/// The protocol version that added [`Stats::gpu`].
+pub const GPU_TIMES_VERSION: u32 = 6;
 
 /// The data of [`Reply::SettingsGet`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -256,15 +297,13 @@ impl Reply {
     #[must_use]
     pub fn for_version(self, version: u32) -> Self {
         match self {
-            Self::Stats(stats) if version < FIELDS_MISSED_VERSION => Self::Stats(Stats {
-                fields_missed: None,
-                late_frames: None,
-                late_flips: None,
-                ..stats
-            }),
-            Self::Stats(stats) if version < LATE_PACING_VERSION => Self::Stats(Stats {
-                late_frames: None,
-                late_flips: None,
+            Self::Stats(stats) => Self::Stats(Stats {
+                fields_missed: stats
+                    .fields_missed
+                    .filter(|_| version >= FIELDS_MISSED_VERSION),
+                late_frames: stats.late_frames.filter(|_| version >= LATE_PACING_VERSION),
+                late_flips: stats.late_flips.filter(|_| version >= LATE_PACING_VERSION),
+                gpu: stats.gpu.filter(|_| version >= GPU_TIMES_VERSION),
                 ..stats
             }),
             Self::UiTree(tree) if version < CANVAS_SIZE_VERSION => Self::UiTree(UiTree {
