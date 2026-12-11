@@ -4,6 +4,10 @@
 //! A file is checked by its size and its CRC-32, never by its name. The
 //! survey reads directory entries and the files whose size is a BIOS size.
 //! It never changes a file.
+//!
+//! The BIOS archives of the boards whose core looks in its system folder
+//! and in the folder of each game (Naomi and Atomiswave) are not in
+//! `share/bios`: [`board_needs`] and [`locate`] find them.
 
 use std::collections::VecDeque;
 use std::fs;
@@ -13,6 +17,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::catalog::{Catalog, SystemDef};
 use crate::disc::Region;
+
+mod boards;
+
+pub use boards::{
+    BIOS_ARCHIVES, BoardBios, BoardSurvey, CORE_DC_FOLDER, SetFolder, Stat, archive_name,
+    archive_places, board_needs, has_board_games, locate, needed_set, stat_file,
+};
 
 /// The largest BIOS file that a system file can name, in bytes.
 pub const BIOS_MAX_BYTES: u64 = 16 * 1024 * 1024;
