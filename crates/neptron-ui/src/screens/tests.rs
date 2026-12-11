@@ -2764,7 +2764,8 @@ fn the_system_panel_is_the_last_page_of_the_settings_page() {
         [
             ("BIOS files", Some(crate::RowKind::Page)),
             ("Reboot", action),
-            ("Shut down", action)
+            ("Shut down", action),
+            ("Advanced", Some(crate::RowKind::Page))
         ]
     );
     run.step(&snap, &[Back]);
@@ -2942,10 +2943,66 @@ fn a_disabled_system_row_opens_no_question() {
         .map(|r| (r.value, r.kind))
         .collect();
     let disabled = (Some("Not during a game"), Some(crate::RowKind::Disabled));
+    let page = (None, Some(crate::RowKind::Page));
     assert_eq!(
         values,
-        [(None, Some(crate::RowKind::Page)), disabled, disabled],
-        "the BIOS files page changes nothing, so it stays enabled"
+        [page, disabled, disabled, page],
+        "the BIOS files and Advanced pages change nothing at once, so they stay enabled"
+    );
+}
+
+#[test]
+fn the_advanced_row_is_last_in_the_machine_panel_and_opens_its_page() {
+    use super::scenes::screen_buffer_row;
+    let mut run = Run::new();
+    let mut snap = with_system(Some("Not during a game"));
+    run.step(&snap, &TO_SYSTEM);
+    run.step(&snap, &[Down, Down, Down]);
+    assert_eq!(run.focused(), Some("Advanced"));
+    run.step(&snap, &[Accept]);
+    assert_eq!(
+        run.intents(),
+        [Intent::LoadSettings {
+            page: super::ADVANCED_PAGE
+        }]
+    );
+    snap.settings = SettingsPage::new(super::ADVANCED_PAGE, "Advanced", vec![screen_buffer_row(0)]);
+    run.step(&snap, &[]);
+    assert_eq!(run.screen(), super::ADVANCED_SCREEN);
+    assert_eq!(title(&run), ("Settings > Machine > Advanced", None));
+    assert_eq!(run.focused(), Some("Screen buffer"));
+    run.step(&snap, &[Accept]);
+    assert!(
+        run.labels()
+            .iter()
+            .any(|l| super::picture_texts::SCREEN_BUFFER_HELP.starts_with(*l)),
+        "the list of the values shows the help: {:?}",
+        run.labels()
+    );
+    run.step(&snap, &[Back]);
+    assert_eq!(run.focused(), Some("Screen buffer"));
+    run.step(&snap, &[Back]);
+    snap = with_system(Some("Not during a game"));
+    run.step(&snap, &[]);
+    assert_eq!((run.screen(), run.focused()), ("system", Some("Advanced")));
+}
+
+/// The help box of the portrait menu holds 2 lines of 34 characters, and
+/// the help line wraps with `text::wrap`.
+#[test]
+fn the_help_of_the_screen_buffer_row_fits_two_lines_of_34_characters() {
+    const HELP_LINE_CHARS: u32 = 34;
+    let lines: Vec<&str> = crate::text::wrap(
+        super::picture_texts::SCREEN_BUFFER_HELP,
+        HELP_LINE_CHARS * crate::font::ADVANCE,
+    )
+    .collect();
+    assert_eq!(
+        lines,
+        [
+            "Linear can fix a faulty picture.",
+            "It applies at the next start."
+        ]
     );
 }
 

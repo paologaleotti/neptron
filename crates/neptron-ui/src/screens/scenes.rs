@@ -25,7 +25,7 @@ use super::picture_scenes::{
 };
 use super::router::Screen;
 use super::{
-    AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
+    ADVANCED_PAGE, AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
     POSITION_GAME_PAGE, POSITION_MONITOR_PAGE, POSITION_SYSTEM_PAGE, QUICK_MENU_PAGE, QUIT_GAME,
     RESUME, SETTINGS_PAGE, SYSTEM_PAGE, Screens, VIDEO_PAGE,
 };
@@ -487,6 +487,16 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: BOTH,
     },
     SceneDef {
+        name: "screens/advanced",
+        build: advanced,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/advanced-screen-buffer",
+        build: advanced_screen_buffer,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/bios-files-missing",
         build: bios_files_missing,
         forms: BOTH,
@@ -750,7 +760,8 @@ pub(super) const REBOOT: crate::snapshot::ActionId = crate::snapshot::ActionId(2
 pub(super) const SHUT_DOWN: crate::snapshot::ActionId = crate::snapshot::ActionId(3);
 
 /// The rows of the Machine panel as the app gives them: the BIOS files page,
-/// always enabled, then the power rows, enabled or disabled for `reason`.
+/// always enabled, then the power rows, enabled or disabled for `reason`,
+/// then the Advanced page, always enabled.
 pub(super) fn system_rows(reason: Option<&str>) -> Vec<MenuItem> {
     let bios = MenuItem::new(
         SettingKey(9),
@@ -785,7 +796,15 @@ pub(super) fn system_rows(reason: Option<&str>) -> Vec<MenuItem> {
                 None => row,
             }
         });
-    std::iter::once(bios).chain(power).collect()
+    let advanced = MenuItem::new(
+        SettingKey(13),
+        "Advanced",
+        SettingValue::Page(ADVANCED_PAGE),
+    );
+    std::iter::once(bios)
+        .chain(power)
+        .chain(std::iter::once(advanced))
+        .collect()
 }
 
 /// The BIOS files page of the app, under Settings > Machine.
@@ -1732,10 +1751,12 @@ fn system_shutting_down(frame: &mut UiFrame, theme: &Theme, form: Form) {
 const FORMAT_SHARE: crate::snapshot::ActionId = crate::snapshot::ActionId(4);
 
 /// The Machine panel as the app gives it when the storage script offers a
-/// format of the share partition: the third row.
+/// format of the share partition: the fourth row, before Advanced.
 fn with_format_offer() -> Snapshot {
     let mut snap = with_system(None);
-    snap.settings.rows.push(
+    let before_advanced = snap.settings.rows.len() - 1;
+    snap.settings.rows.insert(
+        before_advanced,
         MenuItem::new(
             SettingKey(12),
             "Format share",
@@ -1821,6 +1842,57 @@ fn bios_files_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<Men
 /// The BIOS files page: a found, a missing and a wrong file.
 fn bios_files(frame: &mut UiFrame, theme: &Theme, form: Form) {
     bios_files_with(frame, theme, form, bios_rows());
+}
+
+/// The row of the Advanced page as the app gives it: the layout of the
+/// screen buffers at `index` (0 Auto, 1 Linear), the same help on both
+/// options.
+pub(super) fn screen_buffer_row(index: usize) -> MenuItem {
+    let options = ["Auto", "Linear"]
+        .into_iter()
+        .map(|label| ChoiceOption::new(label).with_help(texts::SCREEN_BUFFER_HELP))
+        .collect();
+    let mut row = MenuItem::new(
+        SettingKey(26),
+        "Screen buffer",
+        SettingValue::Choice { index, options },
+    );
+    row.source = Level::Default;
+    row
+}
+
+/// The Machine panel, then the Advanced page with the row of the screen
+/// buffers on Auto.
+fn advanced_with(frame: &mut UiFrame, theme: &Theme, form: Form) -> (Snapshot, Screens) {
+    let mut snap = with_system(None);
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_SYSTEM, frame);
+    screens.update(
+        &snap,
+        &[
+            UiAction::Down,
+            UiAction::Down,
+            UiAction::Down,
+            UiAction::Accept,
+        ],
+        frame,
+    );
+    snap.settings = SettingsPage::new(ADVANCED_PAGE, "Advanced", vec![screen_buffer_row(0)]);
+    screens.update(&snap, &[], frame);
+    (snap, screens)
+}
+
+/// The Advanced page: the row of the screen buffers on Auto, with its help
+/// line.
+fn advanced(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    advanced_with(frame, theme, form);
+}
+
+/// The options of the row of the screen buffers, open, with the cursor on
+/// Linear.
+fn advanced_screen_buffer(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let (snap, mut screens) = advanced_with(frame, theme, form);
+    screens.update(&snap, &[UiAction::Accept, UiAction::Down], frame);
 }
 
 /// The BIOS files page with the cursor on the missing file: the longest

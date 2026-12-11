@@ -69,6 +69,9 @@ pub mod picture_texts {
     pub const NOT_USED_ON_A_TV: &str = "Not used on a TV";
     /// A row that the display does not read on a flat panel.
     pub const NOT_USED_ON_A_PANEL: &str = "Not used on a flat panel";
+    /// The help of both options of the Screen buffer row.
+    pub const SCREEN_BUFFER_HELP: &str =
+        "Linear can fix a faulty picture. It applies at the next start.";
     /// The help of the `off` option of the flicker filter.
     pub const FLICKER_FILTER_OFF_HELP: &str = "Thin lines on an interlaced picture can flicker.";
     /// The help of the `on` option of the flicker filter.

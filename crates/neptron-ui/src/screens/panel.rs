@@ -16,8 +16,8 @@ use super::page::{Crumb, Page};
 use super::router::Nav;
 use super::video;
 use super::{
-    AUDIO_PAGE, INPUT_PAGE, INPUT_SCREEN, LIBRARY_PAGE, NETWORK_PAGE, NETWORK_SCREEN, SYSTEM_PAGE,
-    SYSTEMS_PAGE, SYSTEMS_SCREEN, VIDEO_PAGE,
+    ADVANCED_PAGE, ADVANCED_SCREEN, AUDIO_PAGE, INPUT_PAGE, INPUT_SCREEN, LIBRARY_PAGE,
+    NETWORK_PAGE, NETWORK_SCREEN, SYSTEM_PAGE, SYSTEMS_PAGE, SYSTEMS_SCREEN, VIDEO_PAGE,
 };
 
 /// The screen id of a page that has no id of its own.
@@ -87,6 +87,7 @@ impl PagePanel {
             NETWORK_PAGE => NETWORK_SCREEN,
             SYSTEM_PAGE => "system",
             SYSTEMS_PAGE => SYSTEMS_SCREEN,
+            ADVANCED_PAGE => ADVANCED_SCREEN,
             VIDEO_PAGE => "quick-menu/video",
             _ => PAGE_SCREEN,
         }

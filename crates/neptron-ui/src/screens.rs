@@ -123,6 +123,14 @@ pub const SYSTEMS_PAGE: PageId = PageId(RESERVED_ID_MIN + 14);
 /// The screen id of the Systems panel in the tree.
 pub const SYSTEMS_SCREEN: &str = "systems";
 
+/// The Advanced page, under Settings > Machine: rows of the machine that
+/// a player who does not look for them never needs, such as the layout of
+/// the screen buffers, written at the global level.
+pub const ADVANCED_PAGE: PageId = PageId(RESERVED_ID_MIN + 15);
+
+/// The screen id of the Advanced page in the tree.
+pub const ADVANCED_SCREEN: &str = "advanced";
+
 /// The text of the help line after a press that stopped at a limit.
 pub const LIMIT_TEXT: &str = "Limit of this monitor";
 
