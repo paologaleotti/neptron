@@ -11,11 +11,11 @@ use neptron_types::{FlipEvent, GpuCaps, Modeline, Scene, TvStandard};
 use super::KmsError;
 use super::device::{self, Card, Objects, PLANE_FB_ID};
 use super::events;
-use super::ffi::{self, Bo, Gbm, LinearBy};
+use super::ffi::{self, Bo, Gbm, GbmDevice, LinearBy};
 use super::request::{self, NONBLOCK, PAGE_FLIP_EVENT, Request};
 use crate::{
-    ConnectorClass, FlipState, FramebufferLayout, LINEAR_ONLY, ScanoutLayout, ScanoutStep,
-    VblankCounter, WireMode,
+    ConnectorClass, FlipState, FramebufferLayout, ScanoutLayout, ScanoutStep, VblankCounter,
+    WireMode,
 };
 
 /// What the caller decides for the display. The backend decides nothing.
@@ -36,7 +36,7 @@ pub struct KmsConfig {
     /// [`KmsDisplay::capture`]. Off in the product.
     pub writeback: bool,
     /// The scanout layout that the caller allows
-    /// ([`crate::scanout_modifiers`], [`crate::linear_fallback`]).
+    /// ([`crate::accepted_modifiers`], [`crate::linear_fallback`]).
     pub scanout: ScanoutLayout,
 }
 
@@ -62,7 +62,7 @@ pub struct KmsDisplay {
     pub(super) left_on: Vec<String>,
     pub(super) card_name: Option<String>,
     /// The modifier list that the surface asked for.
-    pub(super) scanout_asked: &'static [u64],
+    pub(super) scanout_asked: Vec<u64>,
     /// The modifier of the first framebuffer, which open adds.
     pub(super) scanout_modifier: Option<u64>,
     /// Why the buffers fell back to linear, for the log.
@@ -202,17 +202,32 @@ impl KmsDisplay {
             config.writeback,
         )?;
         crate::turn_off_other_crtcs(&mut super::others::ChosenCard(&card), objects.crtc)?;
-        let asked = crate::scanout_modifiers(&driver, card.addfb2_modifiers(), config.scanout);
-        let (gbm, renderer, asked, fallback) = match buffers(&card, (w, h), asked) {
-            Ok((gbm, renderer)) => (gbm, renderer, asked, None),
-            Err(e) if crate::fallback_allowed(false, false, false, config.scanout, asked, None) => {
-                let why = crate::fallback_line(ScanoutStep::Buffers, &e.to_string());
-                let (gbm, renderer) = buffers(&card, (w, h), LINEAR_ONLY)?;
-                (gbm, renderer, LINEAR_ONLY, Some(why))
-            }
-            Err(e) => return Err(e),
-        };
-        let fallback_tried = fallback.is_some();
+        let device = Rc::new(GbmDevice::new(card.duplicate()?)?);
+        let (offer, unread) = scanout_offer(&card, &objects);
+        let asked = crate::accepted_modifiers(&offer, |m| device.plane_count(m), config.scanout);
+        let (gbm, renderer, asked, fallback, fallback_tried) =
+            match buffers(&device, (w, h), &asked) {
+                Ok((gbm, renderer)) => (gbm, renderer, asked, unread, false),
+                Err(e)
+                    if crate::fallback_allowed(
+                        false,
+                        false,
+                        false,
+                        config.scanout,
+                        &asked,
+                        None,
+                    ) =>
+                {
+                    let why = crate::fallback_line(ScanoutStep::Buffers, &e.to_string());
+                    let linear = crate::linear_modifiers(&asked);
+                    // A device of its own gives the new renderer an EGL
+                    // display of its own, as in make_linear.
+                    let device = Rc::new(GbmDevice::new(card.duplicate()?)?);
+                    let (gbm, renderer) = buffers(&device, (w, h), &linear)?;
+                    (gbm, renderer, linear, Some(why), true)
+                }
+                Err(e) => return Err(e),
+            };
         let mut display = KmsDisplay {
             renderer,
             gbm,
@@ -251,15 +266,15 @@ impl KmsDisplay {
             self.first_mode_done,
             self.renderer.has_core(),
             self.config.scanout,
-            self.scanout_asked,
+            &self.scanout_asked,
             self.scanout_modifier,
         )
     }
 
     /// Makes the buffers and the renderer again with linear buffers, after
-    /// a failure of X-tiled ones at `step`, and adds the first
-    /// framebuffer. Only before the first mode: no buffer is on screen or
-    /// queued, and no core context lives in the renderer yet.
+    /// a failure of buffers that are not linear at `step`, and adds the
+    /// first framebuffer. Only before the first mode: no buffer is on
+    /// screen or queued, and no core context lives in the renderer yet.
     pub(super) fn make_linear(&mut self, step: ScanoutStep, error: &str) -> Result<(), KmsError> {
         // Set before any step that can fail, so that a failed fall back is
         // final.
@@ -270,18 +285,23 @@ impl KmsDisplay {
             let _ = drm_ffi::mode::rm_fb(std::os::fd::AsFd::as_fd(&self.card), fb);
         }
         let size = (self.config.buffer_width, self.config.buffer_height);
-        let (gbm, renderer) = buffers(&self.card, size, LINEAR_ONLY)?;
+        let linear = crate::linear_modifiers(&self.scanout_asked);
+        // A device of its own gives the new renderer an EGL display of its
+        // own: the old renderer terminates its display when it drops.
+        let device = Rc::new(GbmDevice::new(self.card.duplicate()?)?);
+        let (gbm, renderer) = buffers(&device, size, &linear)?;
         // The old renderer holds the old surface: it goes first.
         self.renderer = renderer;
         self.gbm = gbm;
-        self.scanout_asked = LINEAR_ONLY;
+        self.scanout_asked = linear;
         self.scanout_modifier = None;
         self.scanout_fallback = Some(crate::fallback_line(step, error));
         self.first_framebuffer().map_err(KmsError::FirstFramebuffer)
     }
 
-    /// Why the buffers are linear although the caller allowed X-tiled
-    /// ones; `None` when no step failed.
+    /// Why the buffers are linear although the caller allowed other
+    /// layouts: a fall back, or an `IN_FORMATS` blob that cannot be read;
+    /// `None` when no step failed.
     pub fn scanout_fallback(&self) -> Option<&str> {
         self.scanout_fallback.as_deref()
     }
@@ -300,15 +320,16 @@ impl KmsDisplay {
     }
 
     /// The modifier list that the surface asked for
-    /// ([`crate::scanout_modifiers`]).
+    /// ([`crate::accepted_modifiers`]); empty for a surface made with the
+    /// linear usage flag from the start.
     pub fn scanout_modifiers_asked(&self) -> &[u64] {
-        self.scanout_asked
+        &self.scanout_asked
     }
 
     /// The modifier of the scanout buffers, from the first framebuffer:
-    /// `MOD_LINEAR`, `MOD_I915_X_TILED`, or `MOD_INVALID` for a surface
-    /// made with the linear usage flag. `None` only before that
-    /// framebuffer, which open adds.
+    /// `MOD_LINEAR`, an accepted modifier of the plane, or `MOD_INVALID`
+    /// for a surface made with the linear usage flag. `None` only before
+    /// that framebuffer, which open adds.
     pub fn scanout_modifier(&self) -> Option<u64> {
         self.scanout_modifier
     }
@@ -367,9 +388,9 @@ impl KmsDisplay {
         &self.driver
     }
 
-    /// True when the surface was made with a modifier list (linear, or
-    /// X-tiled on i915: [`crate::scanout_modifiers`]), false when with the
-    /// linear usage flag.
+    /// True when the surface was made with a modifier list
+    /// ([`crate::accepted_modifiers`]), false when with the linear usage
+    /// flag.
     pub fn linear_by_modifier(&self) -> bool {
         self.gbm.linear_by() == LinearBy::Modifier
     }
@@ -413,7 +434,7 @@ impl KmsDisplay {
                 fd,
                 info.width,
                 info.height,
-                ffi::FORMAT_XRGB8888,
+                crate::FORMAT_XRGB8888,
                 &[info.handle, 0, 0, 0],
                 &[info.stride, 0, 0, 0],
                 &[0; 4],
@@ -465,15 +486,15 @@ impl KmsDisplay {
     }
 }
 
-/// The GBM surface of `size` with `modifiers` on a duplicate of the
-/// descriptor of `card`, and the renderer on it.
+/// The GBM surface of `size` with `modifiers` on `device`, and the
+/// renderer on it.
 fn buffers(
-    card: &Card,
+    device: &Rc<GbmDevice>,
     (w, h): (u16, u16),
-    modifiers: &'static [u64],
+    modifiers: &[u64],
 ) -> Result<(Rc<Gbm>, GlesRenderer), KmsError> {
     let gbm = Rc::new(Gbm::new(
-        card.duplicate()?,
+        Rc::clone(device),
         u32::from(w),
         u32::from(h),
         modifiers,
@@ -481,6 +502,40 @@ fn buffers(
     let target: Rc<dyn GbmTarget> = gbm.clone();
     let renderer = GlesRenderer::on_gbm(target)?;
     Ok((gbm, renderer))
+}
+
+/// The modifiers that the primary plane offers for XRGB8888, from its
+/// `IN_FORMATS` blob. A driver without `DRM_CAP_ADDFB2_MODIFIERS` or a
+/// plane with no blob offers none. Plane properties or a blob that cannot
+/// be read offer none too, with the reason for the log.
+fn scanout_offer(card: &Card, objects: &Objects) -> (Vec<u64>, Option<String>) {
+    if !card.addfb2_modifiers() {
+        return (Vec::new(), None);
+    }
+    let id = match &objects.in_formats {
+        Ok(Some(id)) => *id,
+        Ok(None) => return (Vec::new(), None),
+        Err(e) => {
+            return (
+                Vec::new(),
+                Some(format!(
+                    "no scanout layout read from the plane ({e}); the buffers are linear"
+                )),
+            );
+        }
+    };
+    let read = card.blob(id).map_err(|e| e.to_string()).and_then(|bytes| {
+        crate::offered_modifiers(&bytes, crate::FORMAT_XRGB8888).map_err(|e| e.to_string())
+    });
+    match read {
+        Ok(offer) => (offer, None),
+        Err(e) => (
+            Vec::new(),
+            Some(format!(
+                "no scanout layout read from the plane ({e}); the buffers are linear"
+            )),
+        ),
+    }
 }
 
 const BITS_PER_PIXEL: u32 = 32;

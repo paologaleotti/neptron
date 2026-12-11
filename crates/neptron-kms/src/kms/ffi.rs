@@ -10,6 +10,7 @@ use std::os::fd::{AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd, RawFd};
 use std::os::linux::fs::MetadataExt as _;
 use std::os::unix::fs::FileTypeExt as _;
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
 
 use gbm_sys as gbm;
@@ -21,11 +22,11 @@ use crate::{DRM_MAJOR, STANDARD_FD_MAX, is_drm_node};
 /// How the surface was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinearBy {
-    /// The surface was made with the modifier list of
-    /// [`crate::scanout_modifiers`]: linear, or X-tiled on i915.
+    /// The surface was made with a modifier list
+    /// ([`crate::accepted_modifiers`]).
     Modifier,
-    /// The driver takes no modifiers; the surface was made with the usage
-    /// flag `GBM_BO_USE_LINEAR`.
+    /// The list was empty, or GBM refused it; the surface was made with
+    /// the usage flag `GBM_BO_USE_LINEAR`.
     UsageFlag,
 }
 
@@ -114,16 +115,22 @@ pub(super) fn take_fence(fd: i32) -> Option<OwnedFd> {
     Some(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-/// A GBM device and one XRGB8888 scanout surface on it.
+/// A GBM device on a duplicate of the display's descriptor.
+pub(super) struct GbmDevice {
+    device: NonNull<gbm::gbm_device>,
+    // Dropped after the device, which uses it.
+    _fd: OwnedFd,
+}
+
+/// One XRGB8888 scanout surface on a [`GbmDevice`].
 pub(super) struct Gbm {
     surface: NonNull<gbm::gbm_surface>,
-    device: NonNull<gbm::gbm_device>,
+    // Dropped after the surface, which was made on it.
+    device: Rc<GbmDevice>,
     linear_by: LinearBy,
     /// The modifier list of the surface; empty for a surface made with the
     /// linear usage flag.
-    offered: &'static [u64],
-    // Dropped after the device, which uses it.
-    _fd: OwnedFd,
+    offered: Vec<u64>,
 }
 
 /// One buffer of the surface, locked for scanout. Not `Clone`: it goes back
@@ -139,29 +146,13 @@ pub(super) struct BoInfo {
     pub handle: u32,
 }
 
-/// `GBM_FORMAT_XRGB8888`, the fourcc `XR24`.
-pub(super) const FORMAT_XRGB8888: u32 = 0x3432_5258;
 const USE_SCANOUT: u32 = 1 << 0;
 const USE_RENDERING: u32 = 1 << 2;
 const USE_LINEAR: u32 = 1 << 4;
 
-impl Gbm {
-    /// A device on `fd` (a duplicate of the display's descriptor) and a
-    /// surface of `width` by `height` with one of `modifiers`
-    /// ([`crate::scanout_modifiers`]); GBM picks the one it ranks best. A
-    /// driver that takes no modifiers gets a linear surface through the
-    /// usage flag.
-    pub(super) fn new(
-        fd: OwnedFd,
-        width: u32,
-        height: u32,
-        modifiers: &'static [u64],
-    ) -> Result<Gbm, KmsError> {
-        // Before the device, so that this error leaves nothing to destroy.
-        let count = u32::try_from(modifiers.len()).map_err(|_| KmsError::Gbm {
-            operation: "gbm_surface_create_with_modifiers",
-            reason: format!("{} modifiers do not fit the u32 count", modifiers.len()),
-        })?;
+impl GbmDevice {
+    /// A device on `fd`, a duplicate of the display's descriptor.
+    pub(super) fn new(fd: OwnedFd) -> Result<GbmDevice, KmsError> {
         // SAFETY: fd is an open DRM descriptor that this value owns and
         // keeps open for as long as the device lives.
         let device = NonNull::new(unsafe { gbm::gbm_create_device(fd.as_raw_fd()) }).ok_or(
@@ -170,44 +161,82 @@ impl Gbm {
                 reason: std::io::Error::last_os_error().to_string(),
             },
         )?;
-        // SAFETY: device is a live GBM device; the modifier array holds
-        // `count` entries.
-        let with_modifier = unsafe {
-            gbm::gbm_surface_create_with_modifiers(
-                device.as_ptr(),
-                width,
-                height,
-                FORMAT_XRGB8888,
-                modifiers.as_ptr(),
-                count,
+        Ok(GbmDevice { device, _fd: fd })
+    }
+
+    /// The number of planes of an XRGB8888 buffer with `modifier`, as GBM
+    /// counts them; -1 when GBM does not know the modifier.
+    pub(super) fn plane_count(&self, modifier: u64) -> i32 {
+        // SAFETY: the device is live; the call only reads the format
+        // tables of the driver.
+        unsafe {
+            gbm::gbm_device_get_format_modifier_plane_count(
+                self.device.as_ptr(),
+                crate::FORMAT_XRGB8888,
+                modifier,
             )
+        }
+    }
+}
+
+impl Drop for GbmDevice {
+    fn drop(&mut self) {
+        // SAFETY: the device is live and owned by this value, and no
+        // surface is left on it: each Gbm holds an Rc of its device.
+        unsafe { gbm::gbm_device_destroy(self.device.as_ptr()) };
+    }
+}
+
+impl Gbm {
+    /// A surface of `width` by `height` on `device` with one of
+    /// `modifiers` ([`crate::accepted_modifiers`]); GBM picks the one it
+    /// ranks best. An empty list, or a list that GBM refuses, makes a
+    /// linear surface through the usage flag.
+    pub(super) fn new(
+        device: Rc<GbmDevice>,
+        width: u32,
+        height: u32,
+        modifiers: &[u64],
+    ) -> Result<Gbm, KmsError> {
+        let count = u32::try_from(modifiers.len()).map_err(|_| KmsError::Gbm {
+            operation: "gbm_surface_create_with_modifiers",
+            reason: format!("{} modifiers do not fit the u32 count", modifiers.len()),
+        })?;
+        let with_modifier = if modifiers.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            // SAFETY: the device is live; the modifier array holds `count`
+            // entries and GBM copies what it keeps.
+            unsafe {
+                gbm::gbm_surface_create_with_modifiers(
+                    device.device.as_ptr(),
+                    width,
+                    height,
+                    crate::FORMAT_XRGB8888,
+                    modifiers.as_ptr(),
+                    count,
+                )
+            }
         };
         let (surface, linear_by, offered) = match NonNull::new(with_modifier) {
-            Some(s) => (s, LinearBy::Modifier, modifiers),
+            Some(s) => (s, LinearBy::Modifier, modifiers.to_vec()),
             None => {
-                // SAFETY: device is a live GBM device; the flags are valid
-                // usage bits.
+                // SAFETY: the device is live; the flags are valid usage
+                // bits.
                 let plain = unsafe {
                     gbm::gbm_surface_create(
-                        device.as_ptr(),
+                        device.device.as_ptr(),
                         width,
                         height,
-                        FORMAT_XRGB8888,
+                        crate::FORMAT_XRGB8888,
                         USE_SCANOUT | USE_RENDERING | USE_LINEAR,
                     )
                 };
-                match NonNull::new(plain) {
-                    Some(s) => (s, LinearBy::UsageFlag, &[][..]),
-                    None => {
-                        let reason = std::io::Error::last_os_error().to_string();
-                        // SAFETY: the device is live and has no surface.
-                        unsafe { gbm::gbm_device_destroy(device.as_ptr()) };
-                        return Err(KmsError::Gbm {
-                            operation: "gbm_surface_create",
-                            reason,
-                        });
-                    }
-                }
+                let s = NonNull::new(plain).ok_or_else(|| KmsError::Gbm {
+                    operation: "gbm_surface_create",
+                    reason: std::io::Error::last_os_error().to_string(),
+                })?;
+                (s, LinearBy::UsageFlag, Vec::new())
             }
         };
         Ok(Gbm {
@@ -215,7 +244,6 @@ impl Gbm {
             device,
             linear_by,
             offered,
-            _fd: fd,
         })
     }
 
@@ -227,8 +255,8 @@ impl Gbm {
 
     /// The modifier list of the surface; empty for a surface made with the
     /// linear usage flag.
-    pub(super) fn offered(&self) -> &'static [u64] {
-        self.offered
+    pub(super) fn offered(&self) -> &[u64] {
+        &self.offered
     }
 
     /// Locks the buffer that the last swap of the EGL surface finished.
@@ -278,22 +306,22 @@ impl Bo {
 
 impl Drop for Gbm {
     fn drop(&mut self) {
-        // SAFETY: both are live and owned by this value. Every Bo went back
-        // to the surface first (the display releases them in its Drop), and
-        // the EGL surface on it is gone (the renderer drops first).
-        unsafe {
-            gbm::gbm_surface_destroy(self.surface.as_ptr());
-            gbm::gbm_device_destroy(self.device.as_ptr());
-        }
+        // SAFETY: the surface is live and owned by this value. Every Bo
+        // went back to the surface first (the display releases them before
+        // it lets a surface go), and the EGL surface on it is gone (the
+        // renderer holds an Rc of this value until it destroys that EGL
+        // surface). The device is live: this value holds an Rc of it.
+        unsafe { gbm::gbm_surface_destroy(self.surface.as_ptr()) };
     }
 }
 
-// SAFETY: both pointers are live for as long as the Gbm value, and the
-// renderer holds an Rc to it, so they outlive its EGL display and surface.
-// The surface was made on this device with format XRGB8888.
+// SAFETY: both pointers are live for as long as the Gbm value: it owns the
+// surface and holds an Rc of the device. The renderer holds an Rc of the
+// Gbm, so they outlive its EGL display and surface. The surface was made
+// on this device with format XRGB8888.
 unsafe impl GbmTarget for Gbm {
     fn gbm_device(&self) -> *mut c_void {
-        self.device.as_ptr().cast()
+        self.device.device.as_ptr().cast()
     }
 
     fn gbm_surface(&self) -> *mut c_void {

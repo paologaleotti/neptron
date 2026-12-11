@@ -20,9 +20,10 @@
 //! the process owns the descriptor.
 //!
 //! `--scanout linear` asks for linear scanout buffers on every driver
-//! (`ScanoutLayout::Linear`), and `--scanout auto` for the default list,
-//! X-tiled on i915. On an Intel machine the flag compares the flips of
-//! the two layouts with no change of the code.
+//! (`ScanoutLayout::Linear`), and `--scanout auto` for the layouts of the
+//! plane's `IN_FORMATS` with one plane each. On a machine with tiled
+//! layouts the flag compares the flips of the two with no change of the
+//! code.
 //!
 //! The GL core path comes after the modes: a core context on the display,
 //! the test card drawn into it by a core stand-in, and the GPU picture
@@ -288,7 +289,8 @@ mod linux {
             expect_eq(display.driver_name(), "vkms"),
         );
         check.report(
-            "the surface of vkms asks for linear buffers only",
+            "the plane of vkms offers linear only in IN_FORMATS, so the surface asks for \
+             [linear]",
             expect_eq(
                 display.scanout_modifiers_asked(),
                 &[neptron_kms::MOD_LINEAR][..],

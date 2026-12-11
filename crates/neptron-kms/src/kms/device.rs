@@ -76,6 +76,12 @@ impl Card {
             .is_ok_and(|value| value != 0)
     }
 
+    /// The bytes of the property blob `id`.
+    pub(super) fn blob(&self, id: u64) -> Result<Vec<u8>, KmsError> {
+        self.get_property_blob(id)
+            .map_err(KmsError::io("read a property blob"))
+    }
+
     /// The driver name, such as `i915` or `vkms`.
     pub(super) fn driver_name(&self) -> String {
         self.get_driver().map_or_else(
@@ -120,6 +126,10 @@ pub(super) struct Objects {
     pub tv_mode: Option<TvModeProperty>,
     pub crtc: u32,
     pub plane: u32,
+    /// The blob id of the plane's `IN_FORMATS` property, when it has one,
+    /// or why the plane properties could not be read for it. Only the
+    /// offer of layouts needs it, so a failed read fails no open.
+    pub in_formats: Result<Option<u64>, String>,
     pub props: Props,
     pub writeback: Option<Writeback>,
 }
@@ -157,6 +167,9 @@ pub(super) const MARGIN_PROPS: [&str; 4] =
 /// The name of the connector property that sets the TV standard. The
 /// legacy property `mode` of some drivers is not read.
 const TV_MODE: &str = "TV mode";
+/// The plane property whose blob lists the formats and the modifiers
+/// that the plane scans out.
+const IN_FORMATS: &str = "IN_FORMATS";
 /// Index of `FB_ID` in [`PLANE_PROPS`].
 pub(super) const PLANE_FB_ID: usize = 0;
 /// Index of `CRTC_ID` in [`PLANE_PROPS`].
@@ -244,6 +257,15 @@ pub(super) fn select(
         None
     };
     let (tv_mode, margins) = tv_props(card, info.handle())?;
+    let in_formats = card
+        .properties(plane)
+        .map(|props| {
+            props
+                .into_iter()
+                .find(|(name, _, value)| name == IN_FORMATS && *value != 0)
+                .map(|(_, _, value)| value)
+        })
+        .map_err(|e| e.to_string());
     let mut plane_props = [0; PLANE_PROPS.len()];
     for (slot, name) in plane_props.iter_mut().zip(PLANE_PROPS) {
         *slot = prop(card, plane, "plane", name)?;
@@ -256,6 +278,7 @@ pub(super) fn select(
         tv_mode,
         crtc: crtc.into(),
         plane: plane.into(),
+        in_formats,
         props: Props {
             connector_crtc_id: prop(card, info.handle(), "connector", "CRTC_ID")?,
             margins,

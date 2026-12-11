@@ -82,7 +82,7 @@ impl KmsDisplay {
     }
 
     /// Makes linear buffers after the test-only commit of the first mode
-    /// failed with X-tiled ones, for any reason, and commits `mode` again.
+    /// failed with buffers that are not linear, for any reason, and commits `mode` again.
     /// The fall back runs at most once ([`crate::fallback_allowed`]).
     fn linear_and_again(
         &mut self,
