@@ -324,7 +324,8 @@ fn runs_at_the_rate_of_the_screen(test: &str, setup: Setup, field_mhz: u32) {
             rate_mhz.abs_diff(u64::from(field_mhz)) <= 2,
             "the game runs at {rate_mhz} mHz"
         );
-        assert_eq!(rig.session.slow_speed_percent(), None);
+        let reading = rig.session.speed_reading().expect("a reading");
+        assert!(reading.permille >= 985, "{reading:?}");
         assert!(!rig.session.sound_too_slow());
     });
 }
