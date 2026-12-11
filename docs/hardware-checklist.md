@@ -1590,3 +1590,10 @@ The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a 
   - Do: on a CRT, start a PAL Dreamcast game and choose 60 Hz in its menu when the game offers it. Then start a game that changes from 480i to 240p.
   - Expect: the mode follows each change within a second, with the right rate and line count, and the sound keeps its pitch. The log has one `av_info` line for each change.
   - Record: the mode lines of the log and what the picture does at each change.
+
+## The BIOS sets of Naomi and Atomiswave (T143)
+
+- [ ] `needs-hardware` **A Naomi game with its BIOS zip next to it.** Do: on the PC or a Pi, put a split Naomi set and `naomi.zip` in `roms/naomi`, open Settings > Machine > BIOS files, start the game. Then remove `naomi.zip` and do both again. Expect: with the zip, the row says "Found: naomi.zip" and the game starts. Without it, the row says "Missing: naomi.zip", the help names the folder, and the game does not start: a notice names `naomi.zip`.
+- [ ] `needs-hardware` **A full non-merged set.** Do: start a Naomi set that holds its BIOS ROMs, with no `naomi.zip` in any place. Expect: the game starts. The page row says "Missing".
+- [ ] `needs-hardware` **The BIOS in the system folder of the core, and as 7z.** Do: over SSH, put `naomi.zip` only in `state/system/naomi/dc/`. Then use `naomi.7z` next to the games. Expect: in both cases the row says "Found" and the game starts.
+- [ ] `needs-hardware` **A set whose BIOS has a different archive name.** Do: start a game of the `naomidev` BIOS set with `naomi.zip` next to it. Expect: the game starts, and no notice asks for `naomidev.zip`.

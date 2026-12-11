@@ -1433,18 +1433,18 @@ The state column is one line. The full entry below is the reference.
 - Raised by: the design of S11 (2026-12-09)
 - Status: open
 - Question: the core does not see a Naomi or Atomiswave BIOS zip in `share/bios`. Where does the BIOS go?
-- Default: only the game folder. The help text says so.
-- Where: section 1.3 of `docs/spec/dreamcast.md`.
-- How to change: copy the BIOS zips to `state/system/naomi/dc/` before launch.
+- Default: the game folder. The BIOS files page has a row for each set that a listed game needs, and its help names the folder (T143). The core also reads `state/system/<system>/dc/`, and the page and the launch check count a file there.
+- Where: `docs/spec/naomi-bios.md`.
+- How to change: copy the BIOS zips from `share/bios` to `state/system/<system>/dc/` before launch.
 
 ### OP-146: No check of a Naomi BIOS before launch.
 
 - Raised by: the design of S11 (2026-12-09)
-- Status: open
+- Status: decided
 - Question: does NEPTRON check that the BIOS set of a Naomi game is present before launch?
-- Default: no. The core fails, and the session shows "the game did not start".
-- Where: section 1.3 of `docs/spec/dreamcast.md`.
-- How to change: a launch check from the index (the BIOS set of each game).
+- Decision (the owner, 2026-12-11, T143): yes. A game whose BIOS archive is in no place that the core reads does not start, and a notice names the file. The check is never stricter than the core: a game archive or a parent archive that holds a ROM of the BIOS set passes, and so does an archive that the check cannot read.
+- Where: sections 1.1 and 4 of `docs/spec/naomi-bios.md`.
+- How to change: the rule is `bios::board_verdict` in `neptron-library`.
 
 ### OP-147: The name of a memory card file is not known before launch.
 

@@ -1072,12 +1072,12 @@ status = "merged"
 id = "S12"
 wave = 16
 release = "0.2"
-name = "Bench session and release 0.2; with the measurements of section 8 of `docs/spec/hw-render.md` and the GL core lines of the hardware checklist (the real drivers of Intel, the Pi 3, the Pi 4 and 5, a lost context); from S11: the Dreamcast on a TV output has no console timing, so three TV cases are accepted against the 4:3 of the core (a timing row needs one clock for each output and changes the 15 kHz fill from 100 % to 96.5 %: the owner decides with the bench picture), and the 240-line rate that Flycast reports (OP-150); from T140: measure an older Intel PC and an AMD PC when one is at hand and write the numbers into ADR 0033; the release notes of 0.2 say that the PC image starts its kernel with mitigations=off, why, and how a user turns the protections on again (the kernel line of both grub.cfg files); from T138: the timing of the Naomi and the Atomiswave is taken from the Dreamcast and is not measured, the 31 kHz output of the Atomiswave has no source, and the 320-wide Dreamcast frame is likely and not seen in a trace: measure on the bench or find a source, and give a board its own timing file if it differs; from T141: the four core trace cases at an internal resolution (`beetle_psx_hw-gl`, `-gl-2x`, `-gl-live`, `flycast-gl-2x`) have only an aarch64 trace and run only with `--scale`: give them an x86_64 trace with the trace per architecture, and decide the deadline of a plain run before they move into it"
+name = "Bench session and release 0.2; with the measurements of section 8 of `docs/spec/hw-render.md` and the GL core lines of the hardware checklist (the real drivers of Intel, the Pi 3, the Pi 4 and 5, a lost context); from S11: the Dreamcast on a TV output has no console timing, so three TV cases are accepted against the 4:3 of the core (a timing row needs one clock for each output and changes the 15 kHz fill from 100 % to 96.5 %: the owner decides with the bench picture), and the 240-line rate that Flycast reports (OP-150); from T140: measure an older Intel PC and an AMD PC when one is at hand and write the numbers into ADR 0033; the release notes of 0.2 say that the PC image starts its kernel with mitigations=off, why, and how a user turns the protections on again (the kernel line of both grub.cfg files); from T138: the timing of the Naomi and the Atomiswave is taken from the Dreamcast and is not measured, the 31 kHz output of the Atomiswave has no source, and the 320-wide Dreamcast frame is likely and not seen in a trace: measure on the bench or find a source, and give a board its own timing file if it differs; from T141: the four core trace cases at an internal resolution (`beetle_psx_hw-gl`, `-gl-2x`, `-gl-live`, `flycast-gl-2x`) have only an aarch64 trace and run only with `--scale`: give them an x86_64 trace with the trace per architecture, and decide the deadline of a plain run before they move into it; from T143: the archive name of a BIOS set (three sets open naomi.zip) is a hand-made table in `neptron-library`, to move into the Flycast index that `xtask` makes"
 owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 6
+priority = 5
 
 [[task]]
 id = "R01"
@@ -1217,7 +1217,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 7
+priority = 6
 
 [[task]]
 id = "T110"
@@ -1268,7 +1268,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "T115"
@@ -1370,7 +1370,7 @@ owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/sp
 needs = ["S09"]
 gate = "T2"
 status = "pending"
-priority = 9
+priority = 8
 
 [[task]]
 id = "T125"
@@ -1441,7 +1441,7 @@ owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
 status = "pending"
-priority = 10
+priority = 9
 
 [[task]]
 id = "T132"
@@ -1493,7 +1493,7 @@ owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/s
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
 status = "pending"
-priority = 11
+priority = 10
 
 [[task]]
 id = "T138"
@@ -1554,8 +1554,7 @@ name = "The BIOS files page tells what a Naomi or Atomiswave game needs: the BIO
 owns = ["apps/neptron", "crates/neptron-library", "crates/neptron-ui", "data/systems", "docs/spec"]
 needs = ["S11"]
 gate = "T2"
-status = "in_progress"
-priority = 5
+status = "merged"
 
 [[task]]
 id = "T144"
