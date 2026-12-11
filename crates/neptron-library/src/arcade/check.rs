@@ -175,6 +175,13 @@ pub enum Verdict {
     /// Message 7: there is no index, so nothing can be checked. The player
     /// chooses to start the game or not.
     NoIndex,
+    /// Message 9: the BIOS archive of a Naomi or Atomiswave game is in no
+    /// place where Flycast looks, and no archive of the game or its parent
+    /// holds a ROM of the set (`docs/spec/naomi-bios.md`, section 4).
+    MissingBoardBios {
+        /// The name of the archive that the core opens, with no extension.
+        bios: String,
+    },
 }
 
 /// The zip names that the core opens for the set named `stem`, or `None`
@@ -339,6 +346,9 @@ impl Verdict {
             ),
             Self::MissingBios { bios } => format!(
                 "This game needs the BIOS file {bios}.zip. Put it in bios, or in the folder of the game."
+            ),
+            Self::MissingBoardBios { bios } => format!(
+                "This game needs the BIOS file {bios}.zip. Put it in the folder of the game."
             ),
             Self::MissingParent { parent } => {
                 format!("This game needs the file {parent}.zip in the same folder.")

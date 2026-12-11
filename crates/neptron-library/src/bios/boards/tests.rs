@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use super::*;
-use crate::arcade::{IndexSource, SetRecord};
+use crate::arcade::{IndexSource, RomRecord, SetRecord, Verdict, ZipEntry};
 use crate::index::{Game, SystemGames};
 use crate::test_dir::TestDir;
 
@@ -392,4 +392,142 @@ fn a_survey_keeps_the_boards_and_their_unreadable_paths() {
     });
     assert_eq!(survey.boards(), [board]);
     assert_eq!(survey.unreadable, ["bios: denied", "naomi: denied"]);
+}
+
+/// A BIOS set with a program ROM and an EEPROM ROM, as in the core.
+fn bios_with_roms() -> SetRecord {
+    let mut set = SetRecord::new("naomi".to_owned(), "naomi".to_owned());
+    set.flags.bios = true;
+    for (name, crc) in [
+        ("epr-0001.ic27", 0x1111_1111),
+        ("eeprom.ic54s", 0x2222_2222),
+    ] {
+        set.roms.push(RomRecord {
+            name: name.to_owned(),
+            size: 0x20_0000,
+            crc: Some(crc),
+            merge: None,
+        });
+    }
+    set
+}
+
+fn entry(name: &str, crc: u32) -> ZipEntry {
+    ZipEntry {
+        name: name.to_owned(),
+        size: 0x20_0000,
+        crc,
+    }
+}
+
+const NONE_FOUND: [Stat; 4] = [Stat::Absent, Stat::Absent, Stat::Absent, Stat::Absent];
+
+fn pass() -> Verdict {
+    Verdict::Pass {
+        bios_differences: Vec::new(),
+    }
+}
+
+#[test]
+fn an_archive_in_any_place_passes() {
+    let bios = bios_with_roms();
+    for found in 0..4 {
+        let mut places = NONE_FOUND.to_vec();
+        places[found] = Stat::Found;
+        assert_eq!(board_verdict(&bios, &places, &[]), pass(), "place {found}");
+    }
+}
+
+#[test]
+fn with_no_archive_anywhere_the_game_stops_with_message_9() {
+    let bios = bios_with_roms();
+    let archives = [
+        GameArchive::Entries(vec![entry("game.ic22", 0x3333_3333)]),
+        GameArchive::Absent,
+    ];
+    let verdict = board_verdict(&bios, &NONE_FOUND, &archives);
+    assert_eq!(
+        verdict,
+        Verdict::MissingBoardBios {
+            bios: "naomi".to_owned()
+        }
+    );
+    assert!(verdict.stops());
+}
+
+#[test]
+fn the_notice_names_the_archive_that_the_core_opens() {
+    let mut bios = bios_with_roms();
+    bios.name = "naomidev".to_owned();
+    let verdict = board_verdict(&bios, &NONE_FOUND, &[GameArchive::Absent]);
+    assert_eq!(
+        verdict,
+        Verdict::MissingBoardBios {
+            bios: "naomi".to_owned()
+        }
+    );
+}
+
+#[test]
+fn a_full_non_merged_set_passes_by_crc_or_by_name() {
+    let bios = bios_with_roms();
+    let by_crc = GameArchive::Entries(vec![
+        entry("game.ic22", 0x3333_3333),
+        entry("other-name.bin", 0x1111_1111),
+    ]);
+    assert_eq!(board_verdict(&bios, &NONE_FOUND, &[by_crc]), pass());
+    let by_name = GameArchive::Entries(vec![entry("naomi/EPR-0001.IC27", 0x4444_4444)]);
+    assert_eq!(board_verdict(&bios, &NONE_FOUND, &[by_name]), pass());
+}
+
+#[test]
+fn a_parent_archive_with_the_bios_roms_passes() {
+    let bios = bios_with_roms();
+    let archives = [
+        GameArchive::Entries(vec![entry("game.ic22", 0x3333_3333)]),
+        GameArchive::Entries(vec![entry("epr-0001.ic27", 0x1111_1111)]),
+    ];
+    assert_eq!(board_verdict(&bios, &NONE_FOUND, &archives), pass());
+}
+
+#[test]
+fn an_archive_that_cannot_be_read_passes() {
+    let bios = bios_with_roms();
+    let archives = [GameArchive::Unreadable, GameArchive::Absent];
+    assert_eq!(board_verdict(&bios, &NONE_FOUND, &archives), pass());
+}
+
+#[test]
+fn a_bios_set_with_no_rom_in_the_index_passes() {
+    let mut bios = bios_with_roms();
+    bios.roms.clear();
+    assert_eq!(
+        board_verdict(&bios, &NONE_FOUND, &[GameArchive::Absent]),
+        pass()
+    );
+}
+
+#[test]
+fn an_error_of_a_place_gives_message_6() {
+    let bios = bios_with_roms();
+    let mut places = NONE_FOUND.to_vec();
+    places[1] = Stat::Failed {
+        path: PathBuf::from("/r/naomi/naomi.zip"),
+        reason: "Not a directory".to_owned(),
+    };
+    let verdict = board_verdict(&bios, &places, &[GameArchive::Absent]);
+    assert_eq!(
+        verdict,
+        Verdict::Unreadable {
+            file: "naomi.zip".to_owned(),
+            reason: "Not a directory".to_owned()
+        }
+    );
+    assert!(verdict.stops());
+    places[3] = Stat::Found;
+    assert_eq!(
+        board_verdict(&bios, &places, &[]),
+        pass(),
+        "a found place wins"
+    );
 }

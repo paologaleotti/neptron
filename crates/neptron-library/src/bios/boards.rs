@@ -2,8 +2,8 @@
 //! its system folder and in the folder of each game: Naomi and Atomiswave
 //! with Flycast (`docs/spec/naomi-bios.md`).
 //!
-//! [`needed_set`], [`archive_name`], [`archive_places`] and
-//! [`board_needs`] are pure. [`locate`] and [`stat_file`] read file
+//! [`needed_set`], [`archive_name`], [`archive_places`], [`board_needs`]
+//! and [`board_verdict`] are pure. [`locate`] and [`stat_file`] read file
 //! metadata only: they never open an archive and never write.
 
 use std::collections::BTreeMap;
@@ -12,7 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::arcade::{ArcadeIndex, SetRecord};
+use crate::arcade::{ArcadeIndex, SetRecord, Verdict, ZipEntry};
 use crate::catalog::{Catalog, SystemDef};
 use crate::index::Index;
 
@@ -78,6 +78,62 @@ pub enum Stat {
         /// The error of the file system.
         reason: String,
     },
+}
+
+/// What the check before launch found for one archive of a game or of its
+/// parent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameArchive {
+    /// No file is there.
+    Absent,
+    /// A file is there that the check cannot read: a 7z archive, a damaged
+    /// zip, or an error of the file system.
+    Unreadable,
+    /// The entries of the central directory of a zip.
+    Entries(Vec<ZipEntry>),
+}
+
+/// The verdict of the check before launch of a game that needs the BIOS
+/// set `bios` (`docs/spec/naomi-bios.md`, section 4), from what the I/O
+/// found: `places`, the [`stat_file`] of each of [`archive_places`], and
+/// `archives`, the game archive and the parent archives. It never stops a
+/// game that the core can start: a game passes when a place holds the
+/// archive, when an archive holds one ROM of the set (the core needs one
+/// of the region, found by CRC or by name), when the index has no ROM of
+/// the set, or when an archive cannot be read. Otherwise an error of a
+/// place gives message 6, and else the archive is missing (message 9).
+pub fn board_verdict(bios: &SetRecord, places: &[Stat], archives: &[GameArchive]) -> Verdict {
+    let pass = Verdict::Pass {
+        bios_differences: Vec::new(),
+    };
+    if places.contains(&Stat::Found) || bios.roms.is_empty() {
+        return pass;
+    }
+    let unproven = archives.iter().any(|archive| match archive {
+        GameArchive::Absent => false,
+        GameArchive::Unreadable => true,
+        GameArchive::Entries(entries) => holds_bios_rom(entries, bios),
+    });
+    if unproven {
+        return pass;
+    }
+    let failed = places.iter().find_map(|place| match place {
+        Stat::Failed { path, reason } => Some((path, reason)),
+        Stat::Found | Stat::Absent => None,
+    });
+    if let Some((path, reason)) = failed {
+        let file = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        return Verdict::Unreadable {
+            file,
+            reason: reason.clone(),
+        };
+    }
+    Verdict::MissingBoardBios {
+        bios: archive_name(&bios.name).to_owned(),
+    }
 }
 
 /// The BIOS set that the game `stem` needs, from the arcade index of its
@@ -246,6 +302,19 @@ impl BoardBios {
             .find(|f| !f.found)
             .map(|f| f.folder.as_str())
     }
+}
+
+/// True when an entry of `entries` is a ROM of `bios`: the same CRC-32, or
+/// the same file name, as the core looks for it. The name match ignores
+/// ASCII case and a folder in the zip, so it is never stricter than the
+/// core.
+fn holds_bios_rom(entries: &[ZipEntry], bios: &SetRecord) -> bool {
+    entries.iter().any(|entry| {
+        let name = entry.name.rsplit('/').next().unwrap_or(&entry.name);
+        bios.roms
+            .iter()
+            .any(|rom| rom.crc == Some(entry.crc) || rom.name.eq_ignore_ascii_case(name))
+    })
 }
 
 /// The systems of arcade sets whose core is `core`, in the catalog order.

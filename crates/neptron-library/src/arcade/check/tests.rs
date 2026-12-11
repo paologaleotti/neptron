@@ -496,3 +496,16 @@ fn the_files_come_before_the_disk() {
     let verdict = check_set(&kinst_index(), "kinst", &FoundZips::default());
     assert!(matches!(verdict, Verdict::Roms { .. }), "{verdict:?}");
 }
+
+#[test]
+fn a_missing_board_bios_gives_message_9_and_stops() {
+    let verdict = Verdict::MissingBoardBios {
+        bios: "zbios".to_owned(),
+    };
+    assert!(verdict.stops());
+    assert_eq!(
+        verdict.message("Flycast").as_deref(),
+        Some("This game needs the BIOS file zbios.zip. Put it in the folder of the game.")
+    );
+    assert!(verdict.details().is_empty());
+}

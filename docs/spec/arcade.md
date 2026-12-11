@@ -332,8 +332,9 @@ Each message shows in a dialog in the menu, and the full list goes to the log. `
 | 6 | The file `<file>.zip` cannot be read: `<reason>`. | Stopped |
 | 7 | NEPTRON cannot find its list of arcade games, so it cannot check this game. | The user chooses: `Cancel` (the focus) or `Start` |
 | 8 | This game needs the hard disk image `<disk>.chd`. Put it in the folder `<folder>`, next to `<set>.zip`. | Stopped |
+| 9 | This game needs the BIOS file `<bios>.zip`. Put it in the folder of the game. | Stopped |
 
-The owner approved the texts of messages 4, 4b and 5 on 2026-11-17, and of message 8 on 2026-11-18. `<disk>` is the name of the first disk image of the set with no file, and `<folder>` the folder of the parent for a clone, else of the set.
+The owner approved the texts of messages 4, 4b and 5 on 2026-11-17, and of message 8 on 2026-11-18. Message 9 is for a Naomi or Atomiswave game of Flycast, not for FinalBurn Neo: `<bios>` is the archive that the core opens, and the rules are in `docs/spec/naomi-bios.md`, section 4. The owner chose it on 2026-12-11 (Q4 there). `<disk>` is the name of the first disk image of the set with no file, and `<folder>` the folder of the parent for a clone, else of the set.
 
 The diagnostics page names the pinned FBNeo commit and the DAT version, so a user can get the right DAT for ClrMamePro.
 

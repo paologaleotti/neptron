@@ -21,8 +21,9 @@ use crate::disc::Region;
 mod boards;
 
 pub use boards::{
-    BIOS_ARCHIVES, BoardBios, BoardSurvey, CORE_DC_FOLDER, SetFolder, Stat, archive_name,
-    archive_places, board_needs, has_board_games, locate, needed_set, stat_file,
+    BIOS_ARCHIVES, BoardBios, BoardSurvey, CORE_DC_FOLDER, GameArchive, SetFolder, Stat,
+    archive_name, archive_places, board_needs, board_verdict, has_board_games, locate, needed_set,
+    stat_file,
 };
 
 /// The largest BIOS file that a system file can name, in bytes.
