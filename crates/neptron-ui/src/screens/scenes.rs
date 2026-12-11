@@ -537,6 +537,11 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: BOTH,
     },
     SceneDef {
+        name: "screens/notice-board-bios-missing",
+        build: notice_board_bios_missing,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/notice-disc-missing",
         build: notice_disc_missing,
         forms: LANDSCAPE,
@@ -1976,6 +1981,18 @@ fn notice_bios_wrong(frame: &mut UiFrame, theme: &Theme, form: Form) {
         theme,
         form,
         "Final Mission: The Long Road Home (Europe) did not start: scph5502.bin is not a good PlayStation BIOS. Put a good copy of scph5502.bin in the bios folder.",
+        NoticeKind::Warning,
+    );
+}
+
+/// The notice of a Naomi game whose BIOS zip is in no place where the
+/// core looks, with the longest BIOS set name.
+fn notice_board_bios_missing(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        "This game needs the BIOS file hod2bios.zip. Put it in the folder of the game.",
         NoticeKind::Warning,
     );
 }
