@@ -497,6 +497,16 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: LANDSCAPE,
     },
     SceneDef {
+        name: "screens/bios-files-boards",
+        build: bios_files_boards,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/bios-files-board-missing",
+        build: bios_files_board_missing,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/save-state",
         build: save_state,
         forms: BOTH,
@@ -1819,6 +1829,62 @@ fn bios_files_missing(frame: &mut UiFrame, theme: &Theme, form: Form) {
     screens.update(&snap, &[UiAction::Down], frame);
 }
 
+/// The rows of the BIOS files page with the BIOS sets of Naomi and
+/// Atomiswave as the app gives them: the Dreamcast file, a found set, a
+/// set missing in a subfolder, and a missing Atomiswave set.
+pub(super) fn board_bios_rows() -> Vec<MenuItem> {
+    [
+        (
+            "Dreamcast",
+            "Found: dc_boot.bin",
+            "1 version of this BIOS works. Games use the file shown.",
+        ),
+        (
+            "Naomi",
+            "Found: naomi.zip",
+            "12 games use it. It is next to the games.",
+        ),
+        (
+            "Naomi",
+            "Missing: naomi2.zip",
+            "Put it in roms/naomi/vertical, next to the games.",
+        ),
+        (
+            "Atomiswave",
+            "Missing: awbios.zip",
+            "Put it in roms/atomiswave, next to the game.",
+        ),
+    ]
+    .into_iter()
+    .zip(40..)
+    .map(|((label, text, help), key)| {
+        MenuItem::new(SettingKey(key), label, SettingValue::Text(text.to_owned())).with_help(help)
+    })
+    .collect()
+}
+
+/// The BIOS files page with the BIOS sets of Naomi and Atomiswave, the
+/// cursor on the Dreamcast file.
+fn bios_files_boards(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    bios_files_with(frame, theme, form, board_bios_rows());
+}
+
+/// The BIOS files page with the cursor on the Naomi set that a subfolder
+/// lacks: the help line names the subfolder.
+fn bios_files_board_missing(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    board_missing_with(frame, theme, form, board_bios_rows());
+}
+
+/// The BIOS files page of `rows` with the cursor on the third row.
+fn board_missing_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<MenuItem>) {
+    let mut snap = with_system(None);
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_SYSTEM, frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+    snap.settings = SettingsPage::new(BIOS_FILES_PAGE, "BIOS files", rows);
+    screens.update(&snap, &[UiAction::Down, UiAction::Down], frame);
+}
+
 /// The BIOS files page when no system needs a BIOS file.
 fn bios_files_none(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let row = MenuItem::new(
@@ -2926,4 +2992,69 @@ fn quick_menu_volume(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &[], frame);
     screens.update(&snap, &[UiAction::Menu, UiAction::Down], frame);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::DrawCommand;
+    use crate::text::ELLIPSIS;
+
+    /// The texts of the BIOS files page in portrait, with the cursor on a
+    /// missing Naomi set whose help names `folder`.
+    fn missing_in(folder: &str) -> Vec<String> {
+        let mut rows = board_bios_rows();
+        rows[2] = MenuItem::new(
+            SettingKey(42),
+            "Naomi",
+            SettingValue::Text("Missing: naomi2.zip".to_owned()),
+        )
+        .with_help(format!("Put it in roms/{folder}, next to the games."));
+        let mut frame = UiFrame::new();
+        board_missing_with(&mut frame, &Theme::default(), Form::Portrait, rows);
+        frame
+            .scene
+            .commands()
+            .iter()
+            .filter_map(|command| match *command {
+                DrawCommand::Text { span, .. } => Some(frame.scene.text(span).to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_help_of_a_missing_bios_set_fits_in_portrait() {
+        let shown = missing_in("naomi/vertical");
+        assert!(
+            shown.iter().any(|t| t.contains("roms/naomi/vertical,")),
+            "{shown:?}"
+        );
+        assert!(
+            shown.iter().any(|t| t.ends_with("next to the games.")),
+            "{shown:?}"
+        );
+        assert!(!shown.iter().any(|t| t == ELLIPSIS), "{shown:?}");
+    }
+
+    /// A folder too long for a help line: the path starts on the second
+    /// line, and the help box cuts it there with an ellipsis.
+    #[test]
+    fn a_long_folder_shows_the_start_of_its_path_in_portrait() {
+        let folder = "naomi/shmups/vertical/japan/rare-and-odd";
+        assert_eq!(folder.len(), 40);
+        let shown = missing_in(folder);
+        assert!(shown.iter().any(|t| t == "Put it in"), "{shown:?}");
+        assert!(
+            shown.iter().any(|t| t.starts_with("roms/naomi/shmups/")),
+            "{shown:?}"
+        );
+        assert!(shown.iter().any(|t| t == ELLIPSIS), "{shown:?}");
+        assert!(
+            !shown
+                .iter()
+                .any(|t| t.contains("rare-and-odd") || t.contains("next to")),
+            "{shown:?}"
+        );
+    }
 }

@@ -1667,4 +1667,27 @@ mod tests {
             assert_eq!((drawn.rect.h, drawn.clipped), (height, false));
         }
     }
+
+    /// The longest rows of the BIOS sets of Naomi and Atomiswave keep one
+    /// line on a list as wide as a landscape page, and on a list narrower
+    /// than a portrait page.
+    #[test]
+    fn a_row_of_a_bios_set_takes_one_line_in_both_forms() {
+        for (label, text) in [
+            ("Atomiswave", "Missing: awbios.zip"),
+            ("Naomi", "Missing: hod2bios.zip"),
+        ] {
+            let mut row = item(1, SettingValue::Text(text.into()), Level::Default);
+            row.label = label.into();
+            let wide = SettingsList::new(Rect::new(16, 0, 284, 48), 12);
+            let narrow =
+                SettingsList::new(Rect::new(12, 0, 200, 48), 12).with_shape(RowShape::Stacked);
+            for list in [wide, narrow] {
+                let mut frame = UiFrame::new();
+                list.draw(&mut frame, &Theme::default(), std::slice::from_ref(&row));
+                let drawn = frame.tree.focused().expect("one row");
+                assert_eq!((drawn.rect.h, drawn.clipped), (12, false), "{label} {text}");
+            }
+        }
+    }
 }

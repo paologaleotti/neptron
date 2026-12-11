@@ -3,7 +3,7 @@
 
 use neptron_audio::OutputDevice;
 use neptron_input::{MapKind, PLAYER_PORTS, Roster, RosterEntry};
-use neptron_library::bios::{BiosEntry, BiosStatus, BiosSurvey};
+use neptron_library::bios::{BiosEntry, BiosStatus, BiosSurvey, BoardBios};
 use neptron_library::disc::Region;
 use neptron_session::DiscState;
 use neptron_settings::{
@@ -1281,34 +1281,58 @@ pub fn disc_of_action(id: ActionId) -> Option<u32> {
 
 /// The rows of the BIOS files page: one for each BIOS file of each system
 /// that has some, with its status and the file name
-/// (`docs/spec/disc-games.md`, section 10.2). `None` before the first
-/// survey of the run.
+/// (`docs/spec/disc-games.md`, section 10.2), then one for each BIOS set
+/// that Naomi and Atomiswave games need (`docs/spec/naomi-bios.md`,
+/// section 3). `None` before the first survey of the run.
 pub fn bios_page(survey: Option<&BiosSurvey>) -> SettingsPage {
     let rows = match survey {
         None => vec![text_row(0x300, BIOS_FILES_LABEL, BIOS_READING)],
-        Some(survey) if survey.systems().is_empty() => {
+        Some(survey) if survey.systems().is_empty() && survey.boards().is_empty() => {
             vec![text_row(0x300, BIOS_FILES_LABEL, NO_BIOS_NEEDED)]
         }
-        Some(survey) => survey
-            .systems()
-            .iter()
-            .flat_map(|system| {
-                bios_rows(&system.entries)
-                    .into_iter()
-                    .map(move |row| (system.name.as_str(), row))
-            })
-            .zip(LIST_KEY_BASE..)
-            .map(|((name, row), key)| {
-                let label = match row.region {
-                    Some(region) => format!("{name} ({})", region.word()),
-                    None => name.to_owned(),
-                };
-                MenuItem::new(SettingKey(key), label, SettingValue::Text(row.text))
-                    .with_help(row.help)
-            })
-            .collect(),
+        Some(survey) => {
+            let files = survey.systems().iter().flat_map(|system| {
+                bios_rows(&system.entries).into_iter().map(move |row| {
+                    let label = match row.region {
+                        Some(region) => format!("{} ({})", system.name, region.word()),
+                        None => system.name.clone(),
+                    };
+                    (label, row.text, row.help)
+                })
+            });
+            let boards = survey
+                .boards()
+                .iter()
+                .map(|board| (board.name.clone(), board_text(board), board_help(board)));
+            files
+                .chain(boards)
+                .zip(LIST_KEY_BASE..)
+                .map(|((label, text, help), key)| {
+                    MenuItem::new(SettingKey(key), label, SettingValue::Text(text)).with_help(help)
+                })
+                .collect()
+        }
     };
     SettingsPage::new(BIOS_PAGE, BIOS_FILES_LABEL, rows)
+}
+
+/// The value of the row of a BIOS set: its state and the zip name.
+fn board_text(board: &BoardBios) -> String {
+    let state = if board.is_found() { "Found" } else { "Missing" };
+    format!("{state}: {}", board.file())
+}
+
+/// The help line of the row of a BIOS set: how many games use a found
+/// set, or the first folder, in path order, that lacks it. The help box
+/// has two lines, so the line of a missing set gives the place only.
+fn board_help(board: &BoardBios) -> String {
+    let games = board.games();
+    match board.first_missing() {
+        None if games == 1 => "1 game uses it. It is next to the game.".to_owned(),
+        None => format!("{games} games use it. It is next to the games."),
+        Some(folder) if games == 1 => format!("Put it in roms/{folder}, next to the game."),
+        Some(folder) => format!("Put it in roms/{folder}, next to the games."),
+    }
 }
 
 /// One row of the BIOS files page.
@@ -4633,6 +4657,111 @@ mod tests {
         assert_eq!(
             texts(&bios_page(Some(&survey)))[1],
             pair("Test Disc (Europe)", "Missing: td-eu.bin")
+        );
+    }
+
+    fn board(system: &str, name: &str, set: &str, folders: &[(&str, usize, bool)]) -> BoardBios {
+        BoardBios {
+            system: system.to_owned(),
+            name: name.to_owned(),
+            set: set.to_owned(),
+            folders: folders
+                .iter()
+                .map(|&(folder, games, found)| neptron_library::bios::SetFolder {
+                    folder: folder.to_owned(),
+                    games,
+                    found,
+                })
+                .collect(),
+        }
+    }
+
+    fn with_boards(survey: BiosSurvey, boards: Vec<BoardBios>) -> BiosSurvey {
+        survey.with_boards(neptron_library::bios::BoardSurvey {
+            boards,
+            unreadable: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn the_bios_page_lists_each_bios_set_of_a_board_after_the_files() {
+        let builtin = neptron_library::bios::survey(
+            std::path::Path::new("/nonexistent"),
+            &neptron_library::Catalog::builtin().unwrap(),
+            &std::sync::atomic::AtomicBool::new(false),
+        );
+        let survey = with_boards(
+            builtin,
+            vec![
+                board("naomi", "Naomi", "naomi", &[("naomi", 3, true)]),
+                board(
+                    "naomi",
+                    "Naomi",
+                    "naomi2",
+                    &[("naomi", 1, true), ("naomi/vertical", 1, false)],
+                ),
+                board("naomi", "Naomi", "hod2bios", &[("naomi", 1, false)]),
+                board("atomiswave", "Atomiswave", "awbios", &[("aw", 1, true)]),
+            ],
+        );
+        let page = bios_page(Some(&survey));
+        let rows: Vec<(&str, &str, &str)> = page
+            .rows
+            .iter()
+            .map(|r| match &r.value {
+                SettingValue::Text(t) => (r.label.as_str(), t.as_str(), r.help.as_str()),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(rows.len(), 8);
+        assert_eq!(rows[3].0, "Dreamcast", "the BIOS files come first");
+        assert_eq!(
+            rows[4..],
+            [
+                (
+                    "Naomi",
+                    "Found: naomi.zip",
+                    "3 games use it. It is next to the games."
+                ),
+                (
+                    "Naomi",
+                    "Missing: naomi2.zip",
+                    "Put it in roms/naomi/vertical, next to the games."
+                ),
+                (
+                    "Naomi",
+                    "Missing: hod2bios.zip",
+                    "Put it in roms/naomi, next to the game."
+                ),
+                (
+                    "Atomiswave",
+                    "Found: awbios.zip",
+                    "1 game uses it. It is next to the game."
+                ),
+            ]
+        );
+        let mut keys: Vec<u32> = page.rows.iter().map(|r| r.key.0).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), page.rows.len(), "each row has its own key");
+    }
+
+    #[test]
+    fn a_page_with_only_bios_sets_has_no_none_needed_row() {
+        let survey = with_boards(
+            BiosSurvey::default(),
+            vec![board("naomi", "Naomi", "naomi", &[("naomi", 2, false)])],
+        );
+        let page = bios_page(Some(&survey));
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].label, "Naomi");
+        assert_eq!(
+            page.rows[0].value,
+            SettingValue::Text("Missing: naomi.zip".to_owned())
+        );
+        assert_eq!(
+            page.rows[0].help,
+            "Put it in roms/naomi, next to the games."
         );
     }
 }
