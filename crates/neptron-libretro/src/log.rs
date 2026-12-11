@@ -98,6 +98,11 @@ impl LogQueue {
         self.all.dropped
     }
 
+    /// Counts records that were dropped before they reached the queue.
+    pub(crate) fn count_dropped(&mut self, records: usize) {
+        self.all.dropped = self.all.dropped.saturating_add(records);
+    }
+
     /// The error-level records, also those the full queue dropped.
     pub(crate) fn errors(&self) -> &[LogRecord] {
         self.errors.records()

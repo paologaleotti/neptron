@@ -18,6 +18,7 @@ use super::{Core, EntryPoints};
 
 mod disc;
 mod hw;
+mod threads;
 use crate::host::Host;
 use crate::state::State;
 use crate::{
@@ -769,7 +770,8 @@ fn environment_answers() {
             out.push(cb.env(RETRO_ENVIRONMENT_SET_GEOMETRY, &raw mut geometry));
             out.push(!cb.env(RETRO_ENVIRONMENT_SET_GEOMETRY, std::ptr::null_mut::<u8>()));
             out.push(cb.env(RETRO_ENVIRONMENT_SHUTDOWN, std::ptr::null_mut::<u8>()));
-            // A callback from another thread finds no host.
+            // A callback from another thread finds no host, and the host
+            // notes the refusal for the log of the frame.
             let other = std::thread::scope(|s| {
                 s.spawn(|| {
                     let mut d = false;
@@ -809,10 +811,16 @@ fn environment_answers() {
     let logs: Vec<_> = out.logs.iter().map(|l| (l.level, l.text.clone())).collect();
     assert_eq!(
         logs,
-        [(
-            LogLevel::Warn,
-            "unknown environment call 0x24e54".to_owned()
-        )]
+        [
+            (
+                LogLevel::Warn,
+                "unknown environment call 0x24e54".to_owned()
+            ),
+            (
+                LogLevel::Warn,
+                "environment call 0x3 outside a call of the host refused".to_owned()
+            ),
+        ]
     );
     assert_eq!(seen().calls.last().unwrap(), "failed []");
     assert_eq!(host.rotation(), Rotation::R90);

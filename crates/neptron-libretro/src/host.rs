@@ -14,6 +14,7 @@ use crate::controller::ControllerType;
 use crate::descriptor::InputDescriptor;
 use crate::error::{LoadError, OpenError, RunError, StateError};
 use crate::ffi::{self, Core, CoreSystemInfo, OpenFailure, Poisoned};
+use crate::foreign;
 use crate::geometry::AvInfo;
 use crate::hw::HwRefusal;
 use crate::log::LogRecord;
@@ -88,6 +89,9 @@ pub struct Host {
     pad_device: Option<u32>,
     /// The device that each port got after the load.
     port_devices: [u32; MAX_PORTS],
+    /// The receiving ends of the queues of the core threads. `None` only
+    /// for a second host in the same process, which a test can make.
+    foreign: Option<foreign::Queues>,
     _one_thread: PhantomData<*const ()>,
 }
 
@@ -140,6 +144,7 @@ impl Host {
             });
         }
         ffi::install_log_sink();
+        let queues = foreign::install();
         let mut host = Self {
             core,
             state: Some(Box::new(state)),
@@ -151,6 +156,7 @@ impl Host {
             disc_paths: Vec::new(),
             pad_device: None,
             port_devices: [RETRO_DEVICE_JOYPAD; MAX_PORTS],
+            foreign: queues,
             _one_thread: PhantomData,
         };
         host.begin_call();
@@ -278,12 +284,16 @@ impl Host {
             ffi::lend(&mut self.state, || core.load_game(content)).map_err(poisoned_load)?;
         if let Some(state) = self.state.as_deref_mut() {
             state.end_load();
+            foreign::drain_load(self.foreign.as_ref(), state);
         }
         if !loaded {
             self.drop_content();
             return Err(LoadError::Refused);
         }
         self.game_loaded = true;
+        // Taken before the read: an event of a core thread placed after it
+        // is newer than the value read.
+        let read_sequence = foreign::next_sequence();
         let av = self.call(Core::system_av_info).map_err(poisoned_load)?;
         let av = match av.convert() {
             Ok(av) => av,
@@ -293,7 +303,9 @@ impl Host {
             }
         };
         let buffers = match self.state.as_deref_mut() {
-            Some(state) => state.set_loaded_av(av),
+            Some(state) => state
+                .set_loaded_av(av)
+                .map(|()| state.mark_av(read_sequence)),
             None => return Err(LoadError::HostPoisoned),
         };
         if let Err(bytes) = buffers {
@@ -439,7 +451,10 @@ impl Host {
     }
 
     /// Runs one frame of the core and returns what it produced. The output
-    /// borrows the host until the next call.
+    /// borrows the host until the next call. The calls that a thread of the
+    /// core made between two frames (the AV info, the geometry, messages,
+    /// log lines) come before the calls of this frame; those made during
+    /// the frame come after them.
     pub fn run_frame(&mut self) -> Result<FrameOutput<'_>, RunError> {
         if !self.game_loaded {
             return Err(RunError::NoGame);
@@ -447,11 +462,32 @@ impl Host {
         let state = self.state.as_deref_mut().ok_or(RunError::HostPoisoned)?;
         state.begin_call();
         state.begin_run();
+        self.drain_foreign()?;
         self.call(Core::run)
             .map_err(|Poisoned| RunError::HostPoisoned)?;
+        self.drain_foreign()?;
         let state = self.state.as_deref_mut().ok_or(RunError::HostPoisoned)?;
         state.end_run();
         Ok(state.output())
+    }
+
+    /// Gives the state the calls of the threads of the core. After a full
+    /// event queue it reads the AV info of the core again, since a dropped
+    /// event may hold the last rate; the read gives the timing and the
+    /// maximum, and the base size and aspect in force stay when they fit.
+    fn drain_foreign(&mut self) -> Result<(), RunError> {
+        let state = self.state.as_deref_mut().ok_or(RunError::HostPoisoned)?;
+        if !foreign::drain(self.foreign.as_ref(), state) {
+            return Ok(());
+        }
+        // Taken before the read, as in `load_game`.
+        let sequence = foreign::next_sequence();
+        let raw = self
+            .call(Core::system_av_info)
+            .map_err(|Poisoned| RunError::HostPoisoned)?;
+        let state = self.state.as_deref_mut().ok_or(RunError::HostPoisoned)?;
+        state.resync_av_info(sequence, &raw);
+        Ok(())
     }
 
     /// Calls `retro_reset`.

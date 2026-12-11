@@ -13,10 +13,12 @@
 //! state in a `Box` and lends it to the thread-local [`SLOT`] for each call
 //! into the core ([`lend`]). A callback finds it there with `try_with` and
 //! `try_borrow_mut`. A callback on another thread, outside a call from the
-//! host, or nested in another callback finds nothing and returns its
-//! default. One core per process makes one slot enough; `Host` enforces
-//! that, and it is `!Send`, so every call into the core comes from the
-//! thread that opened it.
+//! host, or nested in another callback finds nothing. It never touches the
+//! state: it returns its default, and sends the plain values of a call that
+//! only reports a change (the AV info, the geometry, a message, a log line)
+//! to the frame thread through [`crate::foreign`]. One core per process
+//! makes one slot enough; `Host` enforces that, and it is `!Send`, so every
+//! call into the core comes from the thread that opened it.
 //!
 //! **Panics.** A callback body must have no panic path. Each one runs in
 //! `catch_unwind`, which only helps where a panic unwinds: in the dev and
@@ -42,6 +44,7 @@ use libloading::Library;
 use neptron_libretro_sys::*;
 
 use crate::content::LoadedContent;
+use crate::foreign::{self, Callback, ForeignNote};
 use crate::save::{MAX_SAVE_RAM_BYTES, SaveRamError, SaveRamLoad};
 use crate::state::{CoreAvInfo, State};
 
@@ -706,7 +709,9 @@ unsafe fn c_str_bytes<'a>(ptr: *const c_char) -> Option<&'a [u8]> {
 unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
     guard(false, || {
         // SAFETY: the caller's guarantee, passed on.
-        with_state(|state| unsafe { env::dispatch(state, cmd, data) }).unwrap_or(false)
+        let served = with_state(|state| unsafe { env::dispatch(state, cmd, data) });
+        // SAFETY: the caller's guarantee, passed on.
+        served.unwrap_or_else(|| unsafe { env::dispatch_foreign(cmd, data) })
     })
 }
 
@@ -724,7 +729,7 @@ unsafe extern "C" fn video_refresh(
     pitch: usize,
 ) {
     guard((), || {
-        with_state(|state| {
+        let served = with_state(|state| {
             if data.is_null() {
                 state.video_mut().duplicate();
                 return;
@@ -757,6 +762,9 @@ unsafe extern "C" fn video_refresh(
             }
             video.finish(plan);
         });
+        if served.is_none() {
+            foreign::note_refused_callback(Callback::Video);
+        }
     });
 }
 
@@ -797,7 +805,9 @@ unsafe extern "C" fn hw_get_proc_address(sym: *const c_char) -> retro_proc_addre
 /// `retro_audio_sample_t`: one stereo frame.
 extern "C" fn audio_sample(left: i16, right: i16) {
     guard((), || {
-        with_state(|state| state.audio_mut().push(&[left, right]));
+        if with_state(|state| state.audio_mut().push(&[left, right])).is_none() {
+            foreign::note_refused_callback(Callback::Audio);
+        }
     });
 }
 
@@ -810,7 +820,7 @@ extern "C" fn audio_sample(left: i16, right: i16) {
 /// stereo frames, valid for the length of the call.
 unsafe extern "C" fn audio_sample_batch(data: *const i16, frames: usize) -> usize {
     guard(frames, || {
-        with_state(|state| {
+        let served = with_state(|state| {
             let audio = state.audio_mut();
             if data.is_null() || !data.is_aligned() {
                 audio.drop_frames(frames);
@@ -824,6 +834,9 @@ unsafe extern "C" fn audio_sample_batch(data: *const i16, frames: usize) -> usiz
             audio.push(samples);
             audio.drop_frames(frames - take);
         });
+        if served.is_none() {
+            foreign::note_refused_callback(Callback::Audio);
+        }
         frames
     })
 }
@@ -835,7 +848,10 @@ extern "C" fn input_poll() {}
 /// `retro_input_state_t`.
 extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id: c_uint) -> i16 {
     guard(0, || {
-        with_state(|state| state.input(port, device, index, id)).unwrap_or(0)
+        with_state(|state| state.input(port, device, index, id)).unwrap_or_else(|| {
+            foreign::note_refused_callback(Callback::Input);
+            0
+        })
     })
 }
 
@@ -851,7 +867,9 @@ unsafe extern "C" fn log_sink(level: c_uint, text: *const c_char) {
         let Some(bytes) = (unsafe { c_str_bytes(text) }) else {
             return;
         };
-        with_state(|state| state.core_log(level, bytes));
+        if with_state(|state| state.core_log(level, bytes)).is_none() {
+            foreign::post_note(ForeignNote::log(level, bytes));
+        }
     });
 }
 

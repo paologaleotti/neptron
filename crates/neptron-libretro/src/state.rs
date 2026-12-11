@@ -5,7 +5,9 @@
 use std::ffi::{CStr, CString};
 
 use neptron_backend::{ContextOffer, ContextRequest};
-use neptron_libretro_sys::retro_game_info_ext;
+use neptron_libretro_sys::{
+    RETRO_ENVIRONMENT_SET_GEOMETRY, RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, retro_game_info_ext,
+};
 use neptron_types::{PixelFormat, Rotation};
 
 use crate::audio::AudioBuffer;
@@ -109,6 +111,12 @@ pub(crate) struct State {
     disc: Option<DiscCallbacks>,
     /// The answer to the last `SET_SERIALIZATION_QUIRKS`.
     quirks: crate::SerializationQuirks,
+    /// The place, in the order of `foreign::next_sequence`, of the last
+    /// whole AV info that applied: the read after the load, a new read, or
+    /// `SET_SYSTEM_AV_INFO` of any thread.
+    av_sequence: u64,
+    /// The place of the last `SET_GEOMETRY` that applied, of any thread.
+    geometry_sequence: u64,
 }
 
 impl State {
@@ -142,6 +150,8 @@ impl State {
             game_info_ext: std::ptr::null(),
             disc: None,
             quirks: crate::SerializationQuirks(0),
+            av_sequence: 0,
+            geometry_sequence: 0,
         }
     }
 
@@ -634,6 +644,87 @@ impl State {
         true
     }
 
+    /// Places the AV info in force at `sequence`.
+    pub(crate) fn mark_av(&mut self, sequence: u64) {
+        self.av_sequence = self.av_sequence.max(sequence);
+    }
+
+    /// Places the geometry in force at `sequence`.
+    pub(crate) fn mark_geometry(&mut self, sequence: u64) {
+        self.geometry_sequence = self.geometry_sequence.max(sequence);
+    }
+
+    /// `SET_SYSTEM_AV_INFO` of another thread, made at `sequence`. A later
+    /// whole AV info makes it stale: it is skipped. A later `SET_GEOMETRY`
+    /// keeps its base size and aspect over the one of this call, inside the
+    /// new maximum; the timing and the maximum of this call apply.
+    pub(crate) fn foreign_av_info(&mut self, sequence: u64, raw: &CoreAvInfo) {
+        if sequence < self.av_sequence {
+            return;
+        }
+        let later_base = if sequence < self.geometry_sequence {
+            self.av.map(|av| av.geometry)
+        } else {
+            None
+        };
+        if !self.set_av_info(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, raw) {
+            return;
+        }
+        self.mark_av(sequence);
+        if let Some(later) = later_base {
+            self.keep_base(later);
+        }
+    }
+
+    /// A new read of `retro_get_system_av_info`, taken at `sequence`, after
+    /// a full event queue dropped a call. The timing and the maximum apply;
+    /// the base size and the aspect in force stay when they fit the new
+    /// maximum, since a dropped call may hold the last rate but the frame
+    /// thread may have set a later size.
+    pub(crate) fn resync_av_info(&mut self, sequence: u64, raw: &CoreAvInfo) {
+        let current = self.av.map(|av| av.geometry);
+        if !self.set_av_info(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, raw) {
+            return;
+        }
+        self.mark_av(sequence);
+        if let Some(current) = current {
+            self.keep_base(current);
+        }
+    }
+
+    /// `SET_GEOMETRY` of another thread, made at `sequence`. A later AV
+    /// info or geometry makes it stale: it is skipped.
+    pub(crate) fn foreign_geometry(&mut self, sequence: u64, width: u32, height: u32, aspect: f32) {
+        if sequence < self.av_sequence.max(self.geometry_sequence) {
+            return;
+        }
+        if self.set_geometry(RETRO_ENVIRONMENT_SET_GEOMETRY, width, height, aspect) {
+            self.mark_geometry(sequence);
+        }
+    }
+
+    /// Puts the base size and the aspect of `later` back, when they fit the
+    /// maximum in force and differ from the ones in force.
+    fn keep_base(&mut self, later: GameGeometry) {
+        let Some(av) = self.av.as_mut() else {
+            return;
+        };
+        let max = (av.geometry.max_width, av.geometry.max_height);
+        if later.base_width > max.0 || later.base_height > max.1 {
+            return;
+        }
+        let kept = GameGeometry {
+            max_width: max.0,
+            max_height: max.1,
+            ..later
+        };
+        if kept == av.geometry {
+            return;
+        }
+        av.geometry = kept;
+        self.push_event(Event::Geometry(kept));
+    }
+
     pub(crate) fn shutdown(&mut self) {
         self.push_event(Event::Shutdown);
     }
@@ -683,6 +774,19 @@ impl State {
             .ok()
             .and_then(|p| self.pads.get(p))
             .map_or(0, |pad| pad.state(device, index, id))
+    }
+
+    /// A warning of the host about the core, such as a call that it
+    /// refused outside its own calls.
+    pub(crate) fn host_warning(&mut self, args: std::fmt::Arguments<'_>) {
+        self.logs.push_fmt(LogLevel::Warn, LogSource::Host, args);
+    }
+
+    /// Adds the events and the log records that the queues of other
+    /// threads dropped to the drop counts of the frame.
+    pub(crate) fn count_dropped(&mut self, events: usize, log_records: usize) {
+        self.dropped_events = self.dropped_events.saturating_add(events);
+        self.logs.count_dropped(log_records);
     }
 
     pub(crate) fn core_log(&mut self, level: u32, text: &[u8]) {
@@ -1097,5 +1201,120 @@ mod tests {
         s.begin_run();
         s.end_run();
         assert_eq!(s.output().events, [Event::Shutdown]);
+    }
+
+    fn at(fps: f64, base: (u32, u32), max: (u32, u32)) -> CoreAvInfo {
+        CoreAvInfo {
+            base_width: base.0,
+            base_height: base.1,
+            max_width: max.0,
+            max_height: max.1,
+            fps,
+            ..AV
+        }
+    }
+
+    fn base(s: &State) -> (u16, u16) {
+        let g = s.av().unwrap().geometry;
+        (g.base_width, g.base_height)
+    }
+
+    #[test]
+    fn an_av_info_older_than_a_whole_av_info_is_skipped() {
+        let mut s = loaded();
+        s.begin_run();
+        s.mark_av(10);
+        s.foreign_av_info(5, &at(50.0, (320, 240), (320, 240)));
+        assert!(s.output().events.is_empty());
+        assert_eq!(s.av().unwrap().timing.fps_mhz, 60_000);
+        s.foreign_av_info(11, &at(50.0, (320, 240), (320, 240)));
+        assert_eq!(
+            s.av().unwrap().timing.fps_mhz,
+            50_000,
+            "a newer one applies"
+        );
+    }
+
+    #[test]
+    fn a_geometry_older_than_a_later_av_info_is_skipped() {
+        let mut s = loaded();
+        s.begin_run();
+        s.mark_av(10);
+        s.foreign_geometry(5, 320, 240, 0.0);
+        assert!(s.output().events.is_empty());
+        assert_eq!(base(&s), (256, 224));
+    }
+
+    #[test]
+    fn a_geometry_older_than_a_later_geometry_is_skipped() {
+        let mut s = loaded();
+        s.begin_run();
+        s.mark_geometry(10);
+        s.foreign_geometry(5, 320, 240, 0.0);
+        assert!(s.output().events.is_empty());
+        assert_eq!(base(&s), (256, 224));
+        s.foreign_geometry(11, 320, 240, 0.0);
+        assert_eq!(base(&s), (320, 240), "a newer one applies");
+    }
+
+    #[test]
+    fn an_older_av_info_keeps_a_later_base_that_fits() {
+        let mut s = loaded();
+        s.begin_run();
+        s.mark_av(1);
+        s.mark_geometry(10);
+        s.foreign_av_info(5, &at(50.0, (320, 240), (640, 480)));
+        assert_eq!(base(&s), (256, 224), "the later base stays");
+        assert_eq!(s.av().unwrap().geometry.max_width, 640);
+        assert_eq!(s.av().unwrap().timing.fps_mhz, 50_000);
+        assert!(matches!(
+            s.output().events,
+            [Event::AvInfo(_), Event::Geometry(g)] if g.base_width == 256
+        ));
+    }
+
+    #[test]
+    fn an_older_av_info_keeps_its_base_when_the_later_one_does_not_fit() {
+        let mut s = state();
+        s.set_loaded_av(at(60.0, (320, 240), (320, 240)).convert().unwrap())
+            .unwrap();
+        s.begin_run();
+        s.mark_geometry(10);
+        s.foreign_av_info(5, &at(50.0, (200, 150), (256, 224)));
+        assert_eq!(base(&s), (200, 150), "the base of the AV info stays");
+        assert!(
+            matches!(s.output().events, [Event::AvInfo(_)]),
+            "no extra event"
+        );
+    }
+
+    #[test]
+    fn an_event_made_before_the_read_of_the_load_is_skipped() {
+        let mut s = loaded();
+        // The host takes the number of the read after `drain_load`; a core
+        // thread placed its call between the two.
+        let read_sequence = 7;
+        s.mark_av(read_sequence);
+        s.begin_run();
+        s.foreign_av_info(6, &at(50.0, (320, 240), (320, 240)));
+        s.foreign_geometry(6, 320, 240, 0.0);
+        assert!(s.output().events.is_empty());
+        assert_eq!(s.av().unwrap().timing.fps_mhz, 60_000);
+    }
+
+    #[test]
+    fn a_resync_keeps_the_base_in_force() {
+        let mut s = loaded();
+        s.begin_run();
+        s.resync_av_info(5, &at(50.0, (320, 240), (640, 480)));
+        assert_eq!(base(&s), (256, 224));
+        assert_eq!(s.av().unwrap().geometry.max_width, 640);
+        assert_eq!(s.av().unwrap().timing.fps_mhz, 50_000);
+        s.foreign_av_info(4, &at(30.0, (320, 240), (640, 480)));
+        assert_eq!(
+            s.av().unwrap().timing.fps_mhz,
+            50_000,
+            "an event older than the read is skipped"
+        );
     }
 }

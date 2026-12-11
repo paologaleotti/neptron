@@ -87,10 +87,16 @@ log context_reset Info Core [RENDERER] glBlitFramebuffer test successful
 log context_reset Info Core [RENDERER] Current renderer does not support \'Per-Pixel\' Alpha Sorting.
 event 0 geometry base=640x480 max=1706x1706 aspect_milli=1333
 log 0 Warn Host unknown environment call 0x10031
+log 0 Info Core [REIOS] -----------------
+log 0 Info Core [REIOS] REIOS: Booting up
+log 0 Info Core [REIOS] -----------------
+event 16 av_info base=640x480 max=1706x1706 aspect_milli=1333 fps_mhz=59827 sample_rate_mhz=44100000
 event 18 geometry base=640x480 max=1706x1706 aspect_milli=1333
 video 0-17 hardware 640x480
 picture 29 640x240 a94b010ebcb76425
 audio 0-29 stereo_frames=23868 nonzero_samples=0 e417cc08a56ad5e5
+event 34 av_info base=640x480 max=1706x1706 aspect_milli=1333 fps_mhz=29970 sample_rate_mhz=44100000
+event 34 av_info base=640x480 max=1706x1706 aspect_milli=1333 fps_mhz=59945 sample_rate_mhz=44100000
 event 36 geometry base=640x480 max=1706x1706 aspect_milli=1333
 video 18-35 hardware 640x240
 picture 59 640x480 180c3571c9d1a5e5
@@ -109,7 +115,7 @@ picture 239 640x480 180c3571c9d1a5e5
 audio 210-239 stereo_frames=22071 nonzero_samples=0 84737e0c797920d5
 video 36-239 hardware 640x480
 gl_errors 0
-host timing frames=240 elapsed_ms=10475
+host timing frames=240 elapsed_ms=11646
 state_size 28050927
 file content/neptron-fill.elf kept bytes=288
 file system/dc/ kept bytes=0

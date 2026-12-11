@@ -17,9 +17,58 @@ use super::{
 };
 use crate::controller::{MAX_CONTROLLER_PORTS, MAX_CONTROLLER_TYPES, RawController};
 use crate::descriptor::{MAX_INPUT_DESCRIPTORS, RawDescriptor};
+use crate::foreign::{self, ForeignEvent, ForeignNote};
 use crate::hw::RawHwRender;
 use crate::options::{MAX_OPTION_VALUES, MAX_OPTIONS, RawOption};
 use crate::state::{MAX_CONTENT_OVERRIDES, State};
+
+/// Answers an environment call that finds no lent state: a call from a
+/// thread of the core, outside a call of the host, or nested in another
+/// callback. A call that only reports a change is copied and queued for
+/// the frame thread, which checks it as a call on its own thread; the
+/// answer is true when it is queued. Every other call is refused, and
+/// noted once for the log.
+///
+/// # Safety
+///
+/// As for [`dispatch`].
+pub(super) unsafe fn dispatch_foreign(cmd: u32, data: *mut c_void) -> bool {
+    match cmd {
+        RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO => {
+            // SAFETY: SET_SYSTEM_AV_INFO takes a
+            // `const struct retro_system_av_info *`.
+            let av = unsafe { read::<retro_system_av_info>(data) };
+            av.is_some_and(|av| foreign::post_event(ForeignEvent::av_info(core_av_info(&av))))
+        }
+        RETRO_ENVIRONMENT_SET_GEOMETRY => {
+            // SAFETY: SET_GEOMETRY takes a `const struct retro_game_geometry *`.
+            let geometry = unsafe { read::<retro_game_geometry>(data) };
+            geometry.is_some_and(|g| {
+                foreign::post_event(ForeignEvent::geometry(
+                    g.base_width,
+                    g.base_height,
+                    g.aspect_ratio,
+                ))
+            })
+        }
+        RETRO_ENVIRONMENT_SET_MESSAGE => {
+            // SAFETY: SET_MESSAGE takes a `const struct retro_message *`.
+            let Some(message) = (unsafe { read::<retro_message>(data) }) else {
+                return false;
+            };
+            // SAFETY: libretro.h: `msg` is a NUL-terminated string, valid
+            // for the length of the call. It is copied at once.
+            let Some(text) = (unsafe { c_str_bytes(message.msg) }) else {
+                return false;
+            };
+            foreign::post_note(ForeignNote::message(message.frames, text))
+        }
+        _ => {
+            foreign::note_refused_command(cmd);
+            false
+        }
+    }
+}
 
 /// Answers one environment call.
 ///
@@ -228,15 +277,23 @@ pub(super) unsafe fn dispatch(state: &mut State, cmd: u32, data: *mut c_void) ->
         RETRO_ENVIRONMENT_SET_GEOMETRY => {
             // SAFETY: SET_GEOMETRY takes a `const struct retro_game_geometry *`.
             let geometry = unsafe { read::<retro_game_geometry>(data) };
-            geometry.is_some_and(|g| {
+            let set = geometry.is_some_and(|g| {
                 state.set_geometry(cmd, g.base_width, g.base_height, g.aspect_ratio)
-            })
+            });
+            if set {
+                state.mark_geometry(foreign::next_sequence());
+            }
+            set
         }
         RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO => {
             // SAFETY: SET_SYSTEM_AV_INFO takes a
             // `const struct retro_system_av_info *`.
             let av = unsafe { read::<retro_system_av_info>(data) };
-            av.is_some_and(|av| state.set_av_info(cmd, &core_av_info(&av)))
+            let set = av.is_some_and(|av| state.set_av_info(cmd, &core_av_info(&av)));
+            if set {
+                state.mark_av(foreign::next_sequence());
+            }
+            set
         }
         RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME => {
             // SAFETY: SET_SUPPORT_NO_GAME takes a `const bool *`, read as a

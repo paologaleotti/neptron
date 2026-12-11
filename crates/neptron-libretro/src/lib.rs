@@ -16,6 +16,7 @@ mod descriptor;
 mod error;
 #[allow(unsafe_code)]
 mod ffi;
+mod foreign;
 mod geometry;
 mod host;
 mod hw;
@@ -35,6 +36,9 @@ pub use controller::{ControllerType, MAX_CONTROLLER_PORTS, MAX_CONTROLLER_TYPES}
 pub use descriptor::{InputDescriptor, MAX_INPUT_DESCRIPTORS};
 pub use error::{DiscError, LoadError, OpenError, RunError, StateError};
 pub use ffi::MAX_CORE_STRING_BYTES;
+pub use foreign::{
+    FOREIGN_EVENT_CAPACITY, FOREIGN_NOTE_CAPACITY, FOREIGN_REFUSAL_COMMANDS, FOREIGN_TEXT_MAX_BYTES,
+};
 pub use geometry::{
     AvInfo, GameGeometry, GeometryError, MAX_ASPECT_MILLI, MAX_DIMENSION_PX, MAX_FPS_MHZ,
     MAX_SAMPLE_RATE_MHZ, MIN_FPS_MHZ, MIN_SAMPLE_RATE_MHZ, Timing,
