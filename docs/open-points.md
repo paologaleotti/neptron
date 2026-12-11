@@ -1499,3 +1499,12 @@ The state column is one line. The full entry below is the reference.
 - Default: on for the Flycast core only.
 - Where: section 1.4 of `docs/spec/dreamcast.md`.
 - How to change: remove the key from the core file.
+
+### OP-153: Does Flycast keep its emulator thread on every machine?
+
+- Raised by: the design of T144 (2026-12-11)
+- Status: open
+- Question: Flycast runs its emulator on its own thread (`reicast_threaded_rendering`). Is that faster on every machine, or is one thread better on a slow one?
+- Default: the thread stays on, on every machine. The host now gets the calls of that thread.
+- Where: section 8 of `docs/spec/core-threads.md` and the options of `data/cores/flycast.toml`.
+- How to change: compare the speed with the thread on and off on the bench PC, a Pi 4 and a Pi 5, then set the option in the core file, or per machine.

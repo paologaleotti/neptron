@@ -1579,3 +1579,14 @@ The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a 
   - Do: play a game that runs between 55 % and 90 % speed for 2 minutes, then one that runs below 45 %.
   - Expect: in the first game the sound never turns off. In the second the sound turns off within a quarter of a second, with no crackle before it, and the notice has the sentence "The sound is off below half speed."
   - Record: what the sound is like, and the notice texts.
+
+## The calls of a core from its own thread (T144)
+
+- [ ] `needs-hardware` **Flycast with its emulator thread on and off.**
+  - Do: on the bench PC, a Pi 4 and a Pi 5, play a Dreamcast game and a Naomi game for 60 s with `reicast_threaded_rendering` enabled, then disabled.
+  - Expect: the game has controls in both cases, and the log has no line "outside a call of the host" for `input_state`. Record which case is faster: it decides OP-153.
+  - Record: the frame times line at the end of each game, and `neptronctl stats`.
+- [ ] `needs-hardware` **A change of the frame rate of the game reaches the display.**
+  - Do: on a CRT, start a PAL Dreamcast game and choose 60 Hz in its menu when the game offers it. Then start a game that changes from 480i to 240p.
+  - Expect: the mode follows each change within a second, with the right rate and line count, and the sound keeps its pitch. The log has one `av_info` line for each change.
+  - Record: the mode lines of the log and what the picture does at each change.
