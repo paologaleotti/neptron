@@ -122,7 +122,11 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         let end_ns = self.clock.now_ns();
         self.cycle_ns = end_ns.saturating_sub(self.cycle_start_ns);
         match self.interval_ns() {
-            Some(interval_ns) if report.deferred => self.speed.push(self.cycle_ns, interval_ns),
+            Some(interval_ns) if report.deferred => {
+                self.speed.push(self.cycle_ns, interval_ns);
+                let core_frame_ns = speed::NS_MHZ / u64::from(self.timing.fps_mhz).max(1);
+                self.speed.count_mute_cycle(self.cycle_ns, core_frame_ns);
+            }
             _ if !self.pacing.late() => self.speed.clear(),
             _ => {}
         }
@@ -634,8 +638,9 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         } else {
             SOUND_MUTE_PERMILLE
         };
-        self.too_slow_for_sound = measured
+        let below = measured
             .is_some_and(|rate| rate.saturating_mul(1_000) < core_rate.saturating_mul(bound));
+        self.too_slow_for_sound = below && (self.too_slow_for_sound || self.speed.can_mute());
         let Some(audio) = self.audio.as_mut().filter(|_| !self.too_slow_for_sound) else {
             return;
         };

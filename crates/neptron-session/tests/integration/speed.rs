@@ -6,6 +6,7 @@ use neptron_backend::AudioSink;
 use neptron_safety::Rejection;
 use neptron_session::RUN_RATE_SLEW_PERMILLE_PER_S;
 use neptron_testkit::preset::monitor_preset;
+use neptron_testkit::{DisplayOptions, LateFlips};
 use neptron_types::Modeline;
 use neptron_video::Monitor;
 
@@ -300,6 +301,46 @@ fn the_mute_at_half_speed_has_a_hysteresis() {
         rig.run(300);
         assert!(!rig.session.sound_too_slow(), "sound at 55%");
     });
+}
+
+/// A core that fits, on a display that shows one flip in four a field
+/// late, as the bench PC did, in a 59.94 Hz mode under a 60 Hz core: two
+/// late cycles in a row are two flip intervals each, 29.97 Hz, below half
+/// of the core's rate. The sound never turns off.
+#[test]
+fn late_flips_of_the_display_never_mute_the_sound() {
+    with_script!(
+        "late_flips_of_the_display_never_mute_the_sound",
+        SCRIPT,
+        |dir| {
+            let setup = Setup {
+                display: DisplayOptions {
+                    late_flips: Some(LateFlips {
+                        seed: 0xBE7C,
+                        per_million: 250_000,
+                        max_vblanks: 1,
+                    }),
+                    ..DisplayOptions::default()
+                },
+                monitor: "ntsc",
+                ..Setup::default()
+            };
+            let mut rig = Rig::launch(dir, setup);
+            rig.run(30);
+            let mode_rate = rig.display.active_mode().unwrap().field_rate_mhz();
+            assert!(
+                mode_rate < 59_980,
+                "a mode below the core's rate: {mode_rate}"
+            );
+            let interval = interval_ns(&rig, 1);
+            rig.cost.set(interval / 2, 0, 0);
+            for frame in 0..3_600 {
+                rig.session.run_frame(None).unwrap();
+                assert!(!rig.session.sound_too_slow(), "muted at frame {frame}");
+            }
+            assert!(rig.session.counters().late_flips > 100);
+        }
+    );
 }
 
 /// The output goes off in late pacing and comes back: no display error,

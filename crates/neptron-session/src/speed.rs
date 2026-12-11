@@ -89,6 +89,26 @@ pub const SOUND_MUTE_PERMILLE: u64 = 500;
 /// that hovers at half speed from chopping the sound.
 pub const SOUND_RESUME_PERMILLE: u64 = 520;
 
+/// Cycles in the window before the measure can mute the sound, unless
+/// [`SOUND_MUTE_CLEAR_FRAMES`] cycles clearly below half speed came in a
+/// row: 0.5 s at 60 Hz. A display that shows one frame in four a field
+/// late gives runs of two cycles of two intervals, and the window right
+/// after a clear can hold only them; they are not a game below half speed.
+pub const SOUND_MUTE_MIN_FRAMES: usize = 30;
+
+/// Cycles in a row, each at least [`SOUND_MUTE_CLEAR_PERMILLE`] of the
+/// core's frame time, that mute the sound before the window holds
+/// [`SOUND_MUTE_MIN_FRAMES`]. A core that is below half speed from its
+/// first late frame gives such a run at once, and its audio queue runs dry
+/// if it waits for the whole window.
+pub const SOUND_MUTE_CLEAR_FRAMES: u32 = 8;
+
+/// The cycle, in permille of the core's frame time, of a cycle that is
+/// clearly below half speed: 2.1 frame times. A late flip of the display
+/// gives a cycle of exactly two flip intervals, also on a 59.95 Hz mode
+/// under a 60 Hz core (2.002 frame times), so it never counts.
+pub const SOUND_MUTE_CLEAR_PERMILLE: u64 = 2_100;
+
 /// Nanoseconds in one second times millihertz in one hertz.
 pub(crate) const NS_MHZ: u64 = 1_000_000_000_000;
 
@@ -105,6 +125,8 @@ pub(crate) struct Speed {
     /// Clearly fast cycles in a row since the last clearly slow run, or
     /// `None` when no clearly slow run came since the window was cleared.
     clear_fast: Option<u32>,
+    /// Cycles in a row clearly below half speed.
+    mute_run: u32,
 }
 
 impl Speed {
@@ -117,6 +139,7 @@ impl Speed {
             sum_ns: 0,
             clear_slow: 0,
             clear_fast: None,
+            mute_run: 0,
         }
     }
 
@@ -127,6 +150,7 @@ impl Speed {
         self.sum_ns = 0;
         self.clear_slow = 0;
         self.clear_fast = None;
+        self.mute_run = 0;
     }
 
     /// Adds the cycle of a late frame in a mode whose flips come every
@@ -212,6 +236,26 @@ impl Speed {
     /// The window holds every cycle it can.
     pub(crate) fn full(&self) -> bool {
         self.len == self.cycles.len()
+    }
+
+    /// The measure holds enough cycles to mute the sound: at least
+    /// [`SOUND_MUTE_MIN_FRAMES`] in the window, or a run of
+    /// [`SOUND_MUTE_CLEAR_FRAMES`] cycles clearly below half speed.
+    pub(crate) fn can_mute(&self) -> bool {
+        self.len >= SOUND_MUTE_MIN_FRAMES || self.mute_run >= SOUND_MUTE_CLEAR_FRAMES
+    }
+
+    /// Counts the cycle of the last late frame towards the run of cycles
+    /// clearly below half speed: at least [`SOUND_MUTE_CLEAR_PERMILLE`] of
+    /// `core_frame_ns`, the frame time at the core's rate.
+    pub(crate) fn count_mute_cycle(&mut self, cycle_ns: u64, core_frame_ns: u64) {
+        let clearly = u128::from(cycle_ns) * 1_000
+            >= u128::from(core_frame_ns) * u128::from(SOUND_MUTE_CLEAR_PERMILLE);
+        self.mute_run = if clearly {
+            self.mute_run.saturating_add(1)
+        } else {
+            0
+        };
     }
 
     fn slow_on_average(&self, interval_ns: u64) -> bool {
@@ -386,6 +430,56 @@ mod tests {
             None,
             "too few for the window rule"
         );
+    }
+
+    /// Pushes `cycles` of late frames of a 60 Hz core on a 60 Hz mode.
+    fn muting(cycles: impl IntoIterator<Item = u64>) -> Speed {
+        let mut speed = Speed::new();
+        for cycle in cycles {
+            speed.push(cycle, FIELD_NS);
+            speed.count_mute_cycle(cycle, FIELD_NS);
+        }
+        speed
+    }
+
+    /// Cycles of 2.0 and 1.1 intervals in turn, as late flips of the
+    /// display give: the measure is in use, and only a full half second
+    /// of them can mute.
+    #[test]
+    fn late_flips_of_the_display_mute_only_after_the_half_second() {
+        let turn = |k: u64| {
+            if k.is_multiple_of(2) {
+                FIELD_NS * 2
+            } else {
+                FIELD_NS * 11 / 10
+            }
+        };
+        let short = muting((0..SOUND_MUTE_MIN_FRAMES as u64 - 1).map(turn));
+        assert!(short.rate_mhz(FIELD_NS).is_some(), "measured");
+        assert!(!short.can_mute());
+        let full = muting((0..SOUND_MUTE_MIN_FRAMES as u64).map(turn));
+        assert!(full.can_mute(), "a full half second");
+    }
+
+    #[test]
+    fn only_cycles_clearly_below_half_speed_mute_at_once() {
+        let run = SOUND_MUTE_CLEAR_FRAMES as usize;
+        assert!(
+            !muting(vec![FIELD_NS * 2; run]).can_mute(),
+            "two frame times"
+        );
+        assert!(
+            !muting(vec![FIELD_NS * 2_099 / 1_000; run]).can_mute(),
+            "below the limit"
+        );
+        assert!(muting(vec![FIELD_NS * 2_100 / 1_000 + 1; run]).can_mute());
+        assert!(
+            !muting(vec![FIELD_NS * 5 / 2; run - 1]).can_mute(),
+            "7 in a row"
+        );
+        let mut broken = vec![FIELD_NS * 5 / 2; run];
+        broken[run / 2] = FIELD_NS * 2;
+        assert!(!muting(broken).can_mute(), "a run cut by one cycle");
     }
 
     #[test]
