@@ -2,7 +2,7 @@
 
 Task T146 of release 0.2. This spec makes the GPU work of a frame generic. The scanout buffers take a layout that the driver offers for its plane, on every driver. The frame does no GPU work that the picture does not need. A GPU time per frame shows in `neptronctl stats`. A plan measures the result on the Pi 4, the Pi 5 and the bench PC against RetroArch.
 
-Status: design. No product code. Section 9 has the questions for the owner. No implementer starts the work packages before the owner answers them (run rule 20).
+Status: design, decided. The owner answered the questions of section 9 on 2026-12-11.
 
 ## 0. Why
 
@@ -254,6 +254,7 @@ In build order. The GPU time comes first, so each later package is measured agai
 | W4 | The clear: `uncovered` in `cover.rs`, scissored clears of the visible area only, `glDiscardFramebufferEXT` when present | `crates/neptron-gfx` | W2 | pure: `uncovered` against a pixel mask on small screens for every placement of two rectangles, inward rounding, no output past 8 rectangles; `gles-compare` and the `kms-check` writeback: the same pixels as the reference renderer for a turned picture, a 4:3 picture, a full picture, the menu, the UI over the game, and the black frame of a modeset; goldens unchanged | T3 `gles-compare`, `kms-check` | one, and the orchestrator looks at the pictures (run rule 21) |
 | W5 | The offer: the `IN_FORMATS` parser (pure, bounds checked), the plane count from GBM, `accepted_modifiers`, `framebuffer_layout` for any accepted one-plane modifier, the log line and the self-test report (`display.scanout_asked`, `display.scanout_modifier`) with a generic name (`vendor:code`) | `crates/neptron-kms` | W2 | parser fixtures for `i915` gen9, `vc4`, `amdgpu`, `nouveau`, `vkms`, and broken blobs (short, offsets past the end, a format index past the list); the accept rule (aux planes, -1, INVALID); `kms-check` on `vkms` reads `[LINEAR]` | T3 `kms-check` | two (commit path) |
 | W6 | The walk: `walk_step` (pure), `GlesRenderer::replace_window`, the second framebuffer table, the walk in `set_mode` and at open; the T145 guards go; `kms_check --walk-check` forces one refusal of the first test-only commit, so the walk runs on `vkms` (LINEAR to LINEAR) with a mode on the wire and a GL core context alive. The matrix quirk and the stale texts of section 6 with the orchestrator | `crates/neptron-kms`, `crates/neptron-gfx`, `docs/spec/kms.md` | W5 | pure: each step, the bounds, a refusal on LINEAR does no walk, a walk with no pass keeps the old buffers; `kms-check --walk-check`: the mode on the wire stays during the walk, the core picture through the writeback equals the reference after the walk, no `context_reset` reached the test core, the old framebuffers are gone (`/sys/kernel/debug/dri/0/framebuffer`) | T3 `kms-check`, `core-trace` | two (commit path, `unsafe`, monitor safety) |
+| W5r | The row "Screen buffer" (section 9.1): the schema entry `display.scanout`, the page `ADVANCED_PAGE` under `Settings > Machine`, the app reads the key into `KmsConfig::scanout` at open, the open line names the setting | `crates/neptron-settings`, `crates/neptron-ui`, `apps/neptron`, `crates/neptron-kms` (the line) | W4 | schema: the key, its choices, its default, the global level only, the help text fits 2 lines of 34; the crawler finds the row; the app maps `linear` to `ScanoutLayout::Linear` and anything else to `Auto`; a scene and a golden of the page in landscape and portrait | T2 | one, and the orchestrator looks at the page |
 | W7 | Measurements of section 5 | `docs/hardware-checklist.md` | W3, W4, W6 | the checklist lines below | needs-hardware | none |
 
 ### 7.1 What QEMU proves
@@ -279,6 +280,29 @@ In build order. The GPU time comes first, so each later package is measured agai
 - **The walk hides a refusal for another reason** for at most 2 surfaces, a few milliseconds at a modeset.
 
 ## 9. Questions for the owner
+
+**Decision: Owner, 2026-12-11.**
+
+- Q1 (a): done means no more missed fields than RetroArch, and a GPU time per frame of at most 110 % of RetroArch's, on each machine and case (section 5.3).
+- Q2 (b): a hidden advanced row "Screen buffer", with Auto and Linear (section 9.1).
+
+### 9.1 The row "Screen buffer"
+
+- **The key.** `display.scanout`, a choice of `auto` and `linear`, default `auto`. A schema entry of `neptron-settings`, at the global level only: the buffers belong to the machine, not to a game or a system. A value at a system or a game level is not read.
+- **Where it sits.** `Settings > Machine` gets a last row `Advanced`, with the arrow, that opens a new page `ADVANCED_PAGE` in the generic page screen (screen id `advanced`). The page holds one row, `Screen buffer`. The row is "hidden" in this sense: it is not on the Display panel and not in the quick menu, so a player who does not look for it never meets it. It is a plain row of a page, so the crawler finds it, on the desktop window too. In a game the row stays enabled: it changes nothing until the next start.
+- **The values.** `Auto` (the rule of section 2) and `Linear` (`ScanoutLayout::Linear`: `[DRM_FORMAT_MOD_LINEAR]` on every driver, no walk).
+- **When it applies.** At the next open of the display: the next start of the frontend, after a reboot, a crash or a quit to the launcher. The app reads the key when it builds `KmsConfig::scanout`. A change in the menu does not make new buffers in the run: buffers made again in a run are the walk's job, and a menu row must not reach the commit path.
+- **The help text** (2 lines of 34 characters in the portrait menu): "Linear can fix a faulty picture. It applies at the next start."
+
+  ```text
+  Linear can fix a faulty picture.
+  It applies at the next start.
+  ```
+
+- **The log.** The open line (`scanout_line`) says `asked for [linear] by the setting display.scanout` when the row is Linear, so a report from a player shows it.
+- **Work package W5r** (section 7). It needs nothing of W5 and W6: `ScanoutLayout::Linear` exists since T145. It is built after W4 and reviewed with W5.
+
+The questions as they were asked:
 
 **Q1. When is the speed equal to RetroArch's?**
 
