@@ -6,8 +6,8 @@ use neptron_input::PadRoster;
 use neptron_settings::{DisplayClass, Level};
 use neptron_types::{Modeline, MonitorKind, TvStandard};
 use neptron_ui::screens::{
-    AUDIO_PAGE, DISPLAY_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE, QUICK_MENU_PAGE, SYSTEM_PAGE,
-    SYSTEMS_PAGE, VIDEO_PAGE,
+    ADVANCED_PAGE, AUDIO_PAGE, DISPLAY_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
+    QUICK_MENU_PAGE, SYSTEM_PAGE, SYSTEMS_PAGE, VIDEO_PAGE,
 };
 use neptron_ui::snapshot::{
     ConfirmId, GameId, Notice, NoticeId, NoticeKind, PageId, PendingConfirm, SessionInfo,
@@ -203,6 +203,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 },
             ),
             AUDIO_PAGE => pages::audio_page(&self.config, names),
+            ADVANCED_PAGE => pages::advanced_page(&self.config, names),
             INPUT_PAGE => pages::input_page(&self.config, names, &self.roster()),
             QUICK_MENU_PAGE => {
                 let machine = self.machine();

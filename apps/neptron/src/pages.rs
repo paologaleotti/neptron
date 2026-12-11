@@ -9,15 +9,15 @@ use neptron_session::DiscState;
 use neptron_settings::{
     AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
     DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
-    DISPLAY_SCANLINES, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV,
-    DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DisplayClass, Entry, INPUT_MENU_HOLD_START_SECONDS,
-    INPUT_PAD_TYPE, Kind, Level, NETWORK_NAME, Source, Value,
+    DISPLAY_SCANLINES, DISPLAY_SCANOUT, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES,
+    DISPLAY_STYLE, DISPLAY_TV, DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DisplayClass, Entry,
+    INPUT_MENU_HOLD_START_SECONDS, INPUT_PAD_TYPE, Kind, Level, NETWORK_NAME, Source, Value,
 };
 use neptron_types::{ScanlineMode, TvStandard};
 use neptron_ui::Value as UiValue;
 use neptron_ui::font::has_glyph;
 use neptron_ui::screens::{
-    AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
+    ADVANCED_PAGE, AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
     POSITION_GAME_PAGE, POSITION_MONITOR_PAGE, POSITION_SYSTEM_PAGE, QUICK_MENU_PAGE, QUIT_GAME,
     RESUME, SETTINGS_PAGE, SYSTEM_PAGE, VIDEO_PAGE,
 };
@@ -153,6 +153,10 @@ pub const ANALOG_PAD_HELP: &str = "Two sticks; it starts in digital mode. From t
 
 /// The help line of the `digital` option of the Controller row.
 pub const DIGITAL_PAD_HELP: &str = "The first pad of the console, no sticks. From the next start.";
+
+/// The help line of both options of the Screen buffer row.
+pub const SCREEN_BUFFER_HELP: &str =
+    "Linear can fix a faulty picture. It applies at the next start.";
 
 /// The help line of the `off` option of the Flicker filter row.
 pub const FLICKER_FILTER_OFF_HELP: &str = "Thin lines on an interlaced picture can flicker.";
@@ -1022,9 +1026,11 @@ pub fn library_page(scanning: bool, in_game: bool) -> SettingsPage {
 /// confirm question, and the format of the share partition when the
 /// storage script offers it (`offer`); with no offer that row is absent,
 /// since no other state has a format that fixes it. With no power
-/// control (`power`) every row is disabled; in a game too, and the panel
-/// is still listed. After a request of this run that was not saved or that
-/// waits for the next restart (`format`), the format row is disabled.
+/// control (`power`) every power and format row is disabled; in a game
+/// too, and the panel is still listed. After a request of this run that
+/// was not saved or that waits for the next restart (`format`), the format
+/// row is disabled. The last row opens the Advanced page, always enabled:
+/// its setting changes nothing until the next start.
 pub fn system_page(
     in_game: bool,
     power: bool,
@@ -1064,13 +1070,32 @@ pub fn system_page(
         (None, FormatRow::Written) => row.unavailable(FORMAT_NEXT_RESTART),
         _ => row,
     });
+    let advanced_row = page_row(29, ADVANCED_LABEL, ADVANCED_PAGE);
     let rows = std::iter::once(bios_row)
         .chain(rows.into_iter().chain(format_row).map(|row| match reason {
             Some(reason) => row.unavailable(reason),
             None => row,
         }))
+        .chain(std::iter::once(advanced_row))
         .collect();
     SettingsPage::new(SYSTEM_PAGE, "Machine", rows)
+}
+
+/// The label of the Machine row that opens [`ADVANCED_PAGE`], and its
+/// title.
+pub const ADVANCED_LABEL: &str = "Advanced";
+
+/// The setting rows of the Advanced page.
+pub const ADVANCED_KEYS: [&str; 1] = [DISPLAY_SCANOUT];
+
+/// The rows of the Advanced page: the settings of the machine that a
+/// player who does not look for them never needs, at the global level.
+pub fn advanced_page(config: &Config, names: Names<'_>) -> SettingsPage {
+    let rows = ADVANCED_KEYS
+        .iter()
+        .filter_map(|key| row(config, names, key, View::Global))
+        .collect();
+    SettingsPage::new(ADVANCED_PAGE, ADVANCED_LABEL, rows)
 }
 
 /// The rows of the Network panel: one address row for each port, the
@@ -1742,6 +1767,11 @@ fn choice_option(key: &str, choice: &str, names: Names<'_>) -> ChoiceOption {
             "50hz" => ChoiceOption::new("50 Hz").with_help(TV_60HZ_GAMES_50_HELP),
             _ => ChoiceOption::new(choice),
         },
+        DISPLAY_SCANOUT => match choice {
+            "auto" => ChoiceOption::new("Auto").with_help(SCREEN_BUFFER_HELP),
+            "linear" => ChoiceOption::new("Linear").with_help(SCREEN_BUFFER_HELP),
+            _ => ChoiceOption::new(choice),
+        },
         DISPLAY_TV => tv_option(choice, names.detected),
         DISPLAY_SCREENSAVER_MINUTES => {
             ChoiceOption::new(minutes_label(choice)).with_help(SCREENSAVER_TIME_HELP)
@@ -1981,6 +2011,7 @@ mod tests {
                 (BIOS_FILES_LABEL, &SettingValue::Page(BIOS_PAGE), None),
                 (REBOOT_LABEL, &SettingValue::Action(REBOOT), None),
                 (SHUT_DOWN_LABEL, &SettingValue::Action(POWER_OFF), None),
+                (ADVANCED_LABEL, &SettingValue::Page(ADVANCED_PAGE), None),
             ]
         );
         let questions: Vec<_> = page
@@ -1990,7 +2021,12 @@ mod tests {
             .collect();
         assert_eq!(
             questions,
-            [None, Some("Reboot NEPTRON?"), Some("Shut down NEPTRON?")]
+            [
+                None,
+                Some("Reboot NEPTRON?"),
+                Some("Shut down NEPTRON?"),
+                None
+            ]
         );
         for (in_game, power, reason) in [
             (true, true, POWER_IN_GAME),
@@ -2002,11 +2038,16 @@ mod tests {
                 page.rows[0].is_enabled(),
                 "the BIOS files page changes nothing"
             );
+            let (advanced, power_rows) = page.rows[1..].split_last().expect("rows");
             assert!(
-                page.rows[1..]
+                power_rows
                     .iter()
                     .all(|r| r.unavailable.as_deref() == Some(reason)),
                 "{in_game} {power}"
+            );
+            assert!(
+                advanced.is_enabled(),
+                "the Advanced page changes nothing at once"
             );
         }
         for id in [REBOOT, POWER_OFF, FORMAT_SHARE] {
@@ -2032,11 +2073,12 @@ mod tests {
             system_page(false, true, None, FormatRow::Offered)
                 .rows
                 .len(),
-            3
+            4
         );
         let page = system_page(false, true, Some(&offer()), FormatRow::Offered);
-        let row = page.rows.last().expect("a row");
-        assert_eq!(page.rows.len(), 4);
+        let row = &page.rows[3];
+        assert_eq!(page.rows.len(), 5);
+        assert_eq!(page.rows[4].label, ADVANCED_LABEL, "Advanced stays last");
         assert_eq!(row.label, FORMAT_SHARE_LABEL);
         assert_eq!(row.value, SettingValue::Action(FORMAT_SHARE));
         assert!(row.is_enabled());
@@ -2090,12 +2132,60 @@ mod tests {
             .chain(&AUDIO_KEYS)
             .chain(&INPUT_KEYS)
             .chain(&NETWORK_KEYS)
+            .chain(&ADVANCED_KEYS)
             .copied()
             .collect();
         assert_eq!(shown.len(), globals.len());
         for key in globals {
             assert!(shown.contains(&key), "{key} has no row");
         }
+    }
+
+    #[test]
+    fn the_advanced_page_holds_the_screen_buffer_at_the_global_level() {
+        let config = config();
+        let presets = Presets::default();
+        let detected = Detected::default();
+        let names = Names {
+            presets: &presets,
+            detected: &detected,
+            choices: None,
+            judging: false,
+            scope: Scope::ThisGame,
+            outputs: &[],
+            video: None,
+            class: DisplayClass::Crt,
+        };
+        let page = advanced_page(&config, names);
+        assert!(page.is_for(ADVANCED_PAGE));
+        assert_eq!(page.title, ADVANCED_LABEL);
+        assert_eq!(page.rows.len(), 1);
+        let row = &page.rows[0];
+        assert_eq!(row.label, "Screen buffer");
+        assert!(!row.live, "it applies at the next start");
+        assert!(row.scopes.global && !row.scopes.game && !row.scopes.system);
+        assert!(row.is_enabled());
+        let SettingValue::Choice { index, options } = &row.value else {
+            panic!("a choice");
+        };
+        assert_eq!(*index, 0, "auto by default");
+        let shown: Vec<_> = options
+            .iter()
+            .map(|o| (o.label.as_str(), o.help.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [("Auto", SCREEN_BUFFER_HELP), ("Linear", SCREEN_BUFFER_HELP)]
+        );
+        let entry = config.schema().get(DISPLAY_SCANOUT).expect("the key");
+        assert_eq!(
+            value_of(entry, UiValue::Choice(1), names, &config),
+            Some(Value::Text("linear".to_owned()))
+        );
+        assert_eq!(
+            SCREEN_BUFFER_HELP,
+            neptron_ui::screens::picture_texts::SCREEN_BUFFER_HELP
+        );
     }
 
     #[test]

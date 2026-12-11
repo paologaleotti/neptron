@@ -450,6 +450,7 @@ fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
         "library",
         "network",
         "system",
+        neptron_ui::screens::ADVANCED_SCREEN,
         "options",
         "pattern/grid",
         "quick-menu",
@@ -475,6 +476,7 @@ fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
         REBOOT_LABEL,
         SHUT_DOWN_LABEL,
         neptron::pages::BIOS_FILES_LABEL,
+        neptron::pages::ADVANCED_LABEL,
         neptron::pages::POSITION_LABEL,
     ] {
         assert!(
