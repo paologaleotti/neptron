@@ -272,6 +272,16 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: LANDSCAPE,
     },
     SceneDef {
+        name: "screens/notice-slow-speed-sound-off",
+        build: notice_slow_speed_sound_off,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/notice-display-late",
+        build: notice_display_late,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/quick-menu",
         build: quick_menu,
         forms: BOTH,
@@ -2463,6 +2473,31 @@ fn notice_slow_speed(frame: &mut UiFrame, theme: &Theme, form: Form) {
         theme,
         form,
         "This game runs at 41% speed. This machine is too slow for it.",
+        NoticeKind::Warning,
+    );
+}
+
+/// The notice of a slow game whose sound turned off and whose core draws
+/// above its native resolution, with a speed of two digits: the longest
+/// text of the speed notices (106 characters).
+fn notice_slow_speed_sound_off(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        "This game runs at 41% speed. Lower Internal resolution in Game options. The sound is off below half speed.",
+        NoticeKind::Warning,
+    );
+}
+
+/// The notice of a game that the display shows late, with a speed of two
+/// digits.
+fn notice_display_late(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    notice_over_list(
+        frame,
+        theme,
+        form,
+        "This game runs at 81% speed. The display shows its frames late.",
         NoticeKind::Warning,
     );
 }
