@@ -130,9 +130,29 @@ pub enum KmsError {
     /// framebuffer.
     #[error("the first scanout framebuffer: {0}")]
     FirstFramebuffer(DisplayError),
+    /// The open with linear buffers failed, and the second open with the
+    /// layouts of the plane failed too.
+    #[error("{second} (the open with linear scanout buffers failed first: {first})")]
+    LinearRetry {
+        /// The error of the open with linear buffers.
+        first: Box<KmsError>,
+        /// The error of the second open.
+        #[source]
+        second: Box<KmsError>,
+    },
 }
 
 impl KmsError {
+    /// The error of the last open: the second one of a
+    /// [`LinearRetry`](KmsError::LinearRetry), else this one. The caller
+    /// decides its exit from it.
+    pub fn last_open(&self) -> &KmsError {
+        match self {
+            KmsError::LinearRetry { second, .. } => second.last_open(),
+            other => other,
+        }
+    }
+
     pub(super) fn io(operation: &'static str) -> impl FnOnce(io::Error) -> KmsError {
         move |source| KmsError::Io { operation, source }
     }

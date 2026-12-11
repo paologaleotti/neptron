@@ -801,6 +801,28 @@ fn the_walk_line_says_what_failed_and_what_comes_next() {
 }
 
 #[test]
+fn a_failed_open_with_linear_buffers_opens_again_with_the_layouts_of_the_plane() {
+    assert_eq!(
+        open_retry_layout(ScanoutLayout::Linear),
+        Some(ScanoutLayout::Auto)
+    );
+}
+
+#[test]
+fn a_failed_open_with_the_layouts_of_the_plane_is_final() {
+    assert_eq!(open_retry_layout(ScanoutLayout::Auto), None);
+}
+
+#[test]
+fn the_retry_line_gives_the_first_error() {
+    assert_eq!(
+        open_retry_line("no buffer"),
+        "the open with linear scanout buffers failed (no buffer); \
+         the display opened again with the layouts of the plane"
+    );
+}
+
+#[test]
 fn refused_linear_buffers_of_the_setting_walk_over_the_tiled_layouts_of_auto() {
     let auto = i915_accepted();
     let first = setting_walk_step(ScanoutLayout::Linear, &auto, &[], Some(MOD_LINEAR), 0, 0);

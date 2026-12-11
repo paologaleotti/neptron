@@ -40,6 +40,26 @@ impl ScanoutLayout {
     }
 }
 
+/// The layout of a second open after an open with `layout` failed, or
+/// `None` for no second open. A setting of linear buffers must not leave
+/// a machine with no picture, so `Linear` opens once more with `Auto`.
+/// `Auto` already walks to linear, so it gets no second open.
+pub fn open_retry_layout(layout: ScanoutLayout) -> Option<ScanoutLayout> {
+    match layout {
+        ScanoutLayout::Linear => Some(ScanoutLayout::Auto),
+        ScanoutLayout::Auto => None,
+    }
+}
+
+/// The log line of a second open that [`open_retry_layout`] asked for,
+/// with the error of the first open.
+pub fn open_retry_line(error: &str) -> String {
+    format!(
+        "the open with linear scanout buffers failed ({error}); \
+         the display opened again with the layouts of the plane"
+    )
+}
+
 /// The steps of the scanout buffers at which a failure starts a walk
 /// ([`walk_step`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

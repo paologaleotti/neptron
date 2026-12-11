@@ -102,7 +102,36 @@ impl crate::CardSteps for LauncherSteps {
     }
 
     fn open(&mut self, card: &crate::LauncherCard) -> Result<KmsDisplay, KmsError> {
-        KmsDisplay::open(ffi::take_launcher_fd(card.fd)?, self.config.clone())
+        let fd = ffi::take_launcher_fd(card.fd)?;
+        let Some(retry) = crate::open_retry_layout(self.config.scanout) else {
+            return KmsDisplay::open(fd, self.config.clone());
+        };
+        // A process takes each descriptor of the launcher once. The first
+        // open gets the descriptor itself, so a display that opens keeps
+        // the number of the launcher; a failed open closes it, and the
+        // second open gets a duplicate made before.
+        let spare = fd
+            .try_clone()
+            .map_err(KmsError::io("duplicate the descriptor"))?;
+        let error = match KmsDisplay::open(fd, self.config.clone()) {
+            Ok(display) => return Ok(display),
+            Err(e) => e,
+        };
+        let config = KmsConfig {
+            scanout: retry,
+            ..self.config.clone()
+        };
+        let mut display = match KmsDisplay::open(spare, config) {
+            Ok(display) => display,
+            Err(second) => {
+                return Err(KmsError::LinearRetry {
+                    first: Box::new(error),
+                    second: Box::new(second),
+                });
+            }
+        };
+        display.note(crate::open_retry_line(&error.to_string()));
+        Ok(display)
     }
 }
 
@@ -296,6 +325,13 @@ impl KmsDisplay {
     /// new buffers changes it.
     pub fn scanout_modifier(&self) -> Option<u64> {
         self.scanout_modifier
+    }
+
+    /// The layout that the display opened with: the one of the
+    /// configuration, or `Auto` after an open with `Linear` failed
+    /// ([`crate::open_retry_layout`]).
+    pub fn scanout_layout(&self) -> ScanoutLayout {
+        self.config.scanout
     }
 
     /// The frames whose GPU times the renderer dropped, each counted once

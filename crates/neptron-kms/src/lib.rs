@@ -65,8 +65,8 @@ pub use scanout::{
     FORMAT_XRGB8888, FramebufferLayout, InFormatsError, LAYOUT_SURFACES_MAX, LINEAR_REFUSED_LINE,
     MOD_INVALID, MOD_LINEAR, ScanoutLayout, ScanoutStep, WALK_LINES_MAX, WALK_SURFACES_MAX,
     WalkStep, accepted_modifiers, forced_step, framebuffer_layout, is_linear, linear_modifiers,
-    modifier_name, offered_modifiers, push_walk_line, scanout_line, setting_walk_step, walk_line,
-    walk_step,
+    modifier_name, offered_modifiers, open_retry_layout, open_retry_line, push_walk_line,
+    scanout_line, setting_walk_step, walk_line, walk_step,
 };
 pub use sequence::VblankCounter;
 pub use wire_mode::{NextStep, WireMode};
