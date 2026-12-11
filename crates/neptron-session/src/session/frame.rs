@@ -149,6 +149,8 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             self.next_flush_ns = now_ns.saturating_add(SAVE_RAM_FLUSH_INTERVAL_NS);
         }
         self.message_frames = self.message_frames.saturating_sub(1);
+        let gpu = self.engine.display().gpu_time();
+        self.frame_sample.take_gpu(gpu, &mut self.last_gpu_frame);
         self.frame_times.push_frame(self.frame_sample);
         self.check_stall(&report)?;
         Ok(report)

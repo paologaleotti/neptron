@@ -175,6 +175,9 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         let mut engine = VideoEngine::new(display, video.monitor, video.policy);
         engine.set_scanlines(video.scanlines);
         engine.set_flicker_filter(video.flicker_filter);
+        // A display that ran before, for the menu or an earlier game, holds
+        // GPU times that are not of this game.
+        let last_gpu_frame = engine.display().gpu_time().map(|t| t.frame);
         let mut hotkeys = Hotkeys::new();
         hotkeys.set_start_hold_ns(options.start_hold_ns);
         let geometry = av.geometry;
@@ -260,6 +263,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             clean_unload,
             frame_times: FrameTimes::new(),
             frame_sample: FrameSample::default(),
+            last_gpu_frame,
             queued_sample: FlipSample::default(),
             queued_commit_ns: None,
             counters: Counters {

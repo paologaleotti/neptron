@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use neptron_backend::GpuFrameTime;
+
 /// Loop frames, and flips, that the window keeps: 10 s at 60 Hz.
 pub const FRAME_TIMES_WINDOW: usize = 600;
 
@@ -25,6 +27,33 @@ pub struct FrameSample {
     pub present_ns: Option<u64>,
     /// The end of the first present minus the last flip before it.
     pub commit_phase_ns: Option<u64>,
+    /// The GPU work of the core in the newest frame whose GPU times came in
+    /// during this loop frame ([`GpuFrameTime::core_ns`]).
+    pub gpu_core_ns: Option<u64>,
+    /// The GPU work of the composite of that frame.
+    pub gpu_compose_ns: Option<u64>,
+    /// The GPU hand-over from the core to the composite of that frame.
+    pub gpu_gap_ns: Option<u64>,
+    /// The GPU time of that whole frame.
+    pub gpu_span_ns: Option<u64>,
+}
+
+impl FrameSample {
+    /// Takes the GPU times of `time` when its frame is not `last`, the
+    /// frame of the times taken before, and moves `last` to it. A display
+    /// gives the same frame until a newer one comes, so each GPU frame is
+    /// a sample once. A smaller number is a new frame too: the display
+    /// made its renderer again and counts from 0.
+    pub fn take_gpu(&mut self, time: Option<GpuFrameTime>, last: &mut Option<u64>) {
+        let Some(time) = time.filter(|t| *last != Some(t.frame)) else {
+            return;
+        };
+        *last = Some(time.frame);
+        self.gpu_core_ns = time.core_ns;
+        self.gpu_compose_ns = Some(time.compose_ns);
+        self.gpu_gap_ns = time.gap_ns;
+        self.gpu_span_ns = time.span_ns;
+    }
 }
 
 /// One flip of a frame in which the core ran, after a flip before it.
@@ -85,6 +114,14 @@ pub struct FrameTimesReport {
     pub late_core_run: Spread,
     /// The commit phase of the frames whose flip missed a field.
     pub late_commit_phase: Spread,
+    /// [`FrameSample::gpu_core_ns`].
+    pub gpu_core: Spread,
+    /// [`FrameSample::gpu_compose_ns`].
+    pub gpu_compose: Spread,
+    /// [`FrameSample::gpu_gap_ns`].
+    pub gpu_gap: Spread,
+    /// [`FrameSample::gpu_span_ns`].
+    pub gpu_span: Spread,
 }
 
 /// The rings of the last [`FRAME_TIMES_WINDOW`] frames and flips.
@@ -132,6 +169,10 @@ impl FrameTimes {
             late_gaps: flips.iter().filter(|s| late(s)).count() as u32,
             late_core_run: spread(flips, |s| s.core_run_ns.filter(|_| late(s))),
             late_commit_phase: spread(flips, |s| s.commit_phase_ns.filter(|_| late(s))),
+            gpu_core: spread(frames, |s| s.gpu_core_ns),
+            gpu_compose: spread(frames, |s| s.gpu_compose_ns),
+            gpu_gap: spread(frames, |s| s.gpu_gap_ns),
+            gpu_span: spread(frames, |s| s.gpu_span_ns),
         }
     }
 }
@@ -164,7 +205,8 @@ impl fmt::Display for FrameTimesReport {
             f,
             "core_run [{}] core_begin [{}] core_end [{}] flip_wait [{}] present [{}] \
              commit_phase [{}] commit_to_flip [{}] flip_gap [{}] late_gaps {} \
-             late_core_run [{}] late_commit_phase [{}]",
+             late_core_run [{}] late_commit_phase [{}] gpu_core [{}] gpu_compose [{}] \
+             gpu_gap [{}] gpu_span [{}]",
             self.core_run,
             self.core_begin,
             self.core_end,
@@ -175,7 +217,11 @@ impl fmt::Display for FrameTimesReport {
             self.flip_gap,
             self.late_gaps,
             self.late_core_run,
-            self.late_commit_phase
+            self.late_commit_phase,
+            self.gpu_core,
+            self.gpu_compose,
+            self.gpu_gap,
+            self.gpu_span
         )
     }
 }
@@ -255,6 +301,78 @@ mod tests {
             core_run_ns: Some(core_run_ns),
             ..FrameSample::default()
         }
+    }
+
+    fn gpu(frame: u64, compose_ns: u64) -> GpuFrameTime {
+        GpuFrameTime {
+            frame,
+            core_ns: Some(3_000_000),
+            compose_ns,
+            gap_ns: Some(50_000),
+            span_ns: Some(4_000_000),
+        }
+    }
+
+    #[test]
+    fn a_gpu_frame_is_a_sample_once() {
+        let mut last = None;
+        let mut sample = FrameSample::default();
+        sample.take_gpu(Some(gpu(4, 1_100_000)), &mut last);
+        assert_eq!(last, Some(4));
+        assert_eq!(sample.gpu_compose_ns, Some(1_100_000));
+        assert_eq!(sample.gpu_core_ns, Some(3_000_000));
+        assert_eq!(sample.gpu_gap_ns, Some(50_000));
+        assert_eq!(sample.gpu_span_ns, Some(4_000_000));
+        let mut again = FrameSample::default();
+        again.take_gpu(Some(gpu(4, 1_100_000)), &mut last);
+        assert_eq!(again, FrameSample::default(), "the same frame");
+        again.take_gpu(None, &mut last);
+        assert_eq!(again, FrameSample::default(), "no time");
+        again.take_gpu(Some(gpu(5, 7)), &mut last);
+        assert_eq!((again.gpu_compose_ns, last), (Some(7), Some(5)));
+    }
+
+    #[test]
+    fn a_smaller_frame_number_is_a_new_renderer() {
+        let mut last = Some(900);
+        let mut sample = FrameSample::default();
+        sample.take_gpu(Some(gpu(2, 600)), &mut last);
+        assert_eq!((sample.gpu_compose_ns, last), (Some(600), Some(2)));
+        let mut again = FrameSample::default();
+        again.take_gpu(Some(gpu(2, 600)), &mut last);
+        assert_eq!(again, FrameSample::default(), "the same frame once");
+    }
+
+    #[test]
+    fn the_frame_seen_at_launch_is_not_a_sample() {
+        let before = Some(gpu(41, 2_000_000));
+        let mut last = before.map(|t| t.frame);
+        let mut sample = FrameSample::default();
+        sample.take_gpu(before, &mut last);
+        assert_eq!(sample, FrameSample::default(), "a frame of the menu");
+        sample.take_gpu(Some(gpu(42, 900)), &mut last);
+        assert_eq!(sample.gpu_compose_ns, Some(900));
+    }
+
+    #[test]
+    fn a_frame_with_no_core_has_a_composite_sample_only() {
+        let mut last = None;
+        let mut sample = FrameSample::default();
+        let time = GpuFrameTime {
+            core_ns: None,
+            gap_ns: None,
+            span_ns: None,
+            ..gpu(0, 800)
+        };
+        sample.take_gpu(Some(time), &mut last);
+        let mut times = FrameTimes::new();
+        times.push_frame(sample);
+        times.push_frame(FrameSample::default());
+        let report = times.report();
+        assert_eq!(report.gpu_compose.samples, 1);
+        assert_eq!(report.gpu_compose.p50_ns, 800);
+        assert_eq!(report.gpu_core.samples, 0);
+        assert_eq!(report.gpu_span.samples, 0);
     }
 
     #[test]
@@ -345,6 +463,15 @@ mod tests {
             "{line}"
         );
         assert!(line.contains("late_gaps 0"), "{line}");
-        assert!(line.ends_with("late_commit_phase [n=0 p50=0.000ms p99=0.000ms max=0.000ms]"));
+        assert!(line.contains("late_commit_phase [n=0 p50=0.000ms p99=0.000ms max=0.000ms]"));
+        assert!(
+            line.ends_with(
+                "gpu_core [n=0 p50=0.000ms p99=0.000ms max=0.000ms] \
+                 gpu_compose [n=0 p50=0.000ms p99=0.000ms max=0.000ms] \
+                 gpu_gap [n=0 p50=0.000ms p99=0.000ms max=0.000ms] \
+                 gpu_span [n=0 p50=0.000ms p99=0.000ms max=0.000ms]"
+            ),
+            "{line}"
+        );
     }
 }

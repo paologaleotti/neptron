@@ -42,6 +42,10 @@ fn a_frame_in_time_commits_at_its_cost_and_flips_every_field() {
             assert!(gap.max_ns.abs_diff(interval) <= 1, "{gap:?}");
             assert_eq!(times.late_gaps, 0);
             assert_eq!(times.late_core_run.samples, 0);
+            assert_eq!(
+                times.gpu_compose.samples, 0,
+                "the fake display has no GPU times"
+            );
             let to_flip = times.commit_to_flip;
             assert!(to_flip.p50_ns.abs_diff(interval - cost) <= 1, "{to_flip:?}");
         }

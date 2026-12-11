@@ -193,6 +193,8 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     frame_times: FrameTimes,
     /// The times of the loop frame in progress.
     frame_sample: FrameSample,
+    /// The GPU frame of the last GPU times in the frame times.
+    last_gpu_frame: Option<u64>,
     /// The core run and the commit phase of the frame of the queued flip,
     /// for its flip sample.
     queued_sample: FlipSample,
