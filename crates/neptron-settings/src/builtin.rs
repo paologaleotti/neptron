@@ -249,13 +249,25 @@ pub fn internal_resolution_scale(value: &str) -> Option<u8> {
         .find_map(|(choice, k)| (*choice == value).then_some(k))
 }
 
+/// The key of the layout of the scanout buffers (`docs/spec/gpu-frame.md`): one of
+/// [`SCANOUT_LAYOUTS`]. `auto` takes the layouts that the plane offers, with a walk to
+/// linear when a mode refuses them; `linear` asks for linear buffers on every driver. The
+/// buffers belong to the machine, so the key is global only. The app reads it when it opens
+/// the display, so a change applies at the next start.
+///
+/// Help text: "Linear can fix a faulty picture. It applies at the next start."
+pub const DISPLAY_SCANOUT: &str = "display.scanout";
+
+/// The choices of [`DISPLAY_SCANOUT`], in menu order.
+pub const SCANOUT_LAYOUTS: &[&str] = &["auto", "linear"];
+
 /// The picture position keys, in the order of the values on the screen.
 pub const PICTURE_KEYS: [&str; 3] = [DISPLAY_PICTURE_H, DISPLAY_PICTURE_V, DISPLAY_PICTURE_WIDTH];
 
 /// The most steps of a picture key at one level, either way.
 pub const PICTURE_STEPS_MAX: i64 = 20;
 
-static BUILTIN: [Entry; 26] = [
+static BUILTIN: [Entry; 27] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Output",
@@ -570,6 +582,22 @@ static BUILTIN: [Entry; 26] = [
         applies_to: AppliesTo::Every,
         expert: false,
     },
+    // The layout changes no timing: every mode still passes the validator and its test-only
+    // commit, so the key has no safety class. A change makes no buffers in a run: only the
+    // next open of the display reads it.
+    Entry {
+        key: DISPLAY_SCANOUT,
+        label: "Screen buffer",
+        kind: Kind::Choice {
+            choices: SCANOUT_LAYOUTS,
+            default: "auto",
+        },
+        levels: Levels::GLOBAL,
+        live: false,
+        safety: Safety::None,
+        applies_to: AppliesTo::Every,
+        expert: false,
+    },
 ];
 
 /// A picture position key: a whole number of steps at every level, applied at once, by
@@ -687,6 +715,25 @@ mod tests {
         assert_eq!(default(DISPLAY_PICTURE_WIDTH), "0");
         assert_eq!(default(GAME_RESUME_ON_START), "false");
         assert_eq!(default(DISPLAY_INTERNAL_RESOLUTION), "native");
+        assert_eq!(default(DISPLAY_SCANOUT), "auto");
+    }
+
+    #[test]
+    fn the_screen_buffer_belongs_to_the_machine_and_applies_at_the_next_start() {
+        let schema = Schema::builtin();
+        let entry = schema.get(DISPLAY_SCANOUT).unwrap();
+        assert_eq!(entry.label, "Screen buffer");
+        assert_eq!(entry.levels, Levels::GLOBAL);
+        assert_eq!(entry.safety, Safety::None);
+        assert_eq!(entry.applies_to, AppliesTo::Every);
+        assert!(!entry.live && !entry.expert);
+        assert_eq!(
+            entry.kind,
+            Kind::Choice {
+                choices: &["auto", "linear"],
+                default: "auto"
+            }
+        );
     }
 
     #[test]
