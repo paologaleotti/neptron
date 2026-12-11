@@ -180,8 +180,9 @@ Moving a box moves one pointer: no allocation, no lock. No lock is held across a
 A callback finds the state through the thread-local slot, with `try_with` and `RefCell::try_borrow_mut`, which do not panic. The invariants:
 
 - The slot holds a state only during a call from the host into the core, on the host's thread.
-- A callback on another thread, or a callback outside a call from the host (for example from a core thread after `retro_run` returned), finds no state. It then does nothing and returns the default: `false` for the environment, `0` for input, the full count for audio (the samples are dropped, so a core that loops until its audio is taken does not hang).
-- A callback that finds the slot borrowed (a nested callback) also gets the default.
+- A callback on another thread, or a callback outside a call from the host (for example from a core thread after `retro_run` returned), finds no state. It never touches the state, and returns the default: `false` for the environment, `0` for input, the full count for audio (the samples are dropped, so a core that loops until its audio is taken does not hang).
+- A callback that finds the slot borrowed (a nested callback) is treated the same way.
+- Such a call that only reports a change (`SET_SYSTEM_AV_INFO`, `SET_GEOMETRY`, `SET_MESSAGE`, a log line) is copied and sent to the frame thread over a bounded channel. `run_frame` drains it before and after `retro_run`, with a sequence number that keeps a later call of the frame thread in force; the answer is then `true`. A full channel makes the host read the AV info again. Every other such call is refused, with one log line per kind. `docs/spec/core-threads.md` has the rules.
 - Pointers that the host gives to the core (directory strings, option values, content data and strings, the log function) point into heap memory of the state. That memory does not move when the box moves. Each pointer stays valid as long as the header requires: directories for the life of the host, an option value until that option changes or the core declares the options again, content until `retro_unload_game`.
 
 ## Panics
@@ -389,7 +390,7 @@ The log callback of `libretro.h` is variadic (`printf` style). Stable Rust canno
 void neptron_libretro_log_printf(unsigned level, const char *fmt, ...);
 ```
 
-It formats the message with `vsnprintf` into a stack buffer of 1,024 bytes (longer messages are cut) and calls one Rust function through a function pointer, which the host sets once in `Host::open`, before the core can get the log function. The Rust function finds the state through the thread-local slot, as the other callbacks do. A message from another thread has no state and is dropped.
+It formats the message with `vsnprintf` into a stack buffer of 1,024 bytes (longer messages are cut) and calls one Rust function through a function pointer, which the host sets once in `Host::open`, before the core can get the log function. The Rust function finds the state through the thread-local slot, as the other callbacks do. A message from another thread goes to the frame thread over the bounded channel of `docs/spec/core-threads.md`, with the same limit of 1,024 bytes, and comes with the frame of the next drain.
 
 Why not answer `false`: Snes9x calls its log pointer without a null check on some paths (an unknown controller port, a failed multi-cart load), so `false` can crash it. FCEUmm and Genesis Plus GX use their own logger when the call fails, and lose nothing. A core log is also the best way to see why a ROM does not load. The shim is a short C file with no state except the function pointer, and `cc` is already the build tool of the Switchres crate.
 
