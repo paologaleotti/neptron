@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::SystemTime;
 
 use neptron_library::arcade::{self, ArcadeIndex, Verdict};
-use neptron_library::bios::BiosSurvey;
+use neptron_library::bios::{BiosSurvey, has_board_games};
 use neptron_library::cache::{self, CacheError, CacheLoad};
 use neptron_library::{Catalog, Changes, CoreDef, Game, Index, SystemDef, changes, refresh};
 use neptron_platform::{TimingFile, Timings};
@@ -47,6 +47,9 @@ pub struct Library {
     /// `share/bios`, which each scan surveys after the games; empty for no
     /// survey.
     bios_folder: PathBuf,
+    /// `state/system`, the system folders of the cores: Flycast looks for a
+    /// BIOS archive in `<system>/dc` there before the folder of the game.
+    core_systems: PathBuf,
     /// The BIOS files of the last survey: of a scan, or of the survey that
     /// the BIOS files page asked for. `None` before the first one.
     bios: Option<BiosSurvey>,
@@ -61,7 +64,7 @@ pub struct Library {
 #[derive(Debug)]
 struct Surveying {
     cancel: Arc<AtomicBool>,
-    thread: Option<JoinHandle<BiosSurvey>>,
+    thread: Option<JoinHandle<(BiosSurvey, ArcadeState)>>,
 }
 
 impl Drop for Surveying {
@@ -294,6 +297,7 @@ impl Library {
             naomi: ArcadeState::Unread,
             check: None,
             bios_folder: PathBuf::new(),
+            core_systems: PathBuf::new(),
             bios: None,
             bios_changes: 0,
             surveying: None,
@@ -306,15 +310,28 @@ impl Library {
         self.bios_folder = folder;
     }
 
+    /// Makes each later survey look for the BIOS archives of Naomi and
+    /// Atomiswave in the `dc` folder of each system folder under `folder`
+    /// (`state/system`) too, as the core does.
+    pub fn set_core_systems(&mut self, folder: PathBuf) {
+        self.core_systems = folder;
+    }
+
     /// Starts a survey of the BIOS folder on its own thread, for the BIOS
-    /// files page, when no survey is held and none runs: the scan of the
-    /// game list surveys after the games, and a game run has no scan.
+    /// files page, when none runs and no scan runs. With `again` false it
+    /// starts only when no survey is held: a game run has no scan, and the
+    /// scan of the game list surveys after the games. The page passes true
+    /// when it opens, so a file that the player copied since the last
+    /// survey shows, and false when it loads again. The survey also looks
+    /// for the BIOS archives of the Naomi and Atomiswave games of the index
+    /// in their places under `roms` (`share/roms`), and reads the Flycast
+    /// index when no scan has read it and the list has such a game.
     ///
     /// # Errors
     ///
     /// The text of the error when the thread cannot start.
-    pub fn request_bios(&mut self) -> Result<(), String> {
-        if self.bios.is_some()
+    pub fn request_bios(&mut self, roms: &Path, again: bool) -> Result<(), String> {
+        if (self.bios.is_some() && !again)
             || self.surveying.is_some()
             || self.scan.is_some()
             || self.bios_folder.as_os_str().is_empty()
@@ -322,12 +339,31 @@ impl Library {
             return Ok(());
         }
         let catalog = self.catalog.clone();
-        let folder = self.bios_folder.clone();
+        let folders = (
+            self.bios_folder.clone(),
+            roms.to_path_buf(),
+            self.core_systems.clone(),
+        );
+        let index = Arc::clone(&self.index);
+        let naomi = (self.naomi.clone(), self.naomi_file.clone());
         let cancel = Arc::new(AtomicBool::new(false));
         let theirs = Arc::clone(&cancel);
         let thread = thread::Builder::new()
             .name("neptron-bios".into())
-            .spawn(move || neptron_library::bios::survey(&folder, &catalog, &theirs))
+            .spawn(move || {
+                let naomi = if has_board_games(&catalog, &index, NAOMI_CORE) {
+                    naomi.0.or_read(&naomi.1)
+                } else {
+                    naomi.0
+                };
+                let places = SurveyPlaces {
+                    bios: folders.0.as_path(),
+                    roms: folders.1.as_path(),
+                    systems: folders.2.as_path(),
+                };
+                let survey = survey_all(&places, &catalog, &index, &naomi, &theirs);
+                (survey, naomi)
+            })
             .map_err(|e| format!("cannot start the BIOS survey thread: {e}"))?;
         self.surveying = Some(Surveying {
             cancel,
@@ -337,7 +373,8 @@ impl Library {
     }
 
     /// Takes a finished survey of [`Library::request_bios`]. It never
-    /// waits: the join runs only when the thread has ended.
+    /// waits: the join runs only when the thread has ended. A Flycast
+    /// index that the survey read is kept.
     pub fn poll_bios(&mut self) {
         let finished = self
             .surveying
@@ -352,9 +389,12 @@ impl Library {
             .take()
             .and_then(|mut s| s.thread.take())
             .map(JoinHandle::join);
-        if let Some(Ok(survey)) = joined {
+        if let Some(Ok((survey, naomi))) = joined {
             self.bios = Some(survey);
             self.bios_changes += 1;
+            if matches!(self.naomi, ArcadeState::Unread) {
+                self.naomi = naomi;
+            }
         }
     }
 
@@ -393,6 +433,7 @@ impl Library {
         let arcade = (self.arcade.clone(), self.arcade_file.clone());
         let naomi = (self.naomi.clone(), self.naomi_file.clone());
         let bios = self.bios_folder.clone();
+        let systems = self.core_systems.clone();
         let thread = thread::Builder::new()
             .name("neptron-scan".into())
             .spawn(move || {
@@ -400,7 +441,18 @@ impl Library {
                 let mut prepared =
                     prepare(&roms, &catalog, indexes, &previous, kind, now, &theirs)?;
                 if !bios.as_os_str().is_empty() {
-                    prepared.bios = Some(neptron_library::bios::survey(&bios, &catalog, &theirs));
+                    let places = SurveyPlaces {
+                        bios: &bios,
+                        roms: &roms,
+                        systems: &systems,
+                    };
+                    prepared.bios = Some(survey_all(
+                        &places,
+                        &catalog,
+                        &prepared.index,
+                        &prepared.naomi,
+                        &theirs,
+                    ));
                 }
                 Ok(prepared)
             })
@@ -761,6 +813,48 @@ fn prepare(
         naomi,
         bios: None,
     })
+}
+
+/// The folders of a survey of the BIOS files page.
+struct SurveyPlaces<'a> {
+    /// `share/bios`.
+    bios: &'a Path,
+    /// `share/roms`.
+    roms: &'a Path,
+    /// `state/system`, the system folders of the cores.
+    systems: &'a Path,
+}
+
+/// The survey of the BIOS files page: the BIOS files in `share/bios`, and
+/// the BIOS archives that the Naomi and Atomiswave games of `index` need,
+/// looked for in their places under `share/roms` and `state/system`. With
+/// no Flycast index the survey has no BIOS sets and records why, but only
+/// when the list has such a game.
+fn survey_all(
+    places: &SurveyPlaces<'_>,
+    catalog: &Catalog,
+    index: &Index,
+    naomi: &ArcadeState,
+    cancel: &AtomicBool,
+) -> BiosSurvey {
+    let mut survey = neptron_library::bios::survey(places.bios, catalog, cancel);
+    if !has_board_games(catalog, index, NAOMI_CORE) {
+        return survey;
+    }
+    match naomi {
+        ArcadeState::Ready(flycast) => {
+            let needs = neptron_library::bios::board_needs(catalog, index, flycast);
+            let found = neptron_library::bios::locate(places.roms, places.systems, needs, cancel);
+            survey.with_boards(found)
+        }
+        ArcadeState::Failed(why) => {
+            survey.unreadable.push(format!(
+                "the BIOS sets of Naomi and Atomiswave are unknown: {why}"
+            ));
+            survey
+        }
+        ArcadeState::Unread => survey,
+    }
 }
 
 impl ArcadeState {
@@ -1248,6 +1342,191 @@ mod tests {
             (timing, issue),
             (None, None),
             "the BIOS zbios of the test index is no board of the timing data, and the index is read"
+        );
+    }
+
+    /// The BIOS zip of a Naomi game counts in the folder of the game and
+    /// in the `dc` folder of the system folder: the clone in a subfolder
+    /// misses it, and the Atomiswave game finds a 7z archive in `dc`.
+    #[test]
+    fn a_scan_finds_the_bios_sets_of_the_naomi_games_in_their_folders() {
+        let roms = Roms::new(
+            "naomi-bios",
+            &[
+                "roms/naomi/tallship.zip",
+                "roms/naomi/zbios.zip",
+                "roms/naomi/more/tallshipj.zip",
+                "roms/aw/tallship.zip",
+                "state/system/atomiswave/dc/zbios.7z",
+            ],
+        );
+        write_naomi_index(&roms.0.join("flycast.idx"));
+        let (mut lib, _) = Library::load(
+            Catalog::builtin().expect("catalog"),
+            &roms.0.join("library.cache"),
+            &roms.0,
+        );
+        lib.set_bios_folder(roms.0.join("bios"));
+        lib.set_core_systems(roms.0.join("state/system"));
+        lib.start_scan(roms.0.join("roms"), ScanKind::Boot, SystemTime::now())
+            .expect("the thread starts");
+        wait(&mut lib).expect("the scan");
+        let survey = lib.bios().expect("the scan surveys");
+        type Sets<'a> = Vec<(&'a str, &'a str, Vec<(&'a str, usize, bool)>)>;
+        let sets: Sets<'_> = survey
+            .boards()
+            .iter()
+            .map(|b| {
+                let folders = b
+                    .folders
+                    .iter()
+                    .map(|f| (f.folder.as_str(), f.games, f.found))
+                    .collect();
+                (b.system.as_str(), b.set.as_str(), folders)
+            })
+            .collect();
+        assert_eq!(
+            sets,
+            [
+                (
+                    "naomi",
+                    "zbios",
+                    vec![("naomi", 1, true), ("naomi/more", 1, false)]
+                ),
+                ("atomiswave", "zbios", vec![("aw", 1, true)]),
+            ]
+        );
+        assert!(
+            roms.0.join("roms/naomi/zbios.zip").is_file(),
+            "nothing in roms is moved"
+        );
+    }
+
+    #[test]
+    fn the_page_survey_reads_the_flycast_index_and_keeps_it() {
+        let roms = Roms::new("naomi-request", &["roms/naomi/tallship.zip"]);
+        write_naomi_index(&roms.0.join("flycast.idx"));
+        let games = vec![Game::new(
+            "Tall Ship".to_owned(),
+            "naomi/tallship.zip".to_owned(),
+        )];
+        let mut lib = Library::with_index(
+            Catalog::builtin().expect("catalog"),
+            Index::from_systems(vec![SystemGames::new("naomi".to_owned(), games)]),
+        );
+        lib.naomi_file = index_file(&roms.0, NAOMI_CORE);
+        lib.set_bios_folder(roms.0.join("bios"));
+        lib.request_bios(&roms.0.join("roms"), false)
+            .expect("the thread starts");
+        surveyed(&mut lib, 1);
+        let survey = lib.bios().expect("a survey");
+        assert_eq!(survey.boards().len(), 1);
+        assert_eq!(survey.boards()[0].set, "zbios");
+        assert_eq!(survey.boards()[0].name, "Naomi");
+        assert!(!survey.boards()[0].is_found());
+        assert!(
+            matches!(lib.naomi(), ArcadeState::Ready(_)),
+            "the index that the survey read is kept"
+        );
+    }
+
+    /// Polls until the library holds `changes` surveys. The survey thread
+    /// ends by itself, so the loop ends; it yields and never sleeps.
+    fn surveyed(lib: &mut Library, changes: u64) {
+        while lib.bios_changes() < changes {
+            lib.poll_bios();
+            std::thread::yield_now();
+        }
+    }
+
+    /// A zip that the player copies after a survey shows when the page
+    /// opens again; a page that only loads again keeps the held survey.
+    #[test]
+    fn the_page_surveys_again_when_it_opens() {
+        let roms = Roms::new("naomi-again", &["roms/naomi/tallship.zip"]);
+        write_naomi_index(&roms.0.join("flycast.idx"));
+        let games = vec![Game::new(
+            "Tall Ship".to_owned(),
+            "naomi/tallship.zip".to_owned(),
+        )];
+        let mut lib = Library::with_index(
+            Catalog::builtin().expect("catalog"),
+            Index::from_systems(vec![SystemGames::new("naomi".to_owned(), games)]),
+        );
+        lib.naomi_file = index_file(&roms.0, NAOMI_CORE);
+        lib.set_bios_folder(roms.0.join("bios"));
+        let share = roms.0.join("roms");
+        lib.request_bios(&share, true).expect("the thread starts");
+        surveyed(&mut lib, 1);
+        assert!(!lib.bios().expect("a survey").boards()[0].is_found());
+
+        std::fs::write(share.join("naomi/zbios.zip"), b"zip").expect("the copy");
+        lib.request_bios(&share, false).expect("no thread");
+        assert!(
+            lib.surveying.is_none(),
+            "a load of the page keeps the survey"
+        );
+        lib.request_bios(&share, true).expect("the thread starts");
+        assert!(lib.surveying.is_some(), "an open of the page surveys again");
+        surveyed(&mut lib, 2);
+        assert!(lib.bios().expect("a survey").boards()[0].is_found());
+    }
+
+    /// With no Naomi or Atomiswave game the survey reads no Flycast index
+    /// and logs nothing about it.
+    #[test]
+    fn a_list_with_no_naomi_game_reads_no_flycast_index() {
+        let roms = Roms::new("naomi-none", &["roms/snes/a.sfc"]);
+        let games = vec![Game::new("a".to_owned(), "snes/a.sfc".to_owned())];
+        let mut lib = Library::with_index(
+            Catalog::builtin().expect("catalog"),
+            Index::from_systems(vec![SystemGames::new("snes".to_owned(), games)]),
+        );
+        lib.naomi_file = index_file(&roms.0, NAOMI_CORE);
+        lib.set_bios_folder(roms.0.join("bios"));
+        lib.request_bios(&roms.0.join("roms"), true)
+            .expect("the thread starts");
+        surveyed(&mut lib, 1);
+        let survey = lib.bios().expect("a survey");
+        assert!(survey.boards().is_empty());
+        assert!(survey.unreadable.is_empty(), "{:?}", survey.unreadable);
+        assert!(
+            matches!(lib.naomi(), ArcadeState::Unread),
+            "no index file exists, and none is read"
+        );
+    }
+
+    #[test]
+    fn with_no_flycast_index_the_survey_says_why_and_lists_no_bios_set() {
+        let roms = Roms::new("naomi-no-index", &["roms/naomi/tallship.zip"]);
+        let games = vec![Game::new(
+            "tallship".to_owned(),
+            "naomi/tallship.zip".to_owned(),
+        )];
+        let index = Index::from_systems(vec![SystemGames::new("naomi".to_owned(), games)]);
+        let naomi = ArcadeState::Unread.or_read(&roms.0.join("flycast.idx"));
+        let (bios, share, systems) = (
+            roms.0.join("bios"),
+            roms.0.join("roms"),
+            roms.0.join("state/system"),
+        );
+        let places = SurveyPlaces {
+            bios: &bios,
+            roms: &share,
+            systems: &systems,
+        };
+        let survey = survey_all(
+            &places,
+            &Catalog::builtin().expect("catalog"),
+            &index,
+            &naomi,
+            &AtomicBool::new(false),
+        );
+        assert!(survey.boards().is_empty());
+        assert!(
+            survey.unreadable.iter().any(|l| l.contains("flycast.idx")),
+            "{:?}",
+            survey.unreadable
         );
     }
 

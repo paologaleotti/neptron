@@ -126,7 +126,12 @@ impl Paths {
     /// with BIOS files: NEPTRON's copies of the good BIOS files, under the
     /// names that the core opens (`docs/spec/disc-games.md`, section 6.5).
     pub fn core_system(&self, system: &str) -> PathBuf {
-        self.state.join("system").join(system)
+        self.core_systems().join(system)
+    }
+
+    /// `state/system`, the folder of the system folders of the cores.
+    pub fn core_systems(&self) -> PathBuf {
+        self.state.join("system")
     }
 
     /// `state/clean-unload/<system>`, the marker that the last session of

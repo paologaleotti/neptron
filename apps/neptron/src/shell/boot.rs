@@ -297,6 +297,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 // The BIOS files page of the quick menu surveys the folder
                 // when it opens, on a thread of the library.
                 library.set_bios_folder(paths.bios());
+                library.set_core_systems(paths.core_systems());
                 // Taken before the launch takes the input: a launch that
                 // fails gives the order of the players back to the list.
                 let pads = PadRecord::list(&input.roster());
@@ -418,6 +419,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     ScanKind::Boot
                 };
                 library.set_bios_folder(paths.bios());
+                library.set_core_systems(paths.core_systems());
                 if let Err(e) = library.start_scan(paths.roms(), kind, SystemTime::now()) {
                     found.warn(format!("the game scan did not start: {e}"));
                 }

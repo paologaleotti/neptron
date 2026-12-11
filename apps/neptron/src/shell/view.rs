@@ -237,7 +237,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             core_pages::GAME_OPTIONS_PAGE => self.game_options_page(),
             SYSTEMS_PAGE => core_pages::systems_page(self.library.catalog(), self.machine()),
             pages::BIOS_PAGE => {
-                if let Err(e) = self.library.request_bios() {
+                // An open of the page surveys again, so a file that the
+                // player copied since the last survey shows; a load of the
+                // shown page for a new survey must not start another one.
+                let opens = !self.snap.settings.is_for(pages::BIOS_PAGE);
+                if let Err(e) = self.library.request_bios(&self.paths.roms(), opens) {
                     self.log(e);
                 }
                 self.bios_seen = self.library.bios_changes();
