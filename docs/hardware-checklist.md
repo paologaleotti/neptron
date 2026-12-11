@@ -349,7 +349,7 @@ Read `neptronctl stats` twice, 60 s apart, for each check, and compute the rates
 
 - [ ] `needs-hardware` **Killer Instinct at the `performance` governor.**
   - Do: play Killer Instinct for 60 s on the flat panel (59.951 Hz mode), with the CPU at its full clock (3.2 GHz).
-  - Expect: in light scenes `frames_presented` grows by 58 to 60 per second; in heavy scenes by `59.95 / x` (about 40 at 1.5 intervals), and never by about 30. `frames_presented` plus `fields_missed` per second is the field rate, 59.95. `frames_dropped` does not change. `audio_underruns` grows by at most 1 at each change into a heavy scene, never in bursts, and the sound has no crackle. `audio_queued_frames`, read each second, stays under about 3000 frames (62 ms) and is back near its usual 1100 to 2700 within 3 s of each change of scene. When the speed is below 98% for 2 s, the session reports it (`Session::slow_speed_percent`).
+  - Expect: in light scenes `frames_presented` grows by 58 to 60 per second; in heavy scenes by `59.95 / x` (about 40 at 1.5 intervals), and never by about 30. `frames_presented` plus `fields_missed` per second is the field rate, 59.95. `frames_dropped` does not change. `audio_underruns` grows by at most 1 at each change into a heavy scene, never in bursts, and the sound has no crackle. `audio_queued_frames`, read each second, stays under about 3000 frames (62 ms) and is back near its usual 1100 to 2700 within 3 s of each change of scene. When the speed over 5 s is below 95 %, the session reports it (`Session::speed_reading`) and the player gets one notice.
   - Record: the four counters and `late_frames` and `late_flips` before and after, the CPU clock (`grep MHz /proc/cpuinfo`), the `late pacing` and `wait pacing` lines of the log, and what the sound is like.
 - [ ] `needs-hardware` **Killer Instinct at 2.7 GHz.**
   - Do: limit the CPU to 2.7 GHz (`echo 2700000 > /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq`), play 60 s, then write the old value back.
@@ -1564,3 +1564,18 @@ The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a 
 - [ ] `needs-hardware` **Frame buffer compression on a CRT.** Do: on gen9 with X-tiled buffers, read `/sys/kernel/debug/dri/0/i915_fbc_status` in the menu and in a game on a CRT. Expect: no flicker, no wrong pixels, no underrun. Record: whether FBC compresses.
 - [ ] `needs-hardware` **Linear buffers and the fall back on the bench.** Do: run `kms_check --scanout linear` on the PC, and compare its flips with `--scanout auto`. Expect: both pass. Record: the open line of each.
 - [ ] `needs-hardware` **Linear stays on other drivers.** Do: on a Pi 4 and a Pi 5, read `display.scanout_modifier` in the self-test report. Expect: 0x0.
+
+## The speed notices of a slow game (T142)
+
+- [ ] `needs-hardware` **One notice for a game that the machine cannot run.**
+  - Do: on the bench PC, play Killer Instinct for 2 minutes with the CPU at 2.7 GHz or lower.
+  - Expect: one notice, "This game runs at N% speed. This machine is too slow for it." N agrees with `frames_presented` per second against the rate of the game, within 2 points. No second notice unless the speed gets 15 points worse or the sound turns off. Never more than 3 notices in a game.
+  - Record: each notice text with its time, and the `neptronctl stats` counters before and after.
+- [ ] `needs-hardware` **The notice names the display when the flips are late.**
+  - Do: play a GL game at 3x internal resolution on the flat panel of the bench PC with linear scanout buffers (`display.scanout` at Linear when it exists, else an older image).
+  - Expect: the notice ends with "The display shows its frames late." and not with the machine or the internal resolution sentence. The sound stays on.
+  - Record: the notice text, `late_flips` and the frame times line at the end of the game.
+- [ ] `needs-hardware` **The sound turns off only below half speed.**
+  - Do: play a game that runs between 55 % and 90 % speed for 2 minutes, then one that runs below 45 %.
+  - Expect: in the first game the sound never turns off. In the second the sound turns off within a quarter of a second, with no crackle before it, and the notice has the sentence "The sound is off below half speed."
+  - Record: what the sound is like, and the notice texts.

@@ -1077,7 +1077,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "R01"
@@ -1217,7 +1217,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 9
+priority = 8
 
 [[task]]
 id = "T110"
@@ -1268,7 +1268,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 10
+priority = 9
 
 [[task]]
 id = "T115"
@@ -1370,7 +1370,7 @@ owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/sp
 needs = ["S09"]
 gate = "T2"
 status = "pending"
-priority = 11
+priority = 10
 
 [[task]]
 id = "T125"
@@ -1441,7 +1441,7 @@ owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
 status = "pending"
-priority = 12
+priority = 11
 
 [[task]]
 id = "T132"
@@ -1493,7 +1493,7 @@ owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/s
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
 status = "pending"
-priority = 13
+priority = 12
 
 [[task]]
 id = "T138"
@@ -1514,7 +1514,7 @@ owns = ["apps/neptron", "crates/neptron-audio", "os", "docs/spec"]
 needs = ["T123"]
 gate = "T2; os app-check"
 status = "pending"
-priority = 6
+priority = 5
 
 [[task]]
 id = "T140"
@@ -1544,8 +1544,7 @@ name = "The speed notices tell the truth and do not repeat: on the bench PC a sl
 owns = ["apps/neptron", "crates/neptron-session", "crates/neptron-ui", "docs/spec"]
 needs = ["S11"]
 gate = "T2"
-status = "in_progress"
-priority = 5
+status = "merged"
 
 [[task]]
 id = "T143"
@@ -1556,7 +1555,7 @@ owns = ["apps/neptron", "crates/neptron-library", "crates/neptron-ui", "data/sys
 needs = ["S11"]
 gate = "T2"
 status = "in_progress"
-priority = 7
+priority = 6
 
 [[task]]
 id = "T144"
