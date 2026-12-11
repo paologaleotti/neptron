@@ -49,3 +49,4 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0031](0031-flycast-core-and-licence.md) | Flycast is the Dreamcast, Naomi and Atomiswave core, shipped as built under GPL-3.0-only | accepted | S11 |
 | [0032](0032-video-output-choice-in-neptron-toml.md) | The video output is one choice in neptron.toml, validated against the machine, with a generated boot include | accepted | T123, T117 |
 | [0033](0033-pc-kernel-starts-with-mitigations-off.md) | The PC kernel starts with mitigations=off | accepted | T140 |
+| [0034](0034-display-gives-the-gpu-time-of-a-frame.md) | A display gives the GPU time of a frame | accepted | T146 |

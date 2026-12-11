@@ -127,6 +127,37 @@ pub trait Display {
     fn core_render(&mut self) -> Option<&mut dyn CoreRender> {
         None
     }
+
+    /// The GPU times of the newest frame whose times arrived, or `None`:
+    /// no frame arrived yet, or this display measures nothing. The times of
+    /// a frame arrive some frames after its present, and the same frame
+    /// comes back until a newer one arrives; [`GpuFrameTime::frame`] tells
+    /// them apart. The call reads nothing from the GPU, so the frame thread
+    /// can call it each frame.
+    fn gpu_time(&self) -> Option<GpuFrameTime> {
+        None
+    }
+}
+
+/// The GPU times of one frame, in nanoseconds of the GPU clock, as
+/// [`Display::gpu_time`] gives them. The times of the core are `None` for a
+/// frame with no GPU core, or a core context that cannot measure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpuFrameTime {
+    /// The number of the frame among the frames of this display: a newer
+    /// frame has a larger number, and the same number is the same frame.
+    pub frame: u64,
+    /// The GPU work of the core: from the start of its first command to the
+    /// end of its last one.
+    pub core_ns: Option<u64>,
+    /// The GPU work of the display: the clear and the draw of the picture.
+    pub compose_ns: u64,
+    /// The GPU time from the end of the core's work to the start of the
+    /// display's work: the hand-over between the two.
+    pub gap_ns: Option<u64>,
+    /// The GPU time of the whole frame: from the start of the core's work
+    /// to the end of the display's work.
+    pub span_ns: Option<u64>,
 }
 
 /// A picture that [`Display::present_read`] read: XRGB8888 pixels as DRM

@@ -5,7 +5,7 @@
 
 use neptron_backend::{
     AudioSink, Clock, ContextRequest, CoreRenderError, Display, DisplayError, GlApi, GlVersion,
-    InputSource, ReadError,
+    GpuFrameTime, InputSource, ReadError,
 };
 use neptron_safety::ValidatedMode;
 use neptron_types::{
@@ -175,6 +175,54 @@ fn the_default_present_read_presents_and_reads_nothing() {
         reason: "glReadPixels: GL_OUT_OF_MEMORY".to_owned(),
     };
     assert!(failed.to_string().contains("GL_OUT_OF_MEMORY"));
+}
+
+/// A display that measures no GPU time gives none, and the times of a
+/// display that measures them gives the same frame until a newer one comes.
+#[test]
+fn the_default_gpu_time_is_none() {
+    let counting = Counting { presents: 0 };
+    let display: &dyn Display = &counting;
+    assert_eq!(display.gpu_time(), None);
+    assert_eq!(Unset.gpu_time(), None);
+    let timed = Timed(GpuFrameTime {
+        frame: 7,
+        core_ns: Some(3_000_000),
+        compose_ns: 1_100_000,
+        gap_ns: Some(40_000),
+        span_ns: Some(4_140_000),
+    });
+    let display: &dyn Display = &timed;
+    assert_eq!(display.gpu_time().map(|t| t.compose_ns), Some(1_100_000));
+    assert_eq!(
+        display.gpu_time().map(|t| t.frame),
+        Some(7),
+        "the same frame"
+    );
+}
+
+/// A display whose newest GPU time is always the same frame.
+struct Timed(GpuFrameTime);
+
+impl Display for Timed {
+    fn caps(&self) -> &GpuCaps {
+        &CAPS
+    }
+    fn set_mode(&mut self, _: &ValidatedMode) -> Result<Modeline, DisplayError> {
+        Err(DisplayError::NoMode)
+    }
+    fn present(&mut self, _: &Scene) -> Result<(), DisplayError> {
+        Err(DisplayError::NoMode)
+    }
+    fn wait_flip(&mut self) -> Result<FlipEvent, DisplayError> {
+        Err(DisplayError::NoMode)
+    }
+    fn blank(&mut self) -> Result<(), DisplayError> {
+        Ok(())
+    }
+    fn gpu_time(&self) -> Option<GpuFrameTime> {
+        Some(self.0)
+    }
 }
 
 #[test]

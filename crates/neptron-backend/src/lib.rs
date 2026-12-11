@@ -20,5 +20,5 @@ pub use core_render::{
     ContextOffer, ContextRequest, CoreFrameStatus, CoreRender, CoreRenderError, CoreTarget, GlApi,
     GlVersion,
 };
-pub use display::{Display, DisplayError, OutputPicture, ReadError};
+pub use display::{Display, DisplayError, GpuFrameTime, OutputPicture, ReadError};
 pub use input::InputSource;

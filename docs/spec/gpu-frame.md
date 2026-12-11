@@ -176,6 +176,7 @@ Timestamps (`glQueryCounter` with `GL_TIMESTAMP`), not a time-elapsed query (`gl
 ```rust
 /// The GPU times of one frame, in nanoseconds.
 pub struct GpuFrameTime {
+    pub frame: u64,
     pub core_ns: Option<u64>,
     pub compose_ns: u64,
     pub gap_ns: Option<u64>,
@@ -183,17 +184,18 @@ pub struct GpuFrameTime {
 }
 
 trait Display {
-    /// The GPU times of the newest frame whose times arrived since the
-    /// last call, or `None`. It never waits on the GPU.
-    fn gpu_time(&mut self) -> Option<GpuFrameTime> { None }
+    /// The GPU times of the newest frame whose times arrived, or `None`.
+    /// The same frame comes back until a newer one arrives. It reads
+    /// nothing from the GPU.
+    fn gpu_time(&self) -> Option<GpuFrameTime> { None }
 }
 ```
 
-The fake display and the window backend keep the default. `KmsDisplay` asks its renderer.
+The fake display and the window backend keep the default. `KmsDisplay` asks its renderer. The call takes `&self` because the session reaches the display through `VideoEngine::display()`, which lends it to read only. The renderer reads the timestamps in its own draws and core frames, so the call itself needs no GL. `frame` lets the session count each GPU frame once.
 
 ### 4.4 The frame times and the stats
 
-- `FrameSample` (`crates/neptron-session/src/frame_times.rs`) gets `gpu_core_ns`, `gpu_compose_ns`, `gpu_gap_ns` and `gpu_span_ns`, all `Option<u64>`. The session calls `gpu_time()` once per loop frame, after the present, and puts the answer in the sample of that frame. The GPU times are 2 or more frames old: they describe the GPU's frames, not the loop frame that holds them, and a spread over 600 frames does not care.
+- `FrameSample` (`crates/neptron-session/src/frame_times.rs`) gets `gpu_core_ns`, `gpu_compose_ns`, `gpu_gap_ns` and `gpu_span_ns`, all `Option<u64>`. The session calls `gpu_time()` once per loop frame, after the present, and puts the answer in the sample of that frame when its `frame` is newer than the last one taken. The GPU times are 2 or more frames old: they describe the GPU's frames, not the loop frame that holds them, and a spread over 600 frames does not care.
 - `FrameTimesReport` gets the four spreads (`gpu_core`, `gpu_compose`, `gpu_gap`, `gpu_span`), and `late_gpu_span`: the span of the frames whose flip missed a field. `frame_times_line` prints them.
 - `neptron-ipc`: `PROTOCOL_VERSION` 6, `GPU_TIMES_VERSION` = 6. `Stats` gets `gpu: Option<GpuStats>`, with `#[serde(default, skip_serializing_if = "Option::is_none")]`, `None` in a reply to an older request and when the display measures nothing. `GpuStats` holds the p50 and p99 of `core`, `compose`, `gap` and `span`, in nanoseconds, each an `Option<u64>`, and `not_ready` (frames whose times did not come in time). Append-only: no field is renamed or removed.
 - `neptronctl stats` prints one more block, `gpu`, with the p50 and the p99 of each time in ms, or `gpu: not measured`.
