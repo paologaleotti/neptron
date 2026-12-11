@@ -419,6 +419,11 @@ pub fn run(
     // The buffers are made once, at the size of the largest mode the caps
     // allow, so the boot cuts the panel's modes to them.
     let caps = detected.backend_caps(&monitor);
+    // The setting applies at the next open of the display: a change in the
+    // menu makes no buffers in a run. When the open with linear buffers
+    // fails, the backend opens with the layouts of the plane and gives the
+    // line in its fall back lines below.
+    let scanout = neptron::display::scanout_setting(&paths.config());
     let config = KmsConfig {
         caps,
         output,
@@ -426,13 +431,13 @@ pub fn run(
         buffer_width: caps.max_width,
         buffer_height: caps.max_height,
         writeback: false,
-        scanout: neptron_kms::ScanoutLayout::Auto,
+        scanout,
     };
     let mut display = match KmsDisplay::from_env_on(card.as_deref(), config) {
         Ok(display) => display,
         Err(e) => {
             crate::say!("neptron: cannot open the display: {e}");
-            let failure = match e {
+            let failure = match e.last_open() {
                 KmsError::Choice(ChoiceError::NoneConnected { .. }) => OpenFailure::NoneConnected,
                 KmsError::OtherCrtcs(_) => OpenFailure::OtherCrtcs,
                 _ => OpenFailure::Other,
@@ -445,9 +450,10 @@ pub fn run(
     }
     crate::say!(
         "neptron: {}",
-        neptron_kms::scanout_line(
+        neptron::display::scanout_open_line(
             display.scanout_modifiers_asked(),
-            display.scanout_modifier()
+            display.scanout_modifier(),
+            display.scanout_layout(),
         )
     );
     if let Some(why) = display.scanout_fallback() {

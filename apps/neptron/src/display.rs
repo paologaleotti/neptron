@@ -16,8 +16,10 @@ use crate::presets::Presets;
 use crate::record::MonitorRef;
 
 mod bound;
+mod scanout;
 
 pub use bound::DERIVED_ID_MARK;
+pub use scanout::{scanout_layout, scanout_open_line, scanout_setting};
 
 /// The preset of the safe start when no monitor reports EDID: a 15 kHz
 /// profile, NTSC-timed modes included. The safety model starts an unknown
