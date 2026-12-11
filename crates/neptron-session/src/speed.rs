@@ -90,7 +90,7 @@ pub const SOUND_MUTE_PERMILLE: u64 = 500;
 pub const SOUND_RESUME_PERMILLE: u64 = 520;
 
 /// Nanoseconds in one second times millihertz in one hertz.
-const NS_MHZ: u64 = 1_000_000_000_000;
+pub(crate) const NS_MHZ: u64 = 1_000_000_000_000;
 
 /// The cycle times of the last late frames, in a ring made at launch: the
 /// time from the end of the frame before to the end of the frame.

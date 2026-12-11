@@ -13,6 +13,7 @@ use crate::pads::CORE_PORTS;
 use crate::save::SAVE_RAM_FLUSH_INTERVAL_NS;
 use crate::source::{FrameRules, source_geometry};
 use crate::speed::{self, SOUND_MUTE_PERMILLE, SOUND_RESUME_PERMILLE};
+use crate::speed_watch::WatchFrame;
 use crate::{
     Counters, FlipSample, FrameReport, FrameSample, PacingChange, RunRateSource, SessionError,
 };
@@ -137,6 +138,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             audio.unmute();
         }
         self.update_run_rate();
+        self.watch_speed(&report, end_ns);
 
         if self.state == State::Running && now_ns >= self.next_flush_ns {
             self.flush_save_ram();
@@ -406,6 +408,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             if presents == 1 {
                 self.latency_from = poll_ns;
                 work_ns += self.clock.now_ns().saturating_sub(mark_ns);
+                self.frame_work_ns = work_ns;
                 self.queued_paced = false;
                 defer = if drained {
                     // The present waited for the flip of a failed wait, so
@@ -681,6 +684,34 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
                 self.refused_run_rate = Some(run_rate);
                 self.counters.refused_run_rates += 1;
             }
+        }
+    }
+
+    /// Gives the frame to the speed watch of the notices. A frame that is
+    /// not a steady core frame of the mode on screen clears it: no core run
+    /// (the quick menu, the output off), a modeset, a display error, a
+    /// refused mode.
+    fn watch_speed(&mut self, report: &FrameReport, end_ns: u64) {
+        let steady = report.ran_core
+            && report.modeset.is_none()
+            && report.display_error.is_none()
+            && self.state == State::Running
+            && !self.engine.current_refused();
+        let run_interval_ns = self
+            .mode_run_rate_mhz()
+            .filter(|&rate| rate > 0)
+            .map(|rate| speed::NS_MHZ / rate);
+        match (steady, run_interval_ns, self.interval_ns()) {
+            (true, Some(run_interval_ns), Some(flip_interval_ns)) => {
+                self.watch.push(WatchFrame {
+                    end_ns,
+                    cycle_ns: self.cycle_ns,
+                    run_interval_ns,
+                    work_fit: self.frame_work_ns < flip_interval_ns,
+                    muted: self.too_slow_for_sound,
+                });
+            }
+            _ => self.watch.clear(),
         }
     }
 

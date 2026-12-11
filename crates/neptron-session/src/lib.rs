@@ -26,6 +26,7 @@ mod scale;
 mod session;
 mod source;
 mod speed;
+mod speed_watch;
 mod start;
 pub mod states;
 
@@ -80,6 +81,10 @@ pub use speed::{
     SLOW_NOTICE_PERMILLE, SOUND_MUTE_PERMILLE, SOUND_RESUME_PERMILLE, SPEED_CHANGE_PERMILLE,
     SPEED_CLEAR_FAST_PERMILLE, SPEED_CLEAR_SLOW_FRAMES, SPEED_CLEAR_SLOW_PERMILLE,
     SPEED_MIN_FRAMES, SPEED_RECENT_FRAMES, SPEED_SLOW_MARGIN_PERMILLE, SPEED_WINDOW_FRAMES,
+};
+pub use speed_watch::{
+    CAUSE_CORE_BELOW_PERMILLE, CAUSE_DISPLAY_ABOVE_PERMILLE, NOTICE_BLOCK_NS, NOTICE_HITCH_NS,
+    NOTICE_SETTLE_NS, NOTICE_WINDOW_BLOCKS, SlowCause, SpeedReading,
 };
 pub use start::{START_ERRORS_MAX, START_WINDOW_NS, StartFacts, end_reason};
 pub use states::{

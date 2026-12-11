@@ -19,6 +19,7 @@ mod saves;
 mod session;
 mod slow_notice;
 mod speed;
+mod speed_watch;
 mod start;
 mod states;
 mod timing;

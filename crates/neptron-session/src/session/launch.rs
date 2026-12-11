@@ -25,6 +25,7 @@ use crate::saves::{
 };
 use crate::source::{FrameRules, LaunchSettle, source_geometry};
 use crate::speed::Speed;
+use crate::speed_watch::SpeedWatch;
 use crate::start::{START_ERRORS_MAX, StartFacts, collect_errors};
 use crate::{
     CoreFolder, Counters, Devices, FlipSample, FrameSample, FrameTimes, GameLaunch, LaunchError,
@@ -240,6 +241,8 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             cycle_start_ns: 0,
             cycle_ns: 0,
             speed: Speed::new(),
+            frame_work_ns: 0,
+            watch: SpeedWatch::new(),
             run_rate_slewing: false,
             queue_level: 0,
             too_slow_for_sound: false,

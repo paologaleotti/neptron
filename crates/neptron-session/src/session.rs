@@ -22,6 +22,7 @@ use crate::pads::PadMask;
 use crate::picture::Picture;
 use crate::save::SaveRamWriter;
 use crate::speed::{SLOW_NOTICE_PERMILLE, Speed};
+use crate::speed_watch::{SpeedReading, SpeedWatch};
 use crate::{
     Counters, ExitReport, FlipSample, Flush, FrameSample, FrameTimes, FrameTimesReport,
     RunRateSource, SaveStats,
@@ -143,6 +144,11 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     cycle_ns: u64,
     /// The cycles of the late frames, for the speed of a slow core.
     speed: Speed,
+    /// The work of the last core frame, from the flip it follows to the
+    /// end of its first present.
+    frame_work_ns: u64,
+    /// The speed of every core frame over a few seconds, for the notices.
+    watch: SpeedWatch,
     /// The audio run rate moves to its target by bounded steps: a measure
     /// was used, and the run rate is not back at the mode's rate yet.
     run_rate_slewing: bool,
@@ -444,6 +450,16 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             return None;
         }
         u32::try_from(measured * 100 / mode).ok()
+    }
+
+    /// The speed of the game over the last
+    /// [`NOTICE_WINDOW_BLOCKS`](crate::NOTICE_WINDOW_BLOCKS) seconds of core
+    /// frames, in wait and in late pacing, with the cause of the lost time
+    /// and whether the sound was off. `None` until the window is full: for
+    /// [`NOTICE_SETTLE_NS`](crate::NOTICE_SETTLE_NS) after the start, a
+    /// modeset or the quick menu, and while the window fills.
+    pub fn speed_reading(&self) -> Option<SpeedReading> {
+        self.watch.reading()
     }
 
     /// The game runs too slowly for its sound: below half the core's frame
