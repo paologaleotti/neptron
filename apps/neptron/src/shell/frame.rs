@@ -28,6 +28,7 @@ use crate::notices::{
 };
 use crate::outbox::Job;
 use crate::pad_notes::{NoteKind, SET_UP_CONTROLLER, silent_text};
+use crate::speed_notice::cause_slot;
 use crate::start_failure;
 
 impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Shell<D, S, I, C> {
@@ -223,7 +224,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     self.recover(now_ns);
                 }
                 self.notice_picture();
-                self.notice_speed(now_ns);
+                self.notice_speed();
                 self.poll_states();
                 self.poll_saves();
                 self.poll_scale_note();
@@ -630,18 +631,38 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
     }
 
-    /// A notice when the game runs slower than its rate, and when its
-    /// sound turns off below half speed (`SpeedNotices::step`). Only the
-    /// frame that shows a notice allocates its text.
-    fn notice_speed(&mut self, now_ns: u64) {
+    /// A notice when the game runs slower than its rate
+    /// (`SpeedNotices::step`). While the last speed notice of the same cause
+    /// still waits for the quick menu, the new text replaces its text, so
+    /// the player sees one speed notice of each cause, with the last speed.
+    /// Only the frame that shows a notice allocates its text.
+    fn notice_speed(&mut self) {
         let Stage::Game(game) = &self.stage else {
             return;
         };
-        let slow = game.session.slow_speed_percent();
-        let sound_off = game.session.sound_too_slow();
+        let reading = game.session.speed_reading();
         let raised = game.session.picture_scale() > 1;
-        if let Some(notice) = self.speed_notices.step(slow, sound_off, now_ns) {
-            self.notice(NoticeKind::Warning, notice.text(raised));
+        let ids = self.speed_notice_ids;
+        let notices = &self.snap.notices;
+        let waiting =
+            |cause| ids[cause_slot(cause)].and_then(|id| notices.iter().position(|n| n.id == id));
+        let Some(notice) = self
+            .speed_notices
+            .step(reading, |cause| waiting(cause).is_some())
+        else {
+            return;
+        };
+        let slot = cause_slot(notice.cause);
+        let text = notice.text(raised);
+        match waiting(notice.cause) {
+            Some(index) => {
+                self.log(text.clone());
+                self.snap.notices[index].text = text;
+            }
+            None => {
+                let id = self.push_notice(NoticeKind::Warning, text, None);
+                self.speed_notice_ids[slot] = Some(id);
+            }
         }
     }
 }

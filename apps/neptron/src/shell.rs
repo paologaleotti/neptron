@@ -213,6 +213,10 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     picture_notice: PictureNotice,
     /// When the notices of a slow game show.
     speed_notices: crate::speed_notice::SpeedNotices,
+    /// The last speed notice of each cause (`speed_notice::cause_slot`),
+    /// which the player may not have seen yet: a new one of that cause
+    /// replaces its text while it waits.
+    speed_notice_ids: [Option<neptron_ui::snapshot::NoticeId>; crate::speed_notice::SPEED_CAUSES],
     /// The keep of the batch of intents in work.
     keep_batch: pair::KeepBatch,
     /// The request of the picture answers of the loaded page, if it shows

@@ -3,6 +3,7 @@
 //! game at once and keeps its value for the next game.
 
 use neptron::NextRun;
+use neptron_backend::Clock;
 use neptron_settings::{AUDIO_OUTPUT, AUDIO_VOLUME, Level, Value};
 use neptron_types::Control;
 
@@ -234,9 +235,9 @@ fn the_stats_and_the_log_show_the_late_pacing() {
 }
 
 /// A game whose frames take 40 ms, 2.4 fields at 60 Hz, runs at about
-/// 42% speed: the player gets the notice of the sound that turns off, then
-/// the notice of the speed with its value, and the log has each. The speed
-/// notice does not show again while the game stays slow.
+/// 42% speed with its sound off: the player gets one notice with the speed
+/// and the sound sentence, and the log has it once. No notice comes again
+/// while the game stays slow.
 #[test]
 #[ignore = "tier 2"]
 fn a_slow_game_tells_its_speed_and_its_sound_off() {
@@ -247,50 +248,150 @@ fn a_slow_game_tells_its_speed_and_its_sound_off() {
         ),
         |dir| {
             let mut rig = crate::pause::in_game(dir);
-            let sound = neptron::speed_notice::SOUND_OFF_TEXT;
-            rig.until(600, "the two notices", |rig| {
+            rig.until(600, "the speed notice", |rig| {
                 rig.clock.advance(SLOW_FRAME_NS);
-                rig.shell().snapshot().notices.len() >= 2
+                !speed_texts(rig).is_empty()
             });
-            let texts = notice_texts(&mut rig);
-            assert_eq!(texts[0], sound, "{texts:?}");
-            let percent = texts[1]
+            let texts = speed_texts(&mut rig);
+            assert_eq!(texts.len(), 1, "{texts:?}");
+            let suffix = format!(
+                "% speed. This machine is too slow for it. {}",
+                neptron::speed_notice::SOUND_OFF_SENTENCE
+            );
+            let percent = texts[0]
                 .strip_prefix("This game runs at ")
-                .and_then(|t| t.strip_suffix("% speed. This machine is too slow for it."))
+                .and_then(|t| t.strip_suffix(suffix.as_str()))
                 .and_then(|p| p.parse::<u32>().ok());
             assert!(percent.is_some_and(|p| (40..=44).contains(&p)), "{texts:?}");
-            let lines = rig.shell().log_lines(64);
-            for text in &texts {
-                assert!(lines.contains(text), "{text}: {lines:?}");
-            }
             for _ in 0..600 {
                 rig.clock.advance(SLOW_FRAME_NS);
                 rig.frames(1);
             }
-            let slow = notice_texts(&mut rig)
-                .iter()
-                .filter(|t| t.starts_with("This game runs at "))
-                .count();
-            assert_eq!(slow, 1, "{:?}", notice_texts(&mut rig));
+            assert_eq!(speed_lines(&mut rig), texts, "one notice in the log");
             // A notice waits while the game runs alone, and shows over
             // the quick menu.
             rig.open_menu();
             assert_eq!(rig.screen(), "notice");
             let tree = format!("{:?}", rig.tree());
-            assert!(tree.contains(sound), "{tree}");
+            assert!(tree.contains("This game runs at "), "{tree}");
             rig.finish();
         },
     );
 }
 
+/// A slow game that gets clearly slower before the player opens the quick
+/// menu: the new speed replaces the text of the notice that waits, so the
+/// player sees one speed notice. Its text is the settled speed of the
+/// slower scene, with the sound sentence, and the log has both texts.
+#[test]
+#[ignore = "tier 2"]
+fn a_waiting_speed_notice_takes_the_new_speed() {
+    in_child(
+        &test_name(module_path!(), "a_waiting_speed_notice_takes_the_new_speed"),
+        |dir| {
+            let mut rig = crate::pause::in_game(dir);
+            rig.until(600, "the first speed notice", |rig| {
+                rig.clock.advance(SLOWER_FRAME_NS / 2);
+                !speed_texts(rig).is_empty()
+            });
+            let first = speed_texts(&mut rig);
+            rig.until(600, "the speed notice with the sound", |rig| {
+                rig.clock.advance(SLOWER_FRAME_NS);
+                speed_texts(rig)
+                    .iter()
+                    .any(|t| t.ends_with(neptron::speed_notice::SOUND_OFF_SENTENCE))
+            });
+            let texts = speed_texts(&mut rig);
+            assert_eq!(texts.len(), 1, "{texts:?}");
+            let suffix = format!(
+                "% speed. This machine is too slow for it. {}",
+                neptron::speed_notice::SOUND_OFF_SENTENCE
+            );
+            let percent = texts[0]
+                .strip_prefix("This game runs at ")
+                .and_then(|t| t.strip_suffix(suffix.as_str()))
+                .and_then(|p| p.parse::<u32>().ok());
+            assert!(
+                percent.is_some_and(|p| (31..=34).contains(&p)),
+                "the settled speed of 50 ms frames: {texts:?}"
+            );
+            assert_eq!(
+                speed_lines(&mut rig),
+                vec![first[0].clone(), texts[0].clone()]
+            );
+            rig.finish();
+        },
+    );
+}
+
+/// The time of one frame of the game that gets slower, in nanoseconds:
+/// 3 fields at 60 Hz, below half speed; half of it is 1.5 fields.
+const SLOWER_FRAME_NS: u64 = 50_000_000;
+
+/// A game that fits, on a display that shows one flip in four a field
+/// late, as the bench PC did: over two minutes the player gets one speed
+/// notice, which names the display and says nothing of the sound, and the
+/// log has it once.
+#[test]
+#[ignore = "tier 2"]
+fn late_flips_of_the_display_give_one_notice() {
+    in_child(
+        &test_name(module_path!(), "late_flips_of_the_display_give_one_notice"),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.display = neptron_testkit::FakeDisplay::with_options(
+                rig.clock.clone(),
+                neptron_testkit::preset::CAPS_LOW_CLOCK,
+                neptron_testkit::DisplayOptions {
+                    render: neptron_testkit::Render::Off,
+                    late_flips: Some(neptron_testkit::LateFlips {
+                        seed: 0xBE7C,
+                        per_million: 250_000,
+                        max_vblanks: 1,
+                    }),
+                    ..neptron_testkit::DisplayOptions::default()
+                },
+            );
+            rig.boot(Some(game()));
+            let start = rig.clock.now_ns();
+            while rig.clock.now_ns() < start + LATE_FLIPS_RUN_NS {
+                rig.frames(1);
+            }
+            let lines = speed_lines(&mut rig);
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(
+                lines[0].ends_with("% speed. The display shows its frames late."),
+                "{lines:?}"
+            );
+            rig.finish();
+        },
+    );
+}
+
+/// The run of the test of late flips: 2 minutes of the simulated clock.
+const LATE_FLIPS_RUN_NS: u64 = 120_000_000_000;
+
 /// The time of one frame of the slow game of the test, in nanoseconds.
 const SLOW_FRAME_NS: u64 = 40_000_000;
 
-fn notice_texts(rig: &mut Rig) -> Vec<String> {
+/// The lines of the log of the run that are speed notices: one for each
+/// notice that showed or replaced the text of a waiting one. The log keeps
+/// its last 64 lines.
+fn speed_lines(rig: &mut Rig) -> Vec<String> {
+    rig.shell()
+        .log_lines(64)
+        .into_iter()
+        .filter(|line| line.starts_with("This game runs at "))
+        .collect()
+}
+
+/// The texts of the speed notices that wait.
+fn speed_texts(rig: &mut Rig) -> Vec<String> {
     rig.shell()
         .snapshot()
         .notices
         .iter()
+        .filter(|n| n.text.starts_with("This game runs at "))
         .map(|n| n.text.clone())
         .collect()
 }

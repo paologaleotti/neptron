@@ -512,6 +512,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             menu_hotkey: false,
             picture_notice: super::PictureNotice::Launch,
             speed_notices: crate::speed_notice::SpeedNotices::new(),
+            speed_notice_ids: [None; crate::speed_notice::SPEED_CAUSES],
             keep_batch: super::pair::KeepBatch::default(),
             page_ask: None,
             picture_edit: None,
