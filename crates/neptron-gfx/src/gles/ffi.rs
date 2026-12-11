@@ -28,6 +28,30 @@ use super::version;
 /// EGL 1.5, loaded at run time from `libEGL.so.1`.
 pub(super) type EglInstance = egl::DynamicInstance<egl::EGL1_5>;
 
+/// The extension that lets the renderer drop the old content of the window.
+const DISCARD_EXTENSION: &str = "GL_EXT_discard_framebuffer";
+/// `GL_COLOR_EXT`: the colour buffer of the default framebuffer.
+const COLOR_EXT: u32 = 0x1800;
+
+type DiscardFn = unsafe extern "system" fn(u32, i32, *const u32);
+
+/// `glDiscardFramebufferEXT` of a context.
+pub(super) struct Discard(DiscardFn);
+
+impl Discard {
+    /// Tells the driver that the colour buffer of the window surface holds
+    /// nothing the frame needs, so a tile-based GPU does not load it from
+    /// memory. The context of the function is current with the window
+    /// framebuffer bound.
+    pub(super) fn window(&self) {
+        let attachments = [COLOR_EXT];
+        // SAFETY: the context of the function is current, as the caller
+        // says; `attachments` holds the one value the count names, and
+        // GL_COLOR_EXT is the attachment of the default framebuffer.
+        unsafe { (self.0)(glow::FRAMEBUFFER, 1, attachments.as_ptr()) };
+    }
+}
+
 /// `EGL_PLATFORM_SURFACELESS_MESA`, from `EGL_MESA_platform_surfaceless`.
 const PLATFORM_SURFACELESS_MESA: egl::Enum = 0x31DD;
 /// `EGL_PLATFORM_GBM_KHR`, from `EGL_KHR_platform_gbm`.
@@ -239,6 +263,23 @@ impl EglContext {
     /// [`GlesError::Gl`] when a GL error is pending before the call.
     pub(super) fn stamp_queries(&self, gl: &Gl<'_>) -> Result<Option<StampQueries>, GlesError> {
         StampQueries::of_current(&self.lib, gl.gl, true)
+    }
+
+    /// `glDiscardFramebufferEXT` of this context, whose GL is `gl`,
+    /// current; `None` when it has no `GL_EXT_discard_framebuffer`. The
+    /// address comes from EGL by name, as for the timestamps: glow does not
+    /// load this function in a GLES 2 context.
+    pub(super) fn discard(&self, gl: &Gl<'_>) -> Option<Discard> {
+        if !gl.gl.supported_extensions().contains(DISCARD_EXTENSION) {
+            return None;
+        }
+        let address = self.lib.get_proc_address("glDiscardFramebufferEXT")?;
+        // SAFETY: the address came from eglGetProcAddress by the name of a
+        // function of GL_EXT_discard_framebuffer, which the context lists;
+        // the extension gives it the signature glDiscardFramebufferEXT(
+        // GLenum target, GLsizei numAttachments, const GLenum *attachments).
+        let function = unsafe { std::mem::transmute::<extern "system" fn(), DiscardFn>(address) };
+        Some(Discard(function))
     }
 
     /// `EGL_VENDOR`, `EGL_VERSION`, `EGL_CLIENT_APIS` and `EGL_EXTENSIONS`
@@ -836,8 +877,9 @@ impl Gl<'_> {
         }
     }
 
-    /// Binds `fb`, sets the viewport to `width` by `height` and clears it to
-    /// opaque black.
+    /// Binds `fb` and sets the viewport to `width` by `height`. It clears
+    /// nothing: [`clear_parts`](Self::clear_parts) clears what no quad
+    /// draws.
     pub(super) fn begin(&self, fb: Framebuffer, width: u32, height: u32) {
         // SAFETY: the context is current. The caller checked the size
         // against the GL limits, so it fits an i32.
@@ -848,14 +890,13 @@ impl Gl<'_> {
             self.gl.disable(glow::DITHER);
             self.gl.disable(glow::SCISSOR_TEST);
             self.gl.disable(glow::DEPTH_TEST);
-            self.gl.clear_color(0.0, 0.0, 0.0, 1.0);
-            self.gl.clear(glow::COLOR_BUFFER_BIT);
         }
     }
 
-    /// Binds the window surface's framebuffer, sets the viewport to `width`
-    /// by `height` at the origin and clears the whole surface to opaque
-    /// black, as [`begin`](Self::begin) does for a framebuffer object.
+    /// Binds the window surface's framebuffer and sets the viewport to
+    /// `width` by `height` at the origin, as [`begin`](Self::begin) does
+    /// for a framebuffer object. The rest of the surface is never read by
+    /// the plane, so nothing touches it.
     pub(super) fn begin_window(&self, width: u32, height: u32) {
         // SAFETY: the context is current with its window surface. The
         // caller checked the size against the GL limits, so it fits an i32.
@@ -866,9 +907,20 @@ impl Gl<'_> {
             self.gl.disable(glow::DITHER);
             self.gl.disable(glow::SCISSOR_TEST);
             self.gl.disable(glow::DEPTH_TEST);
-            self.gl.clear_color(0.0, 0.0, 0.0, 1.0);
-            self.gl.clear(glow::COLOR_BUFFER_BIT);
         }
+    }
+
+    /// Clears each of `parts` to opaque black, output pixels from the top
+    /// left of an output `height` pixels high, and removes the scissor.
+    pub(super) fn clear_parts(&self, parts: &[Option<Area>], height: u32) {
+        // SAFETY: the context is current with its target bound.
+        unsafe { self.gl.clear_color(0.0, 0.0, 0.0, 1.0) };
+        for part in parts.iter().flatten() {
+            self.scissor(Some(*part), height);
+            // SAFETY: the context is current with its target bound.
+            unsafe { self.gl.clear(glow::COLOR_BUFFER_BIT) };
+        }
+        self.scissor(None, height);
     }
 
     /// Limits the draws that follow to `area`, output pixels from the top

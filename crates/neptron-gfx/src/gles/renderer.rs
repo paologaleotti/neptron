@@ -4,10 +4,10 @@ use std::rc::Rc;
 use neptron_types::{Frame, FrameOrigin, GamePicture, GpuFrame, Rect, Scene, VerticalBlend};
 
 use super::changed::Shown;
-use super::cover::{Area, outside};
+use super::cover::{Area, outside, uncovered};
 use super::ffi::{
-    Buffer, CoreGl, EglContext, Framebuffer, GbmTarget, Gl, Mark, Program, StampQueries, Storage,
-    Texture, Uniform,
+    Buffer, CoreGl, Discard, EglContext, Framebuffer, GbmTarget, Gl, Mark, Program, StampQueries,
+    Storage, Texture, Uniform,
 };
 use super::gpu_time::GpuTimes;
 use super::{CoreOffer, FrameGpuTimes, GlesError};
@@ -164,6 +164,8 @@ pub struct GlesRenderer {
     max_output: u32,
     /// The timestamp queries of the renderer's context.
     stamps: Option<StampQueries>,
+    /// `glDiscardFramebufferEXT` of the renderer's context.
+    discard: Option<Discard>,
     gpu_times: GpuTimes,
     context: EglContext,
 }
@@ -261,9 +263,11 @@ impl GlesRenderer {
     /// becomes the front buffer of the GBM surface. The pixels are the
     /// pixels of [`render`](Self::render). A window surface stores the last
     /// GL row first, so the picture is in the last `height` rows of the
-    /// surface buffer. The rest of the surface is black. An output with a
-    /// zero side draws nothing and does not swap: the surface keeps its
-    /// front buffer, as `render` leaves its output unchanged.
+    /// surface buffer. The renderer does not touch the rest of the surface,
+    /// and after a discard its content is undefined: the plane reads only
+    /// the picture. An output with a zero side draws nothing and does not
+    /// swap: the surface keeps its front buffer, as `render` leaves its
+    /// output unchanged.
     ///
     /// # Errors
     ///
@@ -331,6 +335,7 @@ impl GlesRenderer {
         let (max_texture, max_viewport) = gl.limits();
         gl.check("renderer setup")?;
         let stamps = context.stamp_queries(&gl)?;
+        let discard = context.discard(&gl);
         Ok(Self {
             game,
             ui,
@@ -346,6 +351,7 @@ impl GlesRenderer {
             max_texture,
             max_output: max_texture.min(max_viewport),
             stamps,
+            discard,
             gpu_times: GpuTimes::new(),
             context,
         })
@@ -452,6 +458,10 @@ impl GlesRenderer {
             (None, Some(_)) => [None; 4],
         };
         let game = game.filter(|_| parts.iter().any(Option::is_some));
+        // Both quads are opaque, so only the pixels that neither draws
+        // need a clear.
+        let covers = [&game, &ui].map(|d| d.as_ref().and_then(|d| Area::within(d.quad.visible)));
+        let clears = Area::new(0, 0, width, height).map(|screen| uncovered(screen, covers));
         let read_core = game
             .as_ref()
             .is_some_and(|d| matches!(d.picture, Picture::Gpu { .. }));
@@ -483,7 +493,15 @@ impl GlesRenderer {
                 let target = ensure_target(&gl, &mut self.target, width, height)?;
                 gl.begin(target.framebuffer, width, height);
             }
-            Surface::Window => gl.begin_window(width, height),
+            Surface::Window => {
+                gl.begin_window(width, height);
+                if let Some(discard) = &self.discard {
+                    discard.window();
+                }
+            }
+        }
+        if let Some(clears) = &clears {
+            gl.clear_parts(clears, height);
         }
         if let Some(draw) = &game {
             let (texture, storage) = match draw.picture {
