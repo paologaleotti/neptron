@@ -23,8 +23,11 @@ mod probe;
 mod request;
 #[forbid(unsafe_code)]
 mod restore;
+#[forbid(unsafe_code)]
+mod walk;
 
 pub use capture::{Capture, WRITEBACK_WAIT_LIMIT_MS};
 pub use display::{DRM_FD_ENV, FLIP_WAIT_LIMIT_MS, KmsConfig, KmsDisplay};
 pub use error::KmsError;
 pub use probe::KmsConnectorProbe;
+pub use walk::ForcedWalk;

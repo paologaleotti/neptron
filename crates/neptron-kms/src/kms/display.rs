@@ -13,6 +13,7 @@ use super::device::{self, Card, Objects, PLANE_FB_ID};
 use super::events;
 use super::ffi::{self, Bo, Gbm, GbmDevice, LinearBy};
 use super::request::{self, NONBLOCK, PAGE_FLIP_EVENT, Request};
+use super::walk::ForcedWalk;
 use crate::{
     ConnectorClass, FlipState, FramebufferLayout, ScanoutLayout, ScanoutStep, VblankCounter,
     WireMode,
@@ -36,7 +37,7 @@ pub struct KmsConfig {
     /// [`KmsDisplay::capture`]. Off in the product.
     pub writeback: bool,
     /// The scanout layout that the caller allows
-    /// ([`crate::accepted_modifiers`], [`crate::linear_fallback`]).
+    /// ([`crate::accepted_modifiers`]).
     pub scanout: ScanoutLayout,
 }
 
@@ -54,23 +55,32 @@ pub struct KmsDisplay {
     pub(super) config: KmsConfig,
     pub(super) state: FlipState,
     pub(super) wire: WireMode,
-    pub(super) framebuffers: [Option<(usize, u32)>; FB_SLOTS],
+    pub(super) framebuffers: FbTable,
     pub(super) front: Option<Bo>,
     pub(super) queued: Option<Bo>,
     pub(super) counter: VblankCounter,
     pub(super) driver: String,
     pub(super) left_on: Vec<String>,
     pub(super) card_name: Option<String>,
-    /// The modifier list that the surface asked for.
+    /// The modifier list that the surface was made with; empty when GBM
+    /// fell back to the linear usage flag.
     pub(super) scanout_asked: Vec<u64>,
-    /// The modifier of the first framebuffer, which open adds.
+    /// The modifier of the scanout buffers, from the first framebuffer of
+    /// their surface.
     pub(super) scanout_modifier: Option<u64>,
-    /// Why the buffers fell back to linear, for the log.
+    /// The last lines of the walks ([`crate::WALK_LINES_MAX`]).
+    pub(super) scanout_lines: Vec<String>,
+    /// [`scanout_lines`](Self::scanout_lines) joined, for the log.
     pub(super) scanout_fallback: Option<String>,
-    /// A mode was committed once: the buffers stay as they are.
-    pub(super) first_mode_done: bool,
-    /// A fall back to linear buffers ran, so a failure now is final.
-    pub(super) fallback_tried: bool,
+    /// The list that [`ScanoutLayout::Auto`] accepts on the plane, for the
+    /// walk that [`ScanoutLayout::Linear`] allows
+    /// ([`crate::setting_walk_step`]).
+    pub(super) scanout_auto: Vec<u64>,
+    /// The surfaces made after the first one at open
+    /// ([`crate::LAYOUT_SURFACES_MAX`]).
+    pub(super) surfaces_made: u32,
+    /// A walk that a check forces at the next mode change.
+    pub(super) forced_walk: Option<ForcedWalk>,
 }
 
 /// The steps of [`crate::open_in_order`] on the descriptors of the
@@ -99,6 +109,9 @@ impl crate::CardSteps for LauncherSteps {
 /// Framebuffers kept, one per GBM buffer. Mesa's GBM surface has at most
 /// four buffers.
 pub(super) const FB_SLOTS: usize = 4;
+/// The framebuffers of one GBM surface: the key of each buffer and its
+/// framebuffer id.
+pub(super) type FbTable = [Option<(usize, u32)>; FB_SLOTS];
 /// The longest wait for a page flip. The slowest field of a shipped profile
 /// is about 20 ms and an interlaced frame about 40 ms; this also covers
 /// `vkms` under a loaded QEMU.
@@ -204,30 +217,12 @@ impl KmsDisplay {
         crate::turn_off_other_crtcs(&mut super::others::ChosenCard(&card), objects.crtc)?;
         let device = Rc::new(GbmDevice::new(card.duplicate()?)?);
         let (offer, unread) = scanout_offer(&card, &objects);
-        let asked = crate::accepted_modifiers(&offer, |m| device.plane_count(m), config.scanout);
-        let (gbm, renderer, asked, fallback, fallback_tried) =
-            match buffers(&device, (w, h), &asked) {
-                Ok((gbm, renderer)) => (gbm, renderer, asked, unread, false),
-                Err(e)
-                    if crate::fallback_allowed(
-                        false,
-                        false,
-                        false,
-                        config.scanout,
-                        &asked,
-                        None,
-                    ) =>
-                {
-                    let why = crate::fallback_line(ScanoutStep::Buffers, &e.to_string());
-                    let linear = crate::linear_modifiers(&asked);
-                    // A device of its own gives the new renderer an EGL
-                    // display of its own, as in make_linear.
-                    let device = Rc::new(GbmDevice::new(card.duplicate()?)?);
-                    let (gbm, renderer) = buffers(&device, (w, h), &linear)?;
-                    (gbm, renderer, linear, Some(why), true)
-                }
-                Err(e) => return Err(e),
-            };
+        let accepted = crate::accepted_modifiers(&offer, |m| device.plane_count(m), config.scanout);
+        let auto =
+            crate::accepted_modifiers(&offer, |m| device.plane_count(m), ScanoutLayout::Auto);
+        let mut lines: Vec<String> = unread.into_iter().collect();
+        let (gbm, renderer, asked, made) =
+            open_buffers(&card, device, (w, h), &accepted, &mut lines)?;
         let mut display = KmsDisplay {
             renderer,
             gbm,
@@ -245,63 +240,25 @@ impl KmsDisplay {
             card_name: None,
             scanout_asked: asked,
             scanout_modifier: None,
-            scanout_fallback: fallback,
-            first_mode_done: false,
-            fallback_tried,
+            scanout_lines: Vec::new(),
+            scanout_fallback: None,
+            scanout_auto: auto,
+            surfaces_made: made,
+            forced_walk: None,
         };
+        for line in lines {
+            display.note(line);
+        }
         if let Err(e) = display.first_framebuffer() {
-            if !display.may_fall_back() {
-                return Err(KmsError::FirstFramebuffer(e));
-            }
-            display.make_linear(ScanoutStep::FirstFramebuffer, &e.to_string())?;
+            display.walk_first_framebuffer(e)?;
         }
         Ok(display)
     }
 
-    /// True when a failure of the buffers now makes them again, linear
-    /// ([`crate::fallback_allowed`]).
-    pub(super) fn may_fall_back(&self) -> bool {
-        crate::fallback_allowed(
-            self.fallback_tried,
-            self.first_mode_done,
-            self.renderer.has_core(),
-            self.config.scanout,
-            &self.scanout_asked,
-            self.scanout_modifier,
-        )
-    }
-
-    /// Makes the buffers and the renderer again with linear buffers, after
-    /// a failure of buffers that are not linear at `step`, and adds the
-    /// first framebuffer. Only before the first mode: no buffer is on
-    /// screen or queued, and no core context lives in the renderer yet.
-    pub(super) fn make_linear(&mut self, step: ScanoutStep, error: &str) -> Result<(), KmsError> {
-        // Set before any step that can fail, so that a failed fall back is
-        // final.
-        self.fallback_tried = true;
-        for (_, fb) in self.framebuffers.iter_mut().filter_map(Option::take) {
-            // The kernel removes a framebuffer it still has when the
-            // descriptor closes; none of these is on screen.
-            let _ = drm_ffi::mode::rm_fb(std::os::fd::AsFd::as_fd(&self.card), fb);
-        }
-        let size = (self.config.buffer_width, self.config.buffer_height);
-        let linear = crate::linear_modifiers(&self.scanout_asked);
-        // A device of its own gives the new renderer an EGL display of its
-        // own: the old renderer terminates its display when it drops.
-        let device = Rc::new(GbmDevice::new(self.card.duplicate()?)?);
-        let (gbm, renderer) = buffers(&device, size, &linear)?;
-        // The old renderer holds the old surface: it goes first.
-        self.renderer = renderer;
-        self.gbm = gbm;
-        self.scanout_asked = linear;
-        self.scanout_modifier = None;
-        self.scanout_fallback = Some(crate::fallback_line(step, error));
-        self.first_framebuffer().map_err(KmsError::FirstFramebuffer)
-    }
-
-    /// Why the buffers are linear although the caller allowed other
-    /// layouts: a fall back, or an `IN_FORMATS` blob that cannot be read;
-    /// `None` when no step failed.
+    /// What the walks of the session did, one line for each step, joined
+    /// with `; `: an `IN_FORMATS` blob that cannot be read, each failed
+    /// step and its error, and each adopted layout. Only the last
+    /// [`crate::WALK_LINES_MAX`] lines stay. `None` when no step failed.
     pub fn scanout_fallback(&self) -> Option<&str> {
         self.scanout_fallback.as_deref()
     }
@@ -319,17 +276,24 @@ impl KmsDisplay {
         Ok(())
     }
 
-    /// The modifier list that the surface asked for
-    /// ([`crate::accepted_modifiers`]); empty for a surface made with the
-    /// linear usage flag from the start.
+    /// The modifier list that [`ScanoutLayout::Auto`] accepts on the
+    /// primary plane, read at open whatever the configuration asks.
+    pub fn scanout_auto_modifiers(&self) -> &[u64] {
+        &self.scanout_auto
+    }
+
+    /// The modifier list that the surface was made with
+    /// ([`crate::accepted_modifiers`], or a list of the walk); empty for a
+    /// surface made with the linear usage flag.
     pub fn scanout_modifiers_asked(&self) -> &[u64] {
         &self.scanout_asked
     }
 
-    /// The modifier of the scanout buffers, from the first framebuffer:
-    /// `MOD_LINEAR`, an accepted modifier of the plane, or `MOD_INVALID`
-    /// for a surface made with the linear usage flag. `None` only before
-    /// that framebuffer, which open adds.
+    /// The modifier of the scanout buffers, from the first framebuffer of
+    /// their surface: `MOD_LINEAR`, an accepted modifier of the plane, or
+    /// `MOD_INVALID` for a surface made with the linear usage flag. `None`
+    /// only before that framebuffer, which open adds. A walk that adopts
+    /// new buffers changes it.
     pub fn scanout_modifier(&self) -> Option<u64> {
         self.scanout_modifier
     }
@@ -397,57 +361,8 @@ impl KmsDisplay {
 
     /// The framebuffer of a locked buffer: from the table, or added once.
     pub(super) fn framebuffer_for(&mut self, bo: &Bo) -> Result<u32, DisplayError> {
-        let key = bo.key();
-        if let Some((_, fb)) = self.framebuffers.iter().flatten().find(|(k, _)| *k == key) {
-            return Ok(*fb);
-        }
-        let Some(slot) = self.framebuffers.iter().position(Option::is_none) else {
-            return Err(DisplayError::Device {
-                operation: "add a framebuffer",
-                reason: format!("the GBM surface gave more than {FB_SLOTS} buffers"),
-            });
-        };
-        let modifier = self.gbm.modifier(bo);
-        let Some(layout) = crate::framebuffer_layout(modifier, self.gbm.offered()) else {
-            return Err(DisplayError::Device {
-                operation: "add a framebuffer",
-                reason: format!(
-                    "the GBM buffer has the modifier {modifier:#x}, which the surface did not ask for"
-                ),
-            });
-        };
+        let (fb, modifier) = add_framebuffer(&self.card, &self.gbm, &mut self.framebuffers, bo)?;
         self.scanout_modifier.get_or_insert(modifier);
-        let info = self.gbm.info(bo);
-        let fd = std::os::fd::AsFd::as_fd(&self.card);
-        let added = match layout {
-            FramebufferLayout::Linear => drm_ffi::mode::add_fb(
-                fd,
-                info.width,
-                info.height,
-                info.stride,
-                BITS_PER_PIXEL,
-                COLOUR_DEPTH,
-                info.handle,
-            )
-            .map(|fb| fb.fb_id),
-            FramebufferLayout::Modifier(modifier) => drm_ffi::mode::add_fb2(
-                fd,
-                info.width,
-                info.height,
-                crate::FORMAT_XRGB8888,
-                &[info.handle, 0, 0, 0],
-                &[info.stride, 0, 0, 0],
-                &[0; 4],
-                &[modifier, 0, 0, 0],
-                FB_MODIFIERS,
-            )
-            .map(|fb| fb.fb_id),
-        };
-        let fb = added.map_err(|e| DisplayError::Device {
-            operation: "add a framebuffer",
-            reason: e.to_string(),
-        })?;
-        self.framebuffers[slot] = Some((key, fb));
         Ok(fb)
     }
 
@@ -483,6 +398,120 @@ impl KmsDisplay {
                 Err(e)
             }
         }
+    }
+}
+
+/// The framebuffer of a locked buffer of `gbm` in `table`, added once,
+/// and the modifier of the buffer.
+pub(super) fn add_framebuffer(
+    card: &Card,
+    gbm: &Gbm,
+    table: &mut FbTable,
+    bo: &Bo,
+) -> Result<(u32, u64), DisplayError> {
+    let key = bo.key();
+    let modifier = gbm.modifier(bo);
+    if let Some((_, fb)) = table.iter().flatten().find(|(k, _)| *k == key) {
+        return Ok((*fb, modifier));
+    }
+    let Some(slot) = table.iter().position(Option::is_none) else {
+        return Err(DisplayError::Device {
+            operation: "add a framebuffer",
+            reason: format!("the GBM surface gave more than {FB_SLOTS} buffers"),
+        });
+    };
+    let Some(layout) = crate::framebuffer_layout(modifier, gbm.offered()) else {
+        return Err(DisplayError::Device {
+            operation: "add a framebuffer",
+            reason: format!(
+                "the GBM buffer has the modifier {modifier:#x}, which the surface did not ask for"
+            ),
+        });
+    };
+    let info = gbm.info(bo);
+    let fd = std::os::fd::AsFd::as_fd(card);
+    let added = match layout {
+        FramebufferLayout::Linear => drm_ffi::mode::add_fb(
+            fd,
+            info.width,
+            info.height,
+            info.stride,
+            BITS_PER_PIXEL,
+            COLOUR_DEPTH,
+            info.handle,
+        )
+        .map(|fb| fb.fb_id),
+        FramebufferLayout::Modifier(modifier) => drm_ffi::mode::add_fb2(
+            fd,
+            info.width,
+            info.height,
+            crate::FORMAT_XRGB8888,
+            &[info.handle, 0, 0, 0],
+            &[info.stride, 0, 0, 0],
+            &[0; 4],
+            &[modifier, 0, 0, 0],
+            FB_MODIFIERS,
+        )
+        .map(|fb| fb.fb_id),
+    };
+    let fb = added.map_err(|e| DisplayError::Device {
+        operation: "add a framebuffer",
+        reason: e.to_string(),
+    })?;
+    table[slot] = Some((key, fb));
+    Ok((fb, modifier))
+}
+
+/// Removes every framebuffer of `table`. None of them is on the screen.
+pub(super) fn remove_framebuffers(card: &Card, table: &mut FbTable) {
+    for (_, fb) in table.iter_mut().filter_map(Option::take) {
+        // The kernel removes a framebuffer it still has when the
+        // descriptor closes, so a failed removal loses nothing.
+        let _ = drm_ffi::mode::rm_fb(std::os::fd::AsFd::as_fd(card), fb);
+    }
+}
+
+/// The buffers and the renderer at open. When they fail, the walk of
+/// [`crate::walk_step`] makes the next list on a new GBM device, so the
+/// next renderer gets an EGL display of its own: a failed renderer
+/// terminates its display when it drops. No core context exists yet. No
+/// buffer exists when a step fails, so the walk goes to linear at once.
+/// Returns the list that the surface has ([`Gbm::offered`]) and the
+/// surfaces that the walk adopted: 1 after a walk, else 0.
+fn open_buffers(
+    card: &Card,
+    device: Rc<GbmDevice>,
+    size: (u16, u16),
+    accepted: &[u64],
+    lines: &mut Vec<String>,
+) -> Result<(Rc<Gbm>, GlesRenderer, Vec<u64>, u32), KmsError> {
+    let mut device = device;
+    let mut asked = accepted.to_vec();
+    let mut after = None;
+    let mut made = 0;
+    let mut first: Option<KmsError> = None;
+    loop {
+        let error = match buffers(&device, size, &asked) {
+            Ok((gbm, renderer)) => {
+                let offered = gbm.offered().to_vec();
+                return Ok((gbm, renderer, offered, made.min(1)));
+            }
+            Err(e) => e,
+        };
+        let Some((step, list)) = crate::walk_step(accepted, &[], None, after, made, 0) else {
+            return Err(first.unwrap_or(error));
+        };
+        lines.push(crate::walk_line(
+            ScanoutStep::Buffers,
+            None,
+            &error.to_string(),
+            &list,
+        ));
+        first.get_or_insert(error);
+        after = Some(step);
+        made += 1;
+        asked = list;
+        device = Rc::new(GbmDevice::new(card.duplicate()?)?);
     }
 }
 

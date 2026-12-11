@@ -28,7 +28,10 @@
 //! The GL core path comes after the modes: a core context on the display,
 //! the test card drawn into it by a core stand-in, and the GPU picture
 //! through the writeback connector, equal to the reference renderer's
-//! picture of the card in memory, in both origins.
+//! picture of the card in memory, in both origins. The layout walk runs
+//! while that core context lives: `vkms` offers linear only, so the check
+//! forces each walk (`ForcedWalk`), and the GPU picture is checked again
+//! after the walks.
 
 // Only the core stand-in calls C through an address, as a GL core does.
 #![deny(unsafe_code)]
@@ -112,8 +115,8 @@ mod linux {
     use neptron_gfx::gles::{GlesError, GlesRenderer};
     use neptron_gfx::{OutputBuffer, ReferenceRenderer};
     use neptron_kms::{
-        ConnectorClass, ConnectorProbe as _, KmsConfig, KmsDisplay, KmsError, ModeRecord,
-        ProbedStatus, ScanoutLayout,
+        ConnectorClass, ConnectorProbe as _, ForcedWalk, KmsConfig, KmsDisplay, KmsError,
+        ModeRecord, ProbedStatus, ScanoutLayout,
     };
     use neptron_safety::{ValidatedMode, validate};
 
@@ -289,12 +292,22 @@ mod linux {
             expect_eq(display.driver_name(), "vkms"),
         );
         check.report(
-            "the plane of vkms offers linear only in IN_FORMATS, so the surface asks for \
-             [linear]",
+            "the plane of vkms offers linear only in IN_FORMATS, so Auto accepts [linear]",
             expect_eq(
-                display.scanout_modifiers_asked(),
+                display.scanout_auto_modifiers(),
                 &[neptron_kms::MOD_LINEAR][..],
             ),
+        );
+        // Mesa's GBM on vkms may take no modifier list; then the surface
+        // has the linear usage flag and no list.
+        let surface_list: &[u64] = if display.linear_by_modifier() {
+            &[neptron_kms::MOD_LINEAR]
+        } else {
+            &[]
+        };
+        check.report(
+            "the surface has [linear], or no list with the linear usage flag",
+            expect_eq(display.scanout_modifiers_asked(), surface_list),
         );
         check.report(
             "the first framebuffer of open is linear",
@@ -438,7 +451,7 @@ mod linux {
             contract_with_mode(&mut check, &mut display, &probe, &scene, &valid, name);
         }
 
-        core_cases(&mut check, &mut display, &mut reference, &modes);
+        core_cases(&mut check, &mut display, &mut reference, &modes, &probe);
         tv_cases(&mut check, &mut display, &probe);
 
         if let Some(first) = modes.first().and_then(TestMode::validated) {
@@ -491,11 +504,14 @@ mod linux {
     /// context (`draw_core_card`), and the GPU picture through the
     /// writeback connector equals the reference renderer's picture of the
     /// card in memory at 2x with scanlines, turned, and under the UI.
+    /// The walk cases run while the core context lives, and the GPU
+    /// picture is checked again after them.
     fn core_cases(
         check: &mut Check,
         display: &mut KmsDisplay,
         reference: &mut ReferenceRenderer,
         modes: &[TestMode],
+        probe: &Probe,
     ) {
         let Some((test, valid)) = modes
             .iter()
@@ -522,6 +538,7 @@ mod linux {
         let card = card_bytes();
         let ui = vec![0x40_u8; 320 * 240 * 4];
         let mut last_image = None;
+        let mut last_origin = FrameOrigin::TopLeft;
         for origin in [FrameOrigin::TopLeft, FrameOrigin::BottomLeft] {
             let at = format!("core {origin:?}");
             let image = match draw_core_card(display, origin) {
@@ -532,6 +549,7 @@ mod linux {
                 }
             };
             last_image = Some(image);
+            last_origin = origin;
             let memory = Frame {
                 data: &card,
                 width: CARD.width as u16,
@@ -577,6 +595,50 @@ mod linux {
                 read.and_then(|()| compare(&back, &card, CARD.width)),
             );
         }
+        match modes
+            .iter()
+            .find(|m| m.name == "240p")
+            .and_then(TestMode::validated)
+        {
+            Some(other) => walk_cases(check, display, probe, &other, &valid),
+            None => check.report("walk: the 240p mode", Err("missing".to_owned())),
+        }
+        if let Some(image) = last_image {
+            let (label, scene) = core_scenes(
+                Frame {
+                    data: &card,
+                    width: CARD.width as u16,
+                    height: CARD.height as u16,
+                    pitch: CARD.width as usize * 4,
+                    format: PixelFormat::Xrgb8888,
+                },
+                Frame {
+                    data: &ui,
+                    width: 320,
+                    height: 240,
+                    pitch: 320 * 4,
+                    format: PixelFormat::Xrgb8888,
+                },
+            )[0];
+            let gpu_scene = Scene {
+                game: Some(GamePicture::Gpu(GpuFrame {
+                    image,
+                    width: CARD.width as u16,
+                    height: CARD.height as u16,
+                    storage_width: CORE_IMAGE.0,
+                    storage_height: CORE_IMAGE.1,
+                    origin: last_origin,
+                })),
+                ..scene
+            };
+            check.report(
+                &format!(
+                    "walk: core {last_origin:?}: {label}: after the walks the GPU picture of the \
+                     same core context equals the reference"
+                ),
+                core_writeback(display, reference, &gpu_scene, &scene, &test.mode),
+            );
+        }
         if let Some(core) = display.core_render() {
             core.destroy();
         }
@@ -616,6 +678,165 @@ mod linux {
                 },
             );
         }
+    }
+
+    /// The layout walk on `vkms`, with a core context alive and the mode
+    /// `back` on the wire. The plane offers linear only, so each walk is
+    /// forced ([`ForcedWalk`]) to the linear list once more, to `other`
+    /// and back. The renderer refuses a second pending window surface and
+    /// a surface of another GBM device, and draws after each. A refused
+    /// step keeps the mode, the framebuffers and the layout, and uses none
+    /// of the session bound; an adopted step changes every framebuffer and
+    /// keeps the layout; a session adopts at most `LAYOUT_SURFACES_MAX`
+    /// surfaces, and a walk past it is refused with no request sent.
+    fn walk_cases(
+        check: &mut Check,
+        display: &mut KmsDisplay,
+        probe: &Probe,
+        other: &ValidatedMode,
+        back: &ValidatedMode,
+    ) {
+        let crtc = display.crtc_id();
+        let wire = probe.mode_of(crtc);
+        let fbs = display.scanout_framebuffers();
+        let modifier = display.scanout_modifier();
+        let asked = display.scanout_modifiers_asked().to_vec();
+        check.report(
+            "walk: the renderer refuses a second pending surface and one of another device, and draws after each",
+            display
+                .check_window_refusals()
+                .map(|[pending, other]| format!("{pending}; {other}")),
+        );
+        check.report(
+            "walk: after the window refusals the mode and the framebuffers stay",
+            expect_eq(
+                (probe.mode_of(crtc), display.scanout_framebuffers()),
+                (wire.clone(), fbs.clone()),
+            ),
+        );
+        let made = display.layout_surfaces_made();
+        display.force_walk(ForcedWalk::Refuse);
+        let refused = display.set_mode(other);
+        check.report(
+            "walk: a refused walk step gives ModeRefused",
+            match refused {
+                Err(DisplayError::ModeRefused { reason, .. }) => Ok(reason),
+                other => Err(format!("{other:?}")),
+            },
+        );
+        check.report(
+            "walk: after a refused step the mode, the framebuffers and the layout stay",
+            expect_eq(
+                (
+                    probe.mode_of(crtc),
+                    display.scanout_framebuffers(),
+                    display.scanout_modifier(),
+                ),
+                (wire, fbs.clone(), modifier),
+            ),
+        );
+        check.report(
+            "walk: a refused step uses none of the session bound",
+            expect_eq(display.layout_surfaces_made(), made),
+        );
+        let mut to = other;
+        let mut from = back;
+        while display.layout_surfaces_made() < neptron_kms::LAYOUT_SURFACES_MAX {
+            let before = display.scanout_framebuffers();
+            let count = display.layout_surfaces_made();
+            display.force_walk(ForcedWalk::Adopt);
+            let set = display.set_mode(to);
+            check.report(
+                &format!("walk {}: an adopted step sets the mode", count + 1),
+                match &set {
+                    Ok(m) => same_mode(to.mode(), m),
+                    Err(e) => Err(e.to_string()),
+                },
+            );
+            let after = display.scanout_framebuffers();
+            check.report(
+                &format!(
+                    "walk {}: the one proven framebuffer is new, and the layout is linear as at open",
+                    count + 1
+                ),
+                // A walk step proves one buffer; the other buffers of the
+                // new surface get their framebuffers at their first use.
+                if after.len() == 1
+                    && after.iter().all(|fb| !before.contains(fb))
+                    && display.scanout_modifiers_asked() == asked.as_slice()
+                    && display.scanout_modifier() == Some(neptron_kms::MOD_LINEAR)
+                {
+                    Ok(format!("{before:?} to {after:?}"))
+                } else {
+                    Err(format!(
+                        "{before:?} to {after:?}, {}",
+                        neptron_kms::scanout_line(
+                            display.scanout_modifiers_asked(),
+                            display.scanout_modifier()
+                        )
+                    ))
+                },
+            );
+            if set.is_err() {
+                return;
+            }
+            std::mem::swap(&mut to, &mut from);
+        }
+        // The black frame of a refused or a new mode goes into the next
+        // buffer of the same surface, which gets its framebuffer then: the
+        // table can grow, but no framebuffer of the surface goes. A walk
+        // would replace them all and write a walk line.
+        let no_walk = |display: &KmsDisplay, fbs: &[u32], lines: &Option<String>| {
+            let now = display.scanout_framebuffers();
+            let kept = fbs.iter().all(|fb| now.contains(fb));
+            let quiet = display.scanout_fallback().map(str::to_owned) == *lines;
+            if kept && quiet && display.layout_surfaces_made() == neptron_kms::LAYOUT_SURFACES_MAX {
+                Ok(format!("{fbs:?} to {now:?}"))
+            } else {
+                Err(format!(
+                    "{fbs:?} to {now:?}, {} surfaces, the walk lines {}",
+                    display.layout_surfaces_made(),
+                    if quiet { "the same" } else { "changed" }
+                ))
+            }
+        };
+        let wire = probe.mode_of(crtc);
+        let fbs = display.scanout_framebuffers();
+        let lines = display.scanout_fallback().map(str::to_owned);
+        display.force_walk(ForcedWalk::Adopt);
+        let past = display.set_mode(to);
+        check.report(
+            "walk: past LAYOUT_SURFACES_MAX a refusal gets no walk",
+            match past {
+                Err(DisplayError::ModeRefused { reason, .. }) if probe.mode_of(crtc) == wire => {
+                    no_walk(&*display, &fbs, &lines).map(|kept| format!("{reason}; {kept}"))
+                }
+                other => Err(format!("{other:?}")),
+            },
+        );
+        // `to` is not on the wire (its walk was refused above), so this
+        // set_mode sends a commit; a mode on the wire would be reused.
+        let fbs = display.scanout_framebuffers();
+        check.report(
+            "walk: the next mode commits with no walk",
+            match display.set_mode(to) {
+                Ok(m) if probe.mode_of(crtc) != wire => same_mode(to.mode(), &m).and_then(|text| {
+                    no_walk(&*display, &fbs, &lines).map(|kept| format!("{text}; {kept}"))
+                }),
+                Ok(_) => Err("the mode on the wire did not change".to_owned()),
+                Err(e) => Err(e.to_string()),
+            },
+        );
+        if !std::ptr::eq(to, back) {
+            check.report(
+                "walk: the mode before the walks sets again",
+                match display.set_mode(back) {
+                    Ok(m) => same_mode(back.mode(), &m),
+                    Err(e) => Err(e.to_string()),
+                },
+            );
+        }
+        println!("walk: {}", display.scanout_fallback().unwrap_or("no line"));
     }
 
     /// Makes a GLES 2 core context with depth and stencil, and has the

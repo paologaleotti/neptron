@@ -247,6 +247,11 @@ impl Gbm {
         })
     }
 
+    /// The device of the surface: a walk makes its surfaces on it.
+    pub(super) fn device(&self) -> &Rc<GbmDevice> {
+        &self.device
+    }
+
     /// How the surface was made: with a modifier list or with the linear
     /// usage flag.
     pub(super) fn linear_by(&self) -> LinearBy {

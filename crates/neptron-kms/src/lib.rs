@@ -47,8 +47,8 @@ pub use device_node::{DRM_MAJOR, STANDARD_FD_MAX, is_drm_node, major};
 pub use flip_state::FlipState;
 #[cfg(all(feature = "kms", target_os = "linux"))]
 pub use kms::{
-    Capture, DRM_FD_ENV, FLIP_WAIT_LIMIT_MS, KmsConfig, KmsConnectorProbe, KmsDisplay, KmsError,
-    WRITEBACK_WAIT_LIMIT_MS,
+    Capture, DRM_FD_ENV, FLIP_WAIT_LIMIT_MS, ForcedWalk, KmsConfig, KmsConnectorProbe, KmsDisplay,
+    KmsError, WRITEBACK_WAIT_LIMIT_MS,
 };
 pub use launcher_cards::{
     CardListError, CardPlan, CardPlanError, CardSteps, LauncherCard, ObjectState, Opened,
@@ -62,9 +62,11 @@ pub use other_crtcs::{
 };
 pub use probe::{ConnectorProbe, ERRNO_NO_DEVICE, ERRNO_NO_ENTRY, ProbeError, ProbedStatus};
 pub use scanout::{
-    FORMAT_XRGB8888, FramebufferLayout, InFormatsError, MOD_INVALID, MOD_LINEAR, ScanoutLayout,
-    ScanoutStep, accepted_modifiers, fallback_allowed, fallback_line, framebuffer_layout,
-    is_linear, linear_fallback, linear_modifiers, modifier_name, offered_modifiers, scanout_line,
+    FORMAT_XRGB8888, FramebufferLayout, InFormatsError, LAYOUT_SURFACES_MAX, LINEAR_REFUSED_LINE,
+    MOD_INVALID, MOD_LINEAR, ScanoutLayout, ScanoutStep, WALK_LINES_MAX, WALK_SURFACES_MAX,
+    WalkStep, accepted_modifiers, forced_step, framebuffer_layout, is_linear, linear_modifiers,
+    modifier_name, offered_modifiers, push_walk_line, scanout_line, setting_walk_step, walk_line,
+    walk_step,
 };
 pub use sequence::VblankCounter;
 pub use wire_mode::{NextStep, WireMode};

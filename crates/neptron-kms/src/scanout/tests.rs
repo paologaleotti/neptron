@@ -496,69 +496,397 @@ fn a_layout_the_surface_did_not_ask_for_is_refused() {
     assert_eq!(framebuffer_layout(I915_X, &[]), None);
 }
 
-#[test]
-fn buffers_that_are_not_linear_and_fail_at_a_first_step_fall_back() {
-    let asked = [I915_Y, MOD_LINEAR];
-    assert!(linear_fallback(ScanoutLayout::Auto, &asked, None));
-    assert!(linear_fallback(ScanoutLayout::Auto, &asked, Some(I915_Y)));
-    assert!(linear_fallback(
+/// The list that i915 gen9 accepts with iris: X, Y and LINEAR.
+fn i915_accepted() -> Vec<u64> {
+    accepted_modifiers(&offer(&i915_gen9()), i915_planes, ScanoutLayout::Auto)
+}
+
+/// The list that i915 gen9 accepts with a Mesa that gives Yf a plane
+/// count: X, Y, Yf and LINEAR.
+fn i915_accepted_with_yf() -> Vec<u64> {
+    accepted_modifiers(
+        &offer(&i915_gen9()),
+        |m| {
+            if matches!(m, I915_Y_CCS | I915_YF_CCS) {
+                2
+            } else {
+                1
+            }
+        },
         ScanoutLayout::Auto,
-        &[VC4_T_TILED, MOD_LINEAR],
-        Some(VC4_T_TILED)
-    ));
+    )
+}
+
+/// The modifier that GBM picks from `list`: the first of its order of
+/// preference, or the linear usage flag for an empty list.
+fn gbm_pick(list: &[u64]) -> u64 {
+    [I915_YF, I915_Y, I915_X, VC4_T_TILED]
+        .into_iter()
+        .chain(NV_BLOCKS.into_iter().rev())
+        .chain([MOD_LINEAR])
+        .find(|m| list.contains(m))
+        .unwrap_or(MOD_INVALID)
+}
+
+/// Runs a walk on `adopted` after a failure with `first` (`None`: before a
+/// buffer existed), as the display runs it. GBM picks with [`gbm_pick`],
+/// and `passes` says which modifier the test-only commit takes. Returns
+/// the list of each surface made and the adopted modifier.
+fn walk(
+    adopted: &[u64],
+    first: Option<u64>,
+    passes: impl Fn(u64) -> bool,
+) -> (Vec<Vec<u64>>, Option<u64>) {
+    let mut refused = Vec::new();
+    let mut failed = first;
+    let mut after = None;
+    let mut made = 0;
+    let mut lists = Vec::new();
+    while let Some((step, list)) = walk_step(adopted, &refused, failed, after, made, 0) {
+        refused.extend(failed);
+        after = Some(step);
+        made += 1;
+        let pick = gbm_pick(&list);
+        lists.push(list);
+        if passes(pick) {
+            return (lists, Some(pick));
+        }
+        failed = Some(pick);
+    }
+    (lists, None)
 }
 
 #[test]
-fn linear_buffers_and_a_linear_layout_never_fall_back() {
-    let asked = [I915_Y, MOD_LINEAR];
-    assert!(!linear_fallback(
-        ScanoutLayout::Auto,
-        &asked,
-        Some(MOD_LINEAR)
-    ));
-    assert!(!linear_fallback(ScanoutLayout::Auto, &[MOD_LINEAR], None));
-    assert!(!linear_fallback(
-        ScanoutLayout::Auto,
-        &[],
-        Some(MOD_INVALID)
-    ));
-    assert!(!linear_fallback(ScanoutLayout::Linear, &asked, None));
-    assert!(!linear_fallback(
-        ScanoutLayout::Linear,
-        &asked,
-        Some(I915_Y)
-    ));
-}
-
-#[test]
-fn the_guards_of_the_fall_back_hold() {
-    let asked = [I915_Y, MOD_LINEAR];
-    let allowed = |tried, done, core| {
-        fallback_allowed(tried, done, core, ScanoutLayout::Auto, &asked, Some(I915_Y))
-    };
-    assert!(allowed(false, false, false));
-    assert!(!allowed(true, false, false), "a fall back ran already");
-    assert!(!allowed(false, true, false), "a mode is on the wire");
-    assert!(!allowed(false, false, true), "a core context lives");
-}
-
-#[test]
-fn the_fallback_line_says_what_failed_and_the_error() {
+fn a_refused_y_tiled_buffer_walks_to_the_list_without_y() {
     assert_eq!(
-        fallback_line(
-            ScanoutStep::FirstTestCommit,
-            "Invalid argument (os error 22)"
+        walk_step(&i915_accepted(), &[], Some(I915_Y), None, 0, 0),
+        Some((WalkStep::WithoutRefused, vec![I915_X, MOD_LINEAR]))
+    );
+}
+
+#[test]
+fn interlace_on_i915_with_iris_walks_from_y_to_x() {
+    let (lists, adopted) = walk(&i915_accepted(), Some(I915_Y), |m| m != I915_Y);
+    assert_eq!(lists, [vec![I915_X, MOD_LINEAR]]);
+    assert_eq!(adopted, Some(I915_X));
+}
+
+#[test]
+fn the_walk_reaches_each_tiled_layout_before_linear() {
+    let (lists, adopted) = walk(&i915_accepted_with_yf(), Some(I915_Y), |m| m == I915_X);
+    assert_eq!(
+        lists,
+        [vec![I915_X, I915_YF, MOD_LINEAR], vec![I915_X, MOD_LINEAR],]
+    );
+    assert_eq!(adopted, Some(I915_X));
+}
+
+#[test]
+fn a_walk_where_every_tiled_layout_fails_ends_on_linear() {
+    let (lists, adopted) = walk(&i915_accepted_with_yf(), Some(I915_Y), is_linear);
+    assert_eq!(
+        lists,
+        [
+            vec![I915_X, I915_YF, MOD_LINEAR],
+            vec![I915_X, MOD_LINEAR],
+            vec![MOD_LINEAR],
+        ]
+    );
+    assert_eq!(adopted, Some(MOD_LINEAR));
+}
+
+#[test]
+fn a_walk_where_every_step_fails_makes_its_bound_and_ends() {
+    let (lists, adopted) = walk(&i915_accepted_with_yf(), Some(I915_Y), |_| false);
+    assert_eq!(lists.len(), 3);
+    assert_eq!(lists[2], [MOD_LINEAR]);
+    assert_eq!(adopted, None);
+}
+
+#[test]
+fn a_plane_with_many_tiled_layouts_reaches_linear_within_the_bound() {
+    let accepted = accepted_modifiers(&offer(&nouveau()), |_| 1, ScanoutLayout::Auto);
+    let (lists, adopted) = walk(&accepted, Some(NV_BLOCK_5), is_linear);
+    assert_eq!(
+        lists,
+        [
+            vec![
+                NV_BLOCK_0, NV_BLOCK_1, NV_BLOCK_2, NV_BLOCK_3, NV_BLOCK_4, MOD_LINEAR
+            ],
+            vec![NV_BLOCK_0, NV_BLOCK_1, NV_BLOCK_2, NV_BLOCK_3, MOD_LINEAR],
+            vec![MOD_LINEAR],
+        ]
+    );
+    assert_eq!(lists.len(), usize::try_from(WALK_SURFACES_MAX).unwrap());
+    assert_eq!(adopted, Some(MOD_LINEAR));
+}
+
+#[test]
+fn the_last_surface_of_a_walk_is_the_linear_list() {
+    let accepted = i915_accepted_with_yf();
+    assert_eq!(
+        walk_step(
+            &accepted,
+            &[I915_Y],
+            Some(I915_YF),
+            Some(WalkStep::WithoutRefused),
+            WALK_SURFACES_MAX - 1,
+            0
         ),
-        "the test-only commit of the first mode failed with the scanout buffers \
-         (Invalid argument (os error 22)); the buffers are linear for the session"
+        Some((WalkStep::Linear, vec![MOD_LINEAR]))
+    );
+}
+
+#[test]
+fn a_step_that_fails_with_no_buffer_goes_straight_to_linear() {
+    assert_eq!(
+        walk_step(
+            &i915_accepted_with_yf(),
+            &[I915_Y],
+            None,
+            Some(WalkStep::WithoutRefused),
+            1,
+            0
+        ),
+        Some((WalkStep::Linear, vec![MOD_LINEAR]))
+    );
+}
+
+#[test]
+fn the_walk_ends_after_the_linear_step() {
+    assert_eq!(
+        walk_step(
+            &i915_accepted(),
+            &[I915_Y],
+            Some(MOD_LINEAR),
+            Some(WalkStep::Linear),
+            2,
+            0
+        ),
+        None
     );
     assert_eq!(
-        fallback_line(ScanoutStep::Buffers, "e"),
-        "making the scanout buffers failed (e); the buffers are linear for the session"
+        walk_step(&i915_accepted(), &[], None, Some(WalkStep::Linear), 1, 0),
+        None
+    );
+}
+
+#[test]
+fn a_walk_from_an_adopted_list_never_goes_back_to_the_refused_layout() {
+    let adopted = [I915_X, I915_YF, MOD_LINEAR];
+    let (step, list) = walk_step(&adopted, &[], Some(I915_X), None, 0, 1).unwrap();
+    assert_eq!(step, WalkStep::WithoutRefused);
+    assert!(
+        !list.contains(&I915_Y) && !list.contains(&I915_X),
+        "{list:?}"
+    );
+}
+
+#[test]
+fn a_step_that_equals_the_linear_list_is_the_linear_step() {
+    assert_eq!(
+        walk_step(
+            &[VC4_T_TILED, MOD_LINEAR],
+            &[],
+            Some(VC4_T_TILED),
+            None,
+            0,
+            0
+        ),
+        Some((WalkStep::Linear, vec![MOD_LINEAR]))
+    );
+}
+
+#[test]
+fn a_plane_with_no_linear_walks_to_the_usage_flag() {
+    assert_eq!(
+        walk_step(&[NV_BLOCK_0], &[], Some(NV_BLOCK_0), None, 0, 0),
+        Some((WalkStep::Linear, Vec::new()))
+    );
+    let (lists, adopted) = walk(&[NV_BLOCK_0, NV_BLOCK_4], Some(NV_BLOCK_4), is_linear);
+    assert_eq!(lists, [vec![NV_BLOCK_0], Vec::new()]);
+    assert_eq!(adopted, Some(MOD_INVALID));
+}
+
+#[test]
+fn a_refused_modifier_outside_the_list_goes_to_linear() {
+    assert_eq!(
+        walk_step(&[I915_X, MOD_LINEAR], &[], Some(I915_Y), None, 0, 0),
+        Some((WalkStep::Linear, vec![MOD_LINEAR]))
+    );
+}
+
+#[test]
+fn linear_buffers_never_walk() {
+    for failed in [MOD_LINEAR, MOD_INVALID] {
+        assert_eq!(
+            walk_step(&i915_accepted(), &[], Some(failed), None, 0, 0),
+            None
+        );
+    }
+    assert_eq!(walk_step(&[MOD_LINEAR], &[], None, None, 0, 0), None);
+    assert_eq!(walk_step(&[], &[], None, None, 0, 0), None);
+}
+
+#[test]
+fn a_failure_with_no_buffer_goes_to_the_linear_list() {
+    assert_eq!(
+        walk_step(&i915_accepted(), &[], None, None, 0, 0),
+        Some((WalkStep::Linear, vec![MOD_LINEAR]))
+    );
+}
+
+#[test]
+fn a_walk_makes_at_most_its_bound_of_surfaces() {
+    let accepted = i915_accepted_with_yf();
+    assert!(walk_step(&accepted, &[], Some(I915_Y), None, WALK_SURFACES_MAX - 1, 0).is_some());
+    assert_eq!(
+        walk_step(&accepted, &[], Some(I915_Y), None, WALK_SURFACES_MAX, 0),
+        None
+    );
+}
+
+#[test]
+fn a_session_adopts_at_most_its_bound_of_surfaces() {
+    let accepted = i915_accepted();
+    assert!(
+        walk_step(
+            &accepted,
+            &[],
+            Some(I915_Y),
+            None,
+            0,
+            LAYOUT_SURFACES_MAX - 1
+        )
+        .is_some()
     );
     assert_eq!(
-        fallback_line(ScanoutStep::FirstFramebuffer, "e"),
-        "the first framebuffer of the scanout buffers failed (e); \
-         the buffers are linear for the session"
+        walk_step(&accepted, &[], Some(I915_Y), None, 0, LAYOUT_SURFACES_MAX),
+        None
+    );
+}
+
+#[test]
+fn a_forced_walk_makes_the_linear_list_under_the_bound() {
+    assert_eq!(forced_step(&[MOD_LINEAR], 0), Some(vec![MOD_LINEAR]));
+    assert_eq!(forced_step(&[], 0), Some(Vec::new()));
+    assert_eq!(
+        forced_step(&i915_accepted(), LAYOUT_SURFACES_MAX - 1),
+        Some(vec![MOD_LINEAR])
+    );
+    assert_eq!(forced_step(&[MOD_LINEAR], LAYOUT_SURFACES_MAX), None);
+}
+
+#[test]
+fn the_walk_line_says_what_failed_and_what_comes_next() {
+    assert_eq!(
+        walk_line(
+            ScanoutStep::TestCommit,
+            Some(I915_Y),
+            "Invalid argument (os error 22)",
+            &[I915_X, MOD_LINEAR]
+        ),
+        "the test-only commit of the mode failed with the scanout buffers intel:0x2 \
+         (Invalid argument (os error 22)); the next scanout buffers ask for [intel:0x1, linear]"
+    );
+    assert_eq!(
+        walk_line(ScanoutStep::Buffers, None, "e", &[MOD_LINEAR]),
+        "making the scanout buffers failed (e); the next scanout buffers ask for [linear]"
+    );
+    assert_eq!(
+        walk_line(ScanoutStep::FirstFramebuffer, None, "e", &[]),
+        "the first framebuffer of the scanout buffers failed (e); the next scanout buffers \
+         ask for [linear by the usage flag]"
+    );
+}
+
+#[test]
+fn refused_linear_buffers_of_the_setting_walk_over_the_tiled_layouts_of_auto() {
+    let auto = i915_accepted();
+    let first = setting_walk_step(ScanoutLayout::Linear, &auto, &[], Some(MOD_LINEAR), 0, 0);
+    assert_eq!(first, Some(vec![I915_X, I915_Y]));
+    assert_eq!(
+        setting_walk_step(
+            ScanoutLayout::Linear,
+            &auto,
+            &[MOD_LINEAR],
+            Some(I915_Y),
+            1,
+            0
+        ),
+        Some(vec![I915_X])
+    );
+}
+
+#[test]
+fn the_walk_of_the_setting_makes_no_linear_step() {
+    let auto = i915_accepted();
+    assert_eq!(
+        setting_walk_step(
+            ScanoutLayout::Linear,
+            &auto,
+            &[MOD_LINEAR, I915_Y],
+            Some(I915_X),
+            2,
+            0
+        ),
+        None
+    );
+    assert_eq!(
+        setting_walk_step(ScanoutLayout::Linear, &auto, &[MOD_LINEAR], None, 1, 0),
+        None
+    );
+}
+
+#[test]
+fn only_refused_linear_buffers_of_the_setting_start_its_walk() {
+    let auto = i915_accepted();
+    assert_eq!(
+        setting_walk_step(ScanoutLayout::Auto, &auto, &[], Some(MOD_LINEAR), 0, 0),
+        None
+    );
+    assert_eq!(
+        setting_walk_step(ScanoutLayout::Linear, &auto, &[], Some(I915_Y), 0, 0),
+        None
+    );
+    assert_eq!(
+        setting_walk_step(ScanoutLayout::Linear, &auto, &[], None, 0, 0),
+        None
+    );
+    assert_eq!(
+        setting_walk_step(
+            ScanoutLayout::Linear,
+            &[MOD_LINEAR],
+            &[],
+            Some(MOD_LINEAR),
+            0,
+            0
+        ),
+        None
+    );
+    assert_eq!(
+        setting_walk_step(
+            ScanoutLayout::Linear,
+            &auto,
+            &[],
+            Some(MOD_LINEAR),
+            0,
+            LAYOUT_SURFACES_MAX
+        ),
+        None
+    );
+}
+
+#[test]
+fn the_display_keeps_the_last_walk_lines() {
+    let mut lines = Vec::new();
+    for n in 0..WALK_LINES_MAX + 3 {
+        push_walk_line(&mut lines, format!("line {n}"));
+    }
+    assert_eq!(lines.len(), WALK_LINES_MAX);
+    assert_eq!(lines.first().map(String::as_str), Some("line 3"));
+    assert_eq!(
+        lines.last().cloned(),
+        Some(format!("line {}", WALK_LINES_MAX + 2))
     );
 }

@@ -24,7 +24,8 @@ pub const FORMAT_XRGB8888: u32 = 0x3432_5258;
 pub enum ScanoutLayout {
     /// The layouts of the plane that [`accepted_modifiers`] accepts.
     Auto,
-    /// Linear buffers only.
+    /// Linear buffers. A mode that refuses them walks over the tiled
+    /// layouts of `Auto` ([`setting_walk_step`]).
     Linear,
 }
 
@@ -39,16 +40,16 @@ impl ScanoutLayout {
     }
 }
 
-/// The first steps of the scanout buffers, at which a failure of buffers
-/// that are not linear makes linear ones.
+/// The steps of the scanout buffers at which a failure starts a walk
+/// ([`walk_step`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanoutStep {
     /// The GBM surface or the renderer on it, at open.
     Buffers,
     /// The first framebuffer, which open adds.
     FirstFramebuffer,
-    /// The test-only commit of the first mode.
-    FirstTestCommit,
+    /// The test-only commit of a mode.
+    TestCommit,
 }
 
 /// Why an `IN_FORMATS` blob cannot be read. Each case is a blob that the
@@ -218,48 +219,163 @@ pub fn is_linear(modifier: u64) -> bool {
     modifier == MOD_LINEAR || modifier == MOD_INVALID
 }
 
-/// True when the failed buffers may be linear ones next: the caller
-/// allows it ([`ScanoutLayout::Auto`]), and the failed buffers are not
-/// linear, or the list `asked` names a layout that is not linear when no
-/// framebuffer exists yet. A linear surface never falls back.
-pub fn linear_fallback(layout: ScanoutLayout, asked: &[u64], modifier: Option<u64>) -> bool {
-    if layout != ScanoutLayout::Auto {
-        return false;
-    }
-    match modifier {
-        Some(m) => !is_linear(m),
-        None => asked.iter().any(|&m| !is_linear(m)),
-    }
+/// The surfaces that one walk makes at most: enough for two tiled layouts
+/// and linear after them.
+pub const WALK_SURFACES_MAX: u32 = 3;
+/// The surfaces that a session adopts at most after the first one at
+/// open, over all its walks. A refused step does not count. After that a
+/// refusal goes to the caller with no walk.
+pub const LAYOUT_SURFACES_MAX: u32 = 4;
+
+/// A step of the walk ([`walk_step`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WalkStep {
+    /// The adopted list without every modifier refused in this walk: GBM
+    /// picks again.
+    WithoutRefused,
+    /// The linear list of the adopted one ([`linear_modifiers`]).
+    Linear,
 }
 
-/// True when a failure at a first step ([`ScanoutStep`]) makes the
-/// buffers again, linear. `tried`: a fall back ran already, so a failure
-/// now is final and the buffers are made at most twice. `first_mode_done`:
-/// a mode is on the wire, and its buffers stay. `has_core`: a core context
-/// lives in the renderer, and a new renderer would lose it. The rest is
-/// [`linear_fallback`].
-pub fn fallback_allowed(
-    tried: bool,
-    first_mode_done: bool,
-    has_core: bool,
-    layout: ScanoutLayout,
-    asked: &[u64],
-    modifier: Option<u64>,
-) -> bool {
-    !tried && !first_mode_done && !has_core && linear_fallback(layout, asked, modifier)
-}
-
-/// The log line of a fall back to linear buffers at `step`, with the
-/// error that made it.
-pub fn fallback_line(step: ScanoutStep, error: &str) -> String {
-    let what = match step {
-        ScanoutStep::Buffers => "making the scanout buffers failed",
-        ScanoutStep::FirstFramebuffer => "the first framebuffer of the scanout buffers failed",
-        ScanoutStep::FirstTestCommit => {
-            "the test-only commit of the first mode failed with the scanout buffers"
+/// The next step of a walk and the modifier list of its surface, or
+/// `None` when the walk ends.
+///
+/// `adopted` is the list of the buffers of the display when the walk
+/// starts, `refused` the modifiers that earlier steps of this walk
+/// refused, `failed` the modifier of the buffers that failed last (`None`
+/// when the failure came before a buffer existed), `after` the last step
+/// of this walk (`None` at its start), `walk_made` the surfaces that this
+/// walk made, and `surfaces_made` the surfaces that the session adopted
+/// after the first one at open.
+///
+/// Each step is `adopted` without `failed` and every modifier in
+/// `refused`, so the walk tries other accepted layouts before linear. The
+/// last surface of the walk is always the linear list, so a plane that
+/// offers many tiled layouts still reaches linear. A failure with no
+/// buffer goes straight to the linear list. The walk ends at
+/// [`WALK_SURFACES_MAX`] or [`LAYOUT_SURFACES_MAX`], when the failed
+/// buffers are linear, and after [`WalkStep::Linear`]. A list that equals
+/// the linear list or removes nothing more is skipped: it would make the
+/// same buffers again.
+pub fn walk_step(
+    adopted: &[u64],
+    refused: &[u64],
+    failed: Option<u64>,
+    after: Option<WalkStep>,
+    walk_made: u32,
+    surfaces_made: u32,
+) -> Option<(WalkStep, Vec<u64>)> {
+    if walk_made >= WALK_SURFACES_MAX || surfaces_made >= LAYOUT_SURFACES_MAX {
+        return None;
+    }
+    if failed.is_some_and(is_linear) || after == Some(WalkStep::Linear) {
+        return None;
+    }
+    let linear = linear_modifiers(adopted);
+    if let Some(m) = failed.filter(|_| walk_made + 1 < WALK_SURFACES_MAX) {
+        let before: Vec<u64> = adopted
+            .iter()
+            .copied()
+            .filter(|a| !refused.contains(a))
+            .collect();
+        let without: Vec<u64> = before.iter().copied().filter(|&a| a != m).collect();
+        // `without` keeps the linear modifier of `adopted`, which no step
+        // refuses (a refused linear buffer ends the walk above), so it is
+        // empty only when it equals the empty linear list.
+        if without != linear && without != before {
+            return Some((WalkStep::WithoutRefused, without));
         }
+    }
+    if linear == adopted {
+        return None;
+    }
+    Some((WalkStep::Linear, linear))
+}
+
+/// The next list of the walk that [`ScanoutLayout::Linear`] allows when
+/// the test-only commit of a mode refuses its linear buffers, or `None`.
+///
+/// Linear buffers by the setting must not leave a mode with no picture,
+/// so a walk that starts on refused linear buffers tries the tiled
+/// layouts of `auto`, the list that [`ScanoutLayout::Auto`] accepts. Its
+/// first step is every tiled layout of `auto`; each later step is the
+/// [`walk_step`] without the refused ones. It makes no linear step, as the
+/// linear buffers failed already. The arguments are those of
+/// [`walk_step`], with `failed` the refused linear modifier at the start.
+pub fn setting_walk_step(
+    layout: ScanoutLayout,
+    auto: &[u64],
+    refused: &[u64],
+    failed: Option<u64>,
+    walk_made: u32,
+    surfaces_made: u32,
+) -> Option<Vec<u64>> {
+    if layout != ScanoutLayout::Linear {
+        return None;
+    }
+    let tiled: Vec<u64> = auto.iter().copied().filter(|&m| !is_linear(m)).collect();
+    if tiled.is_empty() {
+        return None;
+    }
+    if walk_made == 0 {
+        let start = failed.is_some_and(is_linear) && surfaces_made < LAYOUT_SURFACES_MAX;
+        return start.then_some(tiled);
+    }
+    match walk_step(
+        &tiled,
+        refused,
+        failed,
+        Some(WalkStep::WithoutRefused),
+        walk_made,
+        surfaces_made,
+    ) {
+        Some((WalkStep::WithoutRefused, list)) => Some(list),
+        _ => None,
+    }
+}
+
+/// The log line of a walk that [`setting_walk_step`] starts.
+pub const LINEAR_REFUSED_LINE: &str = "the linear scanout buffers of the setting do not hold \
+     for this mode; the walk tries the layouts of the plane";
+
+/// The walk lines that a display keeps for its log: the last ones, so the
+/// text does not grow in a long session.
+pub const WALK_LINES_MAX: usize = 16;
+
+/// Adds `line` to `lines`, and drops the oldest lines past
+/// [`WALK_LINES_MAX`].
+pub fn push_walk_line(lines: &mut Vec<String>, line: String) {
+    lines.push(line);
+    let extra = lines.len().saturating_sub(WALK_LINES_MAX);
+    lines.drain(..extra);
+}
+
+/// The list of a walk that a check forces: the linear list of `adopted`
+/// once more, so that a walk runs also on a driver that offers linear
+/// only. `None` at [`LAYOUT_SURFACES_MAX`].
+pub fn forced_step(adopted: &[u64], surfaces_made: u32) -> Option<Vec<u64>> {
+    (surfaces_made < LAYOUT_SURFACES_MAX).then(|| linear_modifiers(adopted))
+}
+
+/// The log line of a walk step: what failed at `cause`, with the modifier
+/// of the refused buffers when they exist, the error, and the list of the
+/// next surface.
+pub fn walk_line(cause: ScanoutStep, refused: Option<u64>, error: &str, next: &[u64]) -> String {
+    let what = match cause {
+        ScanoutStep::Buffers => "making the scanout buffers failed".to_owned(),
+        ScanoutStep::FirstFramebuffer => {
+            "the first framebuffer of the scanout buffers failed".to_owned()
+        }
+        ScanoutStep::TestCommit => "the test-only commit of the mode failed".to_owned(),
     };
-    format!("{what} ({error}); the buffers are linear for the session")
+    let buffers = match refused {
+        Some(m) => format!(" with the scanout buffers {}", modifier_name(m)),
+        None => String::new(),
+    };
+    format!(
+        "{what}{buffers} ({error}); the next scanout buffers ask for [{}]",
+        list_names(next)
+    )
 }
 
 /// How the framebuffer of a scanout buffer goes to the kernel.
