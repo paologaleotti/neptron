@@ -2,11 +2,11 @@
 
 Task T142 of release 0.2. This spec gives one rule for the notices of a game that runs slower than its rate: when a speed notice shows, over how long NEPTRON measures the speed first, and when a notice can show again.
 
-Status: design. The owner answers the questions of section 7 before any product code (rule 20).
+Status: decided. The owner answered the questions of section 7 on 2026-12-11, each with the recommended option (section 8).
 
 Why a new file: `docs/spec/pacing-audio.md` owns the pacing, the audio measure and the mute, and its subsection "The speed notices" owns the notice rule of today. This spec replaces that subsection only. The pacing and the audio rules stay in `pacing-audio.md`. Work package P4 replaces the subsection with a pointer to this file, so one rule has one place.
 
-## 1. The notices of today
+## 1. The notices before this spec
 
 | Notice | Text | Source | When it shows |
 | --- | --- | --- | --- |
@@ -54,12 +54,13 @@ On 2026-12-10 the `late_frames` counter counted every frame at a steady 60 frame
 
 A new pure part of the session, `SpeedWatch` (`crates/neptron-session/src/speed_watch.rs`), measures the speed for the notices. It does not replace `Speed`: the audio run rate keeps its fast measure, because the audio must follow a change within a few frames. The notices use the slow measure only.
 
-- It counts the core frames and the session time of each core frame, in wait pacing and in late pacing. For a core frame it also counts the fields lost and their cause: a late flip of a frame whose work fit is a loss of the display (`Counters::late_flips`); a frame whose work was above the interval is a loss of the core.
+- It counts the core frames and the cycle of each core frame (from the end of the frame before to its end, on the session clock), in wait pacing and in late pacing. The time of a cycle above one frame at the mode's run rate is lost. When the work of the frame (from the flip it follows to the end of its first present, as the pacing counts it) was below one flip interval, the display lost that time; else the core lost it.
 - It sums them in blocks of 1 s (`NOTICE_BLOCK_NS`) and keeps the last `NOTICE_WINDOW_BLOCKS` (5) blocks: 5 s. The speed is the core frames of the window over the frames that the mode's run rate gives in the same time, in permille.
-- A frame with no core run (the quick menu, the output off), a modeset, a state load, a disc change, a refused mode and the first `NOTICE_SETTLE_NS` (3 s) after the start of a game, a modeset or a return from the quick menu clear the window. A speed shows only from a full window.
-- The cause of a window is the display when its display losses are more than half of its lost fields, else the core.
+- A frame that is not a steady core frame of a running game clears the window: no core run (the quick menu, the output off), a modeset, a display error, a refused mode, no mode on screen. A state load and a change of disc come from the quick menu, so its frames clear the window for them. A cycle above `NOTICE_HITCH_NS` (250 ms) is a hitch (a disc read, a shader compile) and clears the window too, so one hitch never gives a notice of a slow machine. No frame counts in the first `NOTICE_SETTLE_NS` (3 s) after a clear or the start. A speed shows only from a full window. A game slower than 4 frames a second gets no reading.
+- The cause of a window is the display when the display lost more than `CAUSE_DISPLAY_ABOVE_PERMILLE` (667, 2/3) of the lost time, the core when it lost less than `CAUSE_CORE_BELOW_PERMILLE` (333, 1/3), and else the cause of the reading before (the core at the start). So a share near one half does not flip the cause from one reading to the next.
+- Each reading carries the numbers of the first and the last block of its window, counted from the start of the game. A clear does not reset the count. A reading whose first block comes after the last block of another reading holds none of its frames.
 - It allocates nothing after launch. Its arrays are made at launch, as the window of `Speed`.
-- `Session::speed_watch() -> Option<SpeedReading>` gives `{ permille, cause, sound_off }` when the window is full, else `None`. `sound_off` is true when the audio was muted for more than half of the window.
+- `Session::speed_reading() -> Option<SpeedReading>` gives `{ permille, cause, sound_off, first_block, last_block }` (`SlowCause::Core` or `SlowCause::Display`) from the last full window, updated at the end of each block, else `None`. `sound_off` is true when the audio was muted for more than half of the window.
 
 Why 5 s: a notice must tell the speed that the player feels, not a stretch of 2 frames. 5 s holds many late flips of a display that is late about 12 times a second, so their mean is steady to about 1 point. A shorter window (2 s) shows sooner but moves by several points with each late flip; a longer one (10 s) delays the notice for a game that is slow from its first scene.
 
@@ -74,9 +75,9 @@ Why 5 s: a notice must tell the speed that the player feels, not a stretch of 2 
 ### 3.3 When a notice shows
 
 - **Once per cause in a game.** The first turn to `Slow` shows a notice with the speed and the cause. A later turn to `Slow` with the same cause shows nothing.
-- **Again only when clearly worse.** In `Slow`, a new notice shows when the speed is `WORSE_STEP_PERMILLE` (150, 15 points) or more below the speed of the last notice for a full window, or when `sound_off` turns true and the last notice did not say so. A notice that tells the sound is off is not shown again for the sound.
-- **At most `SPEED_NOTICES_MAX` (3) in a game.** After them the log keeps a line for each change of state; the player gets no more.
-- **One notice waits, not many.** When a speed notice of this game still waits for the quick menu (the player has not seen it), a new speed notice replaces its text in place. It does not add a second one. The log gets each.
+- **Again only when clearly worse, and settled.** In `Slow`, a new notice shows only from a reading whose first block comes after the last block of the last notice: its whole window is after that notice. Then it shows when the speed is `WORSE_STEP_PERMILLE` (150, 15 points) or more below the speed of the last notice, or when `sound_off` is true and no notice told the sound yet. So a notice shows a settled value, not one from the middle of a change, and one change of speed cannot spend the limit. A notice that told the sound is off is not shown again for the sound.
+- **At most `SPEED_NOTICES_MAX` (3) in a game.** After them the player gets no more.
+- **One notice of each cause waits, not many.** When the speed notice of a cause still waits for the quick menu (the player has not seen it), a new notice of that cause replaces its text in place. It does not add a second one. It keeps the sound sentence of the notice it replaces. A notice of the other cause is a notice of its own, and the waiting notice of the first cause stays: each text names one cause and stays true. The log gets each text.
 - **The value** is the speed of the window, rounded down to a whole percent.
 - **The sound** is no separate notice. A reading with `sound_off` adds the sound sentence to the speed notice (3.4). The mute itself keeps its rule of `pacing-audio.md`, with one change (3.5).
 
@@ -93,7 +94,7 @@ The fit: a notice in a game is a dialog message. It wraps at `dialog_chars`, 35 
 
 ### 3.5 The mute
 
-The mute stays a rule of the audio, in `pacing-audio.md`. One change, so a pair of late frames cannot mute the sound: the mute needs the measure of `Speed` over at least `SPEED_RECENT_FRAMES` (30) cycles. A clearly slow core (a run of cycles of 2.4 intervals, the tier 2 test) still mutes within 0.5 s. The sound comes back as today: above `SOUND_RESUME_PERMILLE` (520) of the core's rate, or when the measure stops. The pipeline bound (half the core's rate, `AudioError::RunRatio`) does not change, so the mute stays against the core's rate.
+The mute stays a rule of the audio, in `pacing-audio.md`. One change, decided by the owner, so that a late flip of the display cannot mute the sound: the mute needs the measure of `Speed` over at least `SOUND_MUTE_MIN_FRAMES` (30) cycles, or a run of `SOUND_MUTE_CLEAR_FRAMES` (8) cycles in a row that are each clearly below half speed. A cycle is clearly below half speed when it is at least `SOUND_MUTE_CLEAR_PERMILLE` (2100 permille, 2.1 frame times) of the frame time at the core's rate. A late flip of the display gives a cycle of exactly two flip intervals: two frame times on a mode at the core's rate, and 2.002 frame times on a 59.95 Hz mode under a 60 Hz core. It never counts. A core that is below half speed from its first late frame gives the run at once and mutes after 8 frames, before its audio queue runs dry many times. The sound comes back as today: above `SOUND_RESUME_PERMILLE` (520) of the core's rate, or when the measure stops. The pipeline bound (half the core's rate, `AudioError::RunRatio`) does not change, so the mute stays against the core's rate.
 
 ## 4. Alternatives
 
@@ -107,12 +108,12 @@ The mute stays a rule of the audio, in `pacing-audio.md`. One change, so a pair 
 
 | WP | What | Owns | Tests and scenes | Gate |
 | --- | --- | --- | --- | --- |
-| P1 | `SpeedWatch` (3.1): the blocks, the window, the clears, the cause split, `Session::speed_watch`; the mute needs 30 cycles (3.5) | `crates/neptron-session` | Unit tests of `SpeedWatch`: a steady core at 90 % reads 900 permille within 1; late flips at random at 12 a second read the true frames over the window within 1 point and give cause display; a core over the interval gives cause core; each clear; no speed before the window is full. Session tests on the fake display: the bench pattern (`DisplayOptions::gpu_ns` with late flips at about 12 a second) gives no mute and one steady reading; a 40 ms core mutes within 0.5 s; a 60 Hz core on a 59.95 Hz mode gives no `Slow` reading; a loss in wait pacing is measured | T1 |
-| P2 | `SpeedNotices` (3.2, 3.3), the texts (3.4), the replace in place of an unseen notice in `shell/view.rs` | `apps/neptron` | Unit tests: the hysteresis at 949, 950, 984 and 985 permille; once per cause; worse by 15 points; the sound sentence once; at most 3; each text and its length. Tier 2: `a_slow_game_tells_its_speed_and_its_sound_off` becomes one notice with the sound sentence; a new test with late flips at 12 a second for 5 minutes of the simulated clock gives at most one notice; a game that turns between 94 % and 96 % gives one notice; the replace in place leaves one speed notice in the list | T2 |
-| P3 | Scenes of the longest texts | `crates/neptron-ui` | `screens/notice-slow-speed-sound-off` (106 characters) and `screens/notice-display-late`, in landscape and portrait, with goldens; the fit check; the scene of T141 stays | T1 |
-| P4 | Docs: `pacing-audio.md` "The speed notices" becomes a pointer to this file; the README of `neptron-session` (what `late_frames` counts, `SpeedWatch`); the README of `apps/neptron`; the hardware lines | `docs/spec`, `crates/neptron-session`, `apps/neptron`, `docs/hardware-checklist.md` (orchestrator) | none | T0 |
+| P1 | `SpeedWatch` (3.1): the blocks, the window, the clears, the cause split, `Session::speed_reading`; the mute rule (3.5); `Session::slow_speed_percent` and `SLOW_NOTICE_PERMILLE` removed | `crates/neptron-session` | Unit tests of `SpeedWatch` (`speed_watch.rs`): a steady core at 90 % reads 900 permille within 1; one frame in four a field late with work that fits reads 800 and the display; a small share of the display names the core; a share near one half keeps the cause, in both directions; a hitch clears the window and the next reading starts after it; a cycle at the hitch limit counts; the numbers of the blocks; a mute for most of the window and a short one; no reading before the settle and a full window; a clear; a change shows within the window. Unit tests of the mute (`speed.rs`): cycles of 2.0 and 1.1 intervals in turn mute only after 30; 8 cycles of 2.0 or 2.099 frame times do not mute, 8 of 2.1 do, 7 do not, a run cut by one cycle does not. Session tests on the fake display (`tests/integration/speed_watch.rs`, `slow_notice.rs`, `speed.rs`): the bench pattern (`DisplayOptions::late_flips`, one flip in four late by one blank) reads the true speed within 15 permille at the frame that closed the last block, below 950, with the display as cause and the sound on; the same pattern on the `ntsc` preset (59.94 Hz under a 60 Hz core) never mutes in 3 600 frames, which fails with the rule before this task; the quick menu, a modeset, a display error and a refused mode clear the window, and the next reading comes after the settle and a full window; a late flip in ten frames in wait pacing reads 909 within 10; cores of a fixed cost from 0.9 to 2.5 intervals read `1000 / x` within 10, with the sound off only below half speed; a jitter around one interval reads at least 960 and a single long frame at least 985; blanks at 59.95 Hz under a 60 Hz mode read full speed | T1 |
+| P2 | `SpeedNotices` (3.2, 3.3) and the texts (3.4) in `speed_notice.rs`; the replace in place of a waiting notice in `shell/frame.rs` (`notice_speed`) | `apps/neptron` | Unit tests: the limits at 949 and 950 permille; no flip between 95 % and 98.5 %; once per cause; worse by 15 points (149 and 150); only a settled reading shows again; the sound sentence once; one notice for a game with no sound; at most 3; the scenes of Killer Instinct (100 % to 45 % through 89, 78, 67 with the sound off, 56 and 45) give 89, 67 with the sound and 45 that keeps the sound sentence while it waits, and 45 with no sound sentence when the player read the notice before; the sound sentence stays with its cause; each text and the 140 character limit. Tier 2 (`tests/app/audio.rs`), counting the speed notice lines of the log: `a_slow_game_tells_its_speed_and_its_sound_off` gives one line with the sound sentence; `a_waiting_speed_notice_takes_the_new_speed` leaves one speed notice in the list with the settled speed of the slower scene (31 to 34 %) and the sound sentence, and the log has the two texts; `late_flips_of_the_display_give_one_notice` gives one line that names the display over 2 minutes of the simulated clock | T2 |
+| P3 | Scenes of the longest texts | `crates/neptron-ui` | `screens/notice-slow-speed-sound-off` (106 characters) and `screens/notice-display-late`, in landscape and portrait, with goldens that the orchestrator makes and checks at the build step; the fit check; the scene of T141 stays | T1 |
+| P4 | Docs: `pacing-audio.md` "The speed notices" becomes a pointer to this file, and its mute and tests follow 3.5; the README of `neptron-session` (what `late_frames` counts, the speed reading); the README of `apps/neptron`. The hardware lines of section 6 and the line of `docs/hardware-checklist.md` that names `Session::slow_speed_percent` are for the orchestrator: the task does not own the file | `docs/spec`, `crates/neptron-session`, `apps/neptron` | none | T0 |
 
-No new crate, no new dependency, no change to a dependency rule. `Session::slow_speed_percent` is replaced by `Session::speed_watch`; the app is its only caller. The stats reply does not change.
+No new crate, no new dependency, no change to a dependency rule. `Session::slow_speed_percent` is replaced by `Session::speed_reading`; the app was its only caller. The stats reply does not change.
 
 ## 6. Hardware lines
 
@@ -151,3 +152,13 @@ When the sound comes back:
 **Q5. A notice that waits for the quick menu while a new one comes.**
 - (a) The new text replaces the waiting one: the player sees one speed notice, with the last value. Recommended.
 - (b) Both wait; the player sees each.
+
+## 8. The owner's answers (2026-12-11)
+
+- Q1 (a): a 5 s window; a game is slow below 95 % and no longer slow at 98.5 %.
+- Q2 (a): the text of the display cause, `This game runs at {p}% speed. The display shows its frames late.`
+- Q3 (a): no separate notice for the sound; the speed notice adds `The sound is off below half speed.` once.
+- Q3b (a): the sound comes back above 52 % of the core's rate, with no notice.
+- Q4 (a): once per cause; again only when 15 points worse or when the sound turns off; at most 3 in a game.
+- Q5 (a): a new text replaces the text of the speed notice that still waits for the quick menu.
+- The mute (2026-12-11): the sound turns off after 30 slow cycles in the window, or at once after 8 cycles in a row that are each clearly below half speed: at least 2.1 frame times of the core's rate. A late flip of the display, a cycle of exactly two flip intervals, also on a 59.95 Hz mode under a 60 Hz core, never counts.
