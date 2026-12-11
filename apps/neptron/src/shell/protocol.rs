@@ -2,7 +2,8 @@
 
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::PadRoster;
-use neptron_ipc::Stats;
+use neptron_ipc::{GpuStats, Stats};
+use neptron_session::{FrameTimesReport, Spread};
 use neptron_settings::{DISPLAY_ORIENTATION, DISPLAY_OUTPUT, Level};
 use neptron_types::{Control, InputEvent};
 
@@ -69,6 +70,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             stats.input_to_frame_ns = counters.input_to_flip_ns;
             stats.late_frames = Some(counters.late_frames);
             stats.late_flips = Some(counters.late_flips);
+            stats.gpu = gpu_stats(&game.session.frame_times());
             if let Some(sink) = game.session.audio_sink() {
                 stats.audio_queued_frames = sink.queued_frames() as u64;
             }
@@ -202,5 +204,89 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.change_setting(entry.key, level, Some(value), now_ns);
         }
         Ok(())
+    }
+}
+
+/// The GPU times of `times` for [`Stats::gpu`], or `None` when no frame of
+/// the window had one: the display measures nothing.
+fn gpu_stats(times: &FrameTimesReport) -> Option<GpuStats> {
+    let compose = times.gpu_compose;
+    if compose.samples == 0 {
+        return None;
+    }
+    let p50 = |s: Spread| (s.samples > 0).then_some(s.p50_ns);
+    let p99 = |s: Spread| (s.samples > 0).then_some(s.p99_ns);
+    Some(GpuStats {
+        samples: compose.samples,
+        core_p50_ns: p50(times.gpu_core),
+        core_p99_ns: p99(times.gpu_core),
+        compose_p50_ns: compose.p50_ns,
+        compose_p99_ns: compose.p99_ns,
+        gap_p50_ns: p50(times.gpu_gap),
+        gap_p99_ns: p99(times.gpu_gap),
+        span_p50_ns: p50(times.gpu_span),
+        span_p99_ns: p99(times.gpu_span),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spread(samples: u32, p50_ns: u64, p99_ns: u64) -> Spread {
+        Spread {
+            samples,
+            p50_ns,
+            p99_ns,
+            max_ns: p99_ns,
+        }
+    }
+
+    #[test]
+    fn a_window_with_no_gpu_time_gives_no_gpu_stats() {
+        assert_eq!(gpu_stats(&FrameTimesReport::default()), None);
+    }
+
+    #[test]
+    fn the_gpu_stats_take_the_median_and_the_99th_percentile() {
+        let times = FrameTimesReport {
+            gpu_core: spread(590, 3_000_000, 3_400_000),
+            gpu_compose: spread(600, 1_100_000, 1_300_000),
+            gpu_gap: spread(590, 40_000, 90_000),
+            gpu_span: spread(590, 4_150_000, 4_700_000),
+            ..FrameTimesReport::default()
+        };
+        let gpu = gpu_stats(&times).expect("a composite time");
+        assert_eq!(gpu.samples, 600);
+        assert_eq!(
+            (gpu.core_p50_ns, gpu.core_p99_ns),
+            (Some(3_000_000), Some(3_400_000))
+        );
+        assert_eq!(
+            (gpu.compose_p50_ns, gpu.compose_p99_ns),
+            (1_100_000, 1_300_000)
+        );
+        assert_eq!(
+            (gpu.gap_p50_ns, gpu.gap_p99_ns),
+            (Some(40_000), Some(90_000))
+        );
+        assert_eq!(
+            (gpu.span_p50_ns, gpu.span_p99_ns),
+            (Some(4_150_000), Some(4_700_000))
+        );
+    }
+
+    #[test]
+    fn a_game_with_no_gpu_core_has_no_core_times() {
+        let times = FrameTimesReport {
+            gpu_compose: spread(600, 800_000, 900_000),
+            ..FrameTimesReport::default()
+        };
+        let gpu = gpu_stats(&times).expect("a composite time");
+        assert_eq!(
+            (gpu.core_p50_ns, gpu.gap_p99_ns, gpu.span_p50_ns),
+            (None, None, None)
+        );
+        assert_eq!(gpu.compose_p99_ns, 900_000);
     }
 }

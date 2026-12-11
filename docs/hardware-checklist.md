@@ -1597,3 +1597,7 @@ The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a 
 - [ ] `needs-hardware` **A full non-merged set.** Do: start a Naomi set that holds its BIOS ROMs, with no `naomi.zip` in any place. Expect: the game starts. The page row says "Missing".
 - [ ] `needs-hardware` **The BIOS in the system folder of the core, and as 7z.** Do: over SSH, put `naomi.zip` only in `state/system/naomi/dc/`. Then use `naomi.7z` next to the games. Expect: in both cases the row says "Found" and the game starts.
 - [ ] `needs-hardware` **A set whose BIOS has a different archive name.** Do: start a game of the `naomidev` BIOS set with `naomi.zip` next to it. Expect: the game starts, and no notice asks for `naomidev.zip`.
+
+## The GPU cost of a frame on every chip (T146)
+
+- [ ] `needs-hardware` **The GPU times in the stats.** Do: on the bench PC, a Pi 4 and a Pi 5, play a GL game (Flycast or the test core) for 20 s, then run `neptronctl stats`. Expect: a `gpu` key with `samples` near 600 and a `compose_p50_ns` above 0; `core_p50_ns`, `gap_p50_ns` and `span_p50_ns` with a GL core. On a machine whose GL has no timestamps, no `gpu` key. Record: the values, and the end-of-game frame times line (`gpu_core`, `gpu_compose`, `gpu_gap`, `gpu_span`).
