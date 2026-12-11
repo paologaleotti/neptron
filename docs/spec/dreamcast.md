@@ -46,7 +46,7 @@ The core's table holds 360 sets in the libretro build, 12 of them BIOS sets (a c
 
 - The Naomi and Atomiswave BIOS comes from the game folder. NEPTRON copies no BIOS zip and never writes into `roms` or `share/bios`.
 - The list hides a BIOS zip in the game folder, as `neogeo.zip` (owner decision). The index marks the ten names as BIOS sets.
-- The two systems have no `bios` entries. NEPTRON does not check a Naomi BIOS before launch. A set with no BIOS zip fails in the core. The core gives a message, and the session shows the existing "the game did not start" result.
+- The two systems have no `bios` entries. Before launch NEPTRON checks that the BIOS archive of the set is in a place where the core looks (`state/system/<system>/dc` or the folder of the game, as `.zip` or `.7z`), or that the game or parent zip holds a ROM of the set. It stops the game with a notice that names the zip only when it can prove the BIOS missing. The BIOS files page lists each BIOS set that a game of the list needs, found or missing (`docs/spec/naomi-bios.md`, task T143).
 - A BIOS zip in `share/bios` is not used: the core does not look there (open point OP-145).
 
 ### 1.4 The system folder of the core
@@ -477,7 +477,7 @@ The orchestrator records them in `docs/open-points.md` with their ids.
 | OP-143 | The core writes `dc_nvmem.bin` and makes `dc/data` in its system folder. No option moves them. | The system folder is `state/system/dreamcast/`, never `share/bios`; a `.bak` of the flash before launch | sections 1.4 and 5.3 | A core patch that moves the flash to the save folder |
 | OP-144 | Naomi NVRAM and EEPROM are written in place by the core. | `.bak` before launch of every regular file in `<save>/reicast/` that is not a `.bak` and whose content differs from its `.bak` | section 5.3 | A core patch with temp file, fsync, rename |
 | OP-145 | A Naomi BIOS zip in `share/bios` is not seen by the core. | Only the game folder; the help text says so | section 1.3 | Copy the BIOS zips to `state/system/naomi/dc/` before launch |
-| OP-146 | NEPTRON does not check a Naomi BIOS before launch. | The core fails, and the session shows "the game did not start" | section 1.3 | A launch check from the index (BIOS set of each game) |
+| OP-146 | NEPTRON does not check a Naomi BIOS before launch. | Answered by T143: a launch check from the index, `docs/spec/naomi-bios.md`, section 4 | section 1.3 | |
 | OP-147 | The VMU card name is the product id, not known before launch. | Copy every card of the save folder whose content differs from its `.bak` | section 5.2 | Read the product id from the disc header at scan time |
 | OP-148 | Naomi and Atomiswave take the arcade rules R1 to R10. | On | section 4.2 | A system key, or the arcade flag off for these systems |
 | OP-149 | The GLES2 request gets an ES 2.0 context; Mesa is LIKELY to give more. | The GL trace prints the version. The QEMU trace closes the point for Mesa software GL only (ES 3.1 on `softpipe`); `v3d` on the Pi 4 and 5 and `iris` on the PC need the hardware lines of section 13 | section 8 | Ask for the highest ES version for a GLES2 request |

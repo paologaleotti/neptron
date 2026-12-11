@@ -244,3 +244,89 @@ fn a_set_starts_only_with_its_disk_image() {
     rig.release(&[Control::A]);
     rig.finish();
 }
+
+/// Writes a Flycast index of one invented BIOS set, with one ROM, and one
+/// game that needs it into `folder`.
+fn write_naomi_index(folder: &Path) {
+    let mut bios = SetRecord::new("zbios".to_owned(), "Zed BIOS".to_owned());
+    bios.flags.bios = true;
+    bios.board = "zbios".to_owned();
+    bios.roms.push(RomRecord {
+        name: "zb1.bin".to_owned(),
+        size: 64,
+        crc: Some(0x32),
+        merge: None,
+    });
+    let mut game = SetRecord::new("tallship".to_owned(), "Tall Ship".to_owned());
+    game.romof = Some("zbios".to_owned());
+    game.board = "zbios".to_owned();
+    let source = IndexSource {
+        core: "flycast".to_owned(),
+        ..IndexSource::default()
+    };
+    let index = ArcadeIndex::from_sets(source, vec![bios, game]).expect("valid sets");
+    std::fs::write(
+        folder.join("flycast.idx"),
+        arcade::encode(&index).expect("encodes"),
+    )
+    .expect("the index");
+}
+
+/// A Naomi game stops with message 9 while its BIOS zip is not in its
+/// folder, even with a copy in `bios`, and starts when the zip is there.
+/// Its own zip holds no ROM of the BIOS set, so it is a split set.
+#[test]
+#[ignore = "tier 2"]
+fn a_naomi_game_starts_only_with_its_bios_zip_next_to_it() {
+    let root = fresh("naomi-bios");
+    let mut rig = Rig::new(&root);
+    // Flycast runs on the PC, the Pi 4 and the Pi 5, not on every machine.
+    rig.machine = Some(neptron_library::MachineClass::Pc);
+    with_index(&mut rig, &root);
+    write_naomi_index(&rig.paths.arcade_folder());
+    write_zip(
+        &rig.paths.roms().join("naomi/tallship.zip"),
+        &[("ts1.bin", 64, 0x31)],
+    );
+    write_zip(
+        &rig.paths.bios().join("zbios.zip"),
+        &[("zb1.bin", 64, 0x32)],
+    );
+    rig.boot(None);
+    rig.frames(2);
+    rig.until(600, "the Naomi games", |r| {
+        r.shell()
+            .snapshot()
+            .systems
+            .iter()
+            .any(|s| s.name == "Naomi")
+    });
+    rig.focus("Naomi");
+    rig.tap(&[Control::A]);
+    assert_eq!(rig.screen(), "games");
+    rig.focus("Tall Ship");
+    rig.tap(&[Control::A]);
+    assert_eq!(until_notice_or_end(&mut rig), None);
+    assert_eq!(
+        notices(&mut rig),
+        ["This game needs the BIOS file zbios.zip. Put it in the folder of the game."]
+    );
+    rig.tap(&[Control::A]);
+    assert_eq!(rig.screen(), "games");
+
+    write_zip(
+        &rig.paths.roms().join("naomi/zbios.zip"),
+        &[("zb1.bin", 64, 0x32)],
+    );
+    rig.hold(&[Control::A]);
+    let outcome = until_notice_or_end(&mut rig);
+    let Some(Outcome::Relaunch(NextRun {
+        game: Some(game), ..
+    })) = outcome
+    else {
+        panic!("the game starts: {outcome:?} {:?}", notices(&mut rig));
+    };
+    assert_eq!(game.path, "naomi/tallship.zip");
+    rig.release(&[Control::A]);
+    rig.finish();
+}

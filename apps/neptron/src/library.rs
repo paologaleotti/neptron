@@ -22,8 +22,8 @@ use crate::relaunch::GameRef;
 
 mod set_check;
 
-use set_check::Checking;
-pub use set_check::{CORE_BIOS_FOLDER, CheckJob, places};
+pub use set_check::{BoardJob, CORE_BIOS_FOLDER, CheckJob, places};
+use set_check::{CheckedIndex, Checking};
 
 /// The catalog, the index and the scan that refreshes it.
 ///
@@ -40,7 +40,7 @@ pub struct Library {
     arcade_file: PathBuf,
     arcade: ArcadeState,
     /// `data/arcade/flycast.idx`, the index of the Naomi and Atomiswave
-    /// sets. The scan reads it; no set check reads it (OP-146).
+    /// sets. The scan, the BIOS survey and the check of a BIOS zip read it.
     naomi_file: PathBuf,
     naomi: ArcadeState,
     check: Option<Checking>,
@@ -83,7 +83,8 @@ impl Drop for Surveying {
 pub enum CheckStart {
     /// A check started; [`Library::poll_check`] gives its verdict.
     Started,
-    /// The game is not an arcade game: it starts with no check.
+    /// The game is not an arcade game of a core with a check: it starts
+    /// with no check.
     NotArcade,
     /// A check runs already; no second one starts.
     Running,
@@ -94,7 +95,8 @@ pub enum CheckStart {
 pub const ARCADE_CORE: &str = "fbneo";
 
 /// The core of the Naomi and Atomiswave sets. Its index comes from the
-/// table of the core (`cargo xtask naomi-index`); no set check reads it.
+/// table of the core (`cargo xtask naomi-index`). The check before a
+/// launch reads it for the BIOS set of the game.
 pub const NAOMI_CORE: &str = "flycast";
 
 /// The index file of `core` in `folder` (`data/arcade`).
@@ -526,9 +528,10 @@ impl Library {
         &self.naomi
     }
 
-    /// Starts the set check of `game` on the thread `neptron-set-check`,
-    /// when its core has the arcade index. `roms` is `share/roms` and
-    /// `bios` is `share/bios`. The frame thread then polls
+    /// Starts the set check of `game` on the thread `neptron-set-check`:
+    /// the check of the set when its core has the arcade index, or the
+    /// check of the BIOS zip of a Naomi or Atomiswave game. `roms` is
+    /// `share/roms` and `bios` is `share/bios`. The frame thread then polls
     /// [`Library::poll_check`] and never waits.
     ///
     /// # Errors
@@ -543,19 +546,42 @@ impl Library {
         if self.check.is_some() {
             return Ok(CheckStart::Running);
         }
-        let Some(found) = self.game(game).filter(|f| f.core.id == ARCADE_CORE) else {
+        let Some(found) = self.game(game) else {
             return Ok(CheckStart::NotArcade);
         };
         let path = roms.join(found.game.path());
-        let job = CheckJob {
-            stem: found.game.stem().to_owned(),
-            game_folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
-            bios: bios.to_path_buf(),
-            arcade: self.arcade.clone(),
-            arcade_file: self.arcade_file.clone(),
+        let stem = found.game.stem().to_owned();
+        let game_folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let started = if found.core.id == ARCADE_CORE {
+            Checking::start(
+                game,
+                CheckJob {
+                    stem,
+                    game_folder,
+                    bios: bios.to_path_buf(),
+                    arcade: self.arcade.clone(),
+                    arcade_file: self.arcade_file.clone(),
+                },
+            )
+        } else if found.core.id == NAOMI_CORE && found.system.arcade_sets {
+            Checking::start_board(
+                game,
+                BoardJob {
+                    stem,
+                    content: path,
+                    game_folder,
+                    system_dc: self
+                        .core_systems
+                        .join(&found.system.folder)
+                        .join(neptron_library::bios::CORE_DC_FOLDER),
+                    index: self.naomi.clone(),
+                    index_file: self.naomi_file.clone(),
+                },
+            )
+        } else {
+            return Ok(CheckStart::NotArcade);
         };
-        let checking = Checking::start(game, job)
-            .map_err(|e| format!("cannot start the set check thread: {e}"))?;
+        let checking = started.map_err(|e| format!("cannot start the set check thread: {e}"))?;
         self.check = Some(checking);
         Ok(CheckStart::Started)
     }
@@ -567,16 +593,22 @@ impl Library {
 
     /// The game and the verdict of a finished set check, or `None` while
     /// none has finished. It never waits: the join runs only when the
-    /// thread has ended. An index that the check read is kept.
+    /// thread has ended. An index that the check read is kept: the index
+    /// of FinalBurn Neo, or of Flycast.
     pub fn poll_check(&mut self) -> Option<(GameId, Result<Verdict, String>)> {
         if !self.check.as_ref().is_some_and(Checking::is_finished) {
             return None;
         }
         let checking = self.check.take()?;
         let game = checking.game;
+        let kept = checking.index;
         let result = checking.join().map(|(verdict, state)| {
-            if matches!(self.arcade, ArcadeState::Unread) {
-                self.arcade = state;
+            let held = match kept {
+                CheckedIndex::Arcade => &mut self.arcade,
+                CheckedIndex::Naomi => &mut self.naomi,
+            };
+            if matches!(held, ArcadeState::Unread) {
+                *held = state;
             }
             verdict
         });
@@ -1270,6 +1302,12 @@ mod tests {
         use neptron_library::arcade::{IndexSource, SetRecord};
         let mut bios = SetRecord::new("zbios".to_owned(), "Zed BIOS".to_owned());
         bios.flags.bios = true;
+        bios.roms.push(neptron_library::arcade::RomRecord {
+            name: "zb1.bin".to_owned(),
+            size: 64,
+            crc: Some(0x32),
+            merge: None,
+        });
         let mut game = SetRecord::new("tallship".to_owned(), "Tall Ship".to_owned());
         game.flags.vertical = true;
         game.romof = Some("zbios".to_owned());
@@ -1527,6 +1565,100 @@ mod tests {
             survey.unreadable.iter().any(|l| l.contains("flycast.idx")),
             "{:?}",
             survey.unreadable
+        );
+    }
+
+    /// Polls until the set check ends. The check thread ends by itself, so
+    /// the loop ends; it yields and never sleeps.
+    fn checked(lib: &mut Library) -> (GameId, Result<Verdict, String>) {
+        loop {
+            if let Some(done) = lib.poll_check() {
+                return done;
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn a_naomi_game_gets_the_check_of_its_bios_zip_and_the_index_is_kept() {
+        let roms = Roms::new(
+            "naomi-check",
+            &["roms/naomi/tallship.zip", "roms/dreamcast/tallship.cdi"],
+        );
+        write_naomi_index(&roms.0.join("flycast.idx"));
+        let mut lib = Library::with_index(
+            Catalog::builtin().expect("catalog"),
+            Index::from_systems(vec![
+                SystemGames::new(
+                    "naomi".to_owned(),
+                    vec![Game::new(
+                        "Tall Ship".to_owned(),
+                        "naomi/tallship.zip".to_owned(),
+                    )],
+                ),
+                SystemGames::new(
+                    "dreamcast".to_owned(),
+                    vec![Game::new(
+                        "tallship".to_owned(),
+                        "dreamcast/tallship.cdi".to_owned(),
+                    )],
+                ),
+            ]),
+        );
+        lib.naomi_file = index_file(&roms.0, NAOMI_CORE);
+        let (share_roms, bios) = (roms.0.join("roms"), roms.0.join("bios"));
+        // A zip with an empty central directory: a split set that holds no
+        // ROM of the BIOS set. A file that is no zip would pass the check.
+        let mut empty_zip = 0x0605_4b50u32.to_le_bytes().to_vec();
+        empty_zip.extend_from_slice(&[0; 18]);
+        std::fs::write(share_roms.join("naomi/tallship.zip"), empty_zip).expect("the game");
+        let naomi = lib
+            .find(&GameRef {
+                system: "naomi".to_owned(),
+                path: "naomi/tallship.zip".to_owned(),
+            })
+            .expect("the Naomi game");
+        assert_eq!(
+            lib.start_check(naomi, &share_roms, &bios),
+            Ok(CheckStart::Started)
+        );
+        assert_eq!(
+            lib.start_check(naomi, &share_roms, &bios),
+            Ok(CheckStart::Running)
+        );
+        assert_eq!(
+            checked(&mut lib),
+            (
+                naomi,
+                Ok(Verdict::MissingBoardBios {
+                    bios: "zbios".to_owned()
+                })
+            )
+        );
+        assert!(
+            matches!(lib.naomi(), ArcadeState::Ready(_)),
+            "the index that the check read is kept"
+        );
+        assert!(matches!(lib.arcade(), ArcadeState::Unread));
+
+        std::fs::write(roms.0.join("roms/naomi/zbios.zip"), b"zip").expect("the zip");
+        assert_eq!(
+            lib.start_check(naomi, &share_roms, &bios),
+            Ok(CheckStart::Started)
+        );
+        let (_, verdict) = checked(&mut lib);
+        assert!(matches!(verdict, Ok(Verdict::Pass { .. })), "{verdict:?}");
+
+        let disc = lib
+            .find(&GameRef {
+                system: "dreamcast".to_owned(),
+                path: "dreamcast/tallship.cdi".to_owned(),
+            })
+            .expect("the Dreamcast game");
+        assert_eq!(
+            lib.start_check(disc, &share_roms, &bios),
+            Ok(CheckStart::NotArcade),
+            "a disc of the same core gets no check of a BIOS zip"
         );
     }
 

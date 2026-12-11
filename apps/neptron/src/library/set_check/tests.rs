@@ -315,3 +315,226 @@ fn the_longest_check_messages_fit_the_dialog() {
         assert!(!row.clipped, "cut: {text}");
     }
 }
+
+/// The CRC of the invented program ROM of the BIOS set `zbios`.
+const ZBIOS_CRC: u32 = 0x5a5a_5a5a;
+
+/// An index of the `flycast` core with an invented BIOS set, a game of
+/// that BIOS and its clone.
+fn flycast() -> ArcadeState {
+    let rom = |name: &str, crc: u32| RomRecord {
+        name: name.to_owned(),
+        size: 0x20_0000,
+        crc: Some(crc),
+        merge: None,
+    };
+    let mut bios = SetRecord::new("zbios".to_owned(), "Zed BIOS".to_owned());
+    bios.flags.bios = true;
+    bios.board = "zbios".to_owned();
+    bios.roms.push(rom("zbios.ic27", ZBIOS_CRC));
+    let mut game = SetRecord::new("tallship".to_owned(), "Tall Ship".to_owned());
+    game.romof = Some("zbios".to_owned());
+    game.board = "zbios".to_owned();
+    game.roms.push(rom("tallship.ic22", 0x1234_5678));
+    let mut clone = SetRecord::new("tallshipj".to_owned(), "Tall Ship".to_owned());
+    clone.parent = Some("tallship".to_owned());
+    clone.romof = Some("tallship".to_owned());
+    clone.board = "zbios".to_owned();
+    clone.roms.push(rom("tallshipj.ic22", 0x8765_4321));
+    let source = IndexSource {
+        core: "flycast".to_owned(),
+        ..IndexSource::default()
+    };
+    let index = ArcadeIndex::from_sets(source, vec![bios, game, clone]).expect("valid sets");
+    ArcadeState::Ready(Arc::new(index))
+}
+
+impl Share {
+    fn board_job(&self, stem: &str, index: ArcadeState) -> BoardJob {
+        let game_folder = self.0.join("roms/naomi");
+        BoardJob {
+            stem: stem.to_owned(),
+            content: game_folder.join(format!("{stem}.zip")),
+            game_folder,
+            system_dc: self.0.join("state/system/naomi/dc"),
+            index,
+            index_file: self.0.join("missing.idx"),
+        }
+    }
+
+    fn naomi(&self) {
+        std::fs::create_dir_all(self.0.join("roms/naomi")).expect("folder");
+    }
+}
+
+fn board_check(job: BoardJob) -> Verdict {
+    run_board(job, &AtomicBool::new(false))
+        .expect("not cancelled")
+        .0
+}
+
+fn missing_zbios() -> Verdict {
+    Verdict::MissingBoardBios {
+        bios: "zbios".to_owned(),
+    }
+}
+
+#[test]
+fn a_naomi_game_needs_its_bios_zip_in_a_place_of_the_core() {
+    let share = Share::new("board");
+    share.naomi();
+    std::fs::write(share.0.join("bios/zbios.zip"), b"zip").expect("a zip in bios");
+    std::fs::write(share.0.join("bios/fbneo/zbios.zip"), b"zip").expect("a zip in bios");
+    assert_eq!(
+        board_check(share.board_job("tallship", flycast())),
+        missing_zbios(),
+        "a zip in bios does not count: the core does not look there"
+    );
+    std::fs::write(share.0.join("roms/naomi/zbios.zip"), b"zip").expect("the zip");
+    let found = board_check(share.board_job("TALLSHIP", flycast()));
+    assert!(matches!(found, Verdict::Pass { .. }), "{found:?}");
+}
+
+#[test]
+fn a_bios_archive_in_the_dc_folder_or_as_7z_passes() {
+    let share = Share::new("board-places");
+    share.naomi();
+    std::fs::create_dir_all(share.0.join("state/system/naomi/dc")).expect("folder");
+    std::fs::write(share.0.join("state/system/naomi/dc/zbios.zip"), b"zip").expect("dc");
+    let in_dc = board_check(share.board_job("tallship", flycast()));
+    assert!(matches!(in_dc, Verdict::Pass { .. }), "{in_dc:?}");
+
+    let share = Share::new("board-7z");
+    share.naomi();
+    std::fs::write(share.0.join("roms/naomi/zbios.7z"), b"7z").expect("7z");
+    let seven = board_check(share.board_job("tallship", flycast()));
+    assert!(matches!(seven, Verdict::Pass { .. }), "{seven:?}");
+}
+
+#[test]
+fn a_full_non_merged_set_passes_with_no_bios_zip() {
+    let share = Share::new("board-full");
+    share.naomi();
+    share.zip(
+        "roms/naomi/tallship.zip",
+        &[("tallship.ic22", 0x20_0000, 0x1234_5678)],
+    );
+    assert_eq!(
+        board_check(share.board_job("tallship", flycast())),
+        missing_zbios(),
+        "a split set needs the BIOS zip"
+    );
+    share.zip(
+        "roms/naomi/tallship.zip",
+        &[
+            ("tallship.ic22", 0x20_0000, 0x1234_5678),
+            ("bios.bin", 0x20_0000, ZBIOS_CRC),
+        ],
+    );
+    let full = board_check(share.board_job("tallship", flycast()));
+    assert!(matches!(full, Verdict::Pass { .. }), "{full:?}");
+}
+
+#[test]
+fn a_clone_passes_when_its_parent_zip_holds_the_bios_rom() {
+    let share = Share::new("board-parent");
+    share.naomi();
+    share.zip(
+        "roms/naomi/tallshipj.zip",
+        &[("tallshipj.ic22", 0x20_0000, 0x8765_4321)],
+    );
+    assert_eq!(
+        board_check(share.board_job("tallshipj", flycast())),
+        missing_zbios()
+    );
+    share.zip(
+        "roms/naomi/tallship.zip",
+        &[("zbios.ic27", 0x20_0000, 0x0bad_0bad)],
+    );
+    let parent = board_check(share.board_job("tallshipj", flycast()));
+    assert!(
+        matches!(parent, Verdict::Pass { .. }),
+        "the name matches, as the core falls back to it: {parent:?}"
+    );
+}
+
+#[test]
+fn a_7z_game_or_a_damaged_game_zip_passes() {
+    let share = Share::new("board-7z-game");
+    share.naomi();
+    std::fs::write(share.0.join("roms/naomi/tallship.7z"), b"7z").expect("7z");
+    let mut job = share.board_job("tallship", flycast());
+    job.content = share.0.join("roms/naomi/tallship.7z");
+    let seven = board_check(job);
+    assert!(matches!(seven, Verdict::Pass { .. }), "{seven:?}");
+
+    std::fs::write(share.0.join("roms/naomi/tallship.zip"), b"not a zip").expect("zip");
+    let damaged = board_check(share.board_job("tallship", flycast()));
+    assert!(matches!(damaged, Verdict::Pass { .. }), "{damaged:?}");
+}
+
+#[test]
+fn a_game_folder_that_is_a_file_gives_message_6() {
+    let share = Share::new("board-not-dir");
+    std::fs::write(share.0.join("roms/naomi"), b"a file").expect("file");
+    let verdict = board_check(share.board_job("tallship", flycast()));
+    let Verdict::Unreadable { file, reason } = &verdict else {
+        panic!("{verdict:?}");
+    };
+    assert_eq!(file, "zbios.zip");
+    assert!(!reason.is_empty());
+    assert!(verdict.stops());
+}
+
+#[test]
+fn a_naomi_game_starts_unchecked_with_no_index_or_an_unknown_set() {
+    let share = Share::new("board-unknown");
+    let (verdict, state) = run_board(
+        share.board_job("tallship", ArcadeState::Unread),
+        &AtomicBool::new(false),
+    )
+    .expect("not cancelled");
+    assert!(matches!(verdict, Verdict::Pass { .. }), "{verdict:?}");
+    assert!(
+        matches!(state, ArcadeState::Failed(_)),
+        "the index file is missing"
+    );
+    let unknown = board_check(share.board_job("mystery", flycast()));
+    assert!(matches!(unknown, Verdict::Pass { .. }), "{unknown:?}");
+    let bios = board_check(share.board_job("zbios", flycast()));
+    assert!(matches!(bios, Verdict::Pass { .. }), "{bios:?}");
+}
+
+#[test]
+fn a_folder_with_the_name_of_the_bios_zip_is_no_zip() {
+    let share = Share::new("board-folder");
+    std::fs::create_dir_all(share.0.join("roms/naomi/zbios.zip")).expect("folder");
+    assert_eq!(
+        board_check(share.board_job("tallship", flycast())),
+        missing_zbios()
+    );
+}
+
+#[test]
+fn a_cancelled_board_check_gives_nothing_and_its_thread_gives_the_verdict() {
+    let share = Share::new("board-thread");
+    assert!(
+        run_board(
+            share.board_job("tallship", flycast()),
+            &AtomicBool::new(true)
+        )
+        .is_none()
+    );
+    let checking =
+        Checking::start_board(GameId(9), share.board_job("tallship", flycast())).expect("starts");
+    assert_eq!(checking.index, CheckedIndex::Naomi);
+    while !checking.is_finished() {
+        std::thread::yield_now();
+    }
+    let (found, state) = checking.join().expect("a verdict");
+    assert_eq!(found, missing_zbios());
+    assert!(matches!(state, ArcadeState::Ready(_)));
+    let dropped =
+        Checking::start_board(GameId(10), share.board_job("tallship", flycast())).expect("starts");
+    drop(dropped);
+}

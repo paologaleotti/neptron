@@ -1,7 +1,11 @@
 //! The check of an arcade set before launch, on the thread
-//! `neptron-set-check` that the library owns. The thread lists the zips of
-//! the set, its parent and its BIOS, and looks for the files of its disk
-//! images; `neptron_library::arcade::check_set` decides.
+//! `neptron-set-check` that the library owns. For a FinalBurn Neo set the
+//! thread lists the zips of the set, its parent and its BIOS, and looks
+//! for the files of its disk images; `neptron_library::arcade::check_set`
+//! decides. For a Naomi or Atomiswave set it looks for the BIOS archive in
+//! the places of Flycast, and lists the game and parent zips when none is
+//! there; `neptron_library::bios::board_verdict` decides
+//! (`docs/spec/naomi-bios.md`, section 4).
 
 use std::fs::File;
 use std::io;
@@ -11,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
 use neptron_library::arcade::{self, FoundZip, FoundZips, Verdict, ZipEntry};
+use neptron_library::bios;
 use neptron_ui::snapshot::GameId;
 
 use super::ArcadeState;
@@ -34,11 +39,40 @@ pub struct CheckJob {
     pub arcade_file: PathBuf,
 }
 
+/// What the check thread needs for a Naomi or Atomiswave game.
+#[derive(Debug, Clone)]
+pub struct BoardJob {
+    /// The zip stem of the game.
+    pub stem: String,
+    /// The game archive, which can hold the ROMs of the BIOS set.
+    pub content: PathBuf,
+    /// The folder of the game archive, where the core looks for the BIOS
+    /// archive and the parent archive.
+    pub game_folder: PathBuf,
+    /// `state/system/<system>/dc`, where the core looks for the BIOS archive
+    /// first.
+    pub system_dc: PathBuf,
+    /// The Flycast index as the library has it.
+    pub index: ArcadeState,
+    /// The index file, for an index that no scan has read yet.
+    pub index_file: PathBuf,
+}
+
+/// The index that a check reads, and that the library keeps after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CheckedIndex {
+    /// The index of FinalBurn Neo.
+    Arcade,
+    /// The index of Flycast.
+    Naomi,
+}
+
 /// A check on its own thread. Drop cancels it and joins the thread; the
 /// check stops before its next zip.
 #[derive(Debug)]
 pub(super) struct Checking {
     pub(super) game: GameId,
+    pub(super) index: CheckedIndex,
     cancel: Arc<AtomicBool>,
     thread: Option<JoinHandle<Option<(Verdict, ArcadeState)>>>,
 }
@@ -46,13 +80,28 @@ pub(super) struct Checking {
 impl Checking {
     /// Starts the check of `job` for `game`.
     pub(super) fn start(game: GameId, job: CheckJob) -> io::Result<Self> {
+        Self::spawn(game, CheckedIndex::Arcade, move |cancel| run(job, cancel))
+    }
+
+    /// Starts the check of the BIOS zip of a Naomi or Atomiswave game.
+    pub(super) fn start_board(game: GameId, job: BoardJob) -> io::Result<Self> {
+        Self::spawn(game, CheckedIndex::Naomi, move |cancel| {
+            run_board(job, cancel)
+        })
+    }
+
+    fn spawn<F>(game: GameId, index: CheckedIndex, work: F) -> io::Result<Self>
+    where
+        F: FnOnce(&AtomicBool) -> Option<(Verdict, ArcadeState)> + Send + 'static,
+    {
         let cancel = Arc::new(AtomicBool::new(false));
         let theirs = Arc::clone(&cancel);
         let thread = thread::Builder::new()
             .name("neptron-set-check".into())
-            .spawn(move || run(job, &theirs))?;
+            .spawn(move || work(&theirs))?;
         Ok(Self {
             game,
+            index,
             cancel,
             thread: Some(thread),
         })
@@ -116,6 +165,81 @@ fn run(job: CheckJob, cancel: &AtomicBool) -> Option<(Verdict, ArcadeState)> {
     found.disks = present_disks(&arcade::disk_paths(index, &job.stem), &job.game_folder);
     let verdict = arcade::check_set(index, &job.stem, &found);
     Some((verdict, state))
+}
+
+/// The work of the thread for a Naomi or Atomiswave game. `None` when it
+/// was cancelled. A game starts when the index cannot be read, when the
+/// index does not know its set, or when its set needs no BIOS: the core
+/// then decides, as with no check. The game and parent archives are read
+/// only when no place holds the BIOS archive.
+fn run_board(job: BoardJob, cancel: &AtomicBool) -> Option<(Verdict, ArcadeState)> {
+    let pass = || Verdict::Pass {
+        bios_differences: Vec::new(),
+    };
+    let state = job.index.or_read(&job.index_file);
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    let ArcadeState::Ready(index) = &state else {
+        return Some((pass(), state));
+    };
+    let Some(set) = bios::needed_set(index, &job.stem) else {
+        return Some((pass(), state));
+    };
+    let archive = bios::archive_name(&set.name);
+    let places = bios::archive_places(&job.system_dc, &job.game_folder, archive);
+    let stats: Vec<bios::Stat> = places
+        .iter()
+        .map(PathBuf::as_path)
+        .map(bios::stat_file)
+        .collect();
+    let mut archives = Vec::new();
+    if !stats.contains(&bios::Stat::Found) {
+        let parent = index.find(&job.stem).and_then(|s| s.parent.as_deref());
+        for path in game_archives(&job.content, &job.game_folder, parent) {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            archives.push(read_archive(&path));
+        }
+    }
+    let verdict = bios::board_verdict(set, &stats, &archives);
+    Some((verdict, state))
+}
+
+/// The archives that Flycast searches for the ROMs of the BIOS set before
+/// the BIOS archive: the game archive, then each name that `OpenArchive`
+/// tries for the parent in the folder of the game.
+fn game_archives(content: &Path, game_folder: &Path, parent: Option<&str>) -> Vec<PathBuf> {
+    let mut paths = vec![content.to_path_buf()];
+    if let Some(parent) = parent {
+        for extension in ["7z", "7Z", "zip", "ZIP"] {
+            paths.push(game_folder.join(format!("{parent}.{extension}")));
+        }
+    }
+    paths
+}
+
+/// What the check finds at `path`: no file, the entries of a zip, or a file
+/// that it cannot read. A 7z archive is a file that it cannot read.
+fn read_archive(path: &Path) -> bios::GameArchive {
+    if !path.is_file() {
+        return bios::GameArchive::Absent;
+    }
+    let is_zip = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    if !is_zip {
+        return bios::GameArchive::Unreadable;
+    }
+    match list_zip(path) {
+        Some(FoundZip {
+            entries: Ok(entries),
+            ..
+        }) => bios::GameArchive::Entries(entries),
+        Some(_) => bios::GameArchive::Unreadable,
+        None => bios::GameArchive::Absent,
+    }
 }
 
 /// The names of the disk images with a file at one of `paths`, relative
