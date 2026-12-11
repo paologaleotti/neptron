@@ -46,6 +46,8 @@ pub struct SetFolder {
 pub struct BoardBios {
     /// The system id.
     pub system: String,
+    /// The display name of the system.
+    pub name: String,
     /// The name of the BIOS archive, in lower case, as the core opens it
     /// ([`archive_name`]).
     pub set: String,
@@ -154,6 +156,7 @@ pub fn board_needs(catalog: &Catalog, index: &Index, arcade: &ArcadeIndex) -> Ve
             current
                 .get_or_insert_with(|| BoardBios {
                     system: system.folder.clone(),
+                    name: system.name.clone(),
                     set: set.to_owned(),
                     folders: Vec::new(),
                 })

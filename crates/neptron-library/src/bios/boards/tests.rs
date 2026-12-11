@@ -175,16 +175,19 @@ fn the_needs_are_by_system_then_set_then_folder() {
         [
             BoardBios {
                 system: "naomi".to_owned(),
+                name: "Naomi".to_owned(),
                 set: "naomi".to_owned(),
                 folders: vec![folder("naomi", 2), folder("naomi/shmups", 1)],
             },
             BoardBios {
                 system: "naomi".to_owned(),
+                name: "Naomi".to_owned(),
                 set: "naomi2".to_owned(),
                 folders: vec![folder("naomi2", 1)],
             },
             BoardBios {
                 system: "atomiswave".to_owned(),
+                name: "Atomiswave".to_owned(),
                 set: "awbios".to_owned(),
                 folders: vec![folder("aw", 1)],
             },
@@ -228,6 +231,7 @@ fn a_zip_counts_only_in_the_folder_of_the_game() {
     dir.file("bios/naomi.zip");
     let needs = vec![BoardBios {
         system: "naomi".to_owned(),
+        name: "Naomi".to_owned(),
         set: "naomi".to_owned(),
         folders: vec![folder("naomi", 2), folder("naomi/shmups", 1)],
     }];
@@ -252,6 +256,7 @@ fn a_zip_in_every_folder_is_found() {
     dir.file("naomi/shmups/naomi.zip");
     let needs = vec![BoardBios {
         system: "naomi".to_owned(),
+        name: "Naomi".to_owned(),
         set: "naomi".to_owned(),
         folders: vec![folder("naomi", 2), folder("naomi/shmups", 1)],
     }];
@@ -274,11 +279,13 @@ fn a_7z_archive_and_an_archive_in_the_dc_folder_count() {
     let needs = vec![
         BoardBios {
             system: "naomi".to_owned(),
+            name: "Naomi".to_owned(),
             set: "naomi".to_owned(),
             folders: vec![folder("naomi", 1)],
         },
         BoardBios {
             system: "atomiswave".to_owned(),
+            name: "Atomiswave".to_owned(),
             set: "awbios".to_owned(),
             folders: vec![folder("aw", 1)],
         },
@@ -311,6 +318,7 @@ fn a_game_folder_that_is_a_file_is_an_error_and_not_found() {
     dir.file("naomi");
     let needs = vec![BoardBios {
         system: "naomi".to_owned(),
+        name: "Naomi".to_owned(),
         set: "naomi".to_owned(),
         folders: vec![folder("naomi", 1)],
     }];
@@ -354,6 +362,7 @@ fn a_cancelled_survey_finds_nothing() {
     dir.file("naomi/naomi.zip");
     let needs = vec![BoardBios {
         system: "naomi".to_owned(),
+        name: "Naomi".to_owned(),
         set: "naomi".to_owned(),
         folders: vec![folder("naomi", 1)],
     }];
@@ -364,4 +373,23 @@ fn a_cancelled_survey_finds_nothing() {
         &AtomicBool::new(true),
     );
     assert_eq!(survey.boards, needs);
+}
+
+#[test]
+fn a_survey_keeps_the_boards_and_their_unreadable_paths() {
+    let mut survey = crate::bios::BiosSurvey::default();
+    survey.unreadable.push("bios: denied".to_owned());
+    assert!(survey.boards().is_empty());
+    let board = BoardBios {
+        system: "naomi".to_owned(),
+        name: "Naomi".to_owned(),
+        set: "naomi".to_owned(),
+        folders: vec![folder("naomi", 1)],
+    };
+    let survey = survey.with_boards(BoardSurvey {
+        boards: vec![board.clone()],
+        unreadable: vec!["naomi: denied".to_owned()],
+    });
+    assert_eq!(survey.boards(), [board]);
+    assert_eq!(survey.unreadable, ["bios: denied", "naomi: denied"]);
 }

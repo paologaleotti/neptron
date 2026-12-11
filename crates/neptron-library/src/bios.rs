@@ -80,10 +80,12 @@ pub struct SystemBios {
 }
 
 /// The status of the BIOS files of every system that has some, in catalog
-/// order.
+/// order, and the BIOS sets of the boards whose core looks in the folder of
+/// each game.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BiosSurvey {
     systems: Vec<SystemBios>,
+    boards: Vec<BoardBios>,
     /// Folders or files that could not be read, as text, for the log.
     pub unreadable: Vec<String>,
 }
@@ -172,6 +174,21 @@ impl BiosSurvey {
             .iter()
             .find(|s| s.system == system)
             .map_or(&[], |s| s.entries.as_slice())
+    }
+
+    /// The BIOS sets that games of the list need, as [`locate`] found
+    /// them, in the order of [`board_needs`]. Empty until
+    /// [`BiosSurvey::with_boards`].
+    pub fn boards(&self) -> &[BoardBios] {
+        &self.boards
+    }
+
+    /// The same survey with the BIOS sets of `boards`, whose unreadable
+    /// paths join [`BiosSurvey::unreadable`].
+    pub fn with_boards(mut self, boards: BoardSurvey) -> Self {
+        self.boards = boards.boards;
+        self.unreadable.extend(boards.unreadable);
+        self
     }
 }
 
