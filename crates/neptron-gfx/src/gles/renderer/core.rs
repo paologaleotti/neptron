@@ -56,6 +56,7 @@ impl GlesRenderer {
         let id = GpuImageId(self.last_image.wrapping_add(1));
         let core = CoreGl::create(&self.context, spec, (max_width, max_height), id)?;
         self.last_image = id.0;
+        self.gpu_times.forget_core();
         let surface = CoreSurface {
             framebuffer: core.framebuffer(),
             image: id,
@@ -104,7 +105,7 @@ impl GlesRenderer {
             .core
             .as_mut()
             .ok_or(GlesError::NoCoreContext { operation: "begin" })?;
-        core.begin(&self.context)
+        core.begin(&self.context, &mut self.gpu_times)
     }
 
     /// Orders the next present after the draws of the core and releases
@@ -124,7 +125,7 @@ impl GlesRenderer {
             .core
             .as_mut()
             .ok_or(GlesError::NoCoreContext { operation: "end" })?;
-        core.end(&self.context)
+        core.end(&self.context, &mut self.gpu_times)
     }
 
     /// True when a core context exists: from
@@ -132,6 +133,12 @@ impl GlesRenderer {
     /// [`core_destroy`](Self::core_destroy).
     pub fn has_core(&self) -> bool {
         self.core.is_some()
+    }
+
+    /// True when a core context exists and has timestamps, so a core
+    /// frame has a GPU time.
+    pub fn core_measures_gpu_time(&self) -> bool {
+        self.core.as_ref().is_some_and(CoreGl::measures_gpu_time)
     }
 
     /// True when the core context is current on this thread for its own
@@ -203,6 +210,7 @@ impl GlesRenderer {
     pub fn core_destroy(&mut self) {
         if let Some(core) = self.core.take() {
             core.destroy(&self.context);
+            self.gpu_times.forget_core();
         }
     }
 

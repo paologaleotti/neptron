@@ -71,7 +71,74 @@ pub fn core_checks(gles: &mut GlesRenderer, reference: &mut ReferenceRenderer) -
     }
     out.extend(error_checks(gles));
     gles.core_destroy();
+    if let Some(spec) = specs(&offer).first().map(|(_, spec)| *spec) {
+        out.push(gpu_time_check(&spec));
+    }
     out
+}
+
+/// Frames of the GPU time check: more than the query ring, so a slot comes
+/// round.
+const TIMED_FRAMES: usize = 8;
+
+/// The GPU times of core frames presented through the window path of a
+/// pbuffer renderer. Each present reads its picture back, which waits for
+/// the GPU, so the timestamps of every earlier frame are there when the
+/// next frame reads them: no frame is dropped, and the last call gives a
+/// time. A context with no timestamps passes with a note.
+fn gpu_time_check(spec: &CoreSpec) -> Outcome {
+    let name = "GPU times of core frames through the window";
+    let result = (|| {
+        let mut window = GlesRenderer::pbuffer(PICTURE.width, PICTURE.height)
+            .map_err(|e| format!("a pbuffer renderer: {e}"))?;
+        let surface = window
+            .core_create(spec, IMAGE.0, IMAGE.1)
+            .map_err(|e| format!("create: {e}"))?;
+        let card = CoreCard::resolve(surface.lookup)?;
+        let case = &cases()[0];
+        let mut bytes = vec![0; (PICTURE.width * PICTURE.height * 4) as usize];
+        let mut last = None;
+        for _ in 0..TIMED_FRAMES {
+            draw_card(
+                &mut window,
+                &card,
+                surface.framebuffer,
+                FrameOrigin::TopLeft,
+                Leave::Clean,
+            )?;
+            let scene = gpu_scene(case, surface.image, IMAGE, FrameOrigin::TopLeft);
+            let mut out = OutputBuffer {
+                data: &mut bytes,
+                width: PICTURE.width,
+                height: PICTURE.height,
+                pitch: PICTURE.width as usize * 4,
+            };
+            window
+                .draw_to_window_read(&scene, &mut out)
+                .map_err(|e| e.to_string())?
+                .map_err(|e| format!("read: {e}"))?;
+            last = window.gpu_time();
+        }
+        let measures = (window.measures_gpu_time(), window.core_measures_gpu_time());
+        let dropped = window.gpu_times_dropped();
+        match (measures, last) {
+            ((false, _), None) => Ok("not measured: no timestamps in GL".to_owned()),
+            ((false, _), Some(t)) => Err(format!("times with no timestamps: {t:?}")),
+            ((true, _), None) => Err("no time after the frames".to_owned()),
+            ((true, core), Some(t))
+                if dropped == 0
+                    && t.frame + 2 >= TIMED_FRAMES as u64
+                    && t.core_ns.is_some() == core =>
+            {
+                Ok(format!("{t:?}"))
+            }
+            (_, Some(t)) => Err(format!("{t:?}, {dropped} dropped")),
+        }
+    })();
+    match result {
+        Ok(note) => (format!("{name}: {note}"), true),
+        Err(why) => (format!("{name}: {why}"), false),
+    }
 }
 
 /// The context types to check: each that the offer holds, at its lowest

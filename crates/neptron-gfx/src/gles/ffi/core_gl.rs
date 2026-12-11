@@ -17,6 +17,7 @@ use glow::HasContext as _;
 use khronos_egl as egl;
 use neptron_types::GpuImageId;
 
+use super::stamps::{Mark, StampQueries};
 use super::{
     EglContext, EglInstance, Gl, Texture, egl_error, has_extension, load_egl, version_text,
 };
@@ -24,6 +25,7 @@ use crate::gles::core_spec::{
     DepthFormat, ErrorCadence, MAX_GL_ERRORS_PER_CHECK, begin_error, depth_format, end_outcome,
     keep_or_undo, picture_from_gl,
 };
+use crate::gles::gpu_time::GpuTimes;
 use crate::gles::{CoreApi, CoreOffer, CoreSpec, CoreStatus, GlesError, version};
 
 /// The EGL extensions without which no core context is offered.
@@ -109,6 +111,8 @@ pub(in crate::gles) struct CoreGl {
     retired: Vec<Texture>,
     begun: bool,
     cadence: ErrorCadence,
+    /// The timestamp queries of the core context, `None` when it has none.
+    stamps: Option<StampQueries>,
 }
 
 /// The highest version of each API that the display of `ctx` makes for a
@@ -387,6 +391,9 @@ impl CoreGl {
             }
             (texture, depth, framebuffer)
         };
+        // Made before the core's context_reset, so the core gets its own
+        // names after these.
+        let stamps = StampQueries::of_current(&ctx.lib, &gl, es)?;
         let image = image_of(ctx, context, texture)?;
         let desktop = !es;
         if let Err(e) = release(ctx, desktop) {
@@ -426,6 +433,7 @@ impl CoreGl {
             retired: Vec::new(),
             begun: false,
             cadence: ErrorCadence::default(),
+            stamps,
         })
     }
 
@@ -449,6 +457,11 @@ impl CoreGl {
         self.imported
     }
 
+    /// True when the core context has timestamps.
+    pub(in crate::gles) fn measures_gpu_time(&self) -> bool {
+        self.stamps.is_some()
+    }
+
     /// True between `begin` and `end`.
     pub(in crate::gles) fn begun(&self) -> bool {
         self.begun
@@ -464,9 +477,15 @@ impl CoreGl {
     }
 
     /// Makes the core context current with no surface, and orders the
-    /// draws of the core after the last present that read the image. On an
-    /// error no context is current, so a core call draws nowhere.
-    pub(in crate::gles) fn begin(&mut self, ctx: &EglContext) -> Result<(), GlesError> {
+    /// draws of the core after the last present that read the image. Then
+    /// it reads the timestamps of earlier frames that are there into
+    /// `times`, and writes the start timestamp of this one. On an error no
+    /// context is current, so a core call draws nowhere.
+    pub(in crate::gles) fn begin(
+        &mut self,
+        ctx: &EglContext,
+        times: &mut GpuTimes,
+    ) -> Result<(), GlesError> {
         let present_fence = self.present_fence.take();
         let current = on_api(ctx, self.desktop, || {
             ctx.lib
@@ -487,6 +506,16 @@ impl CoreGl {
             // own; no framebuffer holds it since the resize.
             unsafe { self.gl.delete_texture(texture) };
         }
+        // After the wait, so the start is when the GPU can run the core.
+        // A run left open gets its end before the read, so the read never
+        // asks for an end query that was not written.
+        if let Some(stamps) = &self.stamps {
+            if let Some(open) = times.close_open() {
+                stamps.mark(open, Mark::End);
+            }
+            stamps.read_core(&self.gl, times);
+            stamps.mark(times.core_start(), Mark::Start);
+        }
         self.begun = true;
         Ok(())
     }
@@ -494,7 +523,11 @@ impl CoreGl {
     /// Orders the next present after the draws of the core, reads the GL
     /// errors and the reset status now and then, and releases the core
     /// context.
-    pub(in crate::gles) fn end(&mut self, ctx: &EglContext) -> Result<CoreStatus, GlesError> {
+    pub(in crate::gles) fn end(
+        &mut self,
+        ctx: &EglContext,
+        times: &mut GpuTimes,
+    ) -> Result<CoreStatus, GlesError> {
         if !self.begun {
             return Err(GlesError::NoCoreContext { operation: "end" });
         }
@@ -509,6 +542,10 @@ impl CoreGl {
                 }
                 status.gl_errors += 1;
             }
+        }
+        // After the error count and before the fence, which flushes it.
+        if let (Some(stamps), Some(slot)) = (&self.stamps, times.close_open()) {
+            stamps.mark(slot, Mark::End);
         }
         let fenced = on_api(ctx, self.desktop, || {
             fence(ctx, &self.gl, self.fences, "the core fence")

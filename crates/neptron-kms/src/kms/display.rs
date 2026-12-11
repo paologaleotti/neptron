@@ -2,7 +2,7 @@ use std::os::fd::OwnedFd;
 use std::rc::Rc;
 use std::time::Duration;
 
-use neptron_backend::{CoreRender, Display, DisplayError, OutputPicture, ReadError};
+use neptron_backend::{CoreRender, Display, DisplayError, GpuFrameTime, OutputPicture, ReadError};
 use neptron_gfx::OutputBuffer;
 use neptron_gfx::gles::{GbmTarget, GlesError, GlesRenderer};
 use neptron_safety::ValidatedMode;
@@ -313,6 +313,12 @@ impl KmsDisplay {
         self.scanout_modifier
     }
 
+    /// The frames whose GPU times the renderer dropped, each counted once
+    /// (`GlesRenderer::gpu_times_dropped`).
+    pub fn gpu_times_dropped(&self) -> u64 {
+        self.renderer.gpu_times_dropped()
+    }
+
     /// The connector in use, such as `VGA-1`.
     pub fn connector_name(&self) -> &str {
         &self.objects.connector_name
@@ -565,6 +571,16 @@ impl Display for KmsDisplay {
 
     fn core_render(&mut self) -> Option<&mut dyn CoreRender> {
         Some(self)
+    }
+
+    fn gpu_time(&self) -> Option<GpuFrameTime> {
+        self.renderer.gpu_time().map(|t| GpuFrameTime {
+            frame: t.frame,
+            core_ns: t.core_ns,
+            compose_ns: t.compose_ns,
+            gap_ns: t.gap_ns,
+            span_ns: t.span_ns,
+        })
     }
 }
 

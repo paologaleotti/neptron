@@ -15,8 +15,10 @@ use glow::HasContext as _;
 use khronos_egl as egl;
 
 mod core_gl;
+mod stamps;
 
 pub(super) use core_gl::{CoreGl, core_lookup, probe_offer};
+pub(super) use stamps::{Mark, StampQueries};
 
 use super::GlesError;
 use super::cover::Area;
@@ -227,6 +229,16 @@ impl EglContext {
             .make_current(self.display, self.surface, self.surface, Some(self.context))
             .map_err(|e| egl_error("eglMakeCurrent", e))?;
         Ok(Gl { gl: &self.gl })
+    }
+
+    /// The timestamp queries of this context, whose GL is `gl`, current;
+    /// `None` when it has no timestamps.
+    ///
+    /// # Errors
+    ///
+    /// [`GlesError::Gl`] when a GL error is pending before the call.
+    pub(super) fn stamp_queries(&self, gl: &Gl<'_>) -> Result<Option<StampQueries>, GlesError> {
+        StampQueries::of_current(&self.lib, gl.gl, true)
     }
 
     /// `EGL_VENDOR`, `EGL_VERSION`, `EGL_CLIENT_APIS` and `EGL_EXTENSIONS`

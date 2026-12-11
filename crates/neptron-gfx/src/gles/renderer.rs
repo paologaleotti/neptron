@@ -6,9 +6,11 @@ use neptron_types::{Frame, FrameOrigin, GamePicture, GpuFrame, Rect, Scene, Vert
 use super::changed::Shown;
 use super::cover::{Area, outside};
 use super::ffi::{
-    Buffer, CoreGl, EglContext, Framebuffer, GbmTarget, Gl, Program, Storage, Texture, Uniform,
+    Buffer, CoreGl, EglContext, Framebuffer, GbmTarget, Gl, Mark, Program, StampQueries, Storage,
+    Texture, Uniform,
 };
-use super::{CoreOffer, GlesError};
+use super::gpu_time::GpuTimes;
+use super::{CoreOffer, FrameGpuTimes, GlesError};
 
 mod core;
 use super::quad::{Quad, quad};
@@ -127,6 +129,14 @@ use crate::{Image, OutputBuffer, RectKind};
 /// waits in the GPU for the draws of the core and orders the next core
 /// frame after itself.
 ///
+/// # GPU times
+///
+/// Where GL has timestamps (`GL_EXT_disjoint_timer_query`, or
+/// `GL_ARB_timer_query` for a desktop GL core), each draw into the window
+/// and each core frame write a start and an end timestamp, and
+/// [`gpu_time`](Self::gpu_time) gives the times of the newest frame whose
+/// timestamps are there. No call waits for a timestamp.
+///
 /// # Byte order
 ///
 /// Source pixels are native-endian. An `XRGB8888` pixel goes to GL as the
@@ -152,6 +162,9 @@ pub struct GlesRenderer {
     corners: Buffer,
     max_texture: u32,
     max_output: u32,
+    /// The timestamp queries of the renderer's context.
+    stamps: Option<StampQueries>,
+    gpu_times: GpuTimes,
     context: EglContext,
 }
 
@@ -317,6 +330,7 @@ impl GlesRenderer {
         let ui = SourceTexture::new(&gl)?;
         let (max_texture, max_viewport) = gl.limits();
         gl.check("renderer setup")?;
+        let stamps = context.stamp_queries(&gl)?;
         Ok(Self {
             game,
             ui,
@@ -331,6 +345,8 @@ impl GlesRenderer {
             corners,
             max_texture,
             max_output: max_texture.min(max_viewport),
+            stamps,
+            gpu_times: GpuTimes::new(),
             context,
         })
     }
@@ -427,15 +443,6 @@ impl GlesRenderer {
         }
         self.check_sizes(size, game.as_ref(), ui.as_ref())?;
 
-        let gl = self.context.current()?;
-        gl.drain_errors()?;
-        match surface {
-            Surface::Offscreen => {
-                let target = ensure_target(&gl, &mut self.target, width, height)?;
-                gl.begin(target.framebuffer, width, height);
-            }
-            Surface::Window => gl.begin_window(width, height),
-        }
         // The UI is opaque and drawn last, so the game is drawn only
         // outside it, and not at all when the UI covers it.
         let cover = ui.as_ref().and_then(|d| Area::of(d.quad.visible));
@@ -444,8 +451,41 @@ impl GlesRenderer {
             (area, None) => [area, None, None, None],
             (None, Some(_)) => [None; 4],
         };
-        let mut read_core = false;
-        if let Some(draw) = game.as_ref().filter(|_| parts.iter().any(Option::is_some)) {
+        let game = game.filter(|_| parts.iter().any(Option::is_some));
+        let read_core = game
+            .as_ref()
+            .is_some_and(|d| matches!(d.picture, Picture::Gpu { .. }));
+
+        let gl = self.context.current()?;
+        gl.drain_errors()?;
+        if read_core {
+            // Before the start timestamp, so the time of the composite holds
+            // no wait for the core.
+            self.core
+                .as_mut()
+                .ok_or(GlesError::NoCoreContext {
+                    operation: "draw a GPU picture",
+                })?
+                .before_read(&self.context)?;
+        }
+        let stamp = match (surface, &self.stamps) {
+            (Surface::Window, Some(queries)) => {
+                queries.read_compose(&gl, &mut self.gpu_times);
+                Some(ComposeStamp::start(
+                    queries,
+                    self.gpu_times.compose_slot(read_core),
+                ))
+            }
+            _ => None,
+        };
+        match surface {
+            Surface::Offscreen => {
+                let target = ensure_target(&gl, &mut self.target, width, height)?;
+                gl.begin(target.framebuffer, width, height);
+            }
+            Surface::Window => gl.begin_window(width, height),
+        }
+        if let Some(draw) = &game {
             let (texture, storage) = match draw.picture {
                 Picture::Memory(frame) => {
                     self.game.upload(&gl, &frame)?;
@@ -453,11 +493,9 @@ impl GlesRenderer {
                     (self.game.texture, self.game.size)
                 }
                 Picture::Gpu { storage } => {
-                    let core = self.core.as_mut().ok_or(GlesError::NoCoreContext {
+                    let core = self.core.as_ref().ok_or(GlesError::NoCoreContext {
                         operation: "draw a GPU picture",
                     })?;
-                    core.before_read(&self.context)?;
-                    read_core = true;
                     (core.imported(), storage)
                 }
             };
@@ -477,6 +515,7 @@ impl GlesRenderer {
             self.bind(&gl, draw, self.ui.texture, self.ui.size, (width, height));
             gl.draw_quad();
         }
+        drop(stamp);
         gl.check("draw")?;
         if read_core && let Some(core) = self.core.as_mut() {
             core.after_read(&self.context, &gl)?;
@@ -545,6 +584,28 @@ impl GlesRenderer {
             });
         }
         Ok((u32::from(max_width), u32::from(max_height)))
+    }
+
+    /// The GPU times of the newest frame whose timestamps came in, or
+    /// `None` before the first one. It reads nothing from the GPU: the
+    /// draws and the core frames read the timestamps that are there.
+    pub fn gpu_time(&self) -> Option<FrameGpuTimes> {
+        self.gpu_times.latest()
+    }
+
+    /// True when the renderer's context has timestamps, so a draw into
+    /// the window has a composite time.
+    pub fn measures_gpu_time(&self) -> bool {
+        self.stamps.is_some()
+    }
+
+    /// Frames that never got times, each counted once: the result of their
+    /// composite was not there when its query slot came round, a jump of
+    /// the GPU clock spoiled it, a newer frame was given while it waited
+    /// for its core half, or the frame took longer than 1 s. A frame whose
+    /// core half is lost keeps its composite time and is not counted.
+    pub fn gpu_times_dropped(&self) -> u64 {
+        self.gpu_times.dropped()
     }
 
     /// The GL renderer and version strings, such as `softpipe` and
@@ -890,6 +951,30 @@ impl Uniforms {
         gl.set_vec4(self.scan.as_ref(), quad.scan);
         gl.set_vec4(self.lines.as_ref(), quad.lines);
         gl.set_int(self.texture.as_ref(), 0);
+    }
+}
+
+/// The timestamps of one draw into the window: the start is written when
+/// it is made, and the end when it drops, so a draw that stops on an error
+/// still ends its slot. A slot with a start and no end would make a later
+/// read of it a GL error.
+struct ComposeStamp<'a> {
+    queries: &'a StampQueries,
+    slot: usize,
+}
+
+impl<'a> ComposeStamp<'a> {
+    /// Writes the start timestamp of `slot`. The renderer's context is
+    /// current.
+    fn start(queries: &'a StampQueries, slot: usize) -> Self {
+        queries.mark(slot, Mark::Start);
+        Self { queries, slot }
+    }
+}
+
+impl Drop for ComposeStamp<'_> {
+    fn drop(&mut self) {
+        self.queries.mark(self.slot, Mark::End);
     }
 }
 

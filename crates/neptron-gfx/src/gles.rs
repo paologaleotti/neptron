@@ -23,6 +23,8 @@ mod error;
 #[cfg(feature = "gles")]
 mod ffi;
 #[forbid(unsafe_code)]
+mod gpu_time;
+#[forbid(unsafe_code)]
 mod quad;
 #[cfg(feature = "gles")]
 #[forbid(unsafe_code)]
@@ -41,6 +43,7 @@ pub use core_spec::{
 pub use error::GlesError;
 #[cfg(feature = "gles")]
 pub use ffi::GbmTarget;
+pub use gpu_time::FrameGpuTimes;
 pub use quad::MAX_AXIS_PRODUCT;
 #[cfg(feature = "gles")]
 pub use renderer::{EglStrings, GlesRenderer};

@@ -1262,10 +1262,21 @@ mod linux {
         mode: &Modeline,
     ) -> Result<String, String> {
         let mut events: Vec<FlipEvent> = Vec::with_capacity(TIMED_FLIPS);
+        let mut gpu = None;
         for _ in 0..TIMED_FLIPS {
             display.present(scene).map_err(|e| e.to_string())?;
             events.push(display.wait_flip().map_err(|e| e.to_string())?);
+            gpu = display.gpu_time();
         }
+        // Printed, not checked: softpipe may have no timestamps.
+        let gpu = match gpu {
+            Some(t) => format!(
+                "GPU composite {} ns, {} GPU times dropped",
+                t.compose_ns,
+                display.gpu_times_dropped()
+            ),
+            None => "GPU time not measured".to_owned(),
+        };
         let mut missed = 0;
         for pair in events.windows(2) {
             if pair[1].sequence <= pair[0].sequence || pair[1].time_ns <= pair[0].time_ns {
@@ -1286,14 +1297,14 @@ mod linux {
         if mode.interlace {
             return Ok(format!(
                 "{vblanks} vblanks, {missed} missed, {measured_ns} ns per vblank; \
-                 not timed: vkms gives interlaced vblanks at twice the field rate (OP-030)"
+                 not timed: vkms gives interlaced vblanks at twice the field rate (OP-030); {gpu}"
             ));
         }
         let expected_ns = pixels * 1_000_000_000 / u64::from(mode.pclock_hz);
         let distance_ppm = measured_ns.abs_diff(expected_ns) * 1_000_000 / expected_ns;
         let note = format!(
             "{vblanks} vblanks, {missed} missed, {measured_ns} ns per vblank against \
-             {expected_ns} ns ({distance_ppm} ppm)"
+             {expected_ns} ns ({distance_ppm} ppm); {gpu}"
         );
         if distance_ppm <= PERIOD_TOLERANCE_PPM {
             Ok(note)
