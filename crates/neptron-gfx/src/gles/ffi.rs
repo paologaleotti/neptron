@@ -121,12 +121,23 @@ pub(super) struct EglContext {
     /// no surface.
     surface: Option<egl::Surface>,
     display: egl::Display,
+    /// The config of the window surface on GBM, which a new window surface
+    /// takes too.
+    window_config: Option<egl::Config>,
+    /// The window surface that a new one replaced, and its GBM surface,
+    /// kept until [`keep_window`](Self::keep_window) or
+    /// [`restore_window`](Self::restore_window).
+    previous: Option<(egl::Surface, Rc<dyn GbmTarget>)>,
+    /// A restore leaked a GBM surface that EGL kept current
+    /// ([`restore_window`](Self::restore_window)); no new window surface is
+    /// made after that.
+    leaked: bool,
     /// True when drop terminates the display: the display counts its
     /// references, so terminate releases only this renderer's reference,
     /// or the display belongs to this context alone (GBM).
     counted: bool,
     lib: EglInstance,
-    _target: Option<Rc<dyn GbmTarget>>,
+    target: Option<Rc<dyn GbmTarget>>,
     not_send: PhantomData<*const ()>,
 }
 
@@ -189,9 +200,12 @@ impl EglContext {
                 context,
                 surface,
                 display,
+                window_config: None,
+                previous: None,
+                leaked: false,
                 counted,
                 lib,
-                _target: None,
+                target: None,
                 not_send: PhantomData,
             }),
             Err(e) => {
@@ -217,25 +231,29 @@ impl EglContext {
         .map_err(|e| egl_error("eglGetPlatformDisplay(gbm)", e))?;
         lib.initialize(display)
             .map_err(|e| egl_error("eglInitialize", e))?;
-        let made = window_on(&lib, display, target.as_ref()).and_then(|(context, surface)| {
-            gl_on(&lib)
-                .map(|gl| (gl, context, surface))
-                .inspect_err(|_| {
-                    // The GL error is the one to report.
-                    let _ = lib.make_current(display, None, None, None);
-                    let _ = lib.destroy_surface(display, surface);
-                    let _ = lib.destroy_context(display, context);
-                })
-        });
+        let made =
+            window_on(&lib, display, target.as_ref()).and_then(|(context, surface, config)| {
+                gl_on(&lib)
+                    .map(|gl| (gl, context, surface, config))
+                    .inspect_err(|_| {
+                        // The GL error is the one to report.
+                        let _ = lib.make_current(display, None, None, None);
+                        let _ = lib.destroy_surface(display, surface);
+                        let _ = lib.destroy_context(display, context);
+                    })
+            });
         match made {
-            Ok((gl, context, surface)) => Ok(Self {
+            Ok((gl, context, surface, config)) => Ok(Self {
                 gl,
                 context,
                 surface: Some(surface),
                 display,
+                window_config: Some(config),
+                previous: None,
+                leaked: false,
                 counted: true,
                 lib,
-                _target: Some(target),
+                target: Some(target),
                 not_send: PhantomData,
             }),
             Err(e) => {
@@ -306,15 +324,132 @@ impl EglContext {
             .swap_buffers(self.display, surface)
             .map_err(|e| egl_error("eglSwapBuffers", e))
     }
+
+    /// Makes a window surface on the GBM surface of `target`, with the
+    /// config of the window surface it replaces, and makes the context
+    /// current with it. The old window surface stays until
+    /// [`keep_window`](Self::keep_window) or
+    /// [`restore_window`](Self::restore_window).
+    ///
+    /// # Errors
+    ///
+    /// [`GlesError::NoWindow`] for a context with no window surface on
+    /// GBM, [`GlesError::WindowPending`] while an old window surface is
+    /// kept, [`GlesError::WindowDevice`] for a GBM surface of another
+    /// device, [`GlesError::WindowLeaked`] after a restore leaked a
+    /// surface, and [`GlesError::Egl`] when EGL refuses the surface. The
+    /// context keeps its window surface after an error.
+    pub(super) fn replace_window(&mut self, target: Rc<dyn GbmTarget>) -> Result<(), GlesError> {
+        let (Some(config), Some(old_surface), Some(old_target)) =
+            (self.window_config, self.surface, self.target.as_ref())
+        else {
+            return Err(GlesError::NoWindow);
+        };
+        if self.leaked {
+            return Err(GlesError::WindowLeaked);
+        }
+        if self.previous.is_some() {
+            return Err(GlesError::WindowPending);
+        }
+        // The EGL display was made on the device of the first target, so
+        // only a surface of that device can become a window of it.
+        if target.gbm_device() != old_target.gbm_device() {
+            return Err(GlesError::WindowDevice);
+        }
+        // SAFETY: the GbmTarget contract makes the native window a live
+        // gbm_surface of format XRGB8888. Its device is the native display
+        // of this EGL display (checked above), and the config is the config
+        // of the first window, whose native visual is that format. The
+        // attribute list ends with ATTRIB_NONE.
+        let surface = unsafe {
+            self.lib.create_platform_window_surface(
+                self.display,
+                config,
+                target.gbm_surface(),
+                &[egl::ATTRIB_NONE],
+            )
+        }
+        .map_err(|e| egl_error("eglCreatePlatformWindowSurface", e))?;
+        if let Err(e) = self.lib.make_current(
+            self.display,
+            Some(surface),
+            Some(surface),
+            Some(self.context),
+        ) {
+            // A failed eglMakeCurrent leaves the old binding, so the new
+            // surface is not current. The make-current error is the one to
+            // report.
+            let _ = self.lib.destroy_surface(self.display, surface);
+            return Err(egl_error("eglMakeCurrent with the new window surface", e));
+        }
+        let old_target = Rc::clone(old_target);
+        self.previous = Some((old_surface, old_target));
+        self.surface = Some(surface);
+        self.target = Some(target);
+        Ok(())
+    }
+
+    /// Destroys the old window surface that
+    /// [`replace_window`](Self::replace_window) kept, and lets its GBM
+    /// surface go. Nothing happens when no old window surface is kept.
+    pub(super) fn keep_window(&mut self) {
+        if let Some((surface, target)) = self.previous.take() {
+            // The surface is not current: the context is current with the
+            // new one. A surface that EGL does not destroy here goes with
+            // the display at drop.
+            let _ = self.lib.destroy_surface(self.display, surface);
+            // The GBM surface goes after its EGL surface.
+            drop(target);
+        }
+    }
+
+    /// Makes the old window surface that
+    /// [`replace_window`](Self::replace_window) kept the window again,
+    /// destroys the new one and lets its GBM surface go. Nothing happens
+    /// when no old window surface is kept.
+    pub(super) fn restore_window(&mut self) {
+        let Some((old_surface, old_target)) = self.previous.take() else {
+            return;
+        };
+        let new_surface = self.surface.replace(old_surface);
+        let new_target = self.target.replace(old_target);
+        let released = self
+            .lib
+            .make_current(self.display, self.surface, self.surface, Some(self.context))
+            .is_ok()
+            // A failed eglMakeCurrent keeps the new surface current, and
+            // Mesa would then use its GBM surface after the drop below.
+            // Nothing current is safe; the renderer makes the context
+            // current with the window at its next GL call, and an error
+            // comes back there.
+            || self.lib.make_current(self.display, None, None, None).is_ok();
+        if let Some(surface) = new_surface {
+            // When the surface is not current, EGL destroys it now; else
+            // at the release of the context. A surface that EGL does not
+            // destroy goes with the display at drop.
+            let _ = self.lib.destroy_surface(self.display, surface);
+        }
+        if released {
+            // The GBM surface goes after its EGL surface.
+            drop(new_target);
+        } else {
+            // The new surface is still current, so Mesa can still use its
+            // GBM surface. A leak of one surface is the safe end of a fault
+            // where EGL refuses both bindings. Each later replace is
+            // refused, so the leak stays at one surface.
+            self.leaked = true;
+            std::mem::forget(new_target);
+        }
+    }
 }
 
 /// Binds OpenGL ES, and makes an ES 2 context current on a window surface
-/// on the GBM surface of `target`.
+/// on the GBM surface of `target`. It also gives the config of the surface.
 fn window_on(
     lib: &EglInstance,
     display: egl::Display,
     target: &dyn GbmTarget,
-) -> Result<(egl::Context, egl::Surface), GlesError> {
+) -> Result<(egl::Context, egl::Surface, egl::Config), GlesError> {
     lib.bind_api(egl::OPENGL_ES_API)
         .map_err(|e| egl_error("eglBindAPI", e))?;
     let attributes = [
@@ -373,7 +508,7 @@ fn window_on(
         let _ = lib.destroy_context(display, context);
         return Err(egl_error("eglMakeCurrent with the window surface", e));
     }
-    Ok((context, surface))
+    Ok((context, surface, config))
 }
 
 /// Binds OpenGL ES, and makes an ES 2 context current with no surface, or
@@ -502,6 +637,9 @@ impl Drop for EglContext {
         let _ = self.lib.make_current(self.display, None, None, None);
         if let Some(surface) = self.surface {
             let _ = self.lib.destroy_surface(self.display, surface);
+        }
+        if let Some((surface, _)) = &self.previous {
+            let _ = self.lib.destroy_surface(self.display, *surface);
         }
         let _ = self.lib.destroy_context(self.display, self.context);
         if self.counted {

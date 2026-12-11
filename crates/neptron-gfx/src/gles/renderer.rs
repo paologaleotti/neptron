@@ -217,6 +217,43 @@ impl GlesRenderer {
         Self::on(EglContext::on_gbm(target)?)
     }
 
+    /// Makes a window surface on the GBM surface of `target`, a new GBM
+    /// surface of the same GBM device, size and format, and draws into it
+    /// from now on. The context, its programs and textures, the context of
+    /// a core and its image stay, so a core sees no change. The old window
+    /// surface stays until [`keep_window`](Self::keep_window), which lets
+    /// it go, or [`restore_window`](Self::restore_window), which makes it
+    /// the window again. The renderer holds `target` as it holds the
+    /// target of [`on_gbm`](Self::on_gbm).
+    ///
+    /// # Errors
+    ///
+    /// [`GlesError::CoreFrameOpen`] inside a core frame,
+    /// [`GlesError::NoWindow`] on a renderer that was not made on GBM,
+    /// [`GlesError::WindowPending`] while an old window surface is kept,
+    /// [`GlesError::WindowDevice`] when `target` is on another GBM device,
+    /// [`GlesError::WindowLeaked`] after a restore that EGL could not
+    /// finish, and [`GlesError::Egl`] when EGL refuses the surface. After an error
+    /// the renderer draws into its window surface as before.
+    pub fn replace_window(&mut self, target: Rc<dyn GbmTarget>) -> Result<(), GlesError> {
+        self.check_no_core_frame("replace the window")?;
+        self.context.replace_window(target)
+    }
+
+    /// Lets the old window surface go after a
+    /// [`replace_window`](Self::replace_window): the new one stays the
+    /// window. Nothing happens when no old window surface is kept.
+    pub fn keep_window(&mut self) {
+        self.context.keep_window();
+    }
+
+    /// Makes the old window surface the window again after a
+    /// [`replace_window`](Self::replace_window), and lets the new one go.
+    /// Nothing happens when no old window surface is kept.
+    pub fn restore_window(&mut self) {
+        self.context.restore_window();
+    }
+
     /// A renderer with no display that draws into an EGL pbuffer of
     /// `width` by `height` through [`draw_to_window`](Self::draw_to_window),
     /// and reads it back with [`read_window`](Self::read_window). A pbuffer

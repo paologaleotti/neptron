@@ -31,6 +31,19 @@ pub enum GlesError {
     /// A draw into a window surface on a renderer made with no surface.
     #[error("the renderer has no window surface")]
     NoWindow,
+    /// A new window surface while the renderer still keeps the one it
+    /// replaced.
+    #[error("the renderer still keeps the window surface it replaced: keep or restore it first")]
+    WindowPending,
+    /// A new window surface on a GBM surface of another GBM device than
+    /// the one of the EGL display.
+    #[error("the new GBM surface is not on the GBM device of the EGL display")]
+    WindowDevice,
+    /// A new window surface after EGL refused to release a window surface
+    /// of an earlier restore: that GBM surface is kept alive, and the
+    /// renderer makes no more.
+    #[error("the renderer makes no new window surface: EGL kept an earlier one current")]
+    WindowLeaked,
     /// `GL_VERSION` is missing or does not name OpenGL ES 2 or later in a
     /// form the GL loader parses.
     #[error("the GL version string {text:?} is not OpenGL ES 2 or later")]
@@ -257,5 +270,24 @@ mod tests {
             log: "no main".to_owned(),
         };
         assert!(link.to_string().starts_with("the nearest shader program"));
+    }
+
+    #[test]
+    fn a_refused_window_says_what_to_do() {
+        assert!(
+            GlesError::WindowPending
+                .to_string()
+                .ends_with("keep or restore it first")
+        );
+        assert!(
+            GlesError::WindowDevice
+                .to_string()
+                .contains("not on the GBM device")
+        );
+        assert!(
+            GlesError::WindowLeaked
+                .to_string()
+                .contains("makes no new window surface")
+        );
     }
 }
