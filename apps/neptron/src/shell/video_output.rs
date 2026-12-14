@@ -1,4 +1,4 @@
-//! The video output during a run: a pick of the Output row, and the reset
+//! The video output during a run: a pick of the Video output row, and the reset
 //! by the recovery hold at power-on ([`crate::video_start::power_on_hold`]).
 //! The writer thread writes `[video]` in `neptron.toml`, then the boot
 //! include for a machine restart; the restart waits for its result.
@@ -31,7 +31,7 @@ pub(super) enum PowerOnFire {
 }
 
 impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Shell<D, S, I, C> {
-    /// A pick of `name` on the Output row: an entry other than the one in
+    /// A pick of `name` on the Video output row: an entry other than the one in
     /// use writes `[video]` and restarts ([`Self::change_video_output`]).
     /// Anything else changes nothing.
     pub(super) fn choose_output(&mut self, name: &str) {
@@ -49,12 +49,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// Sends the write of `choice` to the writer thread: `[video]`, then
     /// the include when the change restarts the machine. The restart
     /// follows its result ([`Self::poll_video_output`]). Ignored with no
-    /// Output row, while a write waits, outside the game list, while a
+    /// Video output row, while a write waits, outside the game list, while a
     /// display change waits for its Keep, when the file cannot be written,
     /// for a choice that `validate` refuses, and for a machine restart
     /// that the run cannot carry out.
     ///
-    /// The Output row calls it through its intent. It is public for the
+    /// The Video output row calls it through its intent. It is public for the
     /// tier 2 tests.
     pub fn change_video_output(&mut self, choice: &VideoChoice) {
         let Some(video) = &self.runtime.video else {

@@ -239,7 +239,7 @@ fn a_named_output_that_no_card_shows_takes_the_rule_on_every_machine() {
     assert_eq!(opened.machine, MachineClass::Pc);
     assert_eq!(
         opened.notice.as_deref(),
-        Some("The output VGA-1 is not on this machine. The output is chosen automatically.")
+        Some("The video output VGA-1 is not on this machine. NEPTRON uses Auto.")
     );
 }
 

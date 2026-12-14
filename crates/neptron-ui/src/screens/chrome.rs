@@ -390,8 +390,9 @@ pub(super) fn field_lines_in(
     });
 }
 
-/// Width of the name column of a [`field`], in characters.
-pub(super) const FIELD_NAME_CHARS: usize = 9;
+/// Width of the name column of a [`field`], in characters: the longest
+/// name of the info box, `Video output`, and one space.
+pub(super) const FIELD_NAME_CHARS: usize = 13;
 
 /// Draws `message` wrapped into the lines of `rect`, one line per row of
 /// the theme. The last line that fits ends with an ellipsis when text is
@@ -498,7 +499,7 @@ mod tests {
 
     #[test]
     fn a_field_takes_a_second_line_when_its_value_does_not_fit() {
-        // 9 characters of name and 25 of value.
+        // 13 characters of name and 21 of value.
         let width = 34 * 6;
         assert_eq!(field_lines(width, "1920x1080 60.00 Hz"), 1);
         assert_eq!(field_lines(width, "320x240 59.94 Hz (safe mode)"), 2);

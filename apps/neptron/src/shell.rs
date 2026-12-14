@@ -147,7 +147,7 @@ pub struct Runtime {
     /// boot detects it from the GPU ([`crate::machine::detect`]); a test
     /// gives one.
     pub machine: Option<neptron_library::MachineClass>,
-    /// What the Output row needs. `None` makes the row read-only: a run
+    /// What the Video output row needs. `None` makes the row read-only: a run
     /// with no connector of its own, such as a desktop window.
     pub video: Option<crate::video_start::RunVideo>,
     /// The tone devices of the beep of the recovery hold, such as the PC
@@ -311,7 +311,7 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// The start of the run on the clock, in nanoseconds, when it is the
     /// first run of a boot; `None` for a relaunch.
     first_run_ns: Option<u64>,
-    /// The restart of a pick of the Output row whose files the writer
+    /// The restart of a pick of the Video output row whose files the writer
     /// thread writes; the restart waits for its result.
     video_change: Option<crate::video_output::RestartKind>,
     /// The beep of the recovery hold at power-on: one at a time, and the
@@ -320,7 +320,7 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// True while a fire of the blind recovery that beeped runs the usual
     /// recovery: the beep is its sound, so no cue plays.
     cue_muted: bool,
-    /// The Output row, from [`Runtime::video`]; `None` keeps it read-only.
+    /// The Video output row, from [`Runtime::video`]; `None` keeps it read-only.
     video_menu: Option<crate::pages::VideoMenu>,
     outcome: Option<Outcome>,
 }

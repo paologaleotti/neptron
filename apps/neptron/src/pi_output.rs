@@ -7,7 +7,7 @@
 //! damaged file gives HDMI.
 //!
 //! The rules are pure: [`boot_state`] and [`boot_switch`]. The one boot
-//! writer ([`crate::boot_write`]) writes the file. The Output row is in
+//! writer ([`crate::boot_write`]) writes the file. The Video output row is in
 //! [`crate::video_output`].
 
 use std::path::Path;

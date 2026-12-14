@@ -519,7 +519,7 @@ pub fn fit_notice(text: &str) -> String {
     format!("{cut} {end}")
 }
 
-/// What the Output row of a run needs: the facts of the start, the value
+/// What the Video output row of a run needs: the facts of the start, the value
 /// of `[video] output`, and why the file cannot be written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunVideo {
@@ -573,9 +573,7 @@ pub fn edit_block(file: &FileRead) -> Option<String> {
 
 /// The notice of a connector whose card is gone at the open.
 pub fn gone_notice(card: &str, connector: &str) -> String {
-    format!(
-        "The output {card}/{connector} is not on this machine. The output is chosen automatically."
-    )
+    format!("The video output {card}/{connector} is not on this machine. NEPTRON uses Auto.")
 }
 
 /// The output of the rule of a boot on `model` whose cards show

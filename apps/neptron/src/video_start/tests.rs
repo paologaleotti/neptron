@@ -444,7 +444,7 @@ fn a_missing_card_falls_back_to_the_rule_with_a_notice() {
         open_plan(&open, &other_card, Some(HELD), RuleOutput::Automatic),
         OpenPlan::Rule {
             notice: Some(
-                "The output card1/HDMI-A-1 is not on this machine. The output is chosen automatically."
+                "The video output card1/HDMI-A-1 is not on this machine. NEPTRON uses Auto."
                     .to_owned()
             )
         },

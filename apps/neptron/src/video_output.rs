@@ -2,7 +2,7 @@
 //!
 //! [`VideoChoice`] holds the choice, [`MachineFacts`] holds what the start
 //! knows about the machine, and [`validate`] checks the one against the
-//! other. The start, the Output row and the recovery all use [`validate`],
+//! other. The start, the Video output row and the recovery all use [`validate`],
 //! so they cannot disagree. Everything here is pure: the caller reads the
 //! facts and writes the files.
 //!

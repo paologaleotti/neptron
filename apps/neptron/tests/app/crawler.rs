@@ -201,7 +201,13 @@ fn on_a_pi_4_the_output_entries_and_their_question_are_found_and_never_accepted(
         };
         // The frames of the crawl panic when the run ends.
         crawl(&mut rig, &mut found, 0);
-        for label in ["Output", "auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"] {
+        for label in [
+            "Video output",
+            "auto",
+            "HDMI-A-1",
+            "HDMI-A-2",
+            "Composite-1",
+        ] {
             assert!(
                 found.labels.contains(label),
                 "the row {label} is on no screen: {:?}",
@@ -213,7 +219,7 @@ fn on_a_pi_4_the_output_entries_and_their_question_are_found_and_never_accepted(
         rig.tap(&[Control::A]);
         rig.focus("Display");
         rig.tap(&[Control::A]);
-        rig.focus("Output");
+        rig.focus("Video output");
         rig.tap(&[Control::A]);
         assert_eq!(rig.screen(), "options");
         rig.focus("Composite-1");

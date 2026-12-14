@@ -187,7 +187,7 @@ pub fn not_driven_notice(state: Option<PiOutput>, name: &str) -> String {
             format!("The video output did not change. This start uses {used}.")
         }
         _ => {
-            format!("The output {name} is not on this machine. The output is chosen automatically.")
+            format!("The video output {name} is not on this machine. NEPTRON uses Auto.")
         }
     }
 }

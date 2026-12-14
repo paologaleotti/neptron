@@ -188,7 +188,7 @@ pub const TV_AUTO_STANDARD: TvStandard = crate::display::TV_SAFE_STANDARD;
 
 /// The reason that a TV standard the output does not offer cannot be
 /// chosen.
-pub const NOT_OFFERED: &str = "Not offered by this output";
+pub const NOT_OFFERED: &str = "Not offered by this video output";
 
 /// The reason that SECAM cannot be chosen on the composite output of a
 /// Raspberry Pi 5: its RP1 encoder has no SECAM (OP-134, Q9).
@@ -327,12 +327,12 @@ pub struct Names<'a> {
     /// The playback devices the audio backend listed at start, as menu
     /// options.
     pub outputs: &'a [OutputDevice],
-    /// The Output row. `None` for a run with no connector of its own,
+    /// The Video output row. `None` for a run with no connector of its own,
     /// where the row is read-only.
     pub video: Option<&'a VideoMenu>,
 }
 
-/// What the Output row needs: a pick writes `[video]` in `neptron.toml`
+/// What the Video output row needs: a pick writes `[video]` in `neptron.toml`
 /// and restarts NEPTRON or the machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VideoMenu {
@@ -769,7 +769,7 @@ pub fn display_page(config: &Config, names: Names<'_>, in_game: bool) -> Setting
     SettingsPage::new(DISPLAY_PAGE, "Display", rows)
 }
 
-/// The Output row: the entries of the menu, with the entry in use
+/// The Video output row: the entries of the menu, with the entry in use
 /// selected. Each other entry asks the confirm of its restart. An entry is
 /// disabled in a game, when `validate` refuses it, when the file cannot be
 /// written, and, for a machine restart, with no power control.
@@ -2318,7 +2318,7 @@ mod tests {
         );
     }
 
-    /// The Output row of the Display page for `menu`, or read-only with
+    /// The Video output row of the Display page for `menu`, or read-only with
     /// no menu. The run found the connector `VGA-1`.
     fn output_row(menu: Option<&VideoMenu>, in_game: bool) -> MenuItem {
         let config = config();
@@ -2340,8 +2340,8 @@ mod tests {
         let page = display_page(&config, names, in_game);
         page.rows
             .into_iter()
-            .find(|r| r.label == "Output")
-            .expect("the Output row")
+            .find(|r| r.label == "Video output")
+            .expect("the Video output row")
     }
 
     fn pi4_menu(current: &str, composite: bool, power: bool) -> VideoMenu {
@@ -2528,7 +2528,7 @@ mod tests {
         assert_eq!(
             labels[..4],
             [
-                "Output",
+                "Video output",
                 "Screen type",
                 "Screen orientation",
                 "Picture style"
@@ -3825,7 +3825,7 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Output",
+                "Video output",
                 "Screen type",
                 "TV standard",
                 "60 Hz games on a PAL TV",
@@ -3901,7 +3901,9 @@ mod tests {
             .filter_map(|o| o.unavailable.as_deref())
             .collect();
         assert!(
-            reasons.iter().all(|r| *r == "Not offered by this output"),
+            reasons
+                .iter()
+                .all(|r| *r == "Not offered by this video output"),
             "{reasons:?}"
         );
 
@@ -3913,7 +3915,7 @@ mod tests {
             .collect();
         for (rp1_composite, reason) in [
             (true, "Not on this board"),
-            (false, "Not offered by this output"),
+            (false, "Not offered by this video output"),
         ] {
             let detected = Detected {
                 rp1_composite,

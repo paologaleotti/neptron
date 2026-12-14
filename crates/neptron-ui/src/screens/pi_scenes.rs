@@ -1,4 +1,4 @@
-//! The scenes of the video output: the option list of the Output row of a
+//! The scenes of the video output: the option list of the Video output row of a
 //! Pi 4 and of a PC, its questions, the notices of the output and of the
 //! sound, and the TV standards of the composite output of a Pi 5. The texts are those of the app; a test of the app keeps them
 //! equal.
@@ -21,7 +21,7 @@ use super::{DISPLAY_PAGE, GRID_PAGE, Screens};
 
 /// The texts of the video output of a Raspberry Pi, as the app gives them.
 pub mod pi_texts {
-    /// The entries of the Output row of a Pi 4, in both states.
+    /// The entries of the Video output row of a Pi 4, in both states.
     pub const PI4_OUTPUTS: [&str; 4] = ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
     /// The question of the confirm of a change of the output.
     pub const CHANGE_QUESTION: &str = "Change the video output?";
@@ -40,7 +40,7 @@ pub mod pi_texts {
     /// on HDMI.
     pub const NO_EFFECT_HDMI: &str =
         "The video output did not take effect after a restart. This start uses HDMI. See the log.";
-    /// The entries of the Output row of a PC with two cards that both have
+    /// The entries of the Video output row of a PC with two cards that both have
     /// `HDMI-A-1`.
     pub const PC_OUTPUTS: [&str; 5] = ["auto", "card0/HDMI-A-1", "DP-1", "card1/HDMI-A-1", "VGA-1"];
     /// The text on the confirm while the Pi restarts.
@@ -55,11 +55,11 @@ pub mod pi_texts {
     /// The notice of a named output that no card shows, with the name
     /// `Composite-1`.
     pub const NOT_HERE_COMPOSITE: &str =
-        "The output Composite-1 is not on this machine. The output is chosen automatically.";
+        "The video output Composite-1 is not on this machine. NEPTRON uses Auto.";
     /// The notice of a named output that no card shows, with the name
     /// `HDMI-A-2`.
     pub const NOT_HERE_HDMI: &str =
-        "The output HDMI-A-2 is not on this machine. The output is chosen automatically.";
+        "The video output HDMI-A-2 is not on this machine. NEPTRON uses Auto.";
     /// The notice when the boot file was not written.
     pub const NOT_CHANGED: &str =
         "The video output was not changed: the boot partition could not be written.";
@@ -86,13 +86,13 @@ const HDMI2_ENTRY: usize = 2;
 /// The index of `DP-1` in the Output entries of the PC.
 const PC_DP_ENTRY: usize = 2;
 
-/// The option list of the Output row of a Pi 4 in the HDMI state, with
+/// The option list of the Video output row of a Pi 4 in the HDMI state, with
 /// `auto` in use: every other entry asks before it restarts the Pi.
 pub(super) fn output_pi4_hdmi(frame: &mut UiFrame, theme: &Theme, form: Form) {
     open_output(frame, theme, form, Output::Hdmi);
 }
 
-/// The option list of the Output row of a Pi 4 in the composite state,
+/// The option list of the Video output row of a Pi 4 in the composite state,
 /// with `Composite-1` in use.
 pub(super) fn output_pi4_composite(frame: &mut UiFrame, theme: &Theme, form: Form) {
     open_output(frame, theme, form, Output::Composite);
@@ -113,7 +113,7 @@ pub(super) fn output_pi4_confirm_app(frame: &mut UiFrame, theme: &Theme, form: F
     screens.update(&snap, &[UiAction::Accept], frame);
 }
 
-/// The option list of the Output row of a PC with two cards, with the
+/// The option list of the Video output row of a PC with two cards, with the
 /// focus on `DP-1`, which has no display on it.
 pub(super) fn output_pc(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut snap = with_display_pi4();
@@ -127,7 +127,7 @@ pub(super) fn output_pc(frame: &mut UiFrame, theme: &Theme, form: Form) {
     screens.update(&snap, &[UiAction::Down; PC_DP_ENTRY], frame);
 }
 
-/// The option list of the Output row of a Pi 4 whose `neptron.toml` does
+/// The option list of the Video output row of a Pi 4 whose `neptron.toml` does
 /// not parse, with the focus on `Composite-1`: no entry can be picked.
 pub(super) fn output_pi4_blocked(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut snap = with_display_pi4();
@@ -272,7 +272,7 @@ enum Output {
     Composite,
 }
 
-/// The option list of the Output row in the HDMI state with the focus on
+/// The option list of the Video output row in the HDMI state with the focus on
 /// `Composite-1`, and `text` as a notice of `kind` over it: the app shows
 /// it after the box of the pick closes.
 fn notice_over_output(
@@ -289,7 +289,7 @@ fn notice_over_output(
 }
 
 /// The Display panel of a Pi 4 in `state`, then the option list of its
-/// Output row.
+/// Video output row.
 fn open_output(
     frame: &mut UiFrame,
     theme: &Theme,
@@ -306,7 +306,7 @@ fn open_output(
     (screens, snap)
 }
 
-/// The Output row of a Pi 4 as the app gives it with power control, out
+/// The Video output row of a Pi 4 as the app gives it with power control, out
 /// of a game: the four entries, and a question on each entry not in use.
 /// A change between HDMI and composite restarts the Pi; any other change
 /// restarts NEPTRON.
@@ -333,7 +333,7 @@ fn output_row(in_use: usize) -> MenuItem {
         .collect();
     setting(
         OUTPUT,
-        "Output",
+        "Video output",
         choice(in_use, options),
         Level::Global,
         Scopes {
@@ -343,7 +343,7 @@ fn output_row(in_use: usize) -> MenuItem {
     )
 }
 
-/// The Output row of a PC with two cards: every connector, with the card
+/// The Video output row of a PC with two cards: every connector, with the card
 /// prefix on the name that both cards have, and the detail of a connector
 /// with no display.
 fn pc_output_row() -> MenuItem {
@@ -369,7 +369,7 @@ fn pc_output_row() -> MenuItem {
         .collect();
     setting(
         OUTPUT,
-        "Output",
+        "Video output",
         choice(0, options),
         Level::Global,
         Scopes {

@@ -23,7 +23,7 @@ pub struct VideoEdit {
 }
 
 impl VideoEdit {
-    /// The edit of a pick in the Output row: `output`, and no `monitor`.
+    /// The edit of a pick in the Video output row: `output`, and no `monitor`.
     pub fn pick(choice: &VideoChoice) -> Self {
         Self {
             output: choice.file_value(),

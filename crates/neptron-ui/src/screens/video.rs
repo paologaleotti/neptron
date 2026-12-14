@@ -28,6 +28,10 @@ const BASE_LINES: u32 = 3 + RESULT_LINES_MIN;
 /// height of the theme, so the block leaves room for the menu under it
 /// also with the tallest rows.
 const LINE_PX: u32 = font::GLYPH_HEIGHT;
+/// Width of the name column of a fact, in characters: the longest name,
+/// `Game` or `Mode`, and room before the value, so a long mode keeps its
+/// line.
+const NAME_CHARS: usize = 9;
 /// Space between the block and the box under it, in pixels.
 const GAP_PX: u32 = 4;
 /// The fewest rows that a page keeps under the block. A screen with less
@@ -139,7 +143,7 @@ fn single_spaces<const N: usize>(text: &str, out: &mut StackText<N>) {
 
 /// The name column and the value column of a line.
 fn columns(rect: Rect) -> (Rect, Rect) {
-    let name_w = font::char_count_width(chrome::FIELD_NAME_CHARS).min(rect.w);
+    let name_w = font::char_count_width(NAME_CHARS).min(rect.w);
     let name = Rect::new(rect.x, rect.y, name_w, rect.h);
     let value = Rect::new(
         chrome::offset(rect.x, name_w),

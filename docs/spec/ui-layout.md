@@ -429,7 +429,7 @@ Every string literal of `apps/neptron/src` and `crates/neptron-ui/src` (tests ex
 | "Nintendo Entertainment System" with a count (29 + 5 to 10) | Title band of the game list; home row with its count | Two-line title band; a home row of two lines |
 | "Address" with "None (no cable or no network)" (9 + 29) | Information row of the Network page | Stacked row (rule 2) |
 | Every setting label with its value and source, for example "Screen orientation" "Turned right" "global" (18 + 12 + 7) | Settings rows | Stacked row (rule 2) |
-| "Not used on a flat panel" (24), "Not offered by this output" (26), "Not during a game" (17), "Needs the launcher" (18) | The reason of a disabled settings row | Line 2 of a stacked row: up to 30 characters, they fit |
+| "Not used on a flat panel" (24), "Not during a game" (17), "Needs the launcher" (18) | The reason of a disabled settings row | Line 2 of a stacked row: up to 30 characters, they fit |
 | "Mode 768x448p 30.05 kHz 60.099 Hz 2x exact" (43) | Video block | One fact per line |
 | "Astro Racer > Settings > Display > Picture style" (48) | Breadcrumb | `breadcrumb::fit`, as today (rule 3) |
 | A game title, for example 77 characters | Game list row | Shortened in the row, whole in the title box (rule 3) |

@@ -270,7 +270,7 @@ pub const PICTURE_STEPS_MAX: i64 = 20;
 static BUILTIN: [Entry; 27] = [
     Entry {
         key: DISPLAY_OUTPUT,
-        label: "Output",
+        label: "Video output",
         kind: Kind::Name {
             max_len: NAME_MAX_LEN,
             default: "auto",

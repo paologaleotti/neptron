@@ -1,4 +1,4 @@
-//! The Output row of the Display panel on every machine: a pick writes
+//! The Video output row of the Display panel on every machine: a pick writes
 //! `[video] output` in `neptron.toml`, then the boot include when the
 //! change restarts the machine, and ends the run with a relaunch (exit
 //! code 75) or a reboot (exit code 80). The recovery hold at power-on
@@ -27,7 +27,7 @@ const FRAMES_TO_THE_END: u32 = 1_000;
 /// The frames of the blind recovery hold at 60 Hz, and a margin.
 const HOLD_FRAMES: u32 = (BLIND_RECOVERY_HOLD_NS / 16_000_000) as u32 + 30;
 
-/// The entries of the Output row of a Pi 4, in both states.
+/// The entries of the Video output row of a Pi 4, in both states.
 const PI4_ENTRIES: [&str; 4] = ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
 
 /// Makes the boot partition of the rig, with its `config.txt`.
@@ -63,7 +63,7 @@ fn file(rig: &Rig) -> String {
     std::fs::read_to_string(rig.paths.boot_file()).unwrap_or_default()
 }
 
-/// The confirm message of each entry of the Output row, `None` for an
+/// The confirm message of each entry of the Video output row, `None` for an
 /// entry that asks nothing.
 fn messages(rig: &mut Rig) -> Vec<Option<String>> {
     let snapshot = rig.shell().snapshot();
@@ -71,8 +71,8 @@ fn messages(rig: &mut Rig) -> Vec<Option<String>> {
         .settings
         .rows
         .iter()
-        .find(|r| r.label == "Output")
-        .expect("the Output row");
+        .find(|r| r.label == "Video output")
+        .expect("the Video output row");
     let SettingValue::Choice { options, .. } = &row.value else {
         panic!("a choice");
     };
@@ -92,14 +92,14 @@ fn open_display(rig: &mut Rig) {
     assert_eq!(rig.screen(), "display");
 }
 
-/// Opens the option list of the Output row from the Display page.
+/// Opens the option list of the Video output row from the Display page.
 fn open_output(rig: &mut Rig) {
-    rig.focus("Output");
+    rig.focus("Video output");
     rig.tap(&[Control::A]);
     assert_eq!(rig.screen(), "options");
 }
 
-/// The Output row: the entry in use, the entries, and which entries ask
+/// The Video output row: the entry in use, the entries, and which entries ask
 /// before they apply.
 fn output_row(rig: &mut Rig) -> (usize, Vec<String>, Vec<bool>) {
     let snapshot = rig.shell().snapshot();
@@ -107,8 +107,8 @@ fn output_row(rig: &mut Rig) -> (usize, Vec<String>, Vec<bool>) {
         .settings
         .rows
         .iter()
-        .find(|r| r.label == "Output")
-        .expect("the Output row");
+        .find(|r| r.label == "Video output")
+        .expect("the Video output row");
     let SettingValue::Choice { index, options } = &row.value else {
         panic!("a choice");
     };
@@ -481,8 +481,8 @@ fn a_file_that_does_not_parse_disables_the_changes_of_the_row() {
                 .settings
                 .rows
                 .iter()
-                .find(|r| r.label == "Output")
-                .expect("the Output row");
+                .find(|r| r.label == "Video output")
+                .expect("the Video output row");
             let SettingValue::Choice { index, options } = &row.value else {
                 panic!("a choice");
             };
@@ -523,7 +523,7 @@ fn every_machine_can_change_the_output_row() {
                     .settings
                     .rows
                     .iter()
-                    .any(|r| r.label == "Output" && r.scopes.global);
+                    .any(|r| r.label == "Video output" && r.scopes.global);
                 assert!(writable, "{machine:?}");
                 let (index, entries, asks) = output_row(&mut rig);
                 assert_eq!(index, 0, "{machine:?}: auto");

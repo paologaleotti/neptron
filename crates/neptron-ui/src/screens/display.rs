@@ -225,5 +225,9 @@ fn facts(snap: &Snapshot, video: bool) -> [Option<(&'static str, &str)>; 3] {
         })
         .unwrap_or("not set");
     let mode = (!video).then_some(("Mode", mode));
-    [Some(("Output", output)), mode, Some(("Screen", monitor))]
+    [
+        Some(("Video output", output)),
+        mode,
+        Some(("Screen", monitor)),
+    ]
 }

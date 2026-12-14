@@ -1,6 +1,6 @@
 # Video output
 
-This spec is the design of one choice: where the picture goes. It covers task T123 (choose the output from the menu on every machine) and task T117 (a CRT on the RGB pins of a Raspberry Pi). It is the one source for the Output row, the `[video]` section of `neptron.toml`, the boot file `neptron-output.txt`, and the recovery of an output that shows nothing. `docs/spec/raspberry-pi.md` keeps the facts of the composite encoders and points here for the choice. ADR 0032 records the contract.
+This spec is the design of one choice: where the picture goes. It covers task T123 (choose the output from the menu on every machine) and task T117 (a CRT on the RGB pins of a Raspberry Pi). It is the one source for the Video output row, the `[video]` section of `neptron.toml`, the boot file `neptron-output.txt`, and the recovery of an output that shows nothing. `docs/spec/raspberry-pi.md` keeps the facts of the composite encoders and points here for the choice. ADR 0032 records the contract.
 
 The spec holds no product code. The research of T117 (2026-12-09) gives most of the facts about the boards. Section 11 lists the sources.
 
@@ -15,9 +15,9 @@ The spec holds no product code. The research of T117 (2026-12-09) gives most of 
 
 T123 and T117, 2026-12-09:
 
-1. One row, "Output" (shown as "Video output" after T124), on the Display page decides where the picture goes, on every machine: a PC, a Pi 3, a Pi 4, a Pi 5. Every change of its value asks for a confirm and restarts. Connector names stay as the kernel gives them (`HDMI-A-1`, `Composite-1`).
+1. One row, "Video output", on the Display page decides where the picture goes, on every machine: a PC, a Pi 3, a Pi 4, a Pi 5. Every change of its value asks for a confirm and restarts. Connector names stay as the kernel gives them (`HDMI-A-1`, `Composite-1`).
 2. On a Pi the row also lists the GPIO boards: VGA666, Pi2SCART, RGB-Pi (the old GPIO cable), and the Recalbox RGB Dual, which is found by its HAT EEPROM. A board that the owner has not tested ships marked as untested. The owner has no board now and gets a VGA666 later, so every board is untested until a bench line proves it.
-3. A chosen board wins over HDMI, and composite is off. The way back is the Output row, or the recovery.
+3. A chosen board wins over HDMI, and composite is off. The way back is the Video output row, or the recovery.
 4. A VGA666 asks which monitor it drives (15 kHz; 15 and 31 kHz; 31 kHz PC), with no default. A SCART board gets a 15 kHz profile with no question. NEPTRON never sends a monitor a mode that its profile does not declare.
 5. The interlace patch of the Pi 3 and 4 DPI driver is carried, but interlace stays off in the capability table until the bench proves it.
 6. VGA666 and Pi2SCART on a Pi 5 show a notice about the lower colour depth.
@@ -155,7 +155,7 @@ So the only ways to drive the GPIO pins are a board or custom value in `[video] 
 | Caller | What it does with `validate` |
 | --- | --- |
 | The start (`prestart`, before the display opens) | Reads `[video]`, validates, writes the include and restarts the machine when its text differs, else opens `applied.open` |
-| The Output row | Validates each entry to enable or disable it, with the refusal as the reason. A pick validates again, asks the confirm, writes `[video]`, writes the include, restarts with `restart_kind` |
+| The Video output row | Validates each entry to enable or disable it, with the refusal as the reason. A pick validates again, asks the confirm, writes `[video]`, writes the include, restarts with `restart_kind` |
 | The power-on recovery | Validates `Auto`, then the same write and restart |
 | The screen simulator and the tests | Call `validate` with made facts |
 
@@ -257,7 +257,7 @@ There is one store: `[video]` in `neptron.toml`. The menu writes it; a hand edit
 - Before each NEPTRON write of an existing `neptron.toml`, the writer copies the file as it is to `neptron.toml.bak`, through `neptron.toml.bak.tmp`, `fsync` and rename. There is one `.bak`; each write replaces it. A user who does not like a menu write finds the old text there. A failed copy stops the write, with the notice of 3.6.
 - An empty `neptron.toml`, or one that holds only white space, is a missing file. A cut in the rename can leave one (3.7). A pick creates it from the template with no copy to the `.bak`, the recovery leaves it as it is, and the migration writes nothing. As its own guard, the copy never replaces `neptron.toml.bak` with an empty text: the `.bak` keeps the last text of the user.
 - The inbox hash must not see a menu write, or the next start would copy the inbox values of the file again over newer menu values. So the inbox keeps a fingerprint of its own values only: the SHA-256 of the sorted lines `key=value` of the global keys that the file sets, except `display.output`, in `/state/neptron-inbox.sha256`. A write of `[video]` does not change it. `display.output` is left out because the migration (2.6) removes `[display] output` from the file: with the key in the fingerprint, that removal would start a new import, and a cut between the write of the file and a new fingerprint would copy the file again over newer menu values. The inbox still copies `display.output` into `global.toml` as before. The old `/state/neptron.toml.sha256` stays as it is and is read once (2.6).
-- `display.output` stays in the schema (formats are append-only) as the key of the Output row. The crawler finds the row by it. Its value is read from `[video]`, not from `global.toml`, and the protocol keeps refusing it.
+- `display.output` stays in the schema (formats are append-only) as the key of the Video output row. The crawler finds the row by it. Its value is read from `[video]`, not from `global.toml`, and the protocol keeps refusing it.
 
 ### 2.6 Migration from 0.1, with no break
 
@@ -514,7 +514,7 @@ The release image does not turn the UART on, so it has no conflict (VERIFIED: th
 
 ### 3.6 Who writes, and when
 
-Only the frontend writes `neptron.toml` and `neptron-output.txt`, in three cases: a pick in the Output row, the power-on recovery, and the start when the include does not match the choice (a hand edit, a migration, a card on another model). The writer is `pi_output::write` of S09, made general (`boot_write`): the same remount guard, `create_new` temp file, `fsync`, rename, folder sync, remount read-only, and the same leftover rule. Each file has its own temp name: `neptron.toml.tmp`, `neptron.toml.bak.tmp` (2.5) and `neptron-output.txt.tmp`. `S07neptron-boot` checks the partition when any leftover is there, as it does today for the one name.
+Only the frontend writes `neptron.toml` and `neptron-output.txt`, in three cases: a pick in the Video output row, the power-on recovery, and the start when the include does not match the choice (a hand edit, a migration, a card on another model). The writer is `pi_output::write` of S09, made general (`boot_write`): the same remount guard, `create_new` temp file, `fsync`, rename, folder sync, remount read-only, and the same leftover rule. Each file has its own temp name: `neptron.toml.tmp`, `neptron.toml.bak.tmp` (2.5) and `neptron-output.txt.tmp`. `S07neptron-boot` checks the partition when any leftover is there, as it does today for the one name.
 
 **The boot partition marker.** Today the writer refuses a folder with no `config.txt` (`FIRMWARE_CONFIG` in `pi_output.rs`): a folder with no marker is the empty mount point, not the partition, and a write there would go to the root file system and be lost. The general writer takes the marker from the platform:
 
@@ -743,7 +743,7 @@ So the hold works:
 - The shipped `neptron.toml` (2.7): the paragraph "No picture?".
 - The confirm of a board (3.8) and the notice of an untested board (4.6).
 - The release notes of the version that brings T123 and T117.
-- The help line of the Output row (T124 writes it): "Where the picture goes. With no picture, hold Select and Start at power-on."
+- The help line of the Video output row: "Where the picture goes. With no picture, hold Select and Start at power-on."
 
 ### 5.7 Parts that the automatic keep-or-revert would have added
 
@@ -805,7 +805,7 @@ The orchestrator opens the glass of each case before the merge of T117.
 
 ### 7.3 App tests (tier 2, `apps/neptron/tests/app/video_output.rs`)
 
-- The Output row on a PC, a Pi 3, a Pi 4 and a Pi 5 (fake platform and boot folder): its entries, the disabled entries and their reasons, the untested marks.
+- The Video output row on a PC, a Pi 3, a Pi 4 and a Pi 5 (fake platform and boot folder): its entries, the disabled entries and their reasons, the untested marks.
 - A pick on a PC: the confirm, the file written, exit 75, `run/output` removed, the next run on the new connector.
 - A pick of a board on a Pi: the monitor question (VGA666 and RGB Dual, focus on Cancel), the confirm text, the file and the include written in that order, exit 80.
 - A pick with no `neptron.toml`: the file is created from the template.
@@ -871,7 +871,7 @@ T123 comes first. Each step is one commit or a short series; each commit builds 
 | 7a | `feat(launch)`, on its own branch before 7b (run rule 4): the launcher with no card (5.3), the empty `NEPTRON_DRM_FD`, the respawn after exit 69 every 1 s, every caller of the variable, ADR 0028 amended in ADR 0032 | `cargo xtask test -p neptron-launch`, T1 | two: monitor safety |
 | 7b | `feat(app)`: the power-on listener: input during the wait, the run with no card, the cue (the logo, the Caps Lock LED), the window from the later of the first poll and the first cue | T2 | two: monitor safety |
 | 7c | `feat(app)`: the recovery feedback and writes: the LEDs, the writes of 5.5 | T2 | two: monitor safety, user data |
-| 8 | `feat(app)`: the Output row writable everywhere (every connector of the cards, the card prefix, the confirm of 3.8, the writes, exit 75 or 80); tier 2 tests | T2 | two: monitor safety |
+| 8 | `feat(app)`: the Video output row writable everywhere (every connector of the cards, the card prefix, the confirm of 3.8, the writes, exit 75 or 80); tier 2 tests | T2 | two: monitor safety |
 | 9 | `docs`: the hardware checklist lines 13 and 14, the release notes text, `apps/neptron/README.md`, `apps/neptron-launch/README.md`, `crates/neptron-settings/README.md` (the line of `display.output`), `docs/flows` | T0 | one |
 
 The "Owns" column of T123: `apps/neptron`, `apps/neptron-launch`, `crates/neptron-kms` (step 4), `os`, `.github/check-pi-image.sh`, `crates/neptron-settings` (the README line of `display.output`; no schema change), `crates/neptron-input` (only if the listener of 7b needs a public item that it does not have; the recogniser is there already), `crates/neptron-video` (only if a guard path needs a change; 4.3 needs none), `docs/hardware-checklist.md`, `docs/flows`. Today T123 lists `apps/neptron-launch` but not the others.
@@ -941,7 +941,7 @@ The ids are reserved for `docs/open-points.md`; the orchestrator writes the entr
 - The Zero 2 W and unknown ARM boards get no board.
 - The recovery feedback is a LED and the beep of T139; with neither, the restart (5.4).
 - One `prestart` machine restart in a row at most (3.7).
-- The Output row on a PC lists every connector of the cards, with "no display found" as the help of one with no display.
+- The Video output row on a PC lists every connector of the cards, with "no display found" as the help of one with no display.
 
 ## 11. Sources
 

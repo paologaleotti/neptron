@@ -1409,7 +1409,7 @@ pub(super) fn display_rows(scopes: Scopes) -> Vec<MenuItem> {
     vec![
         setting(
             OUTPUT,
-            "Output",
+            "Video output",
             choice(1, names(&["Auto", "VGA-1", "HDMI-A-1"])),
             Level::Global,
             global,
@@ -1534,7 +1534,7 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
     vec![
         setting(
             OUTPUT,
-            "Output",
+            "Video output",
             choice(0, names(&["auto", "HDMI-A-1", "Composite-1"])),
             Level::Default,
             Scopes::NONE,

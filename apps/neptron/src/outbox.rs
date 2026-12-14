@@ -48,7 +48,7 @@ pub enum FileTarget {
 /// The write of `[video]` of a [`Job::VideoOutput`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VideoWrite {
-    /// A pick of the Output row ([`crate::video_output::write`]).
+    /// A pick of the Video output row ([`crate::video_output::write`]).
     Pick(crate::video_output::VideoEdit),
     /// The recovery hold ([`crate::video_output::write_recovery`]): a
     /// missing file or a file with an error stays as it is, and
@@ -115,7 +115,7 @@ pub enum Job {
         /// The text of the request file.
         text: String,
     },
-    /// Write a pick of the Output row or the recovery: `[video]` in
+    /// Write a pick of the Video output row or the recovery: `[video]` in
     /// `neptron.toml`, then the boot include when the change restarts the
     /// machine ([`crate::boot_write::write_include`]). The include is not
     /// written when the file is not. Its result comes back through

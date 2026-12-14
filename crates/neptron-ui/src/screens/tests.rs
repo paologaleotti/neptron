@@ -472,10 +472,10 @@ fn the_display_panel_asks_for_its_page_and_shows_the_mode() {
     snap.settings = page;
     run.step(&snap, &[]);
     assert!(run.intents().is_empty());
-    assert_eq!(field(&run, "Output"), Some("VGA-1"));
+    assert_eq!(field(&run, "Video output"), Some("VGA-1"));
     assert_eq!(field(&run, "Mode"), Some("640x480 59.94 Hz"));
     assert_eq!(field(&run, "Screen"), Some("pc_31_120"));
-    assert_eq!(run.focused(), Some("Output"));
+    assert_eq!(run.focused(), Some("Video output"));
     run.step(&snap, &[Back]);
     assert_eq!(run.screen(), "settings");
     assert_eq!(run.focused(), Some("Display"));
@@ -2026,14 +2026,14 @@ fn display_in_game(status: Option<VideoStatus>) -> (Run, Snapshot) {
 #[test]
 fn the_display_panel_shows_the_video_block_while_a_game_runs() {
     let (run, _) = display_in_game(Some(exact_status()));
-    assert_eq!(field(&run, "Output"), Some("VGA-1"));
+    assert_eq!(field(&run, "Video output"), Some("VGA-1"));
     assert_eq!(field(&run, "Screen"), Some("pc_31_120"));
     assert_eq!(field(&run, "Mode"), None, "the block shows the mode");
     assert_eq!(
         field(&run, VIDEO_MODE_ROW),
         Some("768x448p  30.05 kHz 60.099 Hz  2x")
     );
-    assert_eq!(run.focused(), Some("Output"));
+    assert_eq!(run.focused(), Some("Video output"));
     let block = run
         .frame
         .tree
@@ -2044,7 +2044,7 @@ fn the_display_panel_shows_the_video_block_while_a_game_runs() {
         .frame
         .tree
         .rows()
-        .find(|r| r.label == "Output" && r.widget == crate::WidgetKind::SettingsList)
+        .find(|r| r.label == "Video output" && r.widget == crate::WidgetKind::SettingsList)
         .map(|r| i64::from(r.rect.y));
     assert!(block < first_row, "{block:?} {first_row:?}");
 

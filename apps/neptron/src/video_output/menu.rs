@@ -14,7 +14,7 @@ pub const MACHINE_RESTART_MESSAGE: &str = "The Pi restarts to change the video o
 /// The help of a connector of a PC with no display on it.
 pub const NO_DISPLAY_HELP: &str = "no display found";
 
-/// One entry of the Output row.
+/// One entry of the Video output row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuEntry {
     /// The choice of the entry.
@@ -30,7 +30,7 @@ pub struct MenuEntry {
     pub help: Option<&'static str>,
 }
 
-/// The entries of the Output row on the machine of `facts`, in the order
+/// The entries of the Video output row on the machine of `facts`, in the order
 /// of the menu: `auto`, then the connectors. A Raspberry Pi lists the
 /// names of its model; a PC lists every connector of the cards, with the
 /// card prefix only for a name that two or more cards have.
