@@ -161,7 +161,7 @@ pub fn run_at(
     };
     let display = FakeDisplay::with_options(SimClock::new(), screen.caps, options);
     let monitor = Monitor::Profile(screen.profile.clone());
-    let mut engine = VideoEngine::new(display, monitor, settings);
+    let mut engine = VideoEngine::new(display, monitor, settings, true);
     engine.set_scanlines(scanlines);
     engine.set_flicker_filter(flicker_filter);
     engine.set_orientation(orientation);

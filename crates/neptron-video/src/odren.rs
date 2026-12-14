@@ -165,6 +165,9 @@ pub struct Odren {
     last_modeset_frame: Option<u64>,
     last_flip_ns: Option<u64>,
     trace: SwitchTrace,
+    /// False when the choice of the output takes interlace away, such as
+    /// the Interlace row of a GPIO board set to Off.
+    interlace_allowed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,11 +187,21 @@ struct Commit {
 
 impl Odren {
     /// A machine with no mode on screen. `gpu` is the display's caps; the
-    /// monitor's limit is applied here.
-    pub fn new(gpu: &GpuCaps, monitor: Monitor, settings: PolicySettings) -> Self {
+    /// monitor's limit is applied here. `interlace_allowed` false takes
+    /// interlaced modes away from the start ([`Self::set_interlace`]).
+    pub fn new(
+        gpu: &GpuCaps,
+        monitor: Monitor,
+        settings: PolicySettings,
+        interlace_allowed: bool,
+    ) -> Self {
+        let caps = monitor.caps_for(gpu);
         Self {
             inputs: Inputs {
-                caps: monitor.caps_for(gpu),
+                caps: GpuCaps {
+                    interlace: caps.interlace && interlace_allowed,
+                    ..caps
+                },
                 monitor,
                 // The scanlines start off (`ScanlineSettings::OFF`).
                 settings: PolicySettings {
@@ -225,7 +238,22 @@ impl Odren {
             last_modeset_frame: None,
             last_flip_ns: None,
             trace: SwitchTrace::new(),
+            interlace_allowed,
         }
+    }
+
+    /// Allows interlaced modes, or takes them away: the caps of the policy
+    /// and the validator have interlace only when `gpu` (the display's
+    /// caps) has it and this allows it. It never turns interlace on where
+    /// `gpu` has it off. The next frame decides again with no debounce.
+    pub fn set_interlace(&mut self, gpu: &GpuCaps, allowed: bool) {
+        if allowed == self.interlace_allowed {
+            return;
+        }
+        self.interlace_allowed = allowed;
+        self.inputs.caps = self.limited_caps(gpu);
+        self.answers_generation += 1;
+        self.invalidate(Trigger::Settings);
     }
 
     /// Adds a check that runs before the validator. It can only refuse
@@ -238,8 +266,8 @@ impl Odren {
 
     /// A new monitor. The next frame decides again with no debounce.
     pub fn set_monitor(&mut self, gpu: &GpuCaps, monitor: Monitor) {
-        self.inputs.caps = monitor.caps_for(gpu);
         self.inputs.monitor = monitor;
+        self.inputs.caps = self.limited_caps(gpu);
         self.inputs.settings.panel_scanlines =
             panel_scanlines(&self.inputs.monitor.profile().kind, self.scanlines);
         self.inputs.driver_refused.clear();
@@ -1179,6 +1207,18 @@ impl Odren {
     }
 }
 
+impl Odren {
+    /// The caps of the policy and the validator: the monitor's limit on
+    /// `gpu`, with interlace only when the output choice allows it.
+    fn limited_caps(&self, gpu: &GpuCaps) -> GpuCaps {
+        let caps = self.inputs.monitor.caps_for(gpu);
+        GpuCaps {
+            interlace: caps.interlace && self.interlace_allowed,
+            ..caps
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use neptron_testkit::preset::{CAPS_LOW_CLOCK, monitor_preset};
@@ -1205,6 +1245,7 @@ mod tests {
             &CAPS_LOW_CLOCK,
             monitor("pc_31_120"),
             PolicySettings::default(),
+            true,
         );
         assert_eq!(odren.on_frame(SNES), Directive::Modeset);
         let order = odren.pending_order().unwrap();
@@ -1222,6 +1263,7 @@ mod tests {
             &CAPS_LOW_CLOCK,
             monitor("pc_31_120"),
             PolicySettings::default(),
+            true,
         );
         odren.refused_on_screen = true;
         odren.failed_attempts = MODESET_ATTEMPTS;
@@ -1233,5 +1275,66 @@ mod tests {
         odren.on_blank(&Ok(()));
         assert_eq!(odren.failed_attempts, 0);
         assert!(!odren.refused_on_screen);
+    }
+
+    #[test]
+    fn the_interlace_of_the_output_choice_limits_the_caps_and_comes_back() {
+        let gpu = GpuCaps {
+            interlace: true,
+            ..CAPS_LOW_CLOCK
+        };
+        let mut odren = Odren::new(&gpu, monitor("generic_15"), PolicySettings::default(), true);
+        assert!(odren.caps().interlace);
+        odren.set_interlace(&gpu, false);
+        assert!(!odren.caps().interlace);
+        odren.set_monitor(&gpu, monitor("arcade_15"));
+        assert!(!odren.caps().interlace, "a new monitor keeps the choice");
+        odren.set_interlace(&gpu, true);
+        assert!(odren.caps().interlace, "on again with no new display");
+        let progressive = GpuCaps {
+            interlace: false,
+            ..gpu
+        };
+        odren.set_monitor(&progressive, monitor("generic_15"));
+        odren.set_interlace(&progressive, true);
+        assert!(
+            !odren.caps().interlace,
+            "never on where the display has it off"
+        );
+    }
+
+    #[test]
+    fn an_engine_made_with_no_interlace_has_none_from_its_first_frame() {
+        let gpu = GpuCaps {
+            interlace: true,
+            ..CAPS_LOW_CLOCK
+        };
+        let odren = Odren::new(
+            &gpu,
+            monitor("generic_15"),
+            PolicySettings::default(),
+            false,
+        );
+        assert!(!odren.caps().interlace);
+        let mut odren = Odren::new(&gpu, monitor("generic_15"), PolicySettings::default(), true);
+        assert!(odren.caps().interlace);
+        odren.set_interlace(&gpu, false);
+        assert!(!odren.caps().interlace);
+    }
+
+    #[test]
+    fn a_change_of_the_interlace_choice_decides_again() {
+        let gpu = GpuCaps {
+            interlace: true,
+            ..CAPS_LOW_CLOCK
+        };
+        let mut odren = Odren::new(&gpu, monitor("pc_31_120"), PolicySettings::default(), true);
+        assert_eq!(odren.on_frame(SNES), Directive::Modeset);
+        let order = odren.pending_order().unwrap();
+        odren.set_interlace(&gpu, false);
+        assert!(
+            odren.authorize(&order).is_none(),
+            "an order of the old caps"
+        );
     }
 }

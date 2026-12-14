@@ -482,6 +482,7 @@ pub fn launch_on<S: AudioSink>(
         policy: setup.policy,
         scanlines: setup.scanlines,
         flicker_filter: setup.flicker_filter,
+        interlace_allowed: true,
         core_offer: setup.core_offer,
     };
     let devices = Devices {
@@ -591,6 +592,7 @@ impl Rig {
             policy: setup.policy,
             scanlines: setup.scanlines,
             flicker_filter: setup.flicker_filter,
+            interlace_allowed: true,
             core_offer: setup.core_offer,
         };
         let devices = Devices {

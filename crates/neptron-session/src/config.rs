@@ -150,6 +150,9 @@ pub struct VideoSetup<D> {
     /// From `display.flicker_filter`: true for `on`. The engine blends no
     /// line until it gets it, so it is part of the launch.
     pub flicker_filter: bool,
+    /// False when the output allows no interlaced mode: the Interlace row
+    /// of a GPIO board at Off. The engine takes it at its construction.
+    pub interlace_allowed: bool,
     /// The context types that the display offers to a GL core, as the app
     /// keeps them from an earlier probe of the same display. `None` asks
     /// the display, which probes its GPU once per process: a cost that a

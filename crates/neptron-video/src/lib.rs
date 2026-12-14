@@ -81,5 +81,6 @@ pub use neptron_safety::{
 /// the app writes to a boot file and never commits: the panel timing of a
 /// GPIO board. A `ValidatedMode` still comes only from the validator.
 pub use neptron_safety::{
-    ClockChoice, ClockParent, Rejection, ValidatedMode, dpi_clock_choice, validate as validate_mode,
+    ClockChoice, ClockParent, PLLD_PER_RATE_HZ, PLLD_RATE_TOLERANCE_HZ, Rejection, ValidatedMode,
+    dpi_clock_choice, pi3_plld_clocks_khz, validate as validate_mode,
 };

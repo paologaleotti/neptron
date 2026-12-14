@@ -307,6 +307,7 @@ fn the_menu_mode_on_each_board_is_progressive() {
                         fake.clone(),
                         Monitor::Profile(profile),
                         PolicySettings::default(),
+                        true,
                     );
                     engine.set_content(Content::Menu);
                     engine.begin_frame(MENU_SOURCE);

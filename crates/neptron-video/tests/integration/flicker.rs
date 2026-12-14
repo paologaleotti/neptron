@@ -92,7 +92,7 @@ fn the_filter_does_nothing_on_a_flat_panel() {
     };
     let fake = FakeDisplay::new(SimClock::new(), caps);
     let monitor = panel(vec![mode(1_920, 1_080, 60)]);
-    let mut engine = VideoEngine::new(fake.clone(), monitor, PolicySettings::default());
+    let mut engine = VideoEngine::new(fake.clone(), monitor, PolicySettings::default(), true);
     engine.set_flicker_filter(true);
     for _ in 0..=hold_frames(&PSX_480I) {
         engine.begin_frame(PSX_480I);

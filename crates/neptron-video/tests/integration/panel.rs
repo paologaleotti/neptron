@@ -89,7 +89,7 @@ fn engine_with(
     settings: PolicySettings,
 ) -> (FakeDisplay, VideoEngine<FakeDisplay>) {
     let fake = FakeDisplay::new(SimClock::new(), CAPS_4K);
-    let engine = VideoEngine::new(fake.clone(), monitor, settings);
+    let engine = VideoEngine::new(fake.clone(), monitor, settings, true);
     (fake, engine)
 }
 
@@ -253,7 +253,7 @@ fn a_native_mode_larger_than_the_gpu_never_reaches_the_display() {
         panel_scale: PanelScale::Integer,
         ..PolicySettings::default()
     };
-    let mut engine = VideoEngine::new(fake.clone(), monitor, integer);
+    let mut engine = VideoEngine::new(fake.clone(), monitor, integer, true);
     engine.begin_frame(GAME_240);
     engine.present(Some(frame(&GAME_240)), None).unwrap();
     engine.wait_flip().unwrap();

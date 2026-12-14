@@ -70,7 +70,7 @@ fn without_the_settle_the_engine_sets_two_modes() {
     let clock = SimClock::new();
     let display = FakeDisplay::new(clock, CAPS_LOW_CLOCK);
     let monitor = Monitor::Profile(monitor_preset("generic_15").unwrap());
-    let mut engine = VideoEngine::new(display.clone(), monitor, PolicySettings::default());
+    let mut engine = VideoEngine::new(display.clone(), monitor, PolicySettings::default(), true);
     for n in 0..12 {
         let (width, height) = if n < 4 { (256, 192) } else { (320, 224) };
         let frame = Frame {

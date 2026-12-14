@@ -84,9 +84,16 @@ pub struct VideoEngine<D: Display> {
 
 impl<D: Display> VideoEngine<D> {
     /// An engine with no mode set. The first frame sets one with no
-    /// debounce.
-    pub fn new(display: D, monitor: Monitor, settings: PolicySettings) -> Self {
-        let odren = Odren::new(display.caps(), monitor, settings);
+    /// debounce. `interlace_allowed` false takes interlaced modes away
+    /// from the first frame on: the Interlace row of a GPIO board
+    /// ([`Self::set_interlace`]).
+    pub fn new(
+        display: D,
+        monitor: Monitor,
+        settings: PolicySettings,
+        interlace_allowed: bool,
+    ) -> Self {
+        let odren = Odren::new(display.caps(), monitor, settings, interlace_allowed);
         Self {
             display,
             odren,
@@ -120,6 +127,12 @@ impl<D: Display> VideoEngine<D> {
     /// next frame decides again with no debounce.
     pub fn set_monitor(&mut self, monitor: Monitor) {
         self.odren.set_monitor(self.display.caps(), monitor);
+    }
+
+    /// Allows interlaced modes on this display, or takes them away: the
+    /// Interlace row of a GPIO board. See [`Odren::set_interlace`].
+    pub fn set_interlace(&mut self, allowed: bool) {
+        self.odren.set_interlace(self.display.caps(), allowed);
     }
 
     /// New policy settings. The next frame decides again with no debounce.

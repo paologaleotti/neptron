@@ -61,7 +61,7 @@ impl Rig {
             scanlines: Rc::clone(&scanlines),
         };
         Self {
-            engine: VideoEngine::new(display, monitor, settings),
+            engine: VideoEngine::new(display, monitor, settings, true),
             fake,
             scanlines,
         }

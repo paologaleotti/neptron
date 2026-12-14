@@ -122,7 +122,7 @@ impl GuardRig {
     ) -> Self {
         let clock = SimClock::new();
         let fake = FakeDisplay::new(clock.clone(), CAPS_LOW_CLOCK);
-        let mut engine = VideoEngine::new(fake.clone(), safe.monitor.clone(), safe.settings);
+        let mut engine = VideoEngine::new(fake.clone(), safe.monitor.clone(), safe.settings, true);
         let (guard, step) = Guard::boot(record, wanted, safe, trusted, clock.now_ns(), &mut engine);
         let mut rig = Self {
             clock,
@@ -143,7 +143,7 @@ impl GuardRig {
     pub fn continued(record: GuardRecord, wanted: DisplayConfig, safe: DisplayConfig) -> Self {
         let clock = SimClock::new();
         let fake = FakeDisplay::new(clock.clone(), CAPS_LOW_CLOCK);
-        let mut engine = VideoEngine::new(fake.clone(), safe.monitor.clone(), safe.settings);
+        let mut engine = VideoEngine::new(fake.clone(), safe.monitor.clone(), safe.settings, true);
         let (guard, step) =
             Guard::continue_boot(record, wanted, safe, false, clock.now_ns(), &mut engine);
         let mut rig = Self {

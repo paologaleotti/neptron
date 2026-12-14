@@ -262,8 +262,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         let now_ns = devices.clock.now_ns();
         let (stage, guard, mut step, library, game_mhz) = match &game {
             None => {
-                let mut engine =
-                    VideoEngine::new(devices.display, wanted.monitor.clone(), wanted.settings);
+                let mut engine = VideoEngine::new(
+                    devices.display,
+                    wanted.monitor.clone(),
+                    wanted.settings,
+                    true,
+                );
                 engine.set_scanlines(scanlines);
                 engine.set_flicker_filter(flicker_filter);
                 // Before the guard sets the first mode: the first picture
@@ -957,6 +961,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         scanlines,
         flicker_filter,
         core_offer: Some(core_offer),
+        interlace_allowed: true,
     };
     let options = SessionOptions {
         resampling: runtime.resampling,

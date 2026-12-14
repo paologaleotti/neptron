@@ -44,7 +44,7 @@ impl TvRig {
             },
         );
         let safe = tv(TvStandard::Ntsc);
-        let mut engine = VideoEngine::new(fake.clone(), safe.monitor.clone(), safe.settings);
+        let mut engine = VideoEngine::new(fake.clone(), safe.monitor.clone(), safe.settings, true);
         let (guard, step) = Guard::boot(record, wanted, safe, true, 0, &mut engine);
         let mut rig = Self {
             clock,

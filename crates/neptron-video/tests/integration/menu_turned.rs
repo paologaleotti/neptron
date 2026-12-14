@@ -63,7 +63,7 @@ fn tv_rig(standard: TvStandard, screen: Rotation) -> Rig {
         },
     );
     let monitor = Monitor::Profile(standard.profile());
-    let engine = VideoEngine::new(fake.clone(), monitor, PolicySettings::default());
+    let engine = VideoEngine::new(fake.clone(), monitor, PolicySettings::default(), true);
     let mut rig = Rig { fake, engine };
     rig.engine.set_content(Content::Menu);
     rig.engine.set_orientation(at(screen, None));

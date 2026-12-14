@@ -210,6 +210,7 @@ fn play(
         display,
         Monitor::Profile(case.screen.profile.clone()),
         settings,
+        true,
     );
     engine.set_scanlines(case.settings.scanlines()?);
     engine.set_flicker_filter(case.settings.flicker_filter()?);

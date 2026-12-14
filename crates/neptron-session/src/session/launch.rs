@@ -172,7 +172,12 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             .to_owned();
         let save_restored = save.as_ref().is_some_and(|save| save.restored);
 
-        let mut engine = VideoEngine::new(display, video.monitor, video.policy);
+        let mut engine = VideoEngine::new(
+            display,
+            video.monitor,
+            video.policy,
+            video.interlace_allowed,
+        );
         engine.set_scanlines(video.scanlines);
         engine.set_flicker_filter(video.flicker_filter);
         // A display that ran before, for the menu or an earlier game, holds

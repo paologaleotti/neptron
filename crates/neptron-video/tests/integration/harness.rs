@@ -105,7 +105,7 @@ impl Rig {
     pub fn new(monitor: Monitor, settings: PolicySettings) -> Self {
         let clock = SimClock::new();
         let fake = FakeDisplay::new(clock.clone(), CAPS_LOW_CLOCK);
-        let engine = VideoEngine::new(fake.clone(), monitor, settings);
+        let engine = VideoEngine::new(fake.clone(), monitor, settings, true);
         Self { fake, engine }
     }
 
