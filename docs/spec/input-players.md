@@ -91,7 +91,7 @@ A screen that picks the pad for each player is not built (see "Open questions").
 | Player | `Player 1` to `Player 4` | information | the name of the pad, or `<name> (away)` for a held port, or `None` |
 | Extra controller | `Extra controller` | information | the name of the pad. One row for each pad on an extra port, in port order; none when there is none |
 | Keyboard | `Keyboard` | information | `Player 1` |
-| Hold Start | `Hold Start for menu` | value | the setting `input.menu_hold_start_seconds` |
+| Hold Start | `Hold Start for menu` | option list | the setting `input.menu_hold_start_seconds`: `Off` for 0, then `1 s` to `10 s` |
 
 - The four player rows are always there, so the panel has the same shape with no pad, and the crawler finds it on every rig.
 - `Hold Start for menu` is an input setting, so it is on this panel and not on the Display panel.
@@ -108,7 +108,7 @@ Player 2                 8BitDo SN30 Pro (away)
 Player 3                                     None
 Player 4                                     None
 Keyboard                                 Player 1
-Hold Start for menu         0 s          default
+Hold Start for menu         Off          default
 ```
 
 ## The input source

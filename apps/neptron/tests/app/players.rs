@@ -213,7 +213,7 @@ fn the_input_panel_shows_five_pads_and_follows_a_hotplug() {
                 ("Player 4", "Pad 4"),
                 ("Extra controller", "Pad 5"),
                 ("Keyboard", "Player 1"),
-                ("Hold Start for menu", "0 s"),
+                ("Hold Start for menu", "Off"),
             ])
         );
         // Player 1 goes while the panel is open: every pad moves down, and

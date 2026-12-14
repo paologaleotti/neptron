@@ -1581,6 +1581,12 @@ pub fn value_of(entry: &Entry, value: UiValue, names: Names<'_>, config: &Config
     match (entry.kind, value) {
         (Kind::Bool { .. }, UiValue::Toggle(v)) => Some(Value::Bool(v)),
         (Kind::Int { .. }, UiValue::Number(n)) => Some(Value::Int(n)),
+        (Kind::Int { min, max, .. }, UiValue::Choice(i))
+            if entry.key == INPUT_MENU_HOLD_START_SECONDS =>
+        {
+            let seconds = min.checked_add(i64::try_from(i).ok()?)?;
+            (seconds <= max).then_some(Value::Int(seconds))
+        }
         (Kind::Choice { choices, .. }, UiValue::Choice(i)) => menu_choices(entry.key, choices)
             .get(i)
             .map(|c| Value::Text((*c).to_owned())),
@@ -1644,6 +1650,9 @@ fn row(config: &Config, names: Names<'_>, key: &str, view: View) -> Option<MenuI
     };
     let value = match entry.kind {
         Kind::Bool { .. } => SettingValue::Toggle(resolved.value == Value::Bool(true)),
+        Kind::Int { min, max, .. } if key == INPUT_MENU_HOLD_START_SECONDS => {
+            hold_choice(&resolved.value, min, max)
+        }
         Kind::Int { min, max, .. } => SettingValue::Number {
             value: match resolved.value {
                 Value::Int(v) => v,
@@ -2045,6 +2054,27 @@ pub const GAME_ORIENTATION_OPTIONS: [(&str, &str, &str); 5] = [
     ),
 ];
 
+/// The value of the Start hold for no hold.
+pub const HOLD_OFF_LABEL: &str = "Off";
+
+/// The Start hold as a list of whole seconds from `min` to `max`: `Off`
+/// for 0, then `1 s` to `10 s`. A number row would show `0 s` for no hold.
+fn hold_choice(value: &Value, min: i64, max: i64) -> SettingValue {
+    let seconds = match value {
+        Value::Int(v) => (*v).clamp(min, max),
+        _ => min,
+    };
+    SettingValue::Choice {
+        index: usize::try_from(seconds - min).unwrap_or(0),
+        options: (min..=max)
+            .map(|s| match s {
+                0 => ChoiceOption::new(HOLD_OFF_LABEL),
+                s => ChoiceOption::new(format!("{s} s")),
+            })
+            .collect(),
+    }
+}
+
 /// `1 minute`, `5 minutes`: the option of a time in whole minutes.
 fn minutes_label(minutes: &str) -> String {
     match minutes {
@@ -2056,7 +2086,6 @@ fn minutes_label(minutes: &str) -> String {
 fn unit(key: &str) -> &'static str {
     match key {
         DISPLAY_SCANLINE_STRENGTH => "%",
-        INPUT_MENU_HOLD_START_SECONDS => "s",
         AUDIO_VOLUME => "%",
         _ => "",
     }
@@ -4190,7 +4219,10 @@ mod tests {
             .map(|r| {
                 let text = match &r.value {
                     SettingValue::Text(text) | SettingValue::Link { text, .. } => text.clone(),
-                    SettingValue::Number { value, unit, .. } => format!("{value} {unit}"),
+                    SettingValue::Choice { index, options } => options
+                        .get(*index)
+                        .map(|o| o.label.clone())
+                        .unwrap_or_default(),
                     other => panic!("an unexpected row: {other:?}"),
                 };
                 (r.label.clone(), text)
@@ -4205,6 +4237,49 @@ mod tests {
     }
 
     #[test]
+    fn the_start_hold_is_off_or_a_whole_second_and_a_pick_writes_its_seconds() {
+        let (presets, detected) = (Presets::default(), Detected::default());
+        let names = names_for(&presets, &detected);
+        let mut config = config();
+        let hold = |config: &Config| {
+            input_page(config, names, &Roster::new())
+                .rows
+                .into_iter()
+                .find(|r| r.label == "Hold Start for menu")
+                .map(|r| r.value)
+        };
+        let Some(SettingValue::Choice { index, options }) = hold(&config) else {
+            panic!("the Start hold is a list");
+        };
+        assert_eq!(index, 0);
+        let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels.first(), Some(&HOLD_OFF_LABEL));
+        assert_eq!(labels.get(1), Some(&"1 s"));
+        assert_eq!(labels.last(), Some(&"10 s"));
+        assert_eq!(options.len(), 11);
+        let entry = *config
+            .schema()
+            .entries()
+            .iter()
+            .find(|e| e.key == INPUT_MENU_HOLD_START_SECONDS)
+            .expect("the key");
+        for (i, seconds) in [(0, 0), (3, 3), (10, 10)] {
+            assert_eq!(
+                value_of(&entry, UiValue::Choice(i), names, &config),
+                Some(Value::Int(seconds))
+            );
+        }
+        assert_eq!(value_of(&entry, UiValue::Choice(11), names, &config), None);
+        config
+            .set(Level::Global, INPUT_MENU_HOLD_START_SECONDS, Value::Int(3))
+            .expect("a valid hold");
+        let Some(SettingValue::Choice { index, .. }) = hold(&config) else {
+            panic!("the Start hold is a list");
+        };
+        assert_eq!(index, 3, "3 s");
+    }
+
+    #[test]
     fn the_input_panel_with_no_pad_has_its_four_players() {
         assert_eq!(
             input_rows(&Roster::new()),
@@ -4214,7 +4289,7 @@ mod tests {
                 ("Player 3", "None"),
                 ("Player 4", "None"),
                 ("Keyboard", "Player 1"),
-                ("Hold Start for menu", "0 s"),
+                ("Hold Start for menu", HOLD_OFF_LABEL),
             ])
         );
     }
@@ -4242,7 +4317,7 @@ mod tests {
                 ("Extra controller", "Extra One"),
                 ("Extra controller", "Extra Two"),
                 ("Keyboard", "Player 1"),
-                ("Hold Start for menu", "0 s"),
+                ("Hold Start for menu", HOLD_OFF_LABEL),
             ])
         );
     }

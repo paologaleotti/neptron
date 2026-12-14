@@ -2160,13 +2160,12 @@ pub(super) fn input_rows(players: [&str; 4], extra: &[&str]) -> Vec<MenuItem> {
     rows.push(setting(
         SettingKey(50),
         "Hold Start for menu",
-        SettingValue::Number {
-            value: 0,
-            min: 0,
-            max: 10,
-            step: 1,
-            unit: "s".to_owned(),
-        },
+        choice(
+            0,
+            std::iter::once(ChoiceOption::new("Off"))
+                .chain((1..=10).map(|s| ChoiceOption::new(format!("{s} s"))))
+                .collect(),
+        ),
         Level::Default,
         Scopes {
             global: true,

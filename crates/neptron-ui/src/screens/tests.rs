@@ -2684,7 +2684,7 @@ fn the_input_panel_shows_the_players_and_the_start_hold() {
             ("Player 4", info, false),
             ("Extra controller", page, false),
             ("Keyboard", info, false),
-            ("Hold Start for menu", Some(crate::RowKind::Value), false),
+            ("Hold Start for menu", page, false),
         ]
     );
     run.step(&snap, &[Down, Accept, Left, Right, Menu]);
