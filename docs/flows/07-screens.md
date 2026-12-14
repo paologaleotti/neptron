@@ -70,7 +70,7 @@ From the quick menu the player also reaches the video page, the Settings page wi
 ```mermaid
 stateDiagram-v2
     [*] --> Rows : Select and Start held 0.5 s, or Start hold
-    Rows --> VideoPage : Accept on Video
+    Rows --> VideoPage : Accept on Picture
     VideoPage --> OptionList : Accept on a choice row
     OptionList --> VideoPage : Accept or Back
     VideoPage --> Rows : Back
@@ -178,9 +178,9 @@ The screen id is the id in the widget tree (`out.tree.set_screen`).
 | Grid pattern | `pattern/grid` | A fixed test picture: grey grid with a 16 px pitch, white border on the canvas edge, white centre cross, amber corner marks at the safe area, the caption `Back: return`. It ignores the skin. | [grid.ppm](../../crates/neptron-ui/tests/golden/pattern/grid.ppm) |
 | Screensaver | `screensaver` | A black screen with `NEPTRON` that moves and bounces, after `Screensaver time` with no input, in the menus and in a paused game. The wake input is consumed. `docs/spec/screensaver.md` has the rules. | [screensaver-start.ppm](../../crates/neptron-ui/tests/golden/screens/screensaver-start.ppm), [screensaver-wall.ppm](../../crates/neptron-ui/tests/golden/screens/screensaver-wall.ppm), [screensaver-later.ppm](../../crates/neptron-ui/tests/golden/screens/screensaver-later.ppm) |
 | Game | `game` | Nothing. The game picture only. Under a confirm dialog the UI draws its background over the game. | none |
-| Quick menu | `quick-menu` | Title: the game name. Right of the title: `Paused`. The rows `Resume`, `Volume`, `Video`, `Disc` (only for a game whose core holds two discs or more), `Settings`, `Quit game`. Hints of the focused row, `Back: resume`. | [quick-menu.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu.ppm), [quick-menu-volume.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-volume.ppm), [quick-menu-disc.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-disc.ppm) |
+| Quick menu | `quick-menu` | Title: the game name. Right of the title: `Paused`. The rows `Resume`, `Volume`, `Picture`, `Disc` (only for a game whose core holds two discs or more), `Settings`, `Quit game`. Hints of the focused row, `Back: resume`. | [quick-menu.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu.ppm), [quick-menu-volume.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-volume.ppm), [quick-menu-disc.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-disc.ppm) |
 | Disc page | `page` | Title `<game> > Disc`. One action row for each disc, `Disc 1`, `Disc 2`, ...; the disc in the drive is disabled with `In the drive`. Accept on another disc changes the disc. | [disc.ppm](../../crates/neptron-ui/tests/golden/screens/disc.ppm) |
-| Video page | `quick-menu/video` | Title `<game> > Video`. The video block (when a status exists and there is room), then the display rows of the game. Hints of the focused row, `Back: return`. | [quick-menu-video.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-video.ppm), [quick-menu-video-filtered.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-video-filtered.ppm), [quick-menu-video-long.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-video-long.ppm), [quick-menu-panel.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-panel.ppm), [breadcrumb-long.ppm](../../crates/neptron-ui/tests/golden/screens/breadcrumb-long.ppm) |
+| Picture page | `quick-menu/video` | Title `<game> > Picture`. The video block (when a status exists and there is room), then the display rows of the game. Hints of the focused row, `Back: return`. | [quick-menu-video.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-video.ppm), [quick-menu-video-filtered.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-video-filtered.ppm), [quick-menu-video-long.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-video-long.ppm), [quick-menu-panel.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-panel.ppm), [breadcrumb-long.ppm](../../crates/neptron-ui/tests/golden/screens/breadcrumb-long.ppm) |
 | Keep prompt | `quick-menu/keep` | A dialog over the quick menu. Title `Keep the changes?`. Message `Keep the new settings for this game only, for all games of this system, or for all games?`. Buttons `This game` (focus), `System`, `All games`. Hints `Accept: choose`, `Back: cancel`. | [quick-menu-keep.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-keep.ppm) |
 | Confirm dialog | `confirm` | A dialog over any screen, also over a running game. Title `Keep this picture?`. Message: `Keep the new picture?`, `No answer brings the old one back.`, an empty line, then `The old picture returns in N s.` (N counts down, rounded up to whole seconds), or `The old picture comes back now.` at 0. Buttons `Revert` (focus), `Keep`. Hints `Accept: revert`, `Right, then Accept: keep`. At 0 s only `Revert` shows, with the hint `Accept: revert`. In the frame of an answer the last line is `One moment.` and the hints are empty. | [confirm-10s.ppm](../../crates/neptron-ui/tests/golden/screens/confirm-10s.ppm), [confirm-3s.ppm](../../crates/neptron-ui/tests/golden/screens/confirm-3s.ppm), [confirm-0s.ppm](../../crates/neptron-ui/tests/golden/screens/confirm-0s.ppm) |
 | Notice | `notice` | A dialog over any screen except a game shown alone. Title `Note`, `Warning` or `Error`, coloured by kind (see [Notices](#notices)). The text. One button `OK` with the hint `Accept: OK`; or, for a notice with a choice, `Cancel` (focus) and the choice (for example `Set up this controller`), with the hints `Accept: choose`, `Back: cancel`. | [notice.ppm](../../crates/neptron-ui/tests/golden/screens/notice.ppm) (error), [notice-warning.ppm](../../crates/neptron-ui/tests/golden/screens/notice-warning.ppm) (warning), [notice-generic-pad.ppm](../../crates/neptron-ui/tests/golden/screens/notice-generic-pad.ppm) (choice) |
@@ -221,11 +221,11 @@ Buttons: the menus use the RetroPad. `nav.rs` maps D-pad to Up, Down, Left, Righ
 | Grid pattern | page under it | Accept or Back | none | nothing. Other buttons do nothing, so the pad can be touched while the monitor is adjusted. |
 | Game | Quick menu | Select and Start held together on one port for 0.5 s | `QUICK_MENU_COMBO` = Select, Start; `QUICK_MENU_HOLD_NS` = 0.5 s | The session pauses the core, mutes the audio and flushes save RAM. The app sends `Menu` to the UI the next frame. |
 | Game | Quick menu | Start held alone on one port | `input.menu_hold_start_seconds`, default 0 (off), max `MENU_HOLD_START_MAX_SECONDS` = 10 s | as above |
-| Quick menu | Video page | Accept on `Video` | none | `LoadSettings` for `VIDEO_PAGE` |
+| Quick menu | Picture page | Accept on `Picture` | none | `LoadSettings` for `VIDEO_PAGE` |
 | Quick menu | Settings page | Accept on `Settings` | none | nothing: the UI shows the page |
 | Quick menu | same | Left, Right on `Volume` | step 5 | `SetValue` at the game level |
-| Video page | Option list | Accept on `Picture style`, `Refresh rate` or `Scanlines` | none | nothing until a choice |
-| Video page | Quick menu | Back | none | The quick menu forgets a noted change that the app took back |
+| Picture page | Option list | Accept on `Picture style`, `Refresh rate` or `Scanlines` | none | nothing until a choice |
+| Picture page | Quick menu | Back | none | The quick menu forgets a noted change that the app took back |
 | Quick menu | Game | Accept on `Resume`, or Back, no change noted | none | `Resume`: the core runs from the next frame. Buttons held now reach the core only after their release. A modeset that failed on the device is tried again. |
 | Quick menu | Keep prompt | Resume, Back or `Quit game` after a change at the game level in this visit | `MAX_CHANGES` = 16 noted changes | nothing yet |
 | Keep prompt | Game or quitting | Accept on `This game` | none | nothing more: the changes are at the game level already |
@@ -249,7 +249,7 @@ One rule for the rows of every list (`docs/spec/ui-navigation.md`): a row that o
 
 A choice row never changes in place on these pages: Left and Right do nothing, Accept opens its option list. A number row steps with Left and Right. Accept on an action row runs it. Menu (X) on a row resets the value at the page level when the value comes from that level.
 
-The title band shows a breadcrumb: `Settings > Audio > Audio output`, or `<game> > Video` in a game. A path too long for the band keeps its last two parts after `... > `, then cuts the second last part at its end with `...`, then keeps only the last part, cut the same way.
+The title band shows a breadcrumb: `Settings > Audio > Audio output`, or `<game> > Picture` in a game. A path too long for the band keeps its last two parts after `... > `, then cuts the second last part at its end with `...`, then keeps only the last part, cut the same way.
 
 ### Display panel rows (`DISPLAY_PAGE`, written at the global level)
 
@@ -286,11 +286,11 @@ The display panel judges the picture options for every game (the running game an
 | --- | --- |
 | `Resume` | Leaves the menu (through the keep prompt when a change was made). |
 | `Volume` | The volume of the game. Left and Right step 5. Written at once. |
-| `Video` | Opens the video page. |
+| `Picture` | Opens the picture page of the game. |
 | `Settings` | Opens the Settings page. Its panels write the global level, not the game level, and the keep prompt does not see them. |
 | `Quit game` | Ends the game (through the keep prompt when a change was made). |
 
-### Video page rows (`VIDEO_PAGE`, written at the game level)
+### Picture page rows (`VIDEO_PAGE`, written at the game level)
 
 | Row | What it does |
 | --- | --- |
@@ -414,7 +414,7 @@ Against `docs/definition/08-frontend-and-ux.md`:
 7. Screens table, "Settings" (full tree): the Settings page has six panels, `Display`, `Audio`, `Input`, `Library`, `Network` and `Machine`.
 8. "Settings model", "offers reset to inherited": there is no row or option for it. The Menu button (X) on a row resets it. A pad with two buttons cannot reset.
 9. "Quick menu", combination: Select+Start held for 0.5 s is fixed (`QUICK_MENU_COMBO`, `QUICK_MENU_HOLD_NS`), not configurable. The Start hold exists but is off by default (`input.menu_hold_start_seconds` = 0, max 10 s); the definition says the arcade default is a 2 s hold.
-10. "Quick menu", contents: the code has `Resume`, `Volume`, `Video` (`Picture style`, `Refresh rate`, `Scanlines`, `Scanline strength`), `Settings` (the global panels) and `Quit game`. No save states, interlace, position, shader, rotation, core options, controls, disc swap or reset.
+10. "Quick menu", contents: the code has `Resume`, `Volume`, `Picture` (`Picture style`, `Refresh rate`, `Scanlines`, `Scanline strength`), `Settings` (the global panels) and `Quit game`. No save states, interlace, position, shader, rotation, core options, controls, disc swap or reset.
 11. "Quick menu", "Changes apply immediately": a picture mode or refresh rate change on a confirmed monitor applies at once with no dialog; on a monitor that is not confirmed it opens the confirm dialog and goes back with no Keep.
 12. "Quick menu", keep prompt: the buttons are `This game`, `System`, `All games`, with the focus on `This game`. Back in the prompt returns to the quick menu. The prompt appears only when a game-level change was made in this visit.
 13. "UX rules", "Everything works with a D-pad and two buttons": reset to inherited and favourites need the Menu button (X), and the quick menu needs Select and Start.

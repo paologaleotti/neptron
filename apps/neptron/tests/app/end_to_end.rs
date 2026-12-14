@@ -91,7 +91,7 @@ fn list_launch_mode_switches_quick_menu_and_quit() {
             );
 
             // The picture styles show what they give on this monitor.
-            rig.focus("Video");
+            rig.focus("Picture");
             rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "quick-menu/video");
             rig.wait_for_picture_answers();
@@ -133,7 +133,7 @@ fn list_launch_mode_switches_quick_menu_and_quit() {
             // Quit: the quick menu asks where to keep the change.
             rig.tap(&[Control::B]);
             assert_eq!(rig.screen(), "quick-menu");
-            assert_eq!(rig.focused().as_deref(), Some("Video"));
+            assert_eq!(rig.focused().as_deref(), Some("Picture"));
             rig.focus("Quit game");
             rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "quick-menu/keep");

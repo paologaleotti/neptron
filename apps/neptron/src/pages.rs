@@ -998,7 +998,7 @@ pub fn quick_menu_page(
     );
     rows.extend(controller_row(config, names, pad));
     rows.push(crate::core_pages::game_options_row(game_options));
-    rows.push(page_row(2, "Video", VIDEO_PAGE));
+    rows.push(page_row(2, PICTURE_PAGE_LABEL, VIDEO_PAGE));
     rows.push(position_row(
         page_row(20, POSITION_LABEL, POSITION_CHOICE_PAGE),
         names.class,
@@ -1260,6 +1260,10 @@ pub const DISC_PAGE: PageId = PageId(0x0201);
 /// changes: this game or this system.
 pub const POSITION_CHOICE_PAGE: PageId = PageId(0x0202);
 
+/// The label of the quick menu row that opens [`VIDEO_PAGE`], the picture
+/// settings of the game, and the title of that page.
+pub const PICTURE_PAGE_LABEL: &str = "Picture";
+
 /// The label of the rows that open the picture position, and the title of
 /// [`POSITION_CHOICE_PAGE`].
 pub const POSITION_LABEL: &str = "Picture position";
@@ -1485,7 +1489,7 @@ pub fn video_page(config: &Config, names: Names<'_>) -> SettingsPage {
         .iter()
         .filter_map(|key| row(config, names, key, View::Game))
         .collect();
-    SettingsPage::new(VIDEO_PAGE, "Video", rows)
+    SettingsPage::new(VIDEO_PAGE, PICTURE_PAGE_LABEL, rows)
 }
 
 /// The schema entry of a row key.
@@ -3514,9 +3518,12 @@ mod tests {
             assert_eq!(on_display.unavailable, reason, "{class:?}");
             assert_eq!(in_menu.unavailable, reason, "{class:?}");
             assert!(NOT_USED_ON_A_PANEL.chars().count() <= 24);
-            // The row follows Video in the quick menu.
+            // The row follows Picture in the quick menu.
             let labels: Vec<_> = quick.rows.iter().map(|r| r.label.as_str()).collect();
-            let video = labels.iter().position(|l| *l == "Video").expect("Video");
+            let video = labels
+                .iter()
+                .position(|l| *l == PICTURE_PAGE_LABEL)
+                .expect("Picture");
             assert_eq!(labels[video + 1], POSITION_LABEL);
         }
         let choice = position_choice_page();
@@ -3832,7 +3839,7 @@ mod tests {
             page.rows[3].unavailable.as_deref(),
             Some(crate::core_pages::NONE_FOR_SYSTEM)
         );
-        assert_eq!(rows[4], ("Video", &SettingValue::Page(VIDEO_PAGE)));
+        assert_eq!(rows[4], ("Picture", &SettingValue::Page(VIDEO_PAGE)));
         assert_eq!(
             rows[5],
             (POSITION_LABEL, &SettingValue::Page(POSITION_CHOICE_PAGE))
@@ -4588,7 +4595,7 @@ mod tests {
                 "Volume",
                 "Controller",
                 crate::core_pages::GAME_OPTIONS_LABEL,
-                "Video",
+                "Picture",
                 POSITION_LABEL,
                 "Disc",
                 "Settings",

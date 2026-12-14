@@ -190,7 +190,7 @@ fn pick_picture_mode(rig: &mut Rig, mode: &str) -> Vec<String> {
         rig.tap(&[Control::A]);
     }
     assert_eq!(rig.screen(), "quick-menu");
-    rig.focus("Video");
+    rig.focus("Picture");
     rig.tap(&[Control::A]);
     assert_eq!(rig.screen(), "quick-menu/video");
     rig.focus("Picture style");

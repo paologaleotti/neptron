@@ -88,7 +88,7 @@ pub(crate) fn to_video_page(rig: &mut Rig) {
         }
     }
     assert_eq!(rig.screen(), "quick-menu", "{:?}", rig.tree());
-    rig.focus("Video");
+    rig.focus("Picture");
     rig.tap(&[Control::A]);
     assert_eq!(rig.screen(), "quick-menu/video");
     rig.wait_for_picture_answers();

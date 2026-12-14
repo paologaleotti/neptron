@@ -2721,7 +2721,7 @@ pub(super) fn quick_rows() -> Vec<MenuItem> {
     vec![
         action(10, "Resume", RESUME),
         volume_row(80, Level::Default, Scopes::ALL),
-        page(VIDEO_ROW, "Video", VIDEO_PAGE),
+        page(VIDEO_ROW, "Picture", VIDEO_PAGE),
         page(SETTINGS_ROW, "Settings", SETTINGS_PAGE),
         action(12, "Quit game", QUIT_GAME),
     ]
@@ -2740,7 +2740,7 @@ pub(super) fn video_rows() -> Vec<MenuItem> {
 
 /// The video page of the quick menu.
 pub(super) fn video_page() -> SettingsPage {
-    SettingsPage::new(VIDEO_PAGE, "Video", video_rows())
+    SettingsPage::new(VIDEO_PAGE, "Picture", video_rows())
 }
 
 /// A snapshot of a running game with the first page of the quick menu.

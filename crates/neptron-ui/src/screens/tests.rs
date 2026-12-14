@@ -982,7 +982,11 @@ fn force_60_and_back() -> (Run, Snapshot) {
     run.step(&with_force_60(&video), &[Back]);
     assert_eq!(run.screen(), "quick-menu");
     run.step(&first, &[]);
-    assert_eq!(run.focused(), Some("Video"), "the row the player came from");
+    assert_eq!(
+        run.focused(),
+        Some("Picture"),
+        "the row the player came from"
+    );
     (run, first)
 }
 
@@ -1154,7 +1158,7 @@ fn back_in_the_prompt_returns_to_the_quick_menu() {
     run.step(&snap, &[Back, Back]);
     assert!(run.intents().is_empty());
     assert_eq!(run.screen(), "quick-menu");
-    assert_eq!(run.focused(), Some("Video"));
+    assert_eq!(run.focused(), Some("Picture"));
     run.step(&snap, &[Down, Down, Accept]);
     assert_eq!(run.screen(), "quick-menu/keep");
     run.step(&snap, &[Accept]);
@@ -1640,7 +1644,7 @@ fn the_hint_follows_the_focused_row_of_the_quick_menu() {
     let expected = [
         ("Resume", "Accept: choose"),
         ("Volume", "Left/Right: change"),
-        ("Video", "Accept: open"),
+        ("Picture", "Accept: open"),
         ("Settings", "Accept: open"),
         ("Quit game", "Accept: choose"),
     ];
@@ -1827,7 +1831,7 @@ fn video_rows(run: &Run) -> Vec<(&str, Option<&str>)> {
     run.frame
         .tree
         .rows()
-        // A row of the quick menu and the title band can say "Video" too.
+        // The heading of the block is a label under the title band.
         .filter(|r| {
             r.label.starts_with("video/")
                 || (r.label == "Video"
@@ -2342,7 +2346,7 @@ fn a_page_that_is_not_loaded_takes_only_back() {
         }]
     );
     run.step(&first, &[]);
-    assert_eq!(run.focused(), Some("Video"), "the cursor did not move");
+    assert_eq!(run.focused(), Some("Picture"), "the cursor did not move");
     run.step(&video, &[Back]);
     assert_eq!(run.intents(), [Intent::Resume], "back still works");
 }
@@ -2401,8 +2405,8 @@ fn a_long_breadcrumb_keeps_its_end_and_the_tree_keeps_it_whole() {
     snap.settings = super::scenes::video_page();
     run.step(&snap, &[Down, Accept]);
     let (shown, whole) = title(&run);
-    assert_eq!(shown, "... > Video > Refresh rate");
-    let full = format!("{} > Video > Refresh rate", super::scenes::LONG_TITLE);
+    assert_eq!(shown, "... > Picture > Refresh rate");
+    let full = format!("{} > Picture > Refresh rate", super::scenes::LONG_TITLE);
     assert_eq!(whole, Some(full.as_str()));
 }
 
@@ -3351,7 +3355,7 @@ fn open_panel_on_a_full_stack_opens_the_panel_from_its_settings_page() {
     assert_eq!(run.screen(), "quick-menu");
     game = in_game();
     run.step(&game, &[]);
-    assert_eq!(run.focused(), Some("Video"));
+    assert_eq!(run.focused(), Some("Picture"));
     run.step(&game, &[Down, Accept, Accept]);
     game.settings = with_display().settings;
     run.step(&game, &[]);

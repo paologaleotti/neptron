@@ -176,7 +176,7 @@ The player gets two rows for the picture of a game: "Picture style", one setting
 | `3x` | 3x | Each game line on three screen lines. |
 | `4x` | 4x | Each game line on four screen lines. |
 
-`display.refresh_policy` keeps its key and its values. Its label is "Refresh rate". It is no expert key: its row stays in Settings > Display and in the Video page of the quick menu, next to Picture style, with the levels of every picture setting.
+`display.refresh_policy` keeps its key and its values. Its label is "Refresh rate". It is no expert key: its row stays in Settings > Display and in the Picture page of the quick menu, next to Picture style, with the levels of every picture setting.
 
 | Value | Label | Help line |
 | --- | --- | --- |
@@ -414,7 +414,7 @@ The help lines of the scanline row, by display class:
 
 The one-time notice of a vertical game names the place of the choice:
 
-> This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Video in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Screen orientation turns the menus and the games for a screen on its side.
+> This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Picture in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Screen orientation turns the menus and the games for a screen on its side.
 
 ### 8.10 The cases
 
@@ -476,7 +476,7 @@ The cases. The measures are those of the screen simulator (`docs/spec/screen-sim
 
 ## 9. The speed alert
 
-The status line of the Video page marks an alert with `[!]` and its colour, and the picture notice names a speed change in a sentence.
+The status line of the Picture page marks an alert with `[!]` and its colour, and the picture notice names a speed change in a sentence.
 
 The rule (owner, 2026-11-19, with the limit of OP-128, decision 2): one threshold for the alert on every display class, `SPEED_ALERT_MIN_PPM` (10000 ppm of the shown rate, 1 %), in `crates/neptron-modeline`. Below it the player is not told: a PAL game on a screen with a fixed field rate runs 0.5 to 0.6 % fast, and the game and its sound follow the screen. `TV_SPEED_SILENT_PPM` is this constant. `PANEL_SPEED_SILENT_PPM` stays at the bound of the audio rate control (`neptron_audio::MAX_RATE_DEVIATION_PPM`, 5000 ppm): from there a panel shows the `speed` word, with no alert up to 1 %. One pure function decides (`speed_alert`), and the status line and the notice both read it. Every speed comparison (the alert, the speed word of a TV and a panel, the speed sentence of a panel's notice) is one function, `speed_beyond`, with the shown rate (the field rate per game frame) as the one denominator. The speed sentence of a panel's notice keeps its own bound, `PANEL_SPEED_NOTICE_MIN_PPM` (5 %, V2): a panel runs every game at its own rate, so the status line alerts from 1 % and the sentence waits for 5 %. It compares the change with the shown rate, like every other bound.
 

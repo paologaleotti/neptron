@@ -73,7 +73,7 @@ The title band of every page below home and of every quick menu page shows where
 - In a game: the title of the game, then the label of each row that opened a page.
 - An option list adds the label of its row.
 
-Examples: `Settings`, `Settings > Display`, `Settings > Audio > Audio output`, `Astro Racer`, `Astro Racer > Video`, `Astro Racer > Video > Picture style`, `Astro Racer > Settings > Display`. The game list keeps its title (the system name and the count). Home keeps `NEPTRON`.
+Examples: `Settings`, `Settings > Display`, `Settings > Audio > Audio output`, `Astro Racer`, `Astro Racer > Picture`, `Astro Racer > Picture > Picture style`, `Astro Racer > Settings > Display`. The game list keeps its title (the system name and the count). Home keeps `NEPTRON`.
 
 The separator is ` > `: space, `>`, space. The font has `>`.
 
@@ -171,13 +171,13 @@ The first page of the quick menu (`QUICK_MENU_PAGE`, written at the game level):
 | --- | --- | --- |
 | `Resume` | action | Leaves the menu, through the keep prompt after a change |
 | `Volume` | value | The volume of the game, Left and Right step 5 |
-| `Video` | page | Opens `VIDEO_PAGE` |
+| `Picture` | page | Opens `VIDEO_PAGE` |
 | `Settings` | page | Opens the Settings page: Display, Audio, Input, Library, Network and System, at the global level |
 | `Quit game` | action | Ends the game, through the keep prompt after a change |
 
 `VIDEO_PAGE` (written at the game level): the video block, then `Game orientation` (`docs/spec/tate.md`, section 9.2), `Picture shape` (on a TV only), `Picture style`, `Refresh rate`, `Scanlines` and `Scanline strength`. The vertical games and the panel scale are expert keys of the settings files, and the menus do not show them. The options of Picture style and Refresh rate come from one decision of the policy (`offer`), which greys an option the display does not give (`docs/spec/video-policy-cases.md`, section 8).
 
-In a game the player reaches the display rows of the game under `Video`, the volume on the first page, and the global panels under `Settings`: Display, Audio, Input, Library, Network and System.
+In a game the player reaches the display rows of the game under `Picture`, the volume on the first page, and the global panels under `Settings`: Display, Audio, Input, Library, Network and System.
 
 ### The keep prompt with sub pages
 

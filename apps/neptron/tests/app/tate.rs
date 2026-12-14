@@ -337,7 +337,7 @@ fn the_game_orientation_of_the_video_page_turns_the_running_game() {
         rig.open_menu();
         rig.frames(1);
         dismiss_notices(&mut rig);
-        rig.focus("Video");
+        rig.focus("Picture");
         rig.tap(&[Control::A]);
         assert_eq!(rig.screen(), "quick-menu/video");
         rig.focus("Game orientation");
@@ -494,7 +494,7 @@ fn a_horizontal_game_on_a_turned_screen_says_so_once_at_its_start() {
         }
         dismiss_notices(&mut rig);
         let last = shown.iter().map(|(id, _)| *id).max().unwrap_or(0);
-        rig.focus("Video");
+        rig.focus("Picture");
         rig.tap(&[Control::A]);
         rig.focus("Picture style");
         rig.tap(&[Control::A]);
