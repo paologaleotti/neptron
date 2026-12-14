@@ -296,7 +296,7 @@ static BUILTIN: [Entry; 27] = [
     },
     Entry {
         key: DISPLAY_STYLE,
-        label: "Picture mode",
+        label: "Picture style",
         kind: Kind::Choice {
             choices: PICTURE_STYLES,
             default: "auto",
@@ -1491,7 +1491,7 @@ mod tests {
     fn the_picture_mode_applies_to_every_display_and_appends_its_new_modes() {
         let schema = Schema::builtin();
         let mode = schema.get(DISPLAY_STYLE).unwrap();
-        assert_eq!(mode.label, "Picture mode");
+        assert_eq!(mode.label, "Picture style");
         assert_eq!(mode.applies_to, AppliesTo::Every);
         assert_eq!(mode.levels, Levels::ALL);
         assert!(!mode.expert);

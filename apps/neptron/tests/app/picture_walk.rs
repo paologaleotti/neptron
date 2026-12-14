@@ -1,4 +1,4 @@
-//! Every option of the Picture mode and Refresh rate rows of the quick
+//! Every option of the Picture style and Refresh rate rows of the quick
 //! menu, in a running game, on each display class the rig models: the
 //! 15 kHz CRT of the safe start, a CRT on the GPIO DPI output of a
 //! Raspberry Pi (no interlace, 165 MHz), a 1080p flat panel on HDMI, and a
@@ -161,7 +161,7 @@ const PICTURE_NOTICE_STARTS: [&str; 8] = [
     "Whole steps",
     "No scanlines:",
     "Picture:",
-    "Picture mode",
+    "Picture style",
 ];
 
 /// The settings file of the game, as it is on disk now.
@@ -187,7 +187,7 @@ fn other_row(key: &str) -> (&'static str, &'static str) {
 /// Walks every option of the rows of the Video page on the display of
 /// `rig`, each judged as the menu shows it at the moment of the pick. The
 /// rows are walked in order, so the options of the Refresh rate row are
-/// judged with the Picture mode that the walk picked last (Native where the
+/// judged with the Picture style that the walk picked last (Native where the
 /// display gives it), and each pick of a refresh choice is judged with the
 /// one before it. A
 /// chosen option sets the setting at the game level with no prompt (and
@@ -466,7 +466,7 @@ fn settings_walk(mut rig: Rig) -> Judged {
 }
 
 const ROWS: [(&str, &str); 2] = [
-    ("Picture mode", "display.style"),
+    ("Picture style", "display.style"),
     ("Refresh rate", "display.refresh_policy"),
 ];
 
@@ -581,20 +581,20 @@ settings_walks! {
 fn expected_settings_15_khz() -> Judged {
     Judged {
         plain: names(&[
-            "Picture mode: Auto",
-            "Picture mode: Sharp lines",
-            "Picture mode: Game speed",
-            "Picture mode: Fit",
+            "Picture style: Auto",
+            "Picture style: Sharp lines",
+            "Picture style: Game speed",
+            "Picture style: Fit",
             "Refresh rate: Auto",
             "Refresh rate: 50 Hz",
             "Refresh rate: 60 Hz",
         ]),
-        not_for_every_game: names(&["Picture mode: Native"]),
+        not_for_every_game: names(&["Picture style: Native"]),
         resets: Vec::new(),
         greyed: names(&[
-            "Picture mode: 2x",
-            "Picture mode: 3x",
-            "Picture mode: 4x",
+            "Picture style: 2x",
+            "Picture style: 3x",
+            "Picture style: 4x",
             "Refresh rate: Double rate",
         ]),
         disabled_rows: Vec::new(),
@@ -606,22 +606,22 @@ fn expected_settings_15_khz() -> Judged {
 fn expected_settings_pi_dpi() -> Judged {
     Judged {
         plain: names(&[
-            "Picture mode: Auto",
-            "Picture mode: Game speed",
-            "Picture mode: Fit",
+            "Picture style: Auto",
+            "Picture style: Game speed",
+            "Picture style: Fit",
             "Refresh rate: Auto",
         ]),
         not_for_every_game: names(&[
-            "Picture mode: Sharp lines",
-            "Picture mode: Native",
+            "Picture style: Sharp lines",
+            "Picture style: Native",
             "Refresh rate: 50 Hz",
             "Refresh rate: 60 Hz",
         ]),
         resets: Vec::new(),
         greyed: names(&[
-            "Picture mode: 2x",
-            "Picture mode: 3x",
-            "Picture mode: 4x",
+            "Picture style: 2x",
+            "Picture style: 3x",
+            "Picture style: 4x",
             "Refresh rate: Double rate",
         ]),
         disabled_rows: Vec::new(),
@@ -633,16 +633,16 @@ fn expected_settings_pi_dpi() -> Judged {
 fn expected_settings_panel() -> Judged {
     Judged {
         plain: names(&[
-            "Picture mode: Auto",
-            "Picture mode: Sharp lines",
-            "Picture mode: Fit",
-            "Picture mode: Native",
-            "Picture mode: 2x",
+            "Picture style: Auto",
+            "Picture style: Sharp lines",
+            "Picture style: Fit",
+            "Picture style: Native",
+            "Picture style: 2x",
         ]),
         not_for_every_game: names(&[
-            "Picture mode: Game speed",
-            "Picture mode: 3x",
-            "Picture mode: 4x",
+            "Picture style: Game speed",
+            "Picture style: 3x",
+            "Picture style: 4x",
         ]),
         resets: Vec::new(),
         greyed: Vec::new(),
@@ -655,17 +655,17 @@ fn expected_settings_panel() -> Judged {
 fn expected_settings_tv() -> Judged {
     Judged {
         plain: names(&[
-            "Picture mode: Auto",
-            "Picture mode: Sharp lines",
-            "Picture mode: Fit",
+            "Picture style: Auto",
+            "Picture style: Sharp lines",
+            "Picture style: Fit",
         ]),
-        not_for_every_game: names(&["Picture mode: Native"]),
+        not_for_every_game: names(&["Picture style: Native"]),
         resets: Vec::new(),
         greyed: names(&[
-            "Picture mode: Game speed",
-            "Picture mode: 2x",
-            "Picture mode: 3x",
-            "Picture mode: 4x",
+            "Picture style: Game speed",
+            "Picture style: 2x",
+            "Picture style: 3x",
+            "Picture style: 4x",
         ]),
         disabled_rows: names(&["Refresh rate"]),
     }
@@ -708,7 +708,7 @@ fn a_value_that_needs_the_other_row_at_auto_is_refused_by_the_protocol() {
         assert_eq!(game_file(&rig), file_before);
         // The quick menu offers it with the reset, and a pick writes both.
         to_video_page(&mut rig);
-        let shown = options(&mut rig, "Picture mode");
+        let shown = options(&mut rig, "Picture style");
         let speed = shown
             .iter()
             .find(|o| o.label == "Game speed")
@@ -719,7 +719,7 @@ fn a_value_that_needs_the_other_row_at_auto_is_refused_by_the_protocol() {
             speed.help,
             pages::mode_help(neptron_video::PictureStyle::Speed)
         );
-        rig.focus("Picture mode");
+        rig.focus("Picture style");
         rig.tap(&[Control::A]);
         rig.focus("Game speed");
         rig.tap(&[Control::A]);
@@ -738,19 +738,19 @@ fn a_value_that_needs_the_other_row_at_auto_is_refused_by_the_protocol() {
 fn expected_15_khz() -> Walked {
     Walked {
         chosen: names(&[
-            "Picture mode: Auto",
-            "Picture mode: Sharp lines",
-            "Picture mode: Game speed",
-            "Picture mode: Fit",
-            "Picture mode: Native",
+            "Picture style: Auto",
+            "Picture style: Sharp lines",
+            "Picture style: Game speed",
+            "Picture style: Fit",
+            "Picture style: Native",
             "Refresh rate: Auto",
             "Refresh rate: 50 Hz",
             "Refresh rate: 60 Hz",
         ]),
         greyed: names(&[
-            "Picture mode: 2x",
-            "Picture mode: 3x",
-            "Picture mode: 4x",
+            "Picture style: 2x",
+            "Picture style: 3x",
+            "Picture style: 4x",
             "Refresh rate: Double rate",
         ]),
         disabled_rows: Vec::new(),
@@ -766,14 +766,14 @@ fn expected_pi_dpi() -> Walked {
 fn expected_panel() -> Walked {
     Walked {
         chosen: names(&[
-            "Picture mode: Auto",
-            "Picture mode: Sharp lines",
-            "Picture mode: Game speed",
-            "Picture mode: Fit",
-            "Picture mode: Native",
-            "Picture mode: 2x",
-            "Picture mode: 3x",
-            "Picture mode: 4x",
+            "Picture style: Auto",
+            "Picture style: Sharp lines",
+            "Picture style: Game speed",
+            "Picture style: Fit",
+            "Picture style: Native",
+            "Picture style: 2x",
+            "Picture style: 3x",
+            "Picture style: 4x",
         ]),
         greyed: Vec::new(),
         disabled_rows: names(&["Refresh rate"]),
@@ -784,16 +784,16 @@ fn expected_panel() -> Walked {
 fn expected_tv() -> Walked {
     Walked {
         chosen: names(&[
-            "Picture mode: Auto",
-            "Picture mode: Sharp lines",
-            "Picture mode: Fit",
-            "Picture mode: Native",
+            "Picture style: Auto",
+            "Picture style: Sharp lines",
+            "Picture style: Fit",
+            "Picture style: Native",
         ]),
         greyed: names(&[
-            "Picture mode: Game speed",
-            "Picture mode: 2x",
-            "Picture mode: 3x",
-            "Picture mode: 4x",
+            "Picture style: Game speed",
+            "Picture style: 2x",
+            "Picture style: 3x",
+            "Picture style: 4x",
         ]),
         disabled_rows: names(&["Refresh rate"]),
     }
@@ -846,7 +846,7 @@ fn a_stored_mode_the_display_does_not_give_shows_a_safe_picture_and_says_so() {
                 .collect();
             assert!(
                 shown.iter().any(|t| t.starts_with(
-                    "Picture mode 4x: not possible with this screen and video output. Shown: "
+                    "Picture style 4x: not possible with this screen and video output. Shown: "
                 )),
                 "{file}: {shown:?}"
             );
@@ -888,7 +888,7 @@ fn a_picture_mode_set_at_a_level_removes_the_expert_keys_of_that_level() {
         rig.boot(the_game());
         rig.frames(30);
         to_video_page(&mut rig);
-        rig.focus("Picture mode");
+        rig.focus("Picture style");
         rig.tap(&[Control::A]);
         rig.focus("Sharp lines");
         rig.tap(&[Control::A]);
@@ -983,7 +983,7 @@ fn a_pick_on_settings_display_that_also_sets_the_refresh_rate() {
             !r.shell().snapshot().systems.is_empty()
         });
         to_settings_display(&mut rig);
-        let shown = options(&mut rig, "Picture mode");
+        let shown = options(&mut rig, "Picture style");
         let sharp = shown
             .iter()
             .find(|o| o.label == "Sharp lines")
@@ -995,7 +995,7 @@ fn a_pick_on_settings_display_that_also_sets_the_refresh_rate() {
             pages::mode_help(neptron_video::PictureStyle::Sharp)
         );
         let notices = rig.shell().snapshot().notices.len();
-        rig.focus("Picture mode");
+        rig.focus("Picture style");
         rig.tap(&[Control::A]);
         rig.focus("Sharp lines");
         rig.tap(&[Control::A]);

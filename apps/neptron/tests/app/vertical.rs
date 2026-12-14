@@ -177,7 +177,7 @@ fn a_board_turned_by_180_degrees_shows_the_right_way_up_on_a_panel() {
 }
 
 /// Opens the quick menu of the running game, dismisses any notice, opens
-/// the Video page and picks `mode` in the options of Picture mode. The
+/// the Video page and picks `mode` in the options of Picture style. The
 /// quick menu writes the game level. Returns the texts of the notices that
 /// the new picture shows, which the menu shows at once; they are dismissed.
 fn pick_picture_mode(rig: &mut Rig, mode: &str) -> Vec<String> {
@@ -193,7 +193,7 @@ fn pick_picture_mode(rig: &mut Rig, mode: &str) -> Vec<String> {
     rig.focus("Video");
     rig.tap(&[Control::A]);
     assert_eq!(rig.screen(), "quick-menu/video");
-    rig.focus("Picture mode");
+    rig.focus("Picture style");
     rig.tap(&[Control::A]);
     assert_eq!(rig.screen(), "options");
     rig.focus(mode);
@@ -249,7 +249,7 @@ fn on_15_khz_fill_from_the_quick_menu_changes_the_mode_to_a_progressive_fit() {
         assert!(
             shown
                 .iter()
-                .any(|n| n == "Soft picture: Picture mode is set to Fit."),
+                .any(|n| n == "Soft picture: Picture style is set to Fit."),
             "the notice of the new picture, right after the change: {shown:?}"
         );
         assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);

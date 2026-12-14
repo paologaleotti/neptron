@@ -523,7 +523,7 @@ The policy returns the reason for every result that is not exact as data: `Notic
 | `Soft(SoftReason::NoInterlace { lines })` | The game needs an interlaced mode, and neither the profile nor the GPU offers one | "Soft picture: the game needs {lines} lines, and this screen type has no interlaced mode." |
 | `Soft(SoftReason::NoRate)` | No exact mode at any rate the display covers | "Soft picture: no sharp mode at this game's rate." |
 | `Soft(SoftReason::Chosen)` | `display.vertical = fit` | "Soft picture: the setting display.vertical is set to fit." |
-| `Soft(SoftReason::FillMode)` | The picture mode `fit` | "Soft picture: Picture mode is set to Fit." |
+| `Soft(SoftReason::FillMode)` | The picture mode `fit` | "Soft picture: Picture style is set to Fit." |
 | `SmallPicture { fill_permille }` | Below 60 % of the screen height | "Small picture: the game uses {fill} % of the screen height, to stay sharp." |
 | `SpeedChange { game_mhz, shown_mhz }` | The game runs at another rate | "The game runs at {shown} Hz, not {game} Hz: {percent} % speed." |
 | `DoubleRefresh { field_mhz }` | Each frame shows twice | "Each frame shows twice at {shown} Hz. The game speed does not change." |
@@ -566,7 +566,7 @@ Since the picture mode (`docs/spec/video-policy-cases.md`, section 8), this key 
 
 The first time a vertical game gets the interlaced rung on a 15 kHz CRT or a TV with `display.vertical = exact`, the frontend shows this notice once (`VERTICAL_INTERLACED_TEXT` in `apps/neptron/src/notices.rs`):
 
-> This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture mode Fit, in Settings > Display or in Video in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Screen orientation turns the menus and the games for a screen on its side.
+> This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Video in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Screen orientation turns the menus and the games for a screen on its side.
 
 The frontend keeps the notices already shown in `state/config/notices.toml` (open point A4). The writer thread of `apps/neptron/src/outbox.rs`, which does every file write of the frame loop, writes it as temp file, fsync, rename; the frame thread only sends the job. The menu process reads the file at boot with the settings. A deleted file shows the notice again and loses nothing.
 

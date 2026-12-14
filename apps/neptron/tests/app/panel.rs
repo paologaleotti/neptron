@@ -122,7 +122,7 @@ fn a_1080p_panel_shows_the_menu_and_a_game_at_a_whole_scale() {
                 Some(NOT_USED_ON_A_PANEL)
             );
             for label in [
-                "Picture mode",
+                "Picture style",
                 "Screen type",
                 "Scanlines",
                 "Scanline strength",
@@ -130,7 +130,7 @@ fn a_1080p_panel_shows_the_menu_and_a_game_at_a_whole_scale() {
                 let row = rows.iter().find(|r| r.label == label).expect(label);
                 assert!(row.is_enabled(), "{label}");
             }
-            rig.focus("Picture mode");
+            rig.focus("Picture style");
             rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "options");
             rig.tap(&[Control::B]);

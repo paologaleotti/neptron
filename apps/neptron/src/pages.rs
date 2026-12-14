@@ -531,7 +531,7 @@ pub const NOT_ALL_GAMES: &str = "Not all games";
 /// Auto.
 pub fn reset_tag(other: &str) -> &'static str {
     match other {
-        DISPLAY_STYLE => "Mode to Auto too",
+        DISPLAY_STYLE => "Style to Auto too",
         _ => "Rate to Auto too",
     }
 }
@@ -607,7 +607,7 @@ pub fn other_row(key: &str) -> Option<(&'static str, &'static str)> {
 /// The label of the row of `key` in the menus.
 pub fn row_label(key: &str) -> &'static str {
     match key {
-        DISPLAY_STYLE => "Picture mode",
+        DISPLAY_STYLE => "Picture style",
         _ => "Refresh rate",
     }
 }
@@ -2531,7 +2531,7 @@ mod tests {
                 "Output",
                 "Screen type",
                 "Screen orientation",
-                "Picture mode"
+                "Picture style"
             ]
         );
         let row = &page.rows[2];
@@ -3056,7 +3056,7 @@ mod tests {
             };
             options.clone()
         };
-        (options("Picture mode"), options("Refresh rate"))
+        (options("Picture style"), options("Refresh rate"))
     }
 
     /// The answers for every reference game with the default settings.
@@ -3299,7 +3299,7 @@ mod tests {
             video: None,
         };
         let page = display_page(&config, names, false);
-        for label in ["Picture mode", "Refresh rate"] {
+        for label in ["Picture style", "Refresh rate"] {
             let row = page.rows.iter().find(|r| r.label == label).expect(label);
             let SettingValue::Choice { options, .. } = &row.value else {
                 panic!("a choice");
@@ -3341,7 +3341,7 @@ mod tests {
             let mode = page
                 .rows
                 .iter()
-                .find(|r| r.label == "Picture mode")
+                .find(|r| r.label == "Picture style")
                 .expect("the picture mode row on a panel");
             let SettingValue::Choice { options, index } = &mode.value else {
                 panic!("a choice");
@@ -3831,7 +3831,7 @@ mod tests {
                 "60 Hz games on a PAL TV",
                 "Screen orientation",
                 "TV picture width",
-                "Picture mode",
+                "Picture style",
                 "Refresh rate",
                 "Scanlines",
                 "Scanline strength",

@@ -72,7 +72,7 @@ fn reason_text(reason: NoticeReason) -> String {
             "Soft picture: the setting display.vertical is set to fit.".to_owned()
         }
         NoticeReason::Soft(SoftReason::FillMode) => {
-            "Soft picture: Picture mode is set to Fit.".to_owned()
+            "Soft picture: Picture style is set to Fit.".to_owned()
         }
         NoticeReason::SmallPicture { fill_permille } => format!(
             "Small picture: the game uses {} % of the screen height, to stay sharp.",
@@ -111,7 +111,7 @@ pub(super) fn declined_text(policy: PolicySettings, reason: DeclineReason, shown
     let mode = pages::mode_label(policy.style);
     let pair = || {
         format!(
-            "Picture mode {mode} with Refresh rate {}",
+            "Picture style {mode} with Refresh rate {}",
             pages::refresh_label(policy.refresh)
         )
     };
@@ -141,7 +141,7 @@ pub(super) fn declined_text(policy: PolicySettings, reason: DeclineReason, shown
         | DeclineReason::TooLargeForScreen { .. }
         | DeclineReason::NoExactMode
         | DeclineReason::OneRateOnTv
-        | DeclineReason::SpeedNotHeld => format!("Picture mode {mode}"),
+        | DeclineReason::SpeedNotHeld => format!("Picture style {mode}"),
     };
     let why = match reason {
         DeclineReason::SpeedNotHeld if with_rate => {
@@ -374,7 +374,7 @@ mod tests {
             ),
             (
                 SoftReason::FillMode,
-                "Soft picture: Picture mode is set to Fit.",
+                "Soft picture: Picture style is set to Fit.",
             ),
         ];
         for (soft, text) in cases {

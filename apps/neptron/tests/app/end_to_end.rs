@@ -101,7 +101,7 @@ fn list_launch_mode_switches_quick_menu_and_quit() {
                 .settings
                 .rows
                 .iter()
-                .find(|r| r.label == "Picture mode")
+                .find(|r| r.label == "Picture style")
                 .map(|r| r.value.clone());
             let Some(SettingValue::Choice { options, .. }) = style else {
                 panic!("the style row: {style:?}");
@@ -119,7 +119,7 @@ fn list_launch_mode_switches_quick_menu_and_quit() {
 
             // A picture style on a confirmed monitor applies with no
             // dialog: the validator alone decides the modes of a style.
-            rig.focus("Picture mode");
+            rig.focus("Picture style");
             rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "options");
             rig.focus("Native");

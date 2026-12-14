@@ -490,7 +490,7 @@ fn the_display_panel_never_changes_a_choice_in_place() {
     let snap = with_display();
     run.step(&snap, &TO_DISPLAY);
     run.step(&snap, &[Down, Down]);
-    assert_eq!(run.focused(), Some("Picture mode"));
+    assert_eq!(run.focused(), Some("Picture style"));
     for action in [Left, Right, Left, Right] {
         run.step(&snap, &[action]);
         assert!(run.intents().is_empty(), "{action:?}");
@@ -1897,7 +1897,7 @@ fn the_video_block_takes_no_focus_and_changes_no_navigation() {
     for path in paths {
         let (mut plain, _, snap) = video_menu(None);
         let (mut run, _, with) = video_menu(Some(long_status()));
-        assert_eq!(run.focused(), Some("Picture mode"));
+        assert_eq!(run.focused(), Some("Picture style"));
         for &action in path.iter().chain(&[Back, Accept, Back]) {
             plain.step(&snap, &[action]);
             run.step(&with, &[action]);
@@ -1921,7 +1921,7 @@ fn a_status_that_comes_or_goes_keeps_the_cursor() {
     run.step(&snap, &[Up]);
     snap.video = None;
     run.step(&snap, &[]);
-    assert_eq!(run.focused(), Some("Picture mode"));
+    assert_eq!(run.focused(), Some("Picture style"));
     assert!(video_rows(&run).is_empty());
 }
 
@@ -1984,7 +1984,7 @@ fn long_video_text_is_cut_and_stays_in_its_line() {
         .frame
         .tree
         .rows()
-        .find(|r| r.label == "Picture mode")
+        .find(|r| r.label == "Picture style")
         .map(|r| r.rect.y);
     assert!(menu_top.is_some_and(|top| i64::from(top) > rows[2].rect.bottom()));
 }
@@ -2315,7 +2315,7 @@ fn back_closes_one_level_and_gives_the_focus_back_to_its_row() {
     run.step(&display, &[Back]);
     assert_eq!(
         (run.screen(), run.focused()),
-        ("display", Some("Picture mode"))
+        ("display", Some("Picture style"))
     );
     run.step(&display, &[Back]);
     assert_eq!((run.screen(), run.focused()), ("settings", Some("Display")));

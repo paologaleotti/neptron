@@ -187,7 +187,7 @@ fn the_keep_prompt_moves_the_pair_of_the_game() {
     let cases = [
         KeepCase {
             global: "refresh_policy = \"force_50\"",
-            label: "Picture mode",
+            label: "Picture style",
             option: "Game speed",
             right: 1,
             file: "systems/nes.toml",
@@ -196,7 +196,7 @@ fn the_keep_prompt_moves_the_pair_of_the_game() {
         },
         KeepCase {
             global: "refresh_policy = \"force_50\"",
-            label: "Picture mode",
+            label: "Picture style",
             option: "Game speed",
             right: 2,
             file: "global.toml",
@@ -247,7 +247,7 @@ fn a_keep_for_all_games_is_refused_while_the_system_holds_a_pair() {
         rig.boot(the_game());
         rig.frames(30);
         to_video_page(&mut rig);
-        pick(&mut rig, "Picture mode", "Game speed", true);
+        pick(&mut rig, "Picture style", "Game speed", true);
         rig.until(600, "the game file", |r| {
             game_file(r).contains("style = \"speed\"")
         });
@@ -290,7 +290,7 @@ fn a_reset_pick_then_a_plain_pick_then_a_keep_moves_one_pair() {
         rig.boot(the_game());
         rig.frames(30);
         to_video_page(&mut rig);
-        pick(&mut rig, "Picture mode", "Game speed", true);
+        pick(&mut rig, "Picture style", "Game speed", true);
         back_to_quick_menu(&mut rig);
         to_video_page(&mut rig);
         pick(&mut rig, "Refresh rate", "60 Hz", false);
@@ -339,7 +339,7 @@ fn the_menu_reset_removes_both_keys_of_the_level() {
         rig.boot(the_game());
         rig.frames(30);
         to_video_page(&mut rig);
-        pick(&mut rig, "Picture mode", "Game speed", true);
+        pick(&mut rig, "Picture style", "Game speed", true);
         back_to_quick_menu(&mut rig);
         to_video_page(&mut rig);
         let writes = pair_writes(&mut rig, "game");
@@ -442,9 +442,9 @@ fn no_picture_answer_is_made_during_play() {
         rig.boot(the_game());
         rig.frames(30);
         to_video_page(&mut rig);
-        let shown = options(&mut rig, "Picture mode");
+        let shown = options(&mut rig, "Picture style");
         assert!(shown.iter().any(|o| o.label == "Game speed" && o.enabled));
-        rig.focus("Picture mode");
+        rig.focus("Picture style");
         rig.tap(&[Control::A]);
         rig.focus("Game speed");
         rig.tap(&[Control::A]);

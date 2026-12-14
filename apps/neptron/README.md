@@ -138,7 +138,7 @@ The guard record is written before every step that can fail for a reason other t
 | Setting | What a change does |
 | --- | --- |
 | Safety none: scanlines, scanline strength, the Start hold | Written at once (writer thread) and applied live |
-| Picture mode, refresh rate, TV width, while the guard is `Confirmed` | Written at once and given to `Guard::follow_settings`: no prompt |
+| Picture style, refresh rate, TV width, while the guard is `Confirmed` | Written at once and given to `Guard::follow_settings`: no prompt |
 | Monitor, TV standard; or a picture mode, refresh rate or TV width in a pending change or in safe mode | Changed in memory and given to `Guard::propose`. Written only on `Confirmed`. Taken back on `Reverted` and `SafeMode` |
 | Output (`display.output`) | On a Pi 4: changed from the menu, with a confirm, the boot file and a reboot (see above). Elsewhere: shown, not changed from the menu. Never changed from the protocol. A new connector at the next start opens the boot prompt |
 

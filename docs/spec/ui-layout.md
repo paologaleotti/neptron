@@ -261,7 +261,7 @@ Change: `game_title_lines` from `Metrics`; the list rect from `Metrics`; the tit
   |          ~Not used on a flat panel
   |[Screen orientation              ]|
   |[  global            Turned left >]|
-  | Picture mode                     |
+  | Picture style                    |
   |   default                  Auto >|
   | ~Refresh rate                    |
   |          ~Not used on a flat panel
@@ -277,7 +277,7 @@ Decision: Owner, 2026-11-24 (D1): settings rows in portrait are stacked: the lab
 **The options of a setting, with dim reasons.** Today: a mark column, the option label, the detail at the right in at most half the row, an option that cannot be chosen dim with its reason, or "Not available" when the reason does not fit half the row; the help box (2 lines) shows the help or the reason in full. Portrait: half a row is 16 characters. "Not all games" (13) fits; "Not available" (13) fits; every longer reason already goes to the help box. The help box has 4 lines (136 characters): the longest option help of today has 89 characters (3 lines).
 
 ```
-  Settings > Display > Picture mode
+  Settings > Display > Picture style
   ====================================
   +----------------------------------+
   | * Auto                           |
@@ -336,7 +336,7 @@ Change: `Dialog::layout` from `Metrics`; the buttons keep one row (every button 
 ```
  +------------------------------------+
  |[Warning                           ]|
- | Picture mode Game speed with       |
+ | Picture style Game speed with      |
  | Refresh rate 50 Hz: the refresh    |
  | rate changes the game's speed.     |
  | Shown: 256x224p 15.65 kHz 50.000   |
@@ -366,7 +366,7 @@ The rule "no break between a number and its unit" moves "50.000 Hz" whole to the
   |                                  |
   +----------------------------------+
   +----------------------------------+
-  |[Picture mode                    ]|
+  |[Picture style                   ]|
   |[  system                  Auto >]|
   | Refresh rate                     |
   |   default                  Auto >|
@@ -431,7 +431,7 @@ Every string literal of `apps/neptron/src` and `crates/neptron-ui/src` (tests ex
 | Every setting label with its value and source, for example "Screen orientation" "Turned right" "global" (18 + 12 + 7) | Settings rows | Stacked row (rule 2) |
 | "Not used on a flat panel" (24), "Not offered by this output" (26), "Not during a game" (17), "Needs the launcher" (18) | The reason of a disabled settings row | Line 2 of a stacked row: up to 30 characters, they fit |
 | "Mode 768x448p 30.05 kHz 60.099 Hz 2x exact" (43) | Video block | One fact per line |
-| "Astro Racer > Settings > Display > Picture mode" (47) | Breadcrumb | `breadcrumb::fit`, as today (rule 3) |
+| "Astro Racer > Settings > Display > Picture style" (48) | Breadcrumb | `breadcrumb::fit`, as today (rule 3) |
 | A game title, for example 77 characters | Game list row | Shortened in the row, whole in the title box (rule 3) |
 | Decline reasons of 25 to 46 characters ("Too large for this screen", "This screen cannot hold the game's speed", "Not possible with this screen and video output") | Detail of an option | "Not available" in the row, the reason in the help box, as today |
 | "Press B (bottom face button)" (28) | Prompt of the mapping | Fits |
@@ -528,8 +528,8 @@ The game keeps its mode. `T` (320x240) goes where the placement of that mode put
 | --- | --- | --- | --- |
 | A vertical game on a turned 15 kHz tube (DoDonPachi, `S = 90`) | 240p at 57.55 Hz, own lines | full active area, 240 lines | 1:1, nearest, sharp. T4 of the TATE spec is settled: no mode change, and nothing is soft |
 | A vertical game of 224 lines (`S = 90`) | 224p | 224 lines | 0.93 on the line axis: `SharpBilinear` (D6) |
-| A horizontal game on a turned 15 kHz tube, Picture mode Auto (`S = 90`) | interlaced, for example 510x448i | full active area, 448 lines | The portrait menu at full size over the small upright game (decision 3). 240 canvas columns on 448 lines, nearest: some columns get 2 lines and some 1, as the landscape canvas over a vertical game at `S = 0` today. Each field has 224 lines, so each canvas column shows in at least one field |
-| The same with Picture mode Fit | 240p | 240 lines | 1:1 |
+| A horizontal game on a turned 15 kHz tube, Picture style Auto (`S = 90`) | interlaced, for example 510x448i | full active area, 448 lines | The portrait menu at full size over the small upright game (decision 3). 240 canvas columns on 448 lines, nearest: some columns get 2 lines and some 1, as the landscape canvas over a vertical game at `S = 0` today. Each field has 224 lines, so each canvas column shows in at least one field |
+| The same with Picture style Fit | 240p | 240 lines | 1:1 |
 | A turned 31 kHz tube | 480p, 2x | full active area | 2 lines per canvas column |
 | A TV | 240p, 288p, 480i | whole factors, centred | as the menu |
 | A turned flat panel | native | the whole scale of the menu | 4x on 1080p |
@@ -651,7 +651,7 @@ The crawler of `apps/neptron/tests/app/crawler.rs` runs once per display class t
 - **A form change at run time** lays out every screen of the stack again. A bug there shows a screen in the wrong form for one frame or loses a cursor. Mitigation: the test of 6.6 for each screen kind.
 - **The fit check can be noisy.** Intended overlaps (a focus bar, a dialog rim, a text in a framed band) must not count. The rule of covered texts handles the known cases; a new intended overlap needs a rule, not an exemption list.
 - **Texts made at run time** (formatted values, reasons with numbers, names from devices and files) are only as long as the fixtures. The scenes use the longest real values; a name without a bound uses rule 3.
-- **The quick menu over an interlaced game** (a horizontal game across a turned 15 kHz tube in Auto) puts 240 canvas columns on 448 lines with nearest: uneven column widths, as the landscape canvas over a vertical game at `S = 0` today. It is readable, not perfect. Picture mode Fit gives 240p and 1:1.
+- **The quick menu over an interlaced game** (a horizontal game across a turned 15 kHz tube in Auto) puts 240 canvas columns on 448 lines with nearest: uneven column widths, as the landscape canvas over a vertical game at `S = 0` today. It is readable, not perfect. Picture style Fit gives 240p and 1:1.
 - **A 224-line game** gets a soft quick menu (D6), in both forms. Today at `S = 0` nearest drops 16 canvas rows there. This changes a picture of a normal screen (section 6.4.1).
 - **Package order with N01.** Package 3 is in work with the interim code. Packages L1 and L2 touch only `neptron-ui` and can run beside TATE packages 3 to 5. L4 must come after package 3.
 - **Hardware.** The claim of 6.3 is exact in emulation; the look of a 240p portrait menu on a turned tube is a hardware check (`docs/hardware-checklist.md`, needs-hardware).

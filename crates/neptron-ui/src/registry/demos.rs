@@ -188,7 +188,7 @@ fn settings_list(frame: &mut UiFrame, theme: &Theme, form: Form) {
         setting(2, "Interlace", SettingValue::Toggle(false), Level::Default),
         setting(
             3,
-            "Picture mode",
+            "Picture style",
             choice(0, &["Native", "2x", "3x"]),
             Level::Global,
         ),

@@ -399,7 +399,7 @@ fn with_display_pi4() -> Snapshot {
         ),
         setting(
             STYLE,
-            "Picture mode",
+            "Picture style",
             choice(0, settings_modes(SceneDisplay::Panel)),
             Level::Default,
             Scopes::ALL,

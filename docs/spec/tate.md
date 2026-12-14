@@ -76,7 +76,7 @@ A frame turned by `G'` is upright on a screen at 0. The display adds its own tur
 `G'` and `R` follow from the rule of section 3. The size rule:
 
 - **Own lines, full screen.** The policy sees the frame as drawn, the same raster as a horizontal game of that size. It gets every rule of a horizontal source: DoDonPachi on a turned 15 kHz tube is 240p at 57.55 Hz, every pixel exact.
-- **Across, upright and small.** The policy sees the swapped raster, and the rules of a turned source hold (`docs/spec/arcade.md`, section 11): exact lines with borders, interlaced 1:1 on a 15 kHz CRT and on a TV, the fit only with Picture mode Fit. This is how a vertical game shows on a screen at 0 today.
+- **Across, upright and small.** The policy sees the swapped raster, and the rules of a turned source hold (`docs/spec/arcade.md`, section 11): exact lines with borders, interlaced 1:1 on a 15 kHz CRT and on a TV, the fit only with Picture style Fit. This is how a vertical game shows on a screen at 0 today.
 
 The last column is how the player sees the picture. It depends only on `G'` against the true orientation of the game: with Auto, or with the override equal to the truth, the picture is always upright. So a horizontal game on a turned screen is always shown across, upright and small, unless the user sets an override that does not match the game.
 
@@ -182,7 +182,7 @@ These are the numbers of the turned 320x240 canvas, option (a). Package 3 builds
 | Display class | Mode of the turned menu | Display pixels per canvas pixel | Width of the menu (player) | Glyph on the face | Today at `S = 0` |
 | --- | --- | --- | --- | --- | --- |
 | 15 kHz CRT (`generic_15`) | Interlaced 1:1, 448i or 480i at 60 Hz | 1 line across; about 1 sample along, the mode width keeps the shape | 67 % to 71 % | 0.16 x 0.32 in (20-inch), interlaced | 240p, full face; glyph 0.30 x 0.60 in |
-| 15 kHz CRT, Picture mode Fit | 240p fit | 0.75 line across, soft | 100 % | 0.23 x 0.45 in, soft, no flicker | as above |
+| 15 kHz CRT, Picture style Fit | 240p fit | 0.75 line across, soft | 100 % | 0.23 x 0.45 in, soft, no flicker | as above |
 | 31 kHz CRT (`arcade_31`) | 320 lines 1:1 in about 500 lines, progressive | 1 line across | 62 % to 64 % | 0.12 x 0.23 in (17-inch), no flicker | 480p 2x, full; glyph 0.24 x 0.48 in |
 | Multi-sync CRT from 40 kHz | 2x, 640 lines | 2 lines across | full | as the 31 kHz menu today | 2x or more |
 | Flat panel 1080p, turned | 1920x1080 native | 3x3 (720x960 in scan-out) | 89 % | 18 x 36 panel pixels | 4x, 24 x 48 |
@@ -258,7 +258,7 @@ The screensaver draws in the canvas, so it bounces in the turned frame: the wall
 ### 7.4 Notices
 
 - **A horizontal game on a turned screen** (the owner's notice). When `S` is 90 or 270 and the game is across with the override at Auto (or at the game's own orientation), the app adds its text to the picture notice (`apps/neptron/src/shell/picture.rs`) once at each start of the game, at the first picture: "This game is horizontal. It shows small on a turned screen." The notice shows in the quick menu, not over the game, as every picture notice. A later picture notice of the same start (after a change of the picture mode) does not repeat it. Decision: Owner, 2026-11-24 (T7): in the picture notice at each start, as the other picture notices. Decision: Owner, 2026-11-25: the text as written here, in the quick menu, once at each start of the game. No new `NoticeReason`: the policy does not know the screen orientation, and the app does.
-- **The one-time notice of an interlaced picture across the lines** (`VERTICAL_INTERLACED` in `apps/neptron/src/notices.rs`). It fires when a picture across the lines gets the interlaced rung on a 15 kHz CRT or a TV. Its last sentence changes, because TATE now exists: "Settings > Display > Screen orientation turns the menus and the games for a screen on its side." A second id, `horizontal_interlaced`, has its own text for a horizontal game across a turned screen: "This is a horizontal game on a turned screen. It shows interlaced, with every pixel exact. Picture mode Fit, in Settings > Display or in Video in the quick menu, shows the whole picture as large as the screen allows, with no flicker." Both are one-time notices in `state/config/notices.toml`. The ids only grow.
+- **The one-time notice of an interlaced picture across the lines** (`VERTICAL_INTERLACED` in `apps/neptron/src/notices.rs`). It fires when a picture across the lines gets the interlaced rung on a 15 kHz CRT or a TV. Its last sentence changes, because TATE now exists: "Settings > Display > Screen orientation turns the menus and the games for a screen on its side." A second id, `horizontal_interlaced`, has its own text for a horizontal game across a turned screen: "This is a horizontal game on a turned screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Video in the quick menu, shows the whole picture as large as the screen allows, with no flicker." Both are one-time notices in `state/config/notices.toml`. The ids only grow.
 
 ### 7.5 The boot, the guard and the first setup
 
@@ -291,7 +291,7 @@ Two new keys, at the end of the schema (the key list is append-only). Their choi
 | Live | yes |
 | Safety | `Validated`: the menu mode it gives goes through the validator |
 | Applies to | every display |
-| Where the row shows | Settings > Display, after Screen type (or TV standard) and before Picture mode |
+| Where the row shows | Settings > Display, after Screen type (or TV standard) and before Picture style |
 | Where the player changes it | Settings > Display, from the menu only. The row is disabled during a game (T6). The value applies at once and is stored at the global level, with no keep prompt (Decision: Owner, 2026-11-25) |
 | Texts | Decision: Owner, 2026-11-24 (T8): the label, the help text and the help lines as written here. Decision: Owner, 2026-11-25: the option labels as written here |
 | Help text | "How the screen stands. Turn the menus and the games for a screen turned on its side, as in a vertical cabinet. Vertical games then fill the screen at their own lines." |
@@ -336,7 +336,7 @@ The row is not judged by `offer`: every value has a picture, because the policy 
 
 ### 9.3 The picture mode pair
 
-The pair storage of Picture mode and Refresh rate (`docs/spec/video-policy-cases.md`, section 8.7) does not change. The pair is judged with the display source, so the answers on a turned screen are the answers for the turned picture. One pair serves every orientation, as one pair serves every display class (P4). This is part of the design that the owner accepted on 2026-11-24. A pair stored for a game at `S = 0` (for example `native` for a vertical game) can give another picture at `S = 90`; the notice of a stored candidate (section 8.9 of that spec) says what shows.
+The pair storage of Picture style and Refresh rate (`docs/spec/video-policy-cases.md`, section 8.7) does not change. The pair is judged with the display source, so the answers on a turned screen are the answers for the turned picture. One pair serves every orientation, as one pair serves every display class (P4). This is part of the design that the owner accepted on 2026-11-24. A pair stored for a game at `S = 0` (for example `native` for a vertical game) can give another picture at `S = 90`; the notice of a stored candidate (section 8.9 of that spec) says what shows.
 
 ## 10. Not in version 1
 

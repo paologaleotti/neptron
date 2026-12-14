@@ -496,7 +496,7 @@ fn a_horizontal_game_on_a_turned_screen_says_so_once_at_its_start() {
         let last = shown.iter().map(|(id, _)| *id).max().unwrap_or(0);
         rig.focus("Video");
         rig.tap(&[Control::A]);
-        rig.focus("Picture mode");
+        rig.focus("Picture style");
         rig.tap(&[Control::A]);
         rig.focus("Fit");
         rig.tap(&[Control::A]);

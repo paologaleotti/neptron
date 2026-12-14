@@ -102,7 +102,7 @@ pub mod picture_texts {
     /// The longest picture notice of one picture: a stored pair that the
     /// display declines, the speed change and the scanlines, in one
     /// dialog, as the app joins them.
-    pub const LONGEST_PICTURE_NOTICE: &str = "Picture mode Game speed with Refresh rate 50 Hz: the refresh rate changes the game's speed. Shown: 256x224p 15.65 kHz 50.000 Hz. The game runs at 50.000 Hz, not 60.099 Hz: -16.80 % speed. No scanlines: they need each game line on two or more screen lines.";
+    pub const LONGEST_PICTURE_NOTICE: &str = "Picture style Game speed with Refresh rate 50 Hz: the refresh rate changes the game's speed. Shown: 256x224p 15.65 kHz 50.000 Hz. The game runs at 50.000 Hz, not 60.099 Hz: -16.80 % speed. No scanlines: they need each game line on two or more screen lines.";
 }
 
 /// The help line of the scanline mode Auto on a CRT, the longest help

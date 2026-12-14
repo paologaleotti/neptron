@@ -1238,7 +1238,7 @@ fn picture_mode(
         theme,
         form,
         STYLE,
-        "Picture mode",
+        "Picture style",
         settings_modes(display),
         down,
     );
@@ -1423,7 +1423,7 @@ pub(super) fn display_rows(scopes: Scopes) -> Vec<MenuItem> {
         ),
         setting(
             STYLE,
-            "Picture mode",
+            "Picture style",
             choice(0, settings_modes(SceneDisplay::Crt31)),
             Level::Default,
             scopes,
@@ -1564,7 +1564,7 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
         ),
         setting(
             STYLE,
-            "Picture mode",
+            "Picture style",
             choice(0, settings_modes(SceneDisplay::Tv)),
             Level::Default,
             global,

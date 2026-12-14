@@ -175,7 +175,7 @@ fn a_reverted_menu_change_stays_inside_the_named_preset() {
                 // the safe default.
                 let safe = matches!(rig.shell().guard().phase(), Phase::Safe(_));
                 let from = rig.display.mode_calls().len();
-                rig.focus("Picture mode");
+                rig.focus("Picture style");
                 rig.tap(&[Control::A]);
                 rig.focus("Native");
                 rig.tap(&[Control::A]);

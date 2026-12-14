@@ -760,7 +760,7 @@ fn mode_text(mode: &Modeline) -> String {
     }
 }
 
-/// Picture mode `auto`, refresh rate `exact` (Auto), TV width `aspect`.
+/// Picture style `auto`, refresh rate `exact` (Auto), TV width `aspect`.
 fn safe_settings() -> PolicySettings {
     // The values are choices of the schema, which the policy maps.
     policy_settings("auto", "exact", None, "aspect").unwrap_or_default()

@@ -129,7 +129,7 @@ The policy has no screen of its own. Its result shows in two places: the Video b
 
 ### Picture modes and their ladders (`walk_ladder`)
 
-The settings key is `display.style` (label `Picture mode`). The values are `auto`, `native`, `2x`, `3x`, `4x`, `sharp`, `speed`, `fit`. The default is `auto`. `docs/spec/video-policy-cases.md`, section 8, has the labels, the help lines and the rule of each mode on each display; this page gives the ladders only.
+The settings key is `display.style` (label `Picture style`). The values are `auto`, `native`, `2x`, `3x`, `4x`, `sharp`, `speed`, `fit`. The default is `auto`. `docs/spec/video-policy-cases.md`, section 8, has the labels, the help lines and the rule of each mode on each display; this page gives the ladders only.
 
 | Style | Rungs in walk order | Notes |
 | --- | --- | --- |
@@ -267,7 +267,7 @@ Other golden lines that show a rule:
 | The game fills less than 75 % of the picture lines | Result `small picture N%`. One Warning notice. | Style `auto` or `2x` on 31 kHz. On 15 kHz a handheld stays small: that is the border rule. |
 | The picture mode cannot be shown | `notice.style_fallback` is set, the winner is a lower rung. The menus grey the option with its reason (`picture_choices`). | Pick a mode that is not greyed out. |
 | The width strategy is below the GPU pixel clock floor | The dynamic super width replaces it (`strategy_replaced`). No word in the Video block. | None needed. |
-| A vertical game (90 or 270 degrees) on a 15 kHz CRT or a TV | The policy plans for the turned source. With `display.vertical` = `exact` the picture can be interlaced, and the first time a one-time Info notice says how to change it. | Picture mode `Fit`. |
+| A vertical game (90 or 270 degrees) on a 15 kHz CRT or a TV | The policy plans for the turned source. With `display.vertical` = `exact` the picture can be interlaced, and the first time a one-time Info notice says how to change it. | Picture style `Fit`. |
 | The validator refuses every proposal | No winner. The mode on screen stays. See [ODREN](04-odren.md). | Another monitor profile. |
 | A CRT profile on a GPU with a fixed pixel clock (`pi_vc4_composite`, 13.5 MHz) | No mode (`policy_gpus.toml` gives `none`). | The composite connector is a TV, so its monitor is the TV profile of `display.tv`, whose plan comes from the fixed modes of the standard (`policy/tv.rs`, `policy_tv.toml`). |
 | The panel's preferred mode is above what the system sends | Notice `The panel's native mode <mode> is above what this system sends (<limits>). It runs at <mode>.` | None needed: the largest fitting mode of at least 50 Hz is used. |

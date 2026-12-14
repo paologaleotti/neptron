@@ -159,11 +159,11 @@ Known case, not open: Mortal Kombat (54.70 Hz) on a panel with a 720p 60 Hz mode
 
 ## 8. Picture mode
 
-The player gets two rows for the picture of a game: "Picture mode", one setting with a flat list of named modes, and "Refresh rate", the rate target that every mode works with. Each option names its compromises, so the player knows the trade before the choice. `auto` is the default and is the policy of sections 1 to 7.
+The player gets two rows for the picture of a game: "Picture style", one setting with a flat list of named modes, and "Refresh rate", the rate target that every mode works with. Each option names its compromises, so the player knows the trade before the choice. `auto` is the default and is the policy of sections 1 to 7.
 
 ### 8.1 Keys, values and labels
 
-`display.style` keeps its key, because the settings formats on disk are append-only. Its label is "Picture mode". The values `sharp`, `speed` and `fit` are appended to the end of its list; `auto`, `native`, `2x`, `3x` and `4x` keep their names and their meaning on a CRT and on a TV. The menus show the modes in their own order, Auto, Sharp lines, Game speed, Fit, Native, 2x, 3x, 4x (`PICTURE_MODE_MENU_ORDER`); a menu option maps to its value through that list (`menu_choices`).
+`display.style` keeps its key, because the settings formats on disk are append-only. Its label is "Picture style". The values `sharp`, `speed` and `fit` are appended to the end of its list; `auto`, `native`, `2x`, `3x` and `4x` keep their names and their meaning on a CRT and on a TV. The menus show the modes in their own order, Auto, Sharp lines, Game speed, Fit, Native, 2x, 3x, 4x (`PICTURE_MODE_MENU_ORDER`); a menu option maps to its value through that list (`menu_choices`).
 
 | Value | Label | Help line |
 | --- | --- | --- |
@@ -176,7 +176,7 @@ The player gets two rows for the picture of a game: "Picture mode", one setting 
 | `3x` | 3x | Each game line on three screen lines. |
 | `4x` | 4x | Each game line on four screen lines. |
 
-`display.refresh_policy` keeps its key and its values. Its label is "Refresh rate". It is no expert key: its row stays in Settings > Display and in the Video page of the quick menu, next to Picture mode, with the levels of every picture setting.
+`display.refresh_policy` keeps its key and its values. Its label is "Refresh rate". It is no expert key: its row stays in Settings > Display and in the Video page of the quick menu, next to Picture style, with the levels of every picture setting.
 
 | Value | Label | Help line |
 | --- | --- | --- |
@@ -225,7 +225,7 @@ The Raspberry Pi 3 is a first target. Its outputs, with the limits of `data/hard
 
 **`fit` on a TV.** The Fit rule of 8.12, in the progressive mode (240p or 288p). An interlaced game keeps the interlaced mode with its lines 1:1.
 
-**`fit` on a flat panel.** The fill at every scale, the shape kept. Below the scale of 4 (`PANEL_FILL_MIN_SCALE_MILLI`) the fill is soft, and the notice names it: "Soft picture: Picture mode is set to Fit." The same holds for `display.vertical = fit` on a panel, with its own sentence.
+**`fit` on a flat panel.** The fill at every scale, the shape kept. Below the scale of 4 (`PANEL_FILL_MIN_SCALE_MILLI`) the fill is soft, and the notice names it: "Soft picture: Picture style is set to Fit." The same holds for `display.vertical = fit` on a panel, with its own sentence.
 
 ### 8.5 The refresh choice with each mode
 
@@ -259,7 +259,7 @@ One pure function in `crates/neptron-modeline/src/policy/offer.rs` decides what 
 `picture_choices` judges each option of the two rows as the pair that a pick stores and the engine then runs: the option with the stored value of the other row. The answer is one type, `RowAnswer`, with three cases:
 
 - `Plain`: `offer` gives that pair. The option is selectable; a pick stores this row with the stored value of the other row.
-- `ResetsOther`: `offer` declines that pair, and gives the pair with the other row at Auto. The option is selectable; a pick stores this row with the other row at Auto (see "How the app stores the pair" below), and a revert restores both. The row shows the tag "Rate to Auto too" (or "Mode to Auto too") in place of the rates; the help line keeps the option's own text, and the notice after the pick says it in full: "Refresh rate is set to Auto too." ("..., for all games." or "..., for all games of this system." at those levels).
+- `ResetsOther`: `offer` declines that pair, and gives the pair with the other row at Auto. The option is selectable; a pick stores this row with the other row at Auto (see "How the app stores the pair" below), and a revert restores both. The row shows the tag "Rate to Auto too" (or "Style to Auto too") in place of the rates; the help line keeps the option's own text, and the notice after the pick says it in full: "Refresh rate is set to Auto too." ("..., for all games." or "..., for all games of this system." at those levels).
 - `Declined`: `offer` declines the pair with the other row at Auto too. The option is greyed with the reason of that pair, which is a reason of the row itself.
 
 On a TV and a flat panel the pair is the mode alone, because the display does not read the refresh choice; a refresh choice other than Auto is declined there with the rate of the TV or of the panel. Auto of a row is offered with the other row at Auto wherever the display shows a picture, so it is never greyed there. `offer` judges a stored pair: the refresh reasons where the display reads the refresh choice (a CRT), then the mode reasons. The engine asks both with its own validator and veto. The menus build every option of the two rows from the answers and from nothing else; with no answer (no engine) every option is greyed. The way from an offered candidate to the screen stays: the decision, the validator, `ValidatedMode`.
@@ -377,7 +377,7 @@ The table below is the output of `offer` for the SNES (256x224 at 60.099 Hz) wit
 
 | Key | What changes |
 | --- | --- |
-| `display.style` | Label "Picture mode". Three values appended. It applies to a flat panel too: `native`, `2x`, `3x` and `4x` give that factor there |
+| `display.style` | Label "Picture style". Three values appended. It applies to a flat panel too: `native`, `2x`, `3x` and `4x` give that factor there |
 | `display.refresh_policy` | Label "Refresh rate". Its row and its values stay; a pick of a picture mode sets it to Auto only by the pair rule of 8.7, and says so |
 | `display.vertical` | An expert key (`Entry::expert`): it stays in the schema and in the files, and the menus do not show it. It keeps its meaning under `auto`, `native`, `2x`, `3x`, `4x` and `speed`. `sharp` reads it as `exact`; `fit` gives its rule to every progressive game |
 | `display.panel_scale` | An expert key. It keeps its meaning under `auto` and `speed`. `sharp` reads it as `integer`; `fit` fills; `native`, `2x`, `3x`, `4x` name their own factor |
@@ -393,14 +393,14 @@ Each picture keeps the notice of the quick menu, one sentence per compromise (`N
 | Reason | Text |
 | --- | --- |
 | `FillFallback` | "Fit picture: Auto has no picture for this game here.", or "Fit picture: {mode} and Auto have no picture for this game here." for a stored mode. It takes the place of `Soft(FillMode)`: the player did not choose Fit |
-| `Soft(FillMode)` | "Soft picture: Picture mode is set to Fit." |
+| `Soft(FillMode)` | "Soft picture: Picture style is set to Fit." |
 | `Soft(Chosen)` | "Soft picture: the setting display.vertical is set to fit." |
 | `WholeSteps(Scanlines)` | "Whole steps, with borders: scanlines are on, and they need whole steps on a flat panel." |
 | `WholeSteps(PanelScaleKey)` | "Whole steps, with borders: the setting display.panel_scale is set to integer." |
-| A stored candidate that `offer` declines | "{Picture mode X / Refresh rate X / Picture mode X with Refresh rate Y}: {reason, first letter in lower case}. Shown: {the mode of the status line}." The pair names both rows for `NoPicture`, and for a reason of the picture mode while the refresh rate is not Auto: the rate can be the cause, and it can come from another level. Game speed with a forced rate says "the refresh rate changes the game's speed", not that the screen cannot hold it |
+| A stored candidate that `offer` declines | "{Picture style X / Refresh rate X / Picture style X with Refresh rate Y}: {reason, first letter in lower case}. Shown: {the mode of the status line}." The pair names both rows for `NoPicture`, and for a reason of the picture mode while the refresh rate is not Auto: the rate can be the cause, and it can come from another level. Game speed with a forced rate says "the refresh rate changes the game's speed", not that the screen cannot hold it |
 | A value of the picture mode or refresh row that the display does not give, set from the menus or the control protocol | "Not changed: {reason, first letter in lower case}." |
-| A pick that also sets the other row to Auto (8.7) | "Refresh rate is set to Auto too." / "Picture mode is set to Auto too.", with ", for all games of this system" or ", for all games" at those levels |
-| A pick on Settings > Display that some games do not get (8.7) | "Some games need {rate} Hz, which this screen does not take." / "Not all games: {reason}." / "Some games need {Refresh rate / Picture mode} at Auto for it." |
+| A pick that also sets the other row to Auto (8.7) | "Refresh rate is set to Auto too." / "Picture style is set to Auto too.", with ", for all games of this system" or ", for all games" at those levels |
+| A pick on Settings > Display that some games do not get (8.7) | "Some games need {rate} Hz, which this screen does not take." / "Not all games: {reason}." / "Some games need {Refresh rate / Picture style} at Auto for it." |
 | A keep that the gate of its level refuses (8.7) | "Not kept for {all games of this system / all games}: {reason}. The choice stays for this game." |
 | Scanlines on, none drawn | "No scanlines: they need each game line on two or more screen lines." / "No scanlines: they are not drawn on an interlaced picture." / "No scanlines: the scanline strength is 0." |
 
@@ -414,7 +414,7 @@ The help lines of the scanline row, by display class:
 
 The one-time notice of a vertical game names the place of the choice:
 
-> This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture mode Fit, in Settings > Display or in Video in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Screen orientation turns the menus and the games for a screen on its side.
+> This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Video in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Screen orientation turns the menus and the games for a screen on its side.
 
 ### 8.10 The cases
 
@@ -453,7 +453,7 @@ The owner decided this rule on 2026-11-24. Fit shows the whole picture, as large
 
 1. **Size.** The fit fills the progressive lines of the screen: the most progressive lines that a range holds at the rate on a CRT, the 240 or 288 lines of the progressive mode on a TV, the height of a flat panel. A picture that is wider than the screen at that height fills the width, and its lines shrink to keep its shape. So a vertical game on a horizontal screen fills the height, and a horizontal game on a turned screen (a source turned by 90 or 270 degrees relative to the scan-out, `docs/spec/tate.md`) fills the width of the player's view, which is the height of the scan-out.
 2. **Shape.** On a CRT and a flat panel the picture keeps its display aspect on the face. On a TV it keeps the shape that the width rule gives the game at its own lines, with no clamp to the safe width, scaled with the lines: the console width of a 4:3 console picture (644 samples for 224 to 240 lines on 525 lines), the aspect width of an arcade board. R-Type (384x256) needs 751 samples over its 256 lines on NTSC; in 240 lines that is 704 samples, the whole safe width.
-3. **An exact picture that is as large.** An exact progressive picture stays in place of the fit when it shows every line (no overscan crop) and fills at least the share of the lines that the fit fills, less `FIT_EXACT_MARGIN_PERMILLE` (10 per mille). The share is the game's lines over the picture lines of the mode (its active lines, or the lines that the range forces) on a CRT, and over the active lines on a TV. Every other exact picture, and every interlaced 1:1 mode of a progressive game, drops with `Dropped::FitLarger`, and the fit wins. The notice names the soft picture: "Soft picture: Picture mode is set to Fit."
+3. **An exact picture that is as large.** An exact progressive picture stays in place of the fit when it shows every line (no overscan crop) and fills at least the share of the lines that the fit fills, less `FIT_EXACT_MARGIN_PERMILLE` (10 per mille). The share is the game's lines over the picture lines of the mode (its active lines, or the lines that the range forces) on a CRT, and over the active lines on a TV. Every other exact picture, and every interlaced 1:1 mode of a progressive game, drops with `Dropped::FitLarger`, and the fit wins. The notice names the soft picture: "Soft picture: Picture style is set to Fit."
 4. **Uneven lines.** Only Fit scales the lines by a fraction. The scale is always progressive and always smoothed: the filter is sharp bilinear, which blends the two nearest lines. From a scale of 0.5 up, every game line reaches the screen, and no line shows twice as a whole line next to single lines. A progressive game of more than twice the progressive lines (above 480 lines on NTSC) shrinks below 0.5 on a TV, and the two-tap filter then skips parts of some lines: no source of the tables has this case.
 5. **Whole steps stay whole.** Native, 2x, 3x, 4x and Sharp lines never get a fraction of a line. Where their rung cannot show, the option stays greyed with its reason (8.7). The engine shows a frame of another size than the plan (while a new mode waits, or when no mode fits it) at a whole multiple of its lines when the plan is a whole multiple, centred in the place of the plan, with the middle lines when even one step is too tall. An interlaced frame that is too tall for one step (a 480i frame held in a 240p mode) shows all its lines pressed in, smoothed, by the rule of Fit (owner, 2026-11-27, OP-122). Only a fit plan and such an interlaced frame show a frame with a fraction, smoothed.
 6. **An interlaced game** keeps its interlaced mode with its lines 1:1 on a CRT and a TV: a fraction of interlaced lines mixes the two fields.
