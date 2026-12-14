@@ -1508,3 +1508,22 @@ The state column is one line. The full entry below is the reference.
 - Default: the thread stays on, on every machine. The host now gets the calls of that thread.
 - Where: section 8 of `docs/spec/core-threads.md` and the options of `data/cores/flycast.toml`.
 - How to change: compare the speed with the thread on and off on the bench PC, a Pi 4 and a Pi 5, then set the option in the core file, or per machine.
+
+### OP-154: Does a driver need a list of buffer layouts that NEPTRON never asks for?
+
+- Raised by: the layout walk of T146 (2026-12-14)
+- Status: open
+- Question: a driver can offer a layout for its plane, accept it in the test-only commit, and still show a faulty picture. Does the hardware matrix need a list of such layouts for each driver?
+- Default: no list. NEPTRON asks for what the plane offers, and the kernel decides. A user with a faulty picture sets Settings > Machine > Advanced > Screen buffer to Linear.
+- Where: `docs/spec/gpu-frame.md` and `crates/neptron-kms/src/scanout.rs`.
+- How to change: add the list to an entry of `data/hardware/matrix.toml` and remove its layouts from the offer before the walk, when a real machine shows the fault.
+
+### OP-155: Do the host and a GL core use one GL context or two?
+
+- Raised by: the frame cost work of T146 (2026-12-14)
+- Status: open
+- Question: the core draws in its own GL context and the host composes in a second one, so each frame has two GPU hand-overs. Is one shared context faster on a slow chip, and is it safe with every core?
+- Default: two contexts. A core cannot damage the state of the host.
+- Where: `docs/spec/gpu-frame.md` and `crates/neptron-gfx`.
+- How to change: measure the GPU gap of a frame on the Pi 4 and the Pi 5 (`neptronctl stats`), and change the design with an ADR only if the gap costs frames.
+
