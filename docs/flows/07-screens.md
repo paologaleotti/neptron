@@ -176,7 +176,7 @@ The screen id is the id in the widget tree (`out.tree.set_screen`).
 | Display panel in a game | `display` | The info box shows `Video output` and `Screen` only. Under it the video block (heading `Video`, lines `Game`, `Mode`, result). Then the rows. A skin with rows too tall keeps the three-line info box and no block. | [display-video.ppm](../../crates/neptron-ui/tests/golden/screens/display-video.ppm) |
 | Option list | `options` | Title: the breadcrumb, which ends with the row label. One line per option with its detail. A small mark left of the option in use. A dim option shows its reason. Under the list, the detail of the focused option in full, or `Not available. ` and the reason. Hints `Accept: use`, `Back: cancel`. | [display-style.ppm](../../crates/neptron-ui/tests/golden/screens/display-style.ppm), [picture-mode.ppm](../../crates/neptron-ui/tests/golden/screens/picture-mode.ppm), [refresh-rate.ppm](../../crates/neptron-ui/tests/golden/screens/refresh-rate.ppm) |
 | Grid pattern | `pattern/grid` | A fixed test picture: grey grid with a 16 px pitch, white border on the canvas edge, white centre cross, amber corner marks at the safe area, the caption `Back: return`. It ignores the skin. | [grid.ppm](../../crates/neptron-ui/tests/golden/pattern/grid.ppm) |
-| Screensaver | `screensaver` | A black screen with `NEPTRON` that moves and bounces, after `Screensaver time` with no input, in the menus and in a paused game. The wake input is consumed. `docs/spec/screensaver.md` has the rules. | [screensaver-start.ppm](../../crates/neptron-ui/tests/golden/screens/screensaver-start.ppm), [screensaver-wall.ppm](../../crates/neptron-ui/tests/golden/screens/screensaver-wall.ppm), [screensaver-later.ppm](../../crates/neptron-ui/tests/golden/screens/screensaver-later.ppm) |
+| Screensaver | `screensaver` | A black screen with `NEPTRON` that moves and bounces, after `Screensaver after` with no input, in the menus and in a paused game. The wake input is consumed. `docs/spec/screensaver.md` has the rules. | [screensaver-start.ppm](../../crates/neptron-ui/tests/golden/screens/screensaver-start.ppm), [screensaver-wall.ppm](../../crates/neptron-ui/tests/golden/screens/screensaver-wall.ppm), [screensaver-later.ppm](../../crates/neptron-ui/tests/golden/screens/screensaver-later.ppm) |
 | Game | `game` | Nothing. The game picture only. Under a confirm dialog the UI draws its background over the game. | none |
 | Quick menu | `quick-menu` | Title: the game name. Right of the title: `Paused`. The rows `Resume`, `Volume`, `Picture`, `Disc` (only for a game whose core holds two discs or more), `Settings`, `Quit game`. Hints of the focused row, `Back: resume`. | [quick-menu.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu.ppm), [quick-menu-volume.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-volume.ppm), [quick-menu-disc.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-disc.ppm) |
 | Disc page | `page` | Title `<game> > Disc`. One action row for each disc, `Disc 1`, `Disc 2`, ...; the disc in the drive is disabled with `In the drive`. Accept on another disc changes the disc. | [disc.ppm](../../crates/neptron-ui/tests/golden/screens/disc.ppm) |
@@ -264,7 +264,7 @@ The title band shows a breadcrumb: `Settings > Audio > Audio output`, or `<game>
 | `Scanlines` | `auto`, `off`, `on` | Written at once, applied live. |
 | `Scanline strength` | 0 to 100 `%`, step 5, default 75 | Written at once, applied live. |
 | `Screensaver` | `On`, `Off`, default On | Written at once, applied live. See `docs/spec/screensaver.md`. |
-| `Screensaver time` | `1 minute`, `5 minutes`, `10 minutes`, `30 minutes`, default 5 | Written at once, applied live. |
+| `Screensaver after` | `1 minute`, `5 minutes`, `10 minutes`, `30 minutes`, default 5 | Written at once, applied live. |
 | `Grid pattern` | page | Opens the grid pattern. |
 | `Keep this picture` | action | Only in safe mode. Ends safe mode with the picture on screen. See [the guard](03-guard.md). |
 | `Try my settings again` | action | Only in safe mode after failed boots (`Safe(FailedBoots)`). Ends safe mode and applies the settings again. |
@@ -344,7 +344,7 @@ A value resolves game, then system, then global, then the built-in default. The 
 
 | Setting | When it reaches its file |
 | --- | --- |
-| `Scanlines`, `Scanline strength`, `Screensaver`, `Screensaver time`, `Hold Start for menu`, `Volume`, `Audio output` (safety none) | At once, on the writer thread. Applied live. |
+| `Scanlines`, `Scanline strength`, `Screensaver`, `Screensaver after`, `Hold Start for menu`, `Volume`, `Audio output` (safety none) | At once, on the writer thread. Applied live. |
 | `Picture style`, `Refresh rate`, `Picture shape` (safety validated), `Screen type`, `TV standard` (confirm or revert) | Only on `Confirmed` (Keep). Taken back in memory on a revert or safe mode. Written at once, with no dialog, when the new display configuration equals the active one and no prompt is open. |
 | `Video output` | Never from the menu. |
 

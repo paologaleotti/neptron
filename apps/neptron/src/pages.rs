@@ -2765,7 +2765,7 @@ mod tests {
             labels[labels.len() - 4..],
             [
                 "Screensaver",
-                "Screensaver time",
+                "Screensaver after",
                 "Grid pattern",
                 "Picture position"
             ]
@@ -3694,7 +3694,7 @@ mod tests {
             outputs: &[],
             video: None,
         };
-        let label = "60 Hz games on a PAL TV";
+        let label = "60 Hz games";
         let find = |page: &SettingsPage| page.rows.iter().find(|r| r.label == label).cloned();
         let mut config = config();
         for class in [DisplayClass::Crt, DisplayClass::FlatPanel] {
@@ -3957,7 +3957,7 @@ mod tests {
                 "Video output",
                 "Screen type",
                 "TV standard",
-                "60 Hz games on a PAL TV",
+                "60 Hz games",
                 "Screen orientation",
                 "Picture shape",
                 "Picture style",
@@ -3966,7 +3966,7 @@ mod tests {
                 "Scanline strength",
                 "Flicker filter",
                 "Screensaver",
-                "Screensaver time",
+                "Screensaver after",
                 "Grid pattern",
                 "Picture position",
             ]

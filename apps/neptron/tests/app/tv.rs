@@ -916,14 +916,14 @@ fn a_pick_of_60_hz_in_the_menu_asks_again_at_the_next_game() {
             write_global(&rig, "[display]\ntv = \"pal\"\ntv_60hz_games = \"50hz\"\n");
             rig.boot(None);
             rig.scanned();
-            open_options(&mut rig, "60 Hz games on a PAL TV");
+            open_options(&mut rig, "60 Hz games");
             rig.focus("60 Hz");
             rig.tap(&[Control::A]);
             rig.frames(2);
             assert_ne!(rig.screen(), "confirm", "the menu does not change");
             assert_eq!(on_wire(&rig), (TV_625_288P, TvStandard::Pal));
             assert_eq!(rig.shell().config().tv_60hz_answer(), None);
-            rig.focus("60 Hz games on a PAL TV");
+            rig.focus("60 Hz games");
             rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "options");
             rig.focus("50 Hz");

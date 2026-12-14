@@ -251,7 +251,7 @@ ADR 0012 records the design. A TV is a **monitor kind**, not an output kind. `Ou
 
 The ppm values are COMPUTED from the console rates in `crates/neptron-modeline/tests/golden/systems.toml` and the NES rates of the [nesdev cycle reference](https://www.nesdev.org/wiki/Cycle_reference_chart) (60.0988 Hz, 50.0070 Hz).
 
-The column "On PAL (625)" is the picture of a game with the row "60 Hz games on a PAL TV" at "50 Hz". At "60 Hz" (the default), a 60 Hz game on PAL gets the column "On NTSC (525)" in PAL colour: see the next section.
+The column "On PAL (625)" is the picture of a game with the row "60 Hz games" at "50 Hz". At "60 Hz" (the default), a 60 Hz game on PAL gets the column "On NTSC (525)" in PAL colour: see the next section.
 
 ### 60 Hz games on a PAL TV
 
@@ -271,7 +271,7 @@ Decision: Owner, 2026-11-30 (OP-122, task T103). Most PAL TVs of the 1990s and l
 
 | What | Text |
 | --- | --- |
-| Row label | "60 Hz games on a PAL TV" |
+| Row label | "60 Hz games" |
 | Value `60hz` | "60 Hz", help "Games made for 60 Hz run at full speed and full height. The TV must show 60 Hz." |
 | Value `50hz` | "50 Hz", help "Every game uses 50 Hz. A 60 Hz game runs slower, with black bars." |
 | Reason when `display.tv` is not `pal` | "Only with PAL" |

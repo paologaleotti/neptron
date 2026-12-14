@@ -82,9 +82,9 @@ Two global settings on Settings > Display, after the scanline rows:
 | Key | Label | Kind | Default | Levels | Safety |
 | --- | --- | --- | --- | --- | --- |
 | `display.screensaver` | `Screensaver` | bool, `On` or `Off` | `true` (On) | global | none |
-| `display.screensaver_minutes` | `Screensaver time` | choice `1`, `5`, `10`, `30` | `5` | global | none |
+| `display.screensaver_minutes` | `Screensaver after` | choice `1`, `5`, `10`, `30` | `5` | global | none |
 
-- The options of `Screensaver time` read `1 minute`, `5 minutes`, `10 minutes`, `30 minutes`. Each option has the help line "The time with no input before the screensaver starts."
+- The options of `Screensaver after` read `1 minute`, `5 minutes`, `10 minutes`, `30 minutes`. Each option has the help line "The time with no input before the screensaver starts."
 - The help text of `Screensaver` is in the doc comment of its key, as for the other toggle-like settings: "A dark picture with a moving NEPTRON after a time with no input, in the menus and in a paused game. It protects a tube from burn-in."
 - Both apply live. A change of the time restarts nothing: the timer keeps its start, and the new time applies from the next frame.
 - The keys go to the end of the schema: the key list is append-only.

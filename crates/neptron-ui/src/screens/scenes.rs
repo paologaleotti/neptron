@@ -1612,7 +1612,7 @@ fn sixty_hz_options() -> Vec<ChoiceOption> {
 fn sixty_hz_row(pal: bool) -> MenuItem {
     let mut row = setting(
         TV_60HZ_GAMES,
-        "60 Hz games on a PAL TV",
+        "60 Hz games",
         choice(0, sixty_hz_options()),
         Level::Default,
         Scopes {

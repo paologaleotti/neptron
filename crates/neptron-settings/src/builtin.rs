@@ -431,7 +431,7 @@ static BUILTIN: [Entry; 27] = [
     },
     Entry {
         key: DISPLAY_PANEL_SCALE,
-        label: "Panel scale",
+        label: "Flat panel scaling",
         kind: Kind::Choice {
             choices: PANEL_SCALES,
             default: "auto",
@@ -454,7 +454,7 @@ static BUILTIN: [Entry; 27] = [
     },
     Entry {
         key: DISPLAY_SCREENSAVER_MINUTES,
-        label: "Screensaver time",
+        label: "Screensaver after",
         kind: Kind::Choice {
             choices: SCREENSAVER_MINUTES,
             default: "5",
@@ -509,7 +509,7 @@ static BUILTIN: [Entry; 27] = [
     // and a game asks with the keep prompt before its first 60 Hz picture stays.
     Entry {
         key: DISPLAY_TV_60HZ_GAMES,
-        label: "60 Hz games on a PAL TV",
+        label: "60 Hz games",
         kind: Kind::Choice {
             choices: TV_60HZ_GAMES,
             default: "60hz",
@@ -1056,7 +1056,7 @@ mod tests {
     fn the_60_hz_games_row_is_global_on_a_tv_and_applies_at_the_next_game() {
         let schema = Schema::builtin();
         let entry = schema.get(DISPLAY_TV_60HZ_GAMES).unwrap();
-        assert_eq!(entry.label, "60 Hz games on a PAL TV");
+        assert_eq!(entry.label, "60 Hz games");
         assert_eq!(entry.levels, Levels::GLOBAL);
         assert_eq!(entry.safety, Safety::None);
         assert!(!entry.live && !entry.expert);

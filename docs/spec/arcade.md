@@ -536,7 +536,7 @@ Since the picture mode (`docs/spec/video-policy-cases.md`, section 8), this key 
 
 | Key | `display.panel_scale` |
 | --- | --- |
-| Label | Panel scale |
+| Label | Flat panel scaling |
 | Choices, in menu order | `auto` (default): rule R8. `integer`: the largest whole multiple at every scale |
 | Levels | game, system, global (`Levels::ALL`) |
 | Applies to | A flat panel only |
