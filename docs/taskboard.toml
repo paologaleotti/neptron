@@ -1369,8 +1369,7 @@ name = "Clear names in the settings: one pass over the name of each row and each
 owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/spec", "docs/flows"]
 needs = ["S09"]
 gate = "T2"
-status = "in_progress"
-priority = 6
+status = "merged"
 
 [[task]]
 id = "T125"
@@ -1492,7 +1491,7 @@ owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "crates/neptron-
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
 status = "in_progress"
-priority = 7
+priority = 6
 
 [[task]]
 id = "T138"
@@ -1603,7 +1602,7 @@ owns = ["crates/neptron-gfx", "crates/neptron-libretro", "crates/neptron-session
 needs = ["T146"]
 gate = "T2; core-trace; the speed of a first run on the bench PC"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "T149"
