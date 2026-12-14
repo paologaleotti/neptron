@@ -15,6 +15,12 @@ pub const LOG_LINE: &str = "game-mode-log";
 pub const FAIL_LINE: &str = "game-mode-fail";
 /// The start of a log line of the frontend that names the mode it chose.
 pub const MODE_SET: &str = "mode set:";
+/// The start of a log line of the frontend with an error line of the core
+/// at the launch of a game that then ran.
+pub const CORE_START_ERROR: &str = "the core logged at the launch: ";
+/// The first reason of a failed load.
+pub const LOAD_FAILED: &str =
+    "the core did not load the game: it logged an error at the launch and shows its own screen";
 /// Every field of a modeline, in the order of `neptron_types::Modeline`.
 pub const MODE_FIELDS: [&str; 13] = [
     "pclock_hz",
@@ -41,6 +47,9 @@ pub struct GuestOutput {
     pub video: Option<Value>,
     /// The log lines of the frontend that name the mode it chose.
     pub mode_lines: Vec<String>,
+    /// The error lines of the core at the launch, from the log of the
+    /// frontend, without [`CORE_START_ERROR`].
+    pub core_errors: Vec<String>,
     /// The failure the script reported.
     pub failure: Option<String>,
     /// Each reply line of `neptronctl` as the guest printed it, its marker
@@ -69,11 +78,16 @@ impl GuestOutput {
                         .ok()
                         .and_then(|v| v["lines"].as_array().cloned())
                         .unwrap_or_default();
+                    let lines = lines.iter().filter_map(Value::as_str);
                     out.mode_lines.extend(
                         lines
-                            .iter()
-                            .filter_map(Value::as_str)
+                            .clone()
                             .filter(|l| l.starts_with(MODE_SET))
+                            .map(str::to_owned),
+                    );
+                    out.core_errors.extend(
+                        lines
+                            .filter_map(|l| l.strip_prefix(CORE_START_ERROR))
                             .map(str::to_owned),
                     );
                 }
@@ -147,6 +161,12 @@ impl Verdict {
 /// mode on the wire equals the stored mode, with no tolerance. The game is
 /// at the frame of the case or later, and a field that is missing on
 /// either side fails.
+///
+/// A case that fails after the core logged an error at the launch is a
+/// failed load, not a wrong mode: the core runs its own error screen
+/// (FinalBurn Neo does so for a set with a missing file), so the verdict
+/// gives the lines of the core instead of the fields of the mode. A case
+/// that passes with such lines still passes.
 pub fn judge(case: &GameCase, exit_code: i32, guest: &GuestOutput, expected: &Expected) -> Verdict {
     let mut failures = Vec::new();
     if let Some(failure) = &guest.failure {
@@ -205,8 +225,17 @@ pub fn judge(case: &GameCase, exit_code: i32, guest: &GuestOutput, expected: &Ex
     }
     if failures.is_empty() {
         Verdict::Pass
-    } else {
+    } else if guest.core_errors.is_empty() {
         Verdict::Fail(failures)
+    } else {
+        let mut load = vec![LOAD_FAILED.to_owned()];
+        load.extend(
+            guest
+                .core_errors
+                .iter()
+                .map(|l| format!("the core says: {l}")),
+        );
+        Verdict::Fail(load)
     }
 }
 
@@ -350,6 +379,41 @@ mod tests {
         assert_eq!(out.mode_lines, ["mode set: Chosen { index: 0 }"]);
         assert_eq!(out.failure.as_deref(), Some("the game did not start"));
         assert_eq!(out.other, ["boot line"]);
+    }
+
+    #[test]
+    fn the_error_lines_of_the_core_at_the_launch_are_taken_apart() {
+        let text = format!(
+            "{LOG_LINE} {{\"lines\":[\"{CORE_START_ERROR}ROM 089-v1.v1 is required\",\
+             \"guard: GoodBoot\"]}}\n"
+        );
+        let out = GuestOutput::parse(&text);
+        assert_eq!(out.core_errors, ["ROM 089-v1.v1 is required"]);
+        assert!(out.mode_lines.is_empty());
+    }
+
+    /// The mode of the error screen of the core differs from the mode of
+    /// the game: the verdict names the failed load and the words of the
+    /// core, not the fields of the mode.
+    #[test]
+    fn a_wrong_mode_after_an_error_of_the_core_is_a_failed_load() {
+        let mut guest = running();
+        guest.video.as_mut().unwrap()["mode"]["vactive"] = json!(480);
+        guest.core_errors = vec!["ROM 089-v1.v1 is required".into()];
+        assert_eq!(
+            judge(&CASES[0], 0, &guest, &expected()),
+            Verdict::Fail(vec![
+                LOAD_FAILED.into(),
+                "the core says: ROM 089-v1.v1 is required".into(),
+            ])
+        );
+    }
+
+    #[test]
+    fn an_equal_mode_after_an_error_of_the_core_passes() {
+        let mut guest = running();
+        guest.core_errors = vec!["a harmless line".into()];
+        assert_eq!(judge(&CASES[0], 0, &guest, &expected()), Verdict::Pass);
     }
 
     #[test]
