@@ -24,6 +24,7 @@ use super::picture_scenes::{
     settings_rates,
 };
 use super::router::Screen;
+use super::row_help;
 use super::{
     ADVANCED_PAGE, AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
     POSITION_GAME_PAGE, POSITION_MONITOR_PAGE, POSITION_SYSTEM_PAGE, QUICK_MENU_PAGE, QUIT_GAME,
@@ -1398,6 +1399,35 @@ fn notice_picture_long(frame: &mut UiFrame, theme: &Theme, form: Form) {
     );
 }
 
+/// `rows` of the Display panel or the Picture page with the help line of
+/// each row, as the app gives them: the texts of [`row_help`].
+pub(super) fn with_helps(rows: Vec<MenuItem>) -> Vec<MenuItem> {
+    rows.into_iter()
+        .map(|row| {
+            let help = match row.label.as_str() {
+                "Video output" => row_help::VIDEO_OUTPUT,
+                "Screen type" => row_help::SCREEN_TYPE,
+                "TV standard" => row_help::TV_STANDARD,
+                "60 Hz games" => row_help::SIXTY_HZ_GAMES,
+                "Screen orientation" => row_help::SCREEN_ORIENTATION,
+                "Picture shape" => row_help::PICTURE_SHAPE,
+                "Picture style" => row_help::PICTURE_STYLE,
+                "Refresh rate" => row_help::REFRESH_RATE,
+                "Scanlines" => row_help::SCANLINES,
+                "Scanline strength" => row_help::SCANLINE_STRENGTH,
+                "Flicker filter" => row_help::FLICKER_FILTER,
+                "Game rotation" => row_help::GAME_ROTATION,
+                "Grid pattern" => row_help::GRID_PATTERN,
+                "Picture position" => row_help::SCREEN_POSITION,
+                "Keep this picture" => row_help::KEEP_PICTURE,
+                "Try my settings again" => row_help::TRY_SETTINGS,
+                _ => return row,
+            };
+            row.with_help(help)
+        })
+        .collect()
+}
+
 /// The rows of a settings page with the display settings, written at the
 /// levels of `scopes`.
 pub(super) fn display_rows(scopes: Scopes) -> Vec<MenuItem> {
@@ -1406,7 +1436,7 @@ pub(super) fn display_rows(scopes: Scopes) -> Vec<MenuItem> {
         ..Scopes::NONE
     };
     let names = |names: &[&str]| names.iter().map(|n| ChoiceOption::new(*n)).collect();
-    vec![
+    with_helps(vec![
         setting(
             OUTPUT,
             "Video output",
@@ -1439,7 +1469,7 @@ pub(super) fn display_rows(scopes: Scopes) -> Vec<MenuItem> {
             scopes,
         ),
         MenuItem::new(SettingKey(5), "Grid pattern", SettingValue::Page(GRID_PAGE)),
-    ]
+    ])
 }
 
 /// A snapshot with the fixture systems, the display, the monitor profiles
@@ -1474,7 +1504,7 @@ fn display_safe_mode(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut snap = with_display();
     snap.display = Some(DisplayInfo::new("VGA-1", "320x240 59.94 Hz (safe mode)"));
     snap.active_profile = Some(ProfileId(1));
-    snap.settings.rows.extend([
+    snap.settings.rows.extend(with_helps(vec![
         MenuItem::new(
             SettingKey(0x0001_0009),
             "Keep this picture",
@@ -1485,7 +1515,7 @@ fn display_safe_mode(frame: &mut UiFrame, theme: &Theme, form: Form) {
             "Try my settings again",
             SettingValue::Action(TRY_SETTINGS),
         ),
-    ]);
+    ]));
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_DISPLAY, frame);
     screens.update(&snap, &[UiAction::Down; 32], frame);
@@ -1534,11 +1564,19 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
         ]
         .map(|(label, short)| ChoiceOption::new(label).with_short(short)),
     );
-    vec![
+    with_helps(vec![
         setting(
             OUTPUT,
             "Video output",
-            choice(0, names(&["Auto", "HDMI-A-1", "Composite-1"])),
+            // Auto names the connector in use, which the info box shows.
+            choice(
+                0,
+                vec![
+                    ChoiceOption::new("Auto").with_detail("Composite-1"),
+                    ChoiceOption::new("HDMI-A-1"),
+                    ChoiceOption::new("Composite-1"),
+                ],
+            ),
             Level::Default,
             Scopes::NONE,
         ),
@@ -1584,7 +1622,7 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
         )
         .unavailable(texts::NOT_USED_ON_A_TV),
         MenuItem::new(SettingKey(5), "Grid pattern", SettingValue::Page(GRID_PAGE)),
-    ]
+    ])
 }
 
 /// The key of the TV standard row of the TV scenes.
@@ -2931,7 +2969,8 @@ fn position_monitor(frame: &mut UiFrame, theme: &Theme, form: Form) {
             POSITION_ROW,
             "Picture position",
             SettingValue::Page(POSITION_MONITOR_PAGE),
-        ),
+        )
+        .with_help(row_help::SCREEN_POSITION),
     );
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_DISPLAY, frame);

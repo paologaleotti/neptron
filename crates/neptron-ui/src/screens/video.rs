@@ -44,7 +44,8 @@ pub(super) fn status(snap: &Snapshot) -> Option<&VideoStatus> {
 }
 
 /// True when a block at the top of `area` leaves room for
-/// [`MIN_PAGE_ROWS`] rows of a page under it.
+/// [`MIN_PAGE_ROWS`] rows of a page under it. A page under the block shows
+/// no help box, so the rows have the whole area.
 pub(super) fn fits(area: Rect, metrics: &Metrics, theme: &Theme) -> bool {
     chrome::box_rows(below(area, metrics), theme) >= MIN_PAGE_ROWS
 }

@@ -45,6 +45,7 @@ pub mod presets;
 pub mod prestart;
 pub mod record;
 pub mod relaunch;
+pub mod row_help;
 mod sha256;
 pub mod share_saves;
 pub mod shell;

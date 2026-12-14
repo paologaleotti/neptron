@@ -419,7 +419,7 @@ impl Screens {
         match self.stack.last_mut() {
             Some(Screen::Games(list)) => list.sync(snap, &self.metrics, &self.theme),
             Some(Screen::Options(options)) => options.sync(snap),
-            Some(Screen::Display(panel)) => panel.sync(snap, &self.metrics, &self.theme),
+            Some(Screen::Display(panel)) => panel.sync(snap, answers, &self.metrics, &self.theme),
             Some(Screen::Page(panel)) => panel.sync(snap, answers, &self.metrics, &self.theme),
             _ => {}
         }

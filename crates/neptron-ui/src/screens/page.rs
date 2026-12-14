@@ -81,8 +81,13 @@ pub(super) struct Page {
     /// it when the rows have help.
     area: Rect,
     /// The help box and the rectangle of its lines, while a row of the
-    /// page has a help line or a picture.
+    /// page has a help line or a picture and the page is not bare.
     help: Option<(Rect, Rect)>,
+    /// A row of the page has a help line or a picture.
+    asks_help: bool,
+    /// The page sits under the video block: it shows no help box, so the
+    /// rows keep the room.
+    bare: bool,
     /// A row of the page has a picture: the help box holds the picture of
     /// the focused row at its left.
     pictured: bool,
@@ -129,14 +134,18 @@ impl Page {
             list_box,
             area,
             help: None,
+            asks_help: false,
+            bare: false,
             pictured: false,
             asking: None,
         }
     }
 
     /// Moves the page into a box at the top of `area` and keeps the cursor.
-    pub(super) fn place(&mut self, area: Rect, theme: &Theme) {
-        let (list_box, list, help) = layout(area, theme, self.help.is_some(), self.pictured);
+    /// A `bare` page shows no help box: it sits under the video block.
+    pub(super) fn place(&mut self, area: Rect, bare: bool, theme: &Theme) {
+        self.bare = bare;
+        let (list_box, list, help) = layout(area, theme, self.asks_help && !bare, self.pictured);
         let cursor = self.list.cursor();
         self.list = SettingsList::new(list, theme.row_height_px())
             .with_pickers()
@@ -150,20 +159,22 @@ impl Page {
     }
 
     /// Lays the page out again in a box at the top of `area`, with the
-    /// rows of the shape of `metrics`. The cursor and the first visible
-    /// row stay.
+    /// rows of the shape of `metrics` and with no video block above it.
+    /// The cursor and the first visible row stay.
     pub(super) fn relayout(&mut self, area: Rect, metrics: &Metrics, theme: &Theme) {
         self.shape = metrics.settings_row;
         self.area = area;
-        self.lay_out(theme, self.help.is_some(), self.pictured);
+        self.bare = false;
+        self.lay_out(theme, self.asks_help, self.pictured);
     }
 
     /// Lays the rows out in the area of the page, with the help box under
     /// them when `helped`, tall enough for a picture when `pictured`. The
     /// cursor and the first visible row stay.
     fn lay_out(&mut self, theme: &Theme, helped: bool, pictured: bool) {
+        self.asks_help = helped;
         self.pictured = pictured;
-        let (list_box, list, help) = layout(self.area, theme, helped, pictured);
+        let (list_box, list, help) = layout(self.area, theme, helped && !self.bare, pictured);
         self.list.relayout(list, self.shape);
         self.list_box = list_box;
         self.help = help;
@@ -327,7 +338,7 @@ impl Page {
         let rows = self.rows(snap);
         let pictured = rows.iter().any(|r| r.picture.is_some());
         let helped = pictured || rows.iter().any(|r| !r.help.is_empty());
-        if helped != self.help.is_some() || pictured != self.pictured {
+        if helped != self.asks_help || pictured != self.pictured {
             self.lay_out(theme, helped, pictured);
         }
         let closes = self.asking.as_ref().is_some_and(|a| match a.sent {
@@ -376,6 +387,23 @@ impl Page {
     }
 }
 
+/// The width in pixels and the lines of the text of the help box of a page
+/// in the content area of `metrics`, with no picture.
+#[cfg(test)]
+pub(super) fn help_room(metrics: &Metrics, theme: &Theme) -> (u32, usize) {
+    let area = chrome::Layout::of(metrics).content;
+    let help = help_layout(area, theme).3;
+    (chrome::padded(help, theme).w, HELP_LINES as usize)
+}
+
+/// The box of the rows of `area` and its rows, then the help box at the
+/// bottom of `area` and its lines, with no picture.
+pub(super) fn help_layout(area: Rect, theme: &Theme) -> (Rect, Rect, Rect, Rect) {
+    let (list_box, list, help) = layout(area, theme, true, false);
+    let (help_box, help) = help.unwrap_or_default();
+    (list_box, list, help_box, help)
+}
+
 /// The box of the rows at the top of `area`, the rectangle of the rows in
 /// it, and, when `helped`, the help box of [`HELP_LINES`] lines at the
 /// bottom of `area` with the rectangle of its lines. With `pictured` the
@@ -402,6 +430,11 @@ fn layout(
         area.w,
         area.h.saturating_sub(help_box.h + HELP_GAP_PX),
     );
+    // The list draws the focused row even in a box of no rows, so a help
+    // box that leaves no row would lie under it: the rows come first.
+    if chrome::box_rows(above, theme) == 0 {
+        return layout(area, theme, false, false);
+    }
     let (list_box, list) = chrome::rows_box(above, theme, chrome::box_rows(above, theme));
     (list_box, list, Some((help_box, help)))
 }

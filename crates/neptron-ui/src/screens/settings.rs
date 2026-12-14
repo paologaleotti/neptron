@@ -1,6 +1,7 @@
 //! The Settings page: one row for each settings panel of
-//! [`super::SETTINGS_PANELS`]. It writes nothing; its panels write at the
-//! global level, also when the page opens from the quick menu.
+//! [`super::SETTINGS_PANELS`], and a help box with what the focused panel
+//! holds. It writes nothing; its panels write at the global level, also
+//! when the page opens from the quick menu.
 
 use crate::frame::UiFrame;
 use crate::geom::Rect;
@@ -12,24 +13,28 @@ use crate::widgets::{HINT_OPEN, LabelRule, List, ListEvent, ListItem};
 
 use super::SETTINGS_PANELS;
 use super::chrome::{self, Layout};
-use super::page::{Crumb, crumb};
+use super::page::{Crumb, crumb, help_layout};
 use super::router::{Nav, Target};
 
 pub(super) struct SettingsMenu {
     label: Crumb,
     list: List,
     list_box: Rect,
+    help_box: Rect,
+    help: Rect,
 }
 
 impl SettingsMenu {
     /// The Settings page, opened from the row `label`.
     pub(super) fn new(label: Crumb, metrics: &Metrics, theme: &Theme) -> Self {
         let content = Layout::of(metrics).content;
-        let (list_box, list) = chrome::rows_box(content, theme, chrome::box_rows(content, theme));
+        let (list_box, list, help_box, help) = help_layout(content, theme);
         Self {
             label,
             list: List::new(list, theme.row_height_px()).with_labels(LabelRule::Wrap),
             list_box,
+            help_box,
+            help,
         }
     }
 
@@ -38,6 +43,8 @@ impl SettingsMenu {
         let fresh = Self::new(self.label, metrics, theme);
         self.list.set_rect(fresh.list.rect());
         self.list_box = fresh.list_box;
+        self.help_box = fresh.help_box;
+        self.help = fresh.help;
     }
 
     /// Puts the cursor on the row of panel `index`.
@@ -78,5 +85,16 @@ impl SettingsMenu {
         self.list.draw(frame, theme, SETTINGS_PANELS.len(), |i| {
             ListItem::page(SETTINGS_PANELS.get(i).map_or("", |p| p.label))
         });
+        chrome::boxed(frame, theme, self.help_box);
+        let help = SETTINGS_PANELS
+            .get(self.list.cursor())
+            .map_or("", |p| p.help);
+        chrome::paragraph(
+            frame,
+            theme,
+            chrome::padded(self.help, theme),
+            theme.colors.text,
+            help,
+        );
     }
 }

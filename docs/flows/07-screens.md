@@ -243,7 +243,7 @@ Buttons: the menus use the RetroPad. `nav.rs` maps D-pad to Up, Down, Left, Righ
 
 ## The rows of each screen
 
-A settings row shows: the label on the left, the value in the middle (with `<` and `>` around it on a focused number row), the source (`Default`, `All` for the global level, `System` or `Game`), and at the right edge an arrow when Accept opens something. The source is dim for `default` and in the accent colour for the others. A long choice shows its short form in the row (`HDMI/DP 1`) and its full label in the option list (`HDMI/DP 1 (HDA Intel PCH)`).
+A settings row shows: the label on the left, the value in the middle (with `<` and `>` around it on a focused number row), the source (`Default`, `All` for the global level, `System` or `Game`), and at the right edge an arrow when Accept opens something. The source is dim for `Default` and in the accent colour for the others. A long choice shows its short form in the row (`HDMI/DP 1`) and its full label in the option list (`HDMI/DP 1 (HDA Intel PCH)`). Each settings row has a help line that says what the row does, for example `How dark the scanlines are.` (`apps/neptron/src/row_help.rs`). A page with a help line shows the help line of the focused row in a box under the rows. A row with a help of its own, such as a BIOS file or a save slot, keeps it.
 
 One rule for the rows of every list (`docs/spec/ui-navigation.md`): a row that opens a page, an option list or the grid pattern has the arrow; a row that changes in place keeps `< value >`; an action row (`Resume`, `Quit game`) has neither. The footer hint follows the focused row: `Accept: open`, `Accept: change` (a switch), `Left/Right: change` (a number), `Accept: choose` (an action), none for a disabled row.
 

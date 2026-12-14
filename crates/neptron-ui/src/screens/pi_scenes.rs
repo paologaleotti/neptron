@@ -15,7 +15,7 @@ use crate::theme::Theme;
 use super::picture_scenes::{SceneDisplay, settings_modes, settings_rates};
 use super::scenes::{
     MONITOR, OUTPUT, PAL_60_OPTION, REFRESH, STYLE, TO_DISPLAY, TV_STANDARD, choice,
-    display_tv_rows, notice_over_list, setting, with_systems,
+    display_tv_rows, notice_over_list, setting, with_helps, with_systems,
 };
 use super::{DISPLAY_PAGE, GRID_PAGE, Screens};
 
@@ -250,7 +250,7 @@ pub(super) fn display_tv_secam_pi5(frame: &mut UiFrame, theme: &Theme, form: For
             *secam = secam.clone().unavailable(texts::NOT_ON_BOARD);
         }
     }
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", rows);
+    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", with_helps(rows));
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_DISPLAY, frame);
     screens.update(
@@ -316,7 +316,11 @@ fn output_row(in_use: usize) -> MenuItem {
         .iter()
         .enumerate()
         .map(|(i, name)| {
-            let option = ChoiceOption::new(*name);
+            // Auto in use names the connector of `with_display_pi4`.
+            let option = match (i, in_use) {
+                (0, 0) => ChoiceOption::new(*name).with_detail("HDMI-A-1"),
+                _ => ChoiceOption::new(*name),
+            };
             // `auto` takes the include in use, so it never restarts the Pi.
             let machine = i != 0 && composite(i) != composite(in_use);
             let message = if machine {
@@ -341,6 +345,7 @@ fn output_row(in_use: usize) -> MenuItem {
             ..Scopes::NONE
         },
     )
+    .with_help(super::row_help::VIDEO_OUTPUT)
 }
 
 /// The Video output row of a PC with two cards: every connector, with the card
@@ -353,7 +358,8 @@ fn pc_output_row() -> MenuItem {
         .map(|(i, name)| {
             let option = ChoiceOption::new(*name);
             if i == 0 {
-                return option;
+                // Auto is in use: it names the connector of the info box.
+                return option.with_detail("VGA-1");
             }
             let option = if *name == "VGA-1" {
                 option
@@ -377,6 +383,7 @@ fn pc_output_row() -> MenuItem {
             ..Scopes::NONE
         },
     )
+    .with_help(super::row_help::VIDEO_OUTPUT)
 }
 
 /// The Display panel of a Pi 4 on an HDMI panel at 1080p, with `auto`.
@@ -413,7 +420,7 @@ fn with_display_pi4() -> Snapshot {
         ),
         MenuItem::new(SettingKey(5), "Grid pattern", SettingValue::Page(GRID_PAGE)),
     ];
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", rows);
+    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", with_helps(rows));
     snap
 }
 
@@ -427,6 +434,6 @@ fn with_display_pi4_composite() -> Snapshot {
     if let Some(row) = rows.iter_mut().find(|r| r.key == OUTPUT) {
         *row = output_row(COMPOSITE_ENTRY);
     }
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", rows);
+    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", with_helps(rows));
     snap
 }

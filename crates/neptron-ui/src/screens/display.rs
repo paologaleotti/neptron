@@ -8,7 +8,7 @@ use crate::geom::Rect;
 use crate::input::UiAction;
 use crate::intent::Intent;
 use crate::metrics::Metrics;
-use crate::snapshot::{Level, Snapshot};
+use crate::snapshot::{ActionId, Level, Snapshot};
 use crate::theme::Theme;
 
 use super::DISPLAY_PAGE;
@@ -120,8 +120,17 @@ impl DisplayPanel {
     }
 
     /// Shows the video block while the snapshot has a video status and the
-    /// block leaves room for the rows, and removes it otherwise.
-    pub(super) fn sync(&mut self, snap: &Snapshot, metrics: &Metrics, theme: &Theme) {
+    /// block leaves room for the rows, and removes it otherwise. The help
+    /// box shows while a row has a help line and the block does not show. `answers` are
+    /// the actions that ended, for the box after a confirm.
+    pub(super) fn sync(
+        &mut self,
+        snap: &Snapshot,
+        answers: &[ActionId],
+        metrics: &Metrics,
+        theme: &Theme,
+    ) {
+        self.page.follow(snap, answers, theme);
         let width = chrome::padded(chrome::rows_box(self.content, theme, 1).1, theme).w;
         let extra = |video: bool| {
             facts(snap, video)
@@ -136,7 +145,7 @@ impl DisplayPanel {
             return;
         }
         self.places = places;
-        self.page.place(places.page, theme);
+        self.page.place(places.page, places.video.is_some(), theme);
     }
 
     pub(super) fn handle(

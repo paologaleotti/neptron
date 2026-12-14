@@ -220,7 +220,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 let at = page
                     .rows
                     .iter()
-                    .position(|r| r.label == "Settings")
+                    .position(|r| r.label == pages::SETTINGS_LABEL)
                     .unwrap_or(page.rows.len());
                 page.rows.splice(at..at, rows);
                 page
@@ -272,6 +272,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 (None, None) => SettingsPage::new(other, "", Vec::new()),
             },
         };
+        crate::row_help::add_row_helps(&self.config, &mut self.snap.settings);
     }
 
     /// The Game options page of the running game, with what its core

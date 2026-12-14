@@ -1614,10 +1614,13 @@ mod fuzz {
     }
 }
 
+/// The footer hints: the labels in the form `Control: action`. A line of
+/// a row help can also hold `: `, so a part of a help line is not a hint.
 fn hints(run: &Run) -> Vec<&str> {
     run.labels()
         .into_iter()
         .filter(|l| l.contains(": "))
+        .filter(|l| !super::row_help::ALL.iter().any(|help| help.contains(l)))
         .collect()
 }
 
@@ -2085,18 +2088,18 @@ fn the_video_block_changes_no_navigation_of_the_display_panel() {
 }
 
 /// Checks that the rows of the settings list sit inside the content area
-/// under every box above them, and that the focused row is one of them.
+/// and cover no text of a box above or below them (the info box, the video
+/// block, the help box), and that the focused row is one of them.
 fn assert_rows_in_their_box(run: &Run, theme: &Theme, what: &str) {
     let content =
         super::chrome::Layout::of(&crate::Metrics::of(crate::Form::Landscape, theme)).content;
-    let above = run
+    let boxes: Vec<_> = run
         .frame
         .tree
         .rows()
         .filter(|r| r.widget == crate::WidgetKind::Label && content.contains(&r.rect))
-        .map(|r| r.rect.bottom())
-        .max()
-        .unwrap_or(i64::from(content.y));
+        .map(|r| r.rect)
+        .collect();
     let rows: Vec<_> = run
         .frame
         .tree
@@ -2106,12 +2109,78 @@ fn assert_rows_in_their_box(run: &Run, theme: &Theme, what: &str) {
     assert!(!rows.is_empty(), "{what}");
     for row in &rows {
         assert!(content.contains(&row.rect), "{what}: {row:?} {content:?}");
-        assert!(
-            i64::from(row.rect.y) > above,
-            "{what}: {row:?} under {above}"
-        );
+        for text in &boxes {
+            assert!(
+                row.rect.intersect(text).is_none(),
+                "{what}: {row:?} covers {text:?}"
+            );
+        }
     }
     assert!(rows.iter().any(|r| r.focused), "{what}: no focused row");
+}
+
+/// The rows of the settings list on the screen.
+fn list_rows(run: &Run) -> usize {
+    run.frame
+        .tree
+        .rows()
+        .filter(|r| r.widget == crate::WidgetKind::SettingsList)
+        .count()
+}
+
+/// A label that is a part of a row help line.
+fn help_labels(run: &Run) -> Vec<&str> {
+    run.labels()
+        .into_iter()
+        .filter(|l| super::row_help::ALL.iter().any(|help| help.contains(l)))
+        .collect()
+}
+
+/// `snap` with no help line on any row.
+fn without_help(mut snap: Snapshot) -> Snapshot {
+    for row in &mut snap.settings.rows {
+        row.help.clear();
+    }
+    snap
+}
+
+#[test]
+fn a_page_under_the_video_block_has_no_help_box_and_keeps_its_rows() {
+    let (mut run, _, snap) = video_menu(Some(filtered_status()));
+    run.step(&snap, &[]);
+    assert_eq!(video_rows(&run).len(), 4);
+    assert!(help_labels(&run).is_empty(), "{:?}", help_labels(&run));
+    let (mut plain, _, plain_snap) = video_menu(Some(filtered_status()));
+    let plain_snap = without_help(plain_snap);
+    plain.step(&plain_snap, &[]);
+    assert_eq!(list_rows(&run), list_rows(&plain), "the Picture page");
+
+    let (mut run, _, snap) = video_menu(None);
+    run.step(&snap, &[]);
+    assert!(video_rows(&run).is_empty());
+    assert!(
+        !help_labels(&run).is_empty(),
+        "no block: the help box shows"
+    );
+
+    let game_display = |helps: bool| {
+        let mut snap = in_game_with(filtered_status());
+        let mut run = Run::new();
+        run.step(&snap, &[]);
+        run.step(&snap, &TO_GAME_DISPLAY);
+        snap.settings = with_display().settings;
+        if !helps {
+            snap = without_help(snap);
+        }
+        run.step(&snap, &[]);
+        assert_eq!(run.screen(), "display");
+        run
+    };
+    let run = game_display(true);
+    assert!(!video_rows(&run).is_empty(), "the block shows");
+    assert!(help_labels(&run).is_empty(), "{:?}", help_labels(&run));
+    let plain = game_display(false);
+    assert_eq!(list_rows(&run), list_rows(&plain), "the Display panel");
 }
 
 #[test]
@@ -2156,14 +2225,15 @@ fn the_largest_skin_keeps_the_rows_in_their_box() {
         let block = if snap.video.is_some() { 4 } else { 0 };
         assert_eq!(video_rows(&run).len(), block, "{what}");
         // The padding leaves a label column of 15 characters: the value
-        // rows stack, two lines each, and the box under the block holds
-        // three lines.
+        // rows stack, two lines each. Under the block the page has no help
+        // box, and the box holds three lines, as before the help lines;
+        // with no block the help box of the focused row takes the room of
+        // the second row.
         assert_eq!(
             crate::Metrics::of(crate::Form::Landscape, &theme).settings_row,
             crate::RowShape::Stacked
         );
-        let page_rows = if snap.video.is_some() { 1 } else { 2 };
-        assert_eq!(rows(&run), page_rows, "{what}");
+        assert_eq!(rows(&run), 1, "{what}");
         for step in 0..3 {
             assert_rows_in_their_box(&run, &theme, &format!("video page {what} {step}"));
             run.step(&snap, &[Down]);

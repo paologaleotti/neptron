@@ -132,7 +132,7 @@ impl PagePanel {
         } else {
             self.content
         };
-        self.page.place(area, theme);
+        self.page.place(area, video, theme);
     }
 
     pub(super) fn handle(

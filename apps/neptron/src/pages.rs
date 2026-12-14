@@ -799,7 +799,7 @@ pub fn display_page(config: &Config, names: Names<'_>, in_game: bool) -> Setting
             })
         })
         .collect();
-    rows.push(page_row(0, "Grid pattern", GRID_PAGE));
+    rows.push(page_row(0, GRID_LABEL, GRID_PAGE));
     rows.push(position_row(
         page_row(19, POSITION_LABEL, POSITION_MONITOR_PAGE),
         names.class,
@@ -923,7 +923,7 @@ pub fn input_page(config: &Config, names: Names<'_>, roster: &Roster) -> Setting
     for ((port, entry), n) in extra.zip(EXTRA_ROW_FIRST..) {
         rows.push(pad_row(n, port, entry, EXTRA_PAD_LABEL));
     }
-    rows.push(text_row(28, "Keyboard", "Player 1"));
+    rows.push(text_row(28, KEYBOARD_LABEL, "Player 1"));
     rows.extend(
         INPUT_KEYS
             .iter()
@@ -1034,7 +1034,7 @@ pub fn quick_menu_page(
     pad: Option<&str>,
     game_options: bool,
 ) -> SettingsPage {
-    let mut rows = vec![action(1, "Resume", RESUME)];
+    let mut rows = vec![action(1, RESUME_LABEL, RESUME)];
     rows.extend(
         QUICK_MENU_KEYS
             .iter()
@@ -1050,8 +1050,8 @@ pub fn quick_menu_page(
     if discs.is_some_and(|d| d.count >= 2) {
         rows.push(page_row(9, DISC_LABEL, DISC_PAGE));
     }
-    rows.push(page_row(5, "Settings", SETTINGS_PAGE));
-    rows.push(action(3, "Quit game", QUIT_GAME));
+    rows.push(page_row(5, SETTINGS_LABEL, SETTINGS_PAGE));
+    rows.push(action(3, QUIT_LABEL, QUIT_GAME));
     SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", rows)
 }
 
@@ -1212,23 +1212,23 @@ pub fn network_page(
                 .map(|a| a.ipv4.to_string())
                 .or_else(|| mdns.clone());
             if let Some(name) = &status.host_name {
-                rows.push(text_row(12, "Name in use", name));
+                rows.push(text_row(12, NAME_IN_USE_LABEL, name));
             }
             if let Some(mdns) = &mdns {
-                rows.push(text_row(13, "Local name", mdns));
+                rows.push(text_row(13, LOCAL_NAME_LABEL, mdns));
             }
-            rows.push(text_row(14, "Share", if *share_on { "On" } else { "Off" }));
+            rows.push(text_row(
+                14,
+                SHARE_LABEL,
+                if *share_on { "On" } else { "Off" },
+            ));
             if *share_on {
                 if let Some(target) = &target {
-                    rows.push(text_row(15, "Windows", &format!("\\\\{target}\\share")));
-                    rows.push(text_row(
-                        16,
-                        "macOS, Linux",
-                        &format!("smb://{target}/share"),
-                    ));
+                    rows.push(text_row(15, WINDOWS_LABEL, &format!("\\\\{target}\\share")));
+                    rows.push(text_row(16, UNIX_LABEL, &format!("smb://{target}/share")));
                 }
-                rows.push(text_row(17, "Share user", SHARE_ACCOUNT));
-                rows.push(text_row(18, "Share password", SHARE_ACCOUNT));
+                rows.push(text_row(17, SHARE_USER_LABEL, SHARE_ACCOUNT));
+                rows.push(text_row(18, SHARE_PASSWORD_LABEL, SHARE_ACCOUNT));
             }
             rows
         }
@@ -1319,6 +1319,32 @@ pub const PICTURE_PAGE_LABEL: &str = "Picture";
 /// The label of the rows that open the picture position, and the title of
 /// [`POSITION_CHOICE_PAGE`].
 pub const POSITION_LABEL: &str = "Picture position";
+
+/// The label of the Display row that opens the grid pattern.
+pub const GRID_LABEL: &str = "Grid pattern";
+/// The label of the Input row of the keyboard.
+pub const KEYBOARD_LABEL: &str = "Keyboard";
+/// The label of the quick menu row that goes back to the game.
+pub const RESUME_LABEL: &str = "Resume";
+/// The label of the quick menu row that opens the Settings page. The shell
+/// puts the state rows before it.
+pub const SETTINGS_LABEL: &str = "Settings";
+/// The label of the quick menu row that ends the game.
+pub const QUIT_LABEL: &str = "Quit game";
+/// The label of the Network row with the name the machine has now.
+pub const NAME_IN_USE_LABEL: &str = "Name in use";
+/// The label of the Network row with the `.local` name of the share.
+pub const LOCAL_NAME_LABEL: &str = "Local name";
+/// The label of the Network row that says whether the share is on.
+pub const SHARE_LABEL: &str = "Share";
+/// The label of the Network row with the share path for Windows.
+pub const WINDOWS_LABEL: &str = "Windows";
+/// The label of the Network row with the share address for macOS and Linux.
+pub const UNIX_LABEL: &str = "macOS, Linux";
+/// The label of the Network row with the user of the share.
+pub const SHARE_USER_LABEL: &str = "Share user";
+/// The label of the Network row with the password of the share.
+pub const SHARE_PASSWORD_LABEL: &str = "Share password";
 
 /// The row that opens the picture position: disabled on a flat panel,
 /// which has no picture position (OP-123).

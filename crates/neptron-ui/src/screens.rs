@@ -25,6 +25,7 @@ pub mod picture_scenes;
 mod position;
 mod quick_menu;
 mod router;
+pub mod row_help;
 mod scenes;
 pub use pi_scenes::pi_texts;
 pub use picture_scenes::{PICTURE_MODE_TEXTS, REFRESH_RATE_TEXTS, picture_texts};
@@ -143,6 +144,8 @@ pub struct Panel {
     /// [`crate::Intent::LoadSettings`] for it, except for the reserved
     /// pages that the UI shows itself.
     pub page: PageId,
+    /// The help line of the row: what the panel holds.
+    pub help: &'static str,
 }
 
 /// The rows of the Settings page, in display order. A new panel is one
@@ -152,30 +155,37 @@ pub static SETTINGS_PANELS: &[Panel] = &[
     Panel {
         label: "Display",
         page: DISPLAY_PAGE,
+        help: row_help::DISPLAY_PANEL,
     },
     Panel {
         label: "Audio",
         page: AUDIO_PAGE,
+        help: row_help::AUDIO_PANEL,
     },
     Panel {
         label: "Input",
         page: INPUT_PAGE,
+        help: row_help::INPUT_PANEL,
     },
     Panel {
         label: "Systems",
         page: SYSTEMS_PAGE,
+        help: row_help::SYSTEMS_PANEL,
     },
     Panel {
         label: "Library",
         page: LIBRARY_PAGE,
+        help: row_help::LIBRARY_PANEL,
     },
     Panel {
         label: "Network",
         page: NETWORK_PAGE,
+        help: row_help::NETWORK_PANEL,
     },
     Panel {
         label: "Machine",
         page: SYSTEM_PAGE,
+        help: row_help::MACHINE_PANEL,
     },
 ];
 

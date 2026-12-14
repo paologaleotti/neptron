@@ -31,6 +31,12 @@ pub const MAP_BUTTONS_LABEL: &str = "Map buttons";
 /// The label of the row that removes the map of the player.
 pub const RESET_LAYOUT_LABEL: &str = "Reset layout";
 
+/// The label of the row with the name of the controller on the port.
+pub const PAD_LABEL: &str = "Controller";
+
+/// The label of the row that says where the button layout comes from.
+pub const LAYOUT_LABEL: &str = "Layout";
+
 /// Why the actions of the page are disabled in a game: the mapping runs
 /// only in the game list.
 pub const NOT_IN_GAME: &str = "Not during a game";
@@ -107,7 +113,7 @@ pub fn pad_page_rows(
     let present = entry.filter(|e| e.present);
     let name = present.map_or_else(|| "None".to_owned(), |e| fit_name(&e.pad.name, 33));
     let kind = present.map_or_else(String::new, |e| layout_text(e.map));
-    let mut rows = vec![text(60, "Controller", &name), text(61, "Layout", &kind)];
+    let mut rows = vec![text(60, PAD_LABEL, &name), text(61, LAYOUT_LABEL, &kind)];
     let reason = match (present, in_game, writable) {
         (None, _, _) => Some(NO_CONTROLLER),
         (Some(_), true, _) => Some(NOT_IN_GAME),
