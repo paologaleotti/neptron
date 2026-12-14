@@ -19,8 +19,9 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// Makes the stage of `case` in `parent`: `roms/<system>/` and
-    /// `bios/` with a copy of each file of `files`, and the relaunch file.
+    /// Makes the stage of `case` in `parent`: `roms/<system>/`, a folder
+    /// inside it for a file that needs one, and `bios/`, with a copy of
+    /// each file of `files`, and the relaunch file.
     /// On APFS the copy is a clone.
     ///
     /// # Errors
@@ -52,8 +53,13 @@ impl Stage {
         }
         for (need, from) in files {
             let folder = match need.place {
-                Place::Roms => &roms,
-                Place::Bios => &bios,
+                Place::Roms => roms.clone(),
+                Place::RomFolder(name) => {
+                    let folder = roms.join(name);
+                    std::fs::create_dir_all(&folder).map_err(io(&folder))?;
+                    folder
+                }
+                Place::Bios => bios.clone(),
             };
             let to = folder.join(need.file);
             std::fs::copy(from, &to).map_err(io(&to))?;
@@ -214,6 +220,43 @@ mod tests {
         for need in case.needs() {
             assert!(sets.join(need.file).is_file(), "the set file stays");
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_disk_image_goes_to_the_folder_of_its_set() {
+        let dir = temp("disk");
+        let sets = dir.join("sets");
+        std::fs::create_dir_all(sets.join("kinst")).unwrap();
+        let case = CASES.into_iter().find(|c| c.id == "arcade-kinst").unwrap();
+        let files: Vec<(Need, PathBuf)> = case
+            .needs()
+            .into_iter()
+            .map(|need| {
+                let path = match need.place {
+                    Place::RomFolder(folder) => sets.join(folder).join(need.file),
+                    Place::Roms | Place::Bios => sets.join(need.file),
+                };
+                std::fs::write(&path, need.file).unwrap();
+                (need, path)
+            })
+            .collect();
+        let parent = dir.join("tmp");
+        std::fs::create_dir_all(&parent).unwrap();
+        let stage = Stage::make(&parent, &dir.join("repo"), &case, &files).unwrap();
+        let root = stage.path().to_path_buf();
+        let arcade = root.join("roms").join("arcade");
+        assert_eq!(
+            std::fs::read_to_string(arcade.join("kinst.zip")).unwrap(),
+            "kinst.zip"
+        );
+        assert_eq!(
+            std::fs::read_to_string(arcade.join("kinst").join("kinst.chd")).unwrap(),
+            "kinst.chd"
+        );
+        assert!(!arcade.join("kinst.chd").exists());
+        drop(stage);
+        assert!(!root.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

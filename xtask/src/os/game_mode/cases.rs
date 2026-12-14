@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use super::super::{Arch, OsError};
 
 /// The cases, in run order.
-pub const CASES: [GameCase; 4] = [
+pub const CASES: [GameCase; 7] = [
     GameCase {
         id: "neogeo-mslugx",
         system: "neogeo",
         game: "mslugx.zip",
+        alternatives: &[],
         others: &[Need::rom("neogeo.zip")],
         frame: ARCADE_FRAME,
         screens: &[
@@ -21,6 +22,7 @@ pub const CASES: [GameCase; 4] = [
         id: "arcade-mslugx",
         system: "arcade",
         game: "mslugx.zip",
+        alternatives: &[],
         others: &[Need::rom("neogeo.zip")],
         frame: ARCADE_FRAME,
         screens: &[
@@ -32,6 +34,7 @@ pub const CASES: [GameCase; 4] = [
         id: "arcade-ddonpach",
         system: "arcade",
         game: "ddonpach.zip",
+        alternatives: &[],
         others: &[],
         frame: ARCADE_FRAME,
         screens: &[
@@ -43,6 +46,7 @@ pub const CASES: [GameCase; 4] = [
         id: "psx-rtype-delta",
         system: "psx",
         game: "R-Type Delta (USA).cue",
+        alternatives: &[],
         others: &[
             Need::rom("R-Type Delta (USA).bin"),
             Need::bios("SCPH1001.BIN"),
@@ -53,6 +57,48 @@ pub const CASES: [GameCase; 4] = [
         screens: &[
             (Arch::Aarch64, "ps1_320_pcsx-generic_15"),
             (Arch::X86_64, "ps1_320-generic_15"),
+        ],
+    },
+    // FinalBurn Neo declares this set 304 pixels wide (`d_neogeo.cpp`), so
+    // its picture is the one of every 304-pixel Neo Geo game.
+    GameCase {
+        id: "neogeo-shocktro",
+        system: "neogeo",
+        game: "shocktro.zip",
+        alternatives: &[],
+        others: &[Need::rom("neogeo.zip")],
+        frame: ARCADE_FRAME,
+        screens: &[
+            (Arch::Aarch64, "neogeo-generic_15"),
+            (Arch::X86_64, "neogeo-generic_15"),
+        ],
+    },
+    // Sets that FinalBurn Neo declares 320 pixels wide (`d_neogeo.cpp`):
+    // the first one in the folder runs.
+    GameCase {
+        id: "neogeo-320",
+        system: "neogeo",
+        game: "garou.zip",
+        alternatives: &["samsho.zip", "lastblad.zip", "pulstar.zip"],
+        others: &[Need::rom("neogeo.zip")],
+        frame: ARCADE_FRAME,
+        screens: &[
+            (Arch::Aarch64, "neogeo_320-generic_15"),
+            (Arch::X86_64, "neogeo_320-generic_15"),
+        ],
+    },
+    // FinalBurn Neo opens the disk image as `<set>/<disk>.chd` in the
+    // folder of the set (`burn_hdd.cpp`).
+    GameCase {
+        id: "arcade-kinst",
+        system: "arcade",
+        game: "kinst.zip",
+        alternatives: &[],
+        others: &[Need::rom_in("kinst", "kinst.chd")],
+        frame: ARCADE_FRAME,
+        screens: &[
+            (Arch::Aarch64, "kinst-generic_15"),
+            (Arch::X86_64, "kinst-generic_15"),
         ],
     },
 ];
@@ -74,6 +120,9 @@ pub struct GameCase {
     pub system: &'static str,
     /// The file name of the game in the ROM folder of the system.
     pub game: &'static str,
+    /// Other games that check the same thing, in order. When `game` is not
+    /// in the folder, the first of them that is runs in its place.
+    pub alternatives: &'static [&'static str],
     /// Every other file the game needs.
     pub others: &'static [Need],
     /// The frame of the game at which the mode is read.
@@ -123,6 +172,15 @@ impl Need {
         }
     }
 
+    /// A file of the folder `folder` inside the ROM folder of the system
+    /// of the case: the disk image of an arcade set.
+    pub const fn rom_in(folder: &'static str, file: &'static str) -> Self {
+        Self {
+            file,
+            place: Place::RomFolder(folder),
+        }
+    }
+
     /// A file of the BIOS folder.
     pub const fn bios(file: &'static str) -> Self {
         Self {
@@ -137,6 +195,8 @@ impl Need {
 pub enum Place {
     /// `/share/roms/<system>/`.
     Roms,
+    /// `/share/roms/<system>/<folder>/`.
+    RomFolder(&'static str),
     /// `/share/bios/`.
     Bios,
 }
@@ -213,15 +273,40 @@ pub fn plan(cases: &[GameCase], arch: Arch, sets: Option<&Path>) -> Result<Vec<P
             });
             continue;
         };
+        let mut present = None;
+        for game in std::iter::once(case.game).chain(case.alternatives.iter().copied()) {
+            if find_file(sets, game)?.is_some() {
+                present = Some(game);
+                break;
+            }
+        }
+        let case = GameCase {
+            game: present.unwrap_or(case.game),
+            ..case
+        };
         let mut files = Vec::new();
         let mut missing = Vec::new();
+        let mut no_game = false;
         for need in case.needs() {
             match find_file(sets, need.file)? {
                 Some(path) => files.push((need, path)),
-                None => missing.push(need.file),
+                None if need.file == case.game && !case.alternatives.is_empty() => no_game = true,
+                None => missing.push(need.file.to_owned()),
             }
         }
-        out.push(if missing.is_empty() {
+        let mut reason = missing.join(", ");
+        if no_game {
+            let all: Vec<&str> = std::iter::once(case.game)
+                .chain(case.alternatives.iter().copied())
+                .collect();
+            let games = format!("one game of {}", all.join(", "));
+            reason = if reason.is_empty() {
+                games
+            } else {
+                format!("{reason} and {games}")
+            };
+        }
+        out.push(if reason.is_empty() {
             Planned::Run {
                 case,
                 screen_case,
@@ -230,7 +315,7 @@ pub fn plan(cases: &[GameCase], arch: Arch, sets: Option<&Path>) -> Result<Vec<P
         } else {
             Planned::Skip {
                 case,
-                reason: format!("missing {}", missing.join(", ")),
+                reason: format!("missing {reason}"),
             }
         });
     }
@@ -294,23 +379,21 @@ mod tests {
                 "{} twice",
                 case.id
             );
+            let plain = |name: &str| {
+                !name.is_empty() && !name.contains(['/', '\\', '\0']) && name != "." && name != ".."
+            };
             for need in case.needs() {
-                assert!(
-                    !need.file.is_empty()
-                        && !need.file.contains(['/', '\\', '\0'])
-                        && need.file != "."
-                        && need.file != "..",
-                    "{}: {:?}",
-                    case.id,
-                    need.file
-                );
+                assert!(plain(need.file), "{}: {:?}", case.id, need.file);
+                if let Place::RomFolder(folder) = need.place {
+                    assert!(plain(folder), "{}: {folder:?}", case.id);
+                }
             }
             assert!(case.frame > 0, "{}", case.id);
         }
     }
 
     #[test]
-    fn the_first_cases_are_neo_geo_from_both_folders_an_arcade_fall_back_and_a_disc() {
+    fn the_cases_are_neo_geo_from_both_folders_an_arcade_fall_back_a_disc_and_two_widths() {
         let ids: Vec<&str> = CASES.iter().map(|c| c.id).collect();
         assert_eq!(
             ids,
@@ -318,8 +401,23 @@ mod tests {
                 "neogeo-mslugx",
                 "arcade-mslugx",
                 "arcade-ddonpach",
-                "psx-rtype-delta"
+                "psx-rtype-delta",
+                "neogeo-shocktro",
+                "neogeo-320",
+                "arcade-kinst",
             ]
+        );
+        assert_eq!(
+            CASES[4].screen_case(Arch::X86_64),
+            Some("neogeo-generic_15")
+        );
+        assert_eq!(
+            CASES[5].screen_case(Arch::X86_64),
+            Some("neogeo_320-generic_15")
+        );
+        assert_eq!(
+            CASES[6].needs(),
+            [Need::rom("kinst.zip"), Need::rom_in("kinst", "kinst.chd")]
         );
         assert_eq!(CASES[0].game, CASES[1].game);
         assert_eq!(CASES[1].rom_path(), "arcade/mslugx.zip");
@@ -377,6 +475,14 @@ mod tests {
                     "psx-rtype-delta",
                     Some("missing R-Type Delta (USA).cue, R-Type Delta (USA).bin, SCPH1001.BIN")
                 ),
+                ("neogeo-shocktro", Some("missing shocktro.zip, neogeo.zip")),
+                (
+                    "neogeo-320",
+                    Some(
+                        "missing neogeo.zip and one game of garou.zip, samsho.zip, lastblad.zip, pulstar.zip"
+                    )
+                ),
+                ("arcade-kinst", Some("missing kinst.zip, kinst.chd")),
             ]
         );
         let Planned::Run {
@@ -390,6 +496,31 @@ mod tests {
             files,
             &[(Need::rom("ddonpach.zip"), dir.join("ddonpach.zip"))]
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_first_alternative_in_the_folder_runs_in_place_of_the_game() {
+        let dir = temp("alternatives");
+        touch(&dir.join("neogeo.zip"));
+        touch(&dir.join("pulstar.zip"));
+        let wide = CASES[5];
+        let planned = plan(&[wide], Arch::Aarch64, Some(&dir)).unwrap();
+        let [Planned::Run { case, files, .. }] = planned.as_slice() else {
+            panic!("{planned:?}");
+        };
+        assert_eq!(case.game, "pulstar.zip");
+        assert_eq!(case.rom_path(), "neogeo/pulstar.zip");
+        assert_eq!(
+            files[0],
+            (Need::rom("pulstar.zip"), dir.join("pulstar.zip"))
+        );
+        touch(&dir.join("samsho.zip"));
+        let planned = plan(&[wide], Arch::Aarch64, Some(&dir)).unwrap();
+        let [Planned::Run { case, .. }] = planned.as_slice() else {
+            panic!("{planned:?}");
+        };
+        assert_eq!(case.game, "samsho.zip", "the order of the list decides");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
