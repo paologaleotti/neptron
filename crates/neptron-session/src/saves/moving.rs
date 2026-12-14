@@ -53,6 +53,45 @@ pub struct MoveReport {
     /// The move stopped early: the share is full or read-only. The files
     /// not reached stay inside.
     pub stopped: Option<String>,
+    /// Folders below the internal folder that held no entry after the
+    /// move of their files, and that the move removed.
+    pub folders_removed: Vec<PathBuf>,
+    /// Folders whose removal failed for a reason other than an entry in
+    /// them, and why. Each file in them is listed in `stayed` when it is a
+    /// save, so a folder here does not count as a save inside.
+    pub folders_left: Vec<(PathBuf, String)>,
+}
+
+/// What the removal of a folder after the move of its files means.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FolderEnd {
+    /// The folder held no entry and is gone.
+    Removed,
+    /// The folder holds an entry (a temp file, a link, a file that did not
+    /// move, a file of somebody else), or is gone already. It stays, and
+    /// that is no error.
+    Stays,
+    /// The removal failed for another reason. The folder stays; the log
+    /// names it.
+    Failed(String),
+}
+
+/// Reads the result of [`SaveFs::remove_empty_folder`].
+pub(crate) fn folder_end(result: &io::Result<()>) -> FolderEnd {
+    match result {
+        Ok(()) => FolderEnd::Removed,
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::DirectoryNotEmpty
+                    | io::ErrorKind::AlreadyExists
+                    | io::ErrorKind::NotFound
+            ) =>
+        {
+            FolderEnd::Stays
+        }
+        Err(e) => FolderEnd::Failed(e.to_string()),
+    }
 }
 
 impl MoveReport {
@@ -66,6 +105,13 @@ impl MoveReport {
 /// the steps of each file in [`move_file`]. A temp file stays. An entry
 /// that is a link or not a file or folder stays. A file that fails stays,
 /// and the move goes on with the next; a full or read-only share stops it.
+///
+/// After the entries of a folder below the internal folder, the move
+/// removes that folder when it holds no entry, so the deepest folders go
+/// first. The internal folder itself stays. A folder that holds an entry
+/// stays, and a removal that fails is only logged. After a stop, the
+/// move removes no other folder. The folders that ended before the stop
+/// can be gone already.
 pub fn move_saves(fs: &impl SaveFs, folders: SaveFolders<'_>) -> MoveReport {
     let mut report = MoveReport::default();
     match fs.kind(folders.internal) {
@@ -269,6 +315,19 @@ fn walk(fs: &impl SaveFs, folders: SaveFolders<'_>, rel: &Path, report: &mut Mov
             }
         }
     }
+    if !rel.as_os_str().is_empty() && report.stopped.is_none() {
+        remove_if_empty(fs, &dir, report);
+    }
+}
+
+/// The folder is not synced after the removal: a power cut that undoes it
+/// leaves an empty folder, which the next move removes.
+fn remove_if_empty(fs: &impl SaveFs, dir: &Path, report: &mut MoveReport) {
+    match folder_end(&fs.remove_empty_folder(dir)) {
+        FolderEnd::Removed => report.folders_removed.push(dir.to_owned()),
+        FolderEnd::Stays => {}
+        FolderEnd::Failed(why) => report.folders_left.push((dir.to_owned(), why)),
+    }
 }
 
 /// A full share or a share that went read-only: no other file can move
@@ -327,6 +386,15 @@ mod tests {
         }
     }
 
+    fn internal_folders(fs: &FakeFs) -> Vec<String> {
+        fs.disk()
+            .folders
+            .iter()
+            .filter(|p| p.starts_with("/state/saves"))
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    }
+
     fn after_a_whole_move(fs: &FakeFs) {
         let mut inside: Vec<_> = fs
             .files()
@@ -335,6 +403,11 @@ mod tests {
             .collect();
         inside.sort();
         assert_eq!(inside, [PathBuf::from("/state/saves/nes/Mario.srm.tmp")]);
+        assert_eq!(
+            internal_folders(fs),
+            ["/state/saves", "/state/saves/nes"],
+            "only the folder with the temp file and the internal folder stay"
+        );
         let file = |p: &str| fs.file(p);
         assert_eq!(
             file("/share/saves/nes/zelda.srm").as_deref(),
@@ -382,17 +455,28 @@ mod tests {
             let fs = disk();
             fs.disk().stop_at = Some(stop);
             let stopped = move_saves(&fs, folders());
-            assert!(stopped.saves_inside(), "stop {stop}");
+            // The last changes of the walk are the removals of `psx/rpg`
+            // and `psx`, after the last file moved. A stop there leaves no
+            // save inside, and the removals that it cut are in
+            // `folders_left`.
+            assert!(
+                stopped.saves_inside()
+                    || (stopped.moved.len() == report.moved.len()
+                        && !stopped.folders_left.is_empty()),
+                "stop {stop}: {stopped:?}"
+            );
             loses_nothing(&fs);
             fs.disk().stop_at = None;
             let again = move_saves(&fs, folders());
             assert!(!again.saves_inside(), "stop {stop}: {again:?}");
+            assert!(again.folders_left.is_empty(), "stop {stop}: {again:?}");
             loses_nothing(&fs);
             after_a_whole_move(&fs);
             // A third run finds nothing to do.
             let before = fs.files();
             let third = move_saves(&fs, folders());
             assert!(third.moved.is_empty(), "stop {stop}");
+            assert!(third.folders_removed.is_empty(), "stop {stop}");
             assert_eq!(fs.files(), before);
         }
     }
@@ -470,6 +554,10 @@ mod tests {
         assert!(report.stopped.is_some(), "{report:?}");
         assert!(report.moved.is_empty());
         assert_eq!(fs.files(), originals());
+        assert!(
+            report.folders_removed.is_empty(),
+            "a move that moved nothing removes no folder"
+        );
     }
 
     #[test]
@@ -498,6 +586,11 @@ mod tests {
             PathBuf::from("/state/saves/nes/What?.srm")
         );
         assert!(report.stopped.is_none(), "the other files move");
+        assert!(
+            internal_folders(&fs).contains(&"/state/saves/nes".to_owned()),
+            "the folder of a file that did not move stays"
+        );
+        assert!(report.folders_left.is_empty(), "{report:?}");
         assert_eq!(
             fs.file("/state/saves/nes/What?.srm").as_deref(),
             Some(&b"odd"[..])
@@ -535,6 +628,255 @@ mod tests {
             Some(&b"new"[..])
         );
         assert_eq!(fs.file("/state/last-good/nes/A.srm.write"), None);
+    }
+
+    #[test]
+    fn the_empty_folders_go_after_the_move() {
+        let fs = disk();
+        let report = move_saves(&fs, folders());
+        assert_eq!(
+            report.folders_removed,
+            [
+                PathBuf::from("/state/saves/nes/Zelda.states"),
+                PathBuf::from("/state/saves/psx/rpg"),
+                PathBuf::from("/state/saves/psx"),
+            ],
+            "the deepest folder first"
+        );
+        assert!(report.folders_left.is_empty(), "{report:?}");
+        assert_eq!(internal_folders(&fs), ["/state/saves", "/state/saves/nes"]);
+        assert!(
+            fs.disk()
+                .folders
+                .contains(Path::new("/share/saves/psx/rpg")),
+            "the folders of the share stay"
+        );
+    }
+
+    #[test]
+    fn a_full_share_keeps_the_folders_after_the_stop() {
+        let fs = FakeFs::with_folders(&["/state/saves", "/share/saves"]);
+        fs.add_file("/state/saves/a/Small.srm", b"s");
+        fs.add_file(
+            "/state/saves/b/Large.srm",
+            b"a save too large for the share",
+        );
+        fs.add_file("/state/saves/c/Other.srm", b"o");
+        {
+            let mut disk = fs.disk();
+            disk.limited = Some(PathBuf::from("/share"));
+            disk.free = 8;
+        }
+        let report = move_saves(&fs, folders());
+        assert!(report.stopped.is_some(), "{report:?}");
+        assert_eq!(
+            report.folders_removed,
+            [PathBuf::from("/state/saves/a")],
+            "the folder that ended before the stop is gone"
+        );
+        assert_eq!(
+            fs.file("/share/saves/a/Small.srm").as_deref(),
+            Some(&b"s"[..])
+        );
+        assert_eq!(
+            internal_folders(&fs),
+            ["/state/saves", "/state/saves/b", "/state/saves/c"]
+        );
+        assert!(fs.file("/state/saves/b/Large.srm").is_some());
+        assert!(fs.file("/state/saves/c/Other.srm").is_some());
+        fs.disk().free = 1 << 20;
+        let again = move_saves(&fs, folders());
+        assert!(!again.saves_inside(), "{again:?}");
+        assert_eq!(internal_folders(&fs), ["/state/saves"]);
+    }
+
+    #[test]
+    fn nested_empty_folders_go_and_the_internal_folder_stays() {
+        let fs = FakeFs::with_folders(&[
+            "/state/saves/psx/a/b/c",
+            "/state/saves/snes/x/y",
+            "/share/saves",
+        ]);
+        fs.add_file("/state/saves/psx/a/b/Game.srm", b"card");
+        let report = move_saves(&fs, folders());
+        assert_eq!(
+            report.folders_removed,
+            [
+                PathBuf::from("/state/saves/psx/a/b/c"),
+                PathBuf::from("/state/saves/psx/a/b"),
+                PathBuf::from("/state/saves/psx/a"),
+                PathBuf::from("/state/saves/psx"),
+                PathBuf::from("/state/saves/snes/x/y"),
+                PathBuf::from("/state/saves/snes/x"),
+                PathBuf::from("/state/saves/snes"),
+            ]
+        );
+        assert_eq!(internal_folders(&fs), ["/state/saves"]);
+        assert_eq!(
+            fs.file("/share/saves/psx/a/b/Game.srm").as_deref(),
+            Some(&b"card"[..])
+        );
+        let again = move_saves(&fs, folders());
+        assert!(again.folders_removed.is_empty() && again.folders_left.is_empty());
+        assert_eq!(internal_folders(&fs), ["/state/saves"]);
+    }
+
+    #[test]
+    fn a_folder_with_any_entry_stays() {
+        let fs = FakeFs::with_folders(&["/state/saves/nes/A.states/old", "/share/saves"]);
+        fs.add_file("/state/saves/nes/A.states/slot-01.state.tmp", b"cut");
+        fs.add_file("/state/saves/nes/A.srm", b"a");
+        fs.add_file("/state/saves/gb/.hidden.tmp", b"hidden");
+        let report = move_saves(&fs, folders());
+        assert_eq!(
+            report.folders_removed,
+            [PathBuf::from("/state/saves/nes/A.states/old")]
+        );
+        assert!(
+            report.folders_left.is_empty(),
+            "a folder that holds a file is no error"
+        );
+        assert!(!report.saves_inside(), "{report:?}");
+        assert_eq!(
+            internal_folders(&fs),
+            [
+                "/state/saves",
+                "/state/saves/gb",
+                "/state/saves/nes",
+                "/state/saves/nes/A.states",
+            ]
+        );
+        assert_eq!(
+            fs.file("/state/saves/gb/.hidden.tmp").as_deref(),
+            Some(&b"hidden"[..])
+        );
+    }
+
+    #[test]
+    fn a_failed_folder_removal_fails_no_move_and_the_next_run_removes_it() {
+        let fs = disk();
+        fs.disk()
+            .stuck
+            .insert(PathBuf::from("/state/saves/psx/rpg"));
+        let report = move_saves(&fs, folders());
+        assert!(!report.saves_inside(), "{report:?}");
+        assert!(report.stopped.is_none());
+        assert_eq!(report.folders_left.len(), 1, "{report:?}");
+        assert_eq!(
+            report.folders_left[0].0,
+            PathBuf::from("/state/saves/psx/rpg")
+        );
+        assert_eq!(
+            report.folders_removed,
+            [PathBuf::from("/state/saves/nes/Zelda.states")],
+            "the folder above a folder that stays holds it, with no error"
+        );
+        assert_eq!(
+            fs.file("/share/saves/psx/rpg/Vagrant.srm").as_deref(),
+            Some(&b"card"[..])
+        );
+        loses_nothing(&fs);
+        fs.disk().stuck.clear();
+        let again = move_saves(&fs, folders());
+        assert!(again.moved.is_empty());
+        assert_eq!(
+            again.folders_removed,
+            [
+                PathBuf::from("/state/saves/psx/rpg"),
+                PathBuf::from("/state/saves/psx"),
+            ]
+        );
+        after_a_whole_move(&fs);
+    }
+
+    #[test]
+    fn the_end_of_a_folder_removal_is_read_from_its_error() {
+        let error = |kind: io::ErrorKind| -> io::Result<()> { Err(kind.into()) };
+        assert_eq!(folder_end(&Ok(())), FolderEnd::Removed);
+        for kind in [
+            io::ErrorKind::DirectoryNotEmpty,
+            io::ErrorKind::AlreadyExists,
+            io::ErrorKind::NotFound,
+        ] {
+            assert_eq!(folder_end(&error(kind)), FolderEnd::Stays, "{kind:?}");
+        }
+        for kind in [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::ReadOnlyFilesystem,
+            io::ErrorKind::NotADirectory,
+            io::ErrorKind::ResourceBusy,
+        ] {
+            assert!(
+                matches!(folder_end(&error(kind)), FolderEnd::Failed(_)),
+                "{kind:?}"
+            );
+        }
+    }
+
+    /// On a real disk: a link to a folder outside is never followed or
+    /// removed, and a system folder that holds only a link stays. An
+    /// empty folder, a nested one included, goes; a folder with a hidden
+    /// temp file stays.
+    #[test]
+    fn on_a_disk_only_empty_folders_go_and_no_link_is_followed() {
+        use super::super::fs::DiskFs;
+
+        let dir = std::env::temp_dir().join(format!(
+            "neptron-saves-moving-{}-folders",
+            std::process::id()
+        ));
+        // A leftover of an earlier run with the same process id; absence is
+        // fine.
+        let _ = std::fs::remove_dir_all(&dir);
+        let internal = dir.join("state/saves");
+        let outside = dir.join("outside");
+        for folder in [
+            internal.join("nes/Zelda.states"),
+            internal.join("psx/a/b"),
+            internal.join("snes"),
+            outside.join("empty"),
+            dir.join("share"),
+        ] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(internal.join("nes/Zelda.srm"), b"zelda").unwrap();
+        std::fs::write(internal.join("snes/.hidden.tmp"), b"cut").unwrap();
+        std::fs::write(outside.join("Keep.srm"), b"outside").unwrap();
+        std::os::unix::fs::symlink(&outside, internal.join("arcade")).unwrap();
+        std::os::unix::fs::symlink(&outside, internal.join("nes/Other")).unwrap();
+        std::os::unix::fs::symlink(outside.join("Keep.srm"), internal.join("Link.srm")).unwrap();
+        let share = dir.join("share/saves");
+        let last_good = dir.join("state/last-good");
+        let folders = SaveFolders {
+            internal: &internal,
+            share: &share,
+            last_good: &last_good,
+        };
+        for run in 0..2 {
+            let report = move_saves(&DiskFs, folders);
+            assert!(report.folders_left.is_empty(), "run {run}: {report:?}");
+            assert!(internal.is_dir(), "the internal folder stays");
+            assert!(internal.join("nes").is_dir(), "run {run}: it holds a link");
+            assert!(!internal.join("nes/Zelda.states").exists(), "run {run}");
+            assert!(!internal.join("psx").exists(), "run {run}");
+            assert!(internal.join("snes/.hidden.tmp").is_file(), "run {run}");
+            for link in ["arcade", "Link.srm", "nes/Other"] {
+                let meta = std::fs::symlink_metadata(internal.join(link)).unwrap();
+                assert!(meta.file_type().is_symlink(), "run {run}: {link}");
+                assert!(
+                    report.stayed.iter().any(|(p, _)| p == &internal.join(link)),
+                    "run {run}: {report:?}"
+                );
+            }
+            assert!(outside.join("empty").is_dir(), "run {run}: not followed");
+            assert_eq!(std::fs::read(outside.join("Keep.srm")).unwrap(), b"outside");
+            assert_eq!(
+                std::fs::read(share.join("nes/Zelda.srm")).unwrap(),
+                b"zelda"
+            );
+            assert!(!share.join("arcade").exists(), "run {run}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// The share as the last clean write left it (the last good copy

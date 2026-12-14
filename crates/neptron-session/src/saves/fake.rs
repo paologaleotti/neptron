@@ -29,6 +29,8 @@ pub(crate) struct Disk {
     pub(crate) refused: BTreeSet<PathBuf>,
     /// A read of one of these paths fails with `EIO`.
     pub(crate) unreadable: BTreeSet<PathBuf>,
+    /// The removal of one of these folders fails with `EIO`.
+    pub(crate) stuck: BTreeSet<PathBuf>,
     /// The changes made so far.
     pub(crate) changes: u64,
     /// The change of this number and every later one fail: the process
@@ -278,6 +280,27 @@ impl SaveFs for FakeFs {
         disk.change(path)?;
         let bytes = disk.files.remove(&found).unwrap_or_default();
         disk.give(&found, bytes.len() as u64);
+        Ok(())
+    }
+
+    fn remove_empty_folder(&self, dir: &Path) -> io::Result<()> {
+        let mut disk = self.disk();
+        if disk.find_file(dir).is_some() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
+        let found = disk.find_folder(dir).ok_or(io::ErrorKind::NotFound)?;
+        // The attempt counts as a change also when the folder holds an
+        // entry, so the stop tests stop at each removal that the walk
+        // tries, as a process can stop in any rmdir call.
+        disk.change(&found)?;
+        if disk.stuck.iter().any(|p| disk.same(p, &found)) {
+            return Err(os_error(EIO));
+        }
+        let inside = |p: &PathBuf| p.parent().is_some_and(|q| disk.same(q, &found));
+        if disk.files.keys().any(inside) || disk.folders.iter().any(inside) {
+            return Err(io::ErrorKind::DirectoryNotEmpty.into());
+        }
+        disk.folders.remove(&found);
         Ok(())
     }
 

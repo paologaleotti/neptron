@@ -40,6 +40,12 @@ pub trait SaveFs {
     fn rename_no_replace(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// Removes the file `path`. A missing file is `NotFound`.
     fn remove(&self, path: &Path) -> io::Result<()>;
+    /// Removes the folder `dir` only when it holds no entry: a folder
+    /// with any entry, a hidden one included, fails with
+    /// `DirectoryNotEmpty` (or `AlreadyExists`, which POSIX allows) and
+    /// loses nothing. A link at `dir` is not followed and fails. A missing
+    /// folder is `NotFound`.
+    fn remove_empty_folder(&self, dir: &Path) -> io::Result<()>;
     /// Syncs the folder `dir`.
     fn sync_folder(&self, dir: &Path) -> io::Result<()>;
     /// Syncs the regular file `path`.
@@ -122,6 +128,13 @@ impl SaveFs for DiskFs {
 
     fn remove(&self, path: &Path) -> io::Result<()> {
         std::fs::remove_file(path)
+    }
+
+    fn remove_empty_folder(&self, dir: &Path) -> io::Result<()> {
+        // `rmdir(2)`: the kernel refuses a folder that holds an entry, and
+        // a link (`ENOTDIR`), in the same call that removes, so no entry
+        // that appears after a check can go with the folder.
+        std::fs::remove_dir(dir)
     }
 
     fn sync_folder(&self, dir: &Path) -> io::Result<()> {
@@ -234,6 +247,38 @@ mod tests {
         assert!(fs.make_folder(&dir.join("link")).is_err());
         let names: Vec<_> = fs.list(&dir).unwrap().into_iter().map(|(n, _)| n).collect();
         assert_eq!(names, ["a.srm", "c", "f", "link"]);
+        std::fs::write(dir.join("f/.hidden"), b"").unwrap();
+        let holds = fs.remove_empty_folder(&dir.join("f")).unwrap_err();
+        assert!(
+            matches!(
+                holds.kind(),
+                io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::AlreadyExists
+            ),
+            "{holds:?}"
+        );
+        assert!(dir.join("f/.hidden").exists(), "a hidden file stays");
+        assert!(
+            fs.remove_empty_folder(&dir.join("link")).is_err(),
+            "a link is not removed as a folder"
+        );
+        assert_eq!(fs.kind(&dir.join("link")).unwrap(), Some(EntryKind::Other));
+        std::fs::create_dir(dir.join("empty")).unwrap();
+        std::os::unix::fs::symlink(dir.join("empty"), dir.join("folder-link")).unwrap();
+        assert_eq!(
+            fs.remove_empty_folder(&dir.join("folder-link"))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotADirectory,
+            "a link to an empty folder is not followed"
+        );
+        assert!(dir.join("empty").is_dir());
+        std::fs::remove_file(dir.join("f/.hidden")).unwrap();
+        fs.remove_empty_folder(&dir.join("f")).unwrap();
+        assert_eq!(fs.kind(&dir.join("f")).unwrap(), None);
+        assert_eq!(
+            fs.remove_empty_folder(&dir.join("f")).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

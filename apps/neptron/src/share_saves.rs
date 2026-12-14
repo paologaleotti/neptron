@@ -121,6 +121,18 @@ fn move_log(report: &MoveReport) -> Vec<String> {
     if let Some(why) = &report.stopped {
         log.push(format!("saves: the move stopped: {why}"));
     }
+    if !report.folders_removed.is_empty() {
+        log.push(format!(
+            "saves: empty folders removed from the internal folder: {}",
+            report.folders_removed.len()
+        ));
+    }
+    for (folder, why) in &report.folders_left {
+        log.push(format!(
+            "saves: the folder {} was not removed: {why}",
+            folder.display()
+        ));
+    }
     log
 }
 
@@ -164,11 +176,36 @@ mod tests {
             b"save"
         );
         assert!(!inside.join("Zelda.srm").exists());
+        assert!(!inside.exists(), "the empty folder of the system goes");
+        assert!(paths.internal_saves().is_dir(), "the internal folder stays");
+        assert!(
+            found
+                .log
+                .contains(&"saves: empty folders removed from the internal folder: 1".to_owned()),
+            "{:?}",
+            found.log
+        );
         let told = paths.run.join("told");
         assert_eq!(notices(&found, &told), [MOVED_NOTICE]);
         let again = at_start_on_disk(&paths, None);
         assert!(!again.moved && !again.inside);
         assert!(notices(&again, &told).is_empty());
+    }
+
+    #[test]
+    fn the_log_names_a_folder_that_was_not_removed() {
+        assert!(move_log(&MoveReport::default()).is_empty());
+        let report = MoveReport {
+            folders_left: vec![(
+                std::path::PathBuf::from("/state/saves/nes"),
+                "Input/output error (os error 5)".to_owned(),
+            )],
+            ..MoveReport::default()
+        };
+        assert_eq!(
+            move_log(&report),
+            ["saves: the folder /state/saves/nes was not removed: Input/output error (os error 5)"]
+        );
     }
 
     #[test]
