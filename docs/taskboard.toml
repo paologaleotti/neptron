@@ -1509,11 +1509,11 @@ status = "merged"
 id = "T139"
 wave = 17
 release = "0.2"
-name = "A beep when the recovery hold fires: the player hears that the output is automatic again, on a machine with no picture and no light (a PC with only a controller). Spec first: which device makes the sound with no display (the sound card, the PC speaker), and the rule when none answers. The owner asked for it in 0.2 on 2026-12-10; from T123"
+name = "A beep when the recovery hold fires: the player hears that the output is automatic again, on a machine with no picture and no light (a PC with only a controller). Spec first: which device makes the sound with no display (the sound card, the PC speaker), and the rule when none answers. The owner asked for it in 0.2 on 2026-12-10; from T123. The owner decided on 2026-12-14: the sound card and the PC speaker both make the beep, and it sounds at its own fixed low level also when the volume setting is 0"
 owns = ["apps/neptron", "crates/neptron-audio", "os", "docs/spec"]
 needs = ["T123"]
 gate = "T2; os app-check"
-status = "pending"
+status = "in_progress"
 priority = 3
 
 [[task]]
