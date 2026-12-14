@@ -158,6 +158,12 @@ pub const PANEL_31_KHZ: PanelTiming = PanelTiming {
     v: [480, 490, 493, 525],
 };
 
+/// `MEDIA_BUS_FMT_RGB666_1X18` of the kernel, mode 5.
+const MEDIA_BUS_FMT_RGB666_1X18: u32 = 0x1009;
+
+/// `MEDIA_BUS_FMT_RGB666_1X24_CPADHI` of the kernel, mode 6.
+const MEDIA_BUS_FMT_RGB666_1X24_CPADHI: u32 = 0x1015;
+
 /// The models whose DPI clock has a known parent rate and a pixel valve
 /// that takes the interlace patch.
 const VC4_MODELS: [Model; 2] = [Model::Pi3, Model::Pi4];
@@ -289,13 +295,45 @@ impl MonitorAnswer {
     }
 }
 
+/// The default preset of a monitor answer is missing from the presets,
+/// or is not inside the class of the answer: a board run would have no
+/// screen type of its class.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the screen type {preset} of {} is missing or not inside its class", .answer.screen())]
+pub struct NoScreenType {
+    /// The monitor answer.
+    pub answer: MonitorAnswer,
+    /// Its default preset.
+    pub preset: &'static str,
+}
+
+/// The default preset of `answer` when `presets` has it and it is inside
+/// the class of the answer.
+///
+/// # Errors
+///
+/// [`NoScreenType`] for a missing preset or one of another class.
+pub fn default_screen_type(
+    answer: MonitorAnswer,
+    presets: &Presets,
+) -> Result<&'static str, NoScreenType> {
+    let preset = answer.default_preset();
+    if presets.get(preset).is_some_and(|p| answer.admits(p)) {
+        Ok(preset)
+    } else {
+        Err(NoScreenType { answer, preset })
+    }
+}
+
 /// The screen type that a board with `answer` uses for the setting
 /// `display.monitor`, and the notice when the setting is not used. A
 /// setting that names a preset inside the class of the answer is used.
 /// `auto` gives the default preset of the answer with no notice. Any
 /// other setting (a preset of another class, a flat panel, a name that is
 /// not a preset) gives the default preset and a notice that names both.
-/// The setting stays in the file.
+/// The setting stays in the file. A board run exists only when
+/// [`default_screen_type`] passed for the presets of the run, so the
+/// default is inside the class too.
 pub fn screen_type_for(
     answer: MonitorAnswer,
     setting: &str,
@@ -340,6 +378,28 @@ impl PanelTiming {
         }
     }
 
+    /// The cells of the `panel-timing` node that the include gives the
+    /// panel of `vc4-kms-dpi-generic`, by property name: the clock in Hz,
+    /// the active size, the porches and the sync lengths, and both syncs
+    /// active low (0), the polarity of [`Self::modeline`].
+    pub fn tree_cells(&self) -> [(&'static str, u32); 11] {
+        let [ha, hs, he, ht] = self.h.map(u32::from);
+        let [va, vs, ve, vt] = self.v.map(u32::from);
+        [
+            ("clock-frequency", self.pclock_khz * 1_000),
+            ("hactive", ha),
+            ("hfront-porch", hs - ha),
+            ("hsync-len", he - hs),
+            ("hback-porch", ht - he),
+            ("vactive", va),
+            ("vfront-porch", vs - va),
+            ("vsync-len", ve - vs),
+            ("vback-porch", vt - ve),
+            ("hsync-active", 0),
+            ("vsync-active", 0),
+        ]
+    }
+
     /// The `dtparam` lines of the timing for `vc4-kms-dpi-generic`, in the
     /// order of the overlay README.
     pub fn directive_lines(&self) -> Vec<String> {
@@ -365,6 +425,24 @@ impl PanelTiming {
 }
 
 impl BusFormat {
+    /// The `MEDIA_BUS_FMT` code that the panel of the DPI overlay carries
+    /// for this format.
+    pub fn media_bus_code(self) -> u32 {
+        match self {
+            Self::Rgb666 => MEDIA_BUS_FMT_RGB666_1X18,
+            Self::Rgb666Padhi => MEDIA_BUS_FMT_RGB666_1X24_CPADHI,
+        }
+    }
+
+    /// The GPIO pins of the `gpio2` pin group of this format, sorted. No
+    /// group of a board has GPIO 0 or 1.
+    pub fn pins(self) -> Vec<u32> {
+        match self {
+            Self::Rgb666 => (2..=21).collect(),
+            Self::Rgb666Padhi => (2..=9).chain(12..=17).chain(20..=25).collect(),
+        }
+    }
+
     /// The line that sets the format in `vc4-kms-dpi-generic`. Mode 5 is
     /// the default of the overlay, and the line names it all the same, so
     /// that a later kernel with another default does not change the board.

@@ -22,6 +22,7 @@ pub mod disc_launch;
 pub mod display;
 pub mod display_wait;
 pub mod display_watch;
+pub mod dpi_start;
 pub mod game_files;
 pub mod gl_offer;
 pub mod heartbeat;

@@ -40,7 +40,7 @@ fn crystal(model: Model) -> ClockParent {
         _ => panic!("no crystal parent on {model:?}"),
     };
     ClockParent {
-        name: "xosc".to_owned(),
+        name: "osc".to_owned(),
         rate_hz,
     }
 }

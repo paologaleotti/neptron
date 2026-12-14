@@ -28,8 +28,8 @@ mod validate;
 mod write;
 
 pub use board::{
-    BOARDS, Board, BoardPreset, BoardSound, BusFormat, MonitorAnswer, PANEL_15_KHZ, PANEL_31_KHZ,
-    PanelTiming, screen_type_for,
+    BOARDS, Board, BoardPreset, BoardSound, BusFormat, MonitorAnswer, NoScreenType, PANEL_15_KHZ,
+    PANEL_31_KHZ, PanelTiming, default_screen_type, screen_type_for,
 };
 pub use choice::{AUTO, CARD_PREFIX, CHOICES, CUSTOM, ChoiceRow, ChoiceValue, VideoChoice};
 pub use edit::{EditError, MonitorEdit, VideoEdit, edit};
