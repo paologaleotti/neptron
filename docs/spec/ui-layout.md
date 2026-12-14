@@ -244,20 +244,20 @@ Change: the list takes `Metrics`; rows of 1 or 2 lines.
 
 Change: `game_title_lines` from `Metrics`; the list rect from `Metrics`; the title band takes two lines when the system name and the count do not fit ("Nintendo Entertainment System" and "2/312" fit; with "5001/10000" they do not).
 
-**A settings page with values (Display).** Today: a facts box (Output, Mode, Monitor), then one-line rows with the label, the value centred in a column of 14 characters, the source in a column of 7, and the arrow. In portrait the label column would have 9 characters: too few. Portrait: stacked rows (rule 2). 8 rows fit under the facts box. Mock: `portrait-display.png`.
+**A settings page with values (Display).** Today: a facts box (Video output, Mode, Screen), then one-line rows with the label, the value centred in a column of 14 characters, the source in a column of 7, and the arrow. In portrait the label column would have 9 characters: too few. Portrait: stacked rows (rule 2). 8 rows fit under the facts box. Mock: `portrait-display.png`.
 
 ```
   Settings > Display
   ====================================
   +----------------------------------+
-  | Output   HDMI-A-1                |
-  | Mode     1920x1080 60.00 Hz      |
-  | Monitor  flat panel              |
+  | Video output HDMI-A-1            |
+  | Mode         1920x1080 60.00 Hz  |
+  | Screen       NPT FHD 24          |
   +----------------------------------+
   +----------------------------------+
-  | Output                           |
+  | Video output                     |
   |   All                  HDMI-A-1 >|
-  | ~Monitor                         |
+  | ~Screen type                     |
   |          ~Not used on a flat panel
   |[Screen orientation              ]|
   |[  All               Turned left >]|
