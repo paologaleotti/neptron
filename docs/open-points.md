@@ -1527,3 +1527,38 @@ The state column is one line. The full entry below is the reference.
 - Where: `docs/spec/gpu-frame.md` and `crates/neptron-gfx`.
 - How to change: measure the GPU gap of a frame on the Pi 4 and the Pi 5 (`neptronctl stats`), and change the design with an ADR only if the gap costs frames.
 
+### OP-156: Does a recovery whose write fails beep?
+
+- Raised by: the recovery beep of T139 (2026-12-14)
+- Status: open
+- Question: the beep says that the hold fired. When the write of the automatic output fails, the output does not change. Does the player still hear the beep?
+- Default: yes. The beep says that the hold fired, and the light says that the write is done.
+- Where: `docs/spec/recovery-beep.md` section 11 (Q1) and `apps/neptron/src/beep.rs`.
+- How to change: beep in the run only after the result of the write.
+
+### OP-157: Is the level of the recovery beep right in a room?
+
+- Raised by: the recovery beep of T139 (2026-12-14)
+- Status: open
+- Question: the beep has a fixed level of -18 dBFS, whatever the volume setting is. Is it loud enough to hear and low enough for a quiet room?
+- Default: `BEEP_PEAK_SAMPLE` 4096.
+- Where: `docs/spec/recovery-beep.md` section 11 (Q2) and `crates/neptron-audio/src/beep.rs`.
+- How to change: change the constant after the bench check of `docs/hardware-checklist.md`.
+
+### OP-158: Does the early recovery beep wait for the sound of the display?
+
+- Raised by: the recovery beep of T139 (2026-12-14)
+- Status: open
+- Question: before the run no display is known. On a Raspberry Pi the early beep goes to the analog jack, so a player with only an HDMI TV hears nothing there and has the light. Does the beep wait for the HDMI sound device?
+- Default: no wait. The PC speaker covers a PC, and the light covers a Pi.
+- Where: `docs/spec/recovery-beep.md` sections 7 and 11 (Q3) and `apps/neptron/src/kms.rs`.
+- How to change: open the sound device after the display wait, for the hold that fires before the run.
+
+### OP-159: Can a restart wait for the end of the recovery beep?
+
+- Raised by: the recovery beep of T139 (2026-12-14)
+- Status: open
+- Question: the end of a run or a start waits for the rest of the beep, at most 120 ms after the writes. The time of the SDL start and the open of the sound device before the run has no bound in NEPTRON code.
+- Default: yes, the wait stays, so the player hears the whole beep before a restart.
+- Where: `docs/spec/recovery-beep.md` sections 9.1 and 11 (Q4).
+- How to change: cut the beep at the end: drop the sink and stop the thread at once.
