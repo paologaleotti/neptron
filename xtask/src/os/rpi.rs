@@ -324,6 +324,14 @@ fn each_kernel_fragment_holds_its_concern() {
         ("video.config", "CONFIG_I2C_BCM2835", "y"),
         ("video.config", "CONFIG_I2C_BRCMSTB", "y"),
         ("video.config", "CONFIG_MEDIA_SUPPORT", "n"),
+        ("video.config", "CONFIG_BACKLIGHT_CLASS_DEVICE", "y"),
+        ("video.config", "CONFIG_DRM_PANEL_SIMPLE", "y"),
+        ("video.config", "CONFIG_DRM_RP1_DPI", "y"),
+        ("video.config", "CONFIG_RP1_PIO", "n"),
+        ("video.config", "CONFIG_PWM_PIO_RP1", "n"),
+        ("video.config", "CONFIG_WS2812_PIO_RP1", "n"),
+        ("video.config", "CONFIG_SERIAL_RP1_PIO_UART", "n"),
+        ("video.config", "CONFIG_DEBUG_FS", "y"),
         ("console.config", "CONFIG_EXPERT", "y"),
         ("console.config", "CONFIG_VT", "n"),
         ("input.config", "CONFIG_INPUT_EVDEV", "y"),
@@ -391,6 +399,10 @@ fn each_kernel_fragment_holds_its_concern() {
     assert!(
         pi_check.contains("DISPLAY_ON=\"DRM_VC4 DRM_V3D DRM_RP1_VEC I2C_BCM2835 I2C_BRCMSTB\"")
     );
+    assert!(pi_check.contains("DPI_ON=\"DRM_PANEL_SIMPLE DRM_RP1_DPI DEBUG_FS\""));
+    assert!(pi_check.contains("DPI_OFF=\"RP1_PIO\""));
+    assert!(pi_check.contains("PIO_USERS_OFF=\"PWM_PIO_RP1 WS2812_PIO_RP1 SERIAL_RP1_PIO_UART\""));
+    assert!(pi_check.contains("DPI_CMDLINE=\"force_csync default_bus_fmt\""));
     assert!(pi_check.contains(
         "ROOT_ON=\"MMC_BLOCK MMC_BCM2835 MMC_SDHCI_IPROC MMC_SDHCI_BRCMSTB EROFS_FS EROFS_FS_ZIP\""
     ));
@@ -436,9 +448,11 @@ fn check_kernel_config_with(
     }
 }
 
-/// The display, card host, power button and fan options of the Pi 3, 4
-/// and 5.
+/// The display, DPI, card host, power button and fan options of the Pi 3,
+/// 4 and 5.
 const BOARD_CONFIG: &str = "CONFIG_DRM_VC4=y\nCONFIG_DRM_V3D=y\nCONFIG_DRM_RP1_VEC=y\n\
+    CONFIG_DRM_PANEL_SIMPLE=y\nCONFIG_DRM_RP1_DPI=y\nCONFIG_DEBUG_FS=y\n\
+    # CONFIG_RP1_PIO is not set\n\
     CONFIG_I2C_BCM2835=y\nCONFIG_I2C_BRCMSTB=y\nCONFIG_MMC_BCM2835=y\n\
     CONFIG_MMC_SDHCI_IPROC=y\nCONFIG_MMC_SDHCI_BRCMSTB=y\n\
     CONFIG_KEYBOARD_GPIO=y\nCONFIG_SENSORS_PWM_FAN=y\n";
@@ -486,6 +500,66 @@ fn the_kernel_check_refuses_ipv6_unless_it_is_off() {
         let out =
             check_kernel_config_with(name, true, Some(&with("CONFIG_IPV6=m\n")), Some(cmdline));
         assert_eq!(out.status.success(), ok, "{name}: {out:?}");
+    }
+}
+
+/// The two module parameters of the RP1 DPI driver change the sync and
+/// the bus format of every mode, so the command line of the image holds
+/// neither, with any module prefix or value.
+#[test]
+fn the_kernel_check_refuses_a_parameter_of_the_rp1_dpi_driver() {
+    let config = format!(
+        "CONFIG_SMB_SERVER=y\nCONFIG_BCM2835_WDT=y\nCONFIG_MMC_BLOCK=y\n\
+         CONFIG_EROFS_FS=y\nCONFIG_EROFS_FS_ZIP=y\n# CONFIG_IPV6 is not set\n\
+         {BOARD_CONFIG}{FILTER_CONFIG}"
+    );
+    let template = check_kernel_config("dpitemplate", true, Some(&config));
+    assert!(template.status.success(), "{template:?}");
+    for (name, cmdline, fault) in [
+        (
+            "csync",
+            "root=x drm_rp1_dpi.force_csync=1 quiet\n",
+            "sets force_csync",
+        ),
+        ("csyncbare", "force_csync root=x\n", "sets force_csync"),
+        (
+            "busfmt",
+            "root=x rp1_dpi.default_bus_fmt=0x1009\n",
+            "sets default_bus_fmt",
+        ),
+        (
+            "busfmtlast",
+            "root=x default_bus_fmt",
+            "sets default_bus_fmt",
+        ),
+    ] {
+        let out = check_kernel_config_with(name, true, Some(&config), Some(cmdline));
+        assert!(!out.status.success(), "{name}");
+        assert!(stderr(&out).contains(fault), "{name}: {}", stderr(&out));
+    }
+    let dir = TempDir::create("kconfig-nocmdline");
+    let br2 = dir.0.join("br2.config");
+    std::fs::write(&br2, "BR2_LINUX_KERNEL_CUSTOM_TARBALL=y\n").unwrap();
+    let build = dir.0.join("build");
+    std::fs::create_dir_all(build.join("linux-custom")).unwrap();
+    std::fs::write(build.join("linux-custom/.config"), &config).unwrap();
+    let missing = dir.0.join("cmdline.txt");
+    let out = run_sh(
+        &os_dir().join("board/rpi/check-kernel-config.sh"),
+        &[&br2, &build, &missing],
+    );
+    assert!(!out.status.success(), "a missing command line is a fault");
+    assert!(
+        stderr(&out).contains("cmdline.txt' is missing"),
+        "{}",
+        stderr(&out)
+    );
+    for (name, cmdline) in [
+        ("comment", "# drm_rp1_dpi.force_csync=1\nroot=x\n"),
+        ("other", "root=x my_force_csync_x=1 default_bus_fmtx=1\n"),
+    ] {
+        let out = check_kernel_config_with(name, true, Some(&config), Some(cmdline));
+        assert!(out.status.success(), "{name}: {}", stderr(&out));
     }
 }
 
@@ -617,6 +691,38 @@ fn the_kernel_check_refuses_a_mode_option_and_needs_the_watchdog() {
             "nolegacy",
             "# CONFIG_NETFILTER_XTABLES_LEGACY is not set\n",
             "CONFIG_NETFILTER_XTABLES_LEGACY is not built in",
+        ),
+        (
+            "panelmodule",
+            "CONFIG_DRM_PANEL_SIMPLE=m\n",
+            "CONFIG_DRM_PANEL_SIMPLE is not built in",
+        ),
+        (
+            "rp1dpi",
+            "# CONFIG_DRM_RP1_DPI is not set\n",
+            "CONFIG_DRM_RP1_DPI is not built in",
+        ),
+        (
+            "debugfs",
+            "# CONFIG_DEBUG_FS is not set\n",
+            "CONFIG_DEBUG_FS is not built in",
+        ),
+        ("piomodule", "CONFIG_RP1_PIO=m\n", "CONFIG_RP1_PIO is on"),
+        ("pio", "CONFIG_RP1_PIO=y\n", "CONFIG_RP1_PIO is on"),
+        (
+            "piopwm",
+            "CONFIG_PWM_PIO_RP1=m\n",
+            "CONFIG_PWM_PIO_RP1 is on in",
+        ),
+        (
+            "ws2812",
+            "CONFIG_WS2812_PIO_RP1=y\n",
+            "CONFIG_WS2812_PIO_RP1 is on in",
+        ),
+        (
+            "piouart",
+            "CONFIG_SERIAL_RP1_PIO_UART=m\n",
+            "CONFIG_SERIAL_RP1_PIO_UART is on in",
         ),
     ] {
         let text = good

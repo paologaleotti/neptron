@@ -8,7 +8,10 @@
 # The power button and the fan of a Pi 5 must work before any module
 # loads. The drivers of the root filesystem on the SD card must be built
 # in, the packet filter of the network share must be built in, and IPv6
-# must be off. The fragments set
+# must be off. The DPI of the GPIO boards needs its panel driver and the
+# RP1 DPI driver built in, the RP1 PIO driver off (so the RP1 DPI refuses
+# interlace) with every driver that calls it, and debugfs for the clock reads. The kernel command line
+# must not set a module parameter of the RP1 DPI driver. The fragments set
 # these options, but another option can select one again. Exits with 0
 # when all hold, else with 1 and one line for each fault. A missing or
 # unreadable file is a fault.
@@ -33,9 +36,26 @@ DISPLAY_ON="DRM_VC4 DRM_V3D DRM_RP1_VEC I2C_BCM2835 I2C_BRCMSTB"
 # card itself. The Pi 3 reads its card through the sdhost controller
 # (MMC_BCM2835), the Pi 4 through sdhci-iproc (emmc2), and the Pi 5
 # through sdhci-brcmstb.
+# The DPI of the GPIO boards: panel-dpi is part of panel-simple, and the
+# Pi 5 DPI is a driver of its own. debugfs holds the clock tree that the
+# frontend reads before and after each DPI commit.
+DPI_ON="DRM_PANEL_SIMPLE DRM_RP1_DPI DEBUG_FS"
+# With the RP1 PIO driver reachable, the RP1 DPI driver takes interlaced
+# and composite sync modes, which send a wrong sync with no GPIO 1.
+DPI_OFF="RP1_PIO"
+# The drivers that call the RP1 PIO driver. Their Kconfig does not
+# always depend on it (PWM_PIO_RP1 needs only FIRMWARE_RP1), so with the
+# PIO driver off such a module has undefined symbols and the kernel build
+# stops.
+PIO_USERS_OFF="PWM_PIO_RP1 WS2812_PIO_RP1 SERIAL_RP1_PIO_UART"
+# The module parameters of the RP1 DPI driver. Each one changes the sync
+# or the bus format of every mode, outside the validator.
+DPI_CMDLINE="force_csync default_bus_fmt"
 ROOT_ON="MMC_BLOCK MMC_BCM2835 MMC_SDHCI_IPROC MMC_SDHCI_BRCMSTB EROFS_FS EROFS_FS_ZIP"
 # The packet filter that limits the network share to the local network.
 FILTER_ON="NETFILTER NETFILTER_XTABLES NETFILTER_XTABLES_LEGACY IP_NF_IPTABLES IP_NF_IPTABLES_LEGACY IP_NF_FILTER"
+
+set -eu
 
 br2_config=$1
 build_dir=$2
@@ -47,6 +67,10 @@ fi
 config=$build_dir/linux-custom/.config
 if [ ! -f "$config" ] || [ ! -r "$config" ]; then
 	echo "check-kernel-config: the kernel configuration '$config' is missing" >&2
+	exit 1
+fi
+if [ ! -f "$cmdline" ] || [ ! -r "$cmdline" ]; then
+	echo "check-kernel-config: the kernel command line '$cmdline' is missing" >&2
 	exit 1
 fi
 status=0
@@ -62,8 +86,7 @@ has() {
 	return "$code"
 }
 
-# 0 when the file $1 turns IPv6 off on the kernel command line. A missing
-# file turns nothing off.
+# 0 when the file $1 turns IPv6 off on the kernel command line.
 disables_ipv6() {
 	grep -v '^[[:space:]]*#' "$1" 2>/dev/null | grep -Eq '(^|[[:space:]])ipv6\.disable=1([[:space:]]|$)'
 }
@@ -104,6 +127,24 @@ for option in $DISPLAY_ON; do
 		status=1
 	fi
 done
+for option in $DPI_ON; do
+	if ! has "$option" y; then
+		echo "check-kernel-config: CONFIG_$option is not built in in $config; the DPI of the GPIO boards needs it" >&2
+		status=1
+	fi
+done
+for option in $DPI_OFF; do
+	if has "$option" '[ym]'; then
+		echo "check-kernel-config: CONFIG_$option is on in $config; the RP1 DPI must refuse interlace and composite sync" >&2
+		status=1
+	fi
+done
+for option in $PIO_USERS_OFF; do
+	if has "$option" '[ym]'; then
+		echo "check-kernel-config: CONFIG_$option is on in $config; it calls the RP1 PIO driver, which the image does not build" >&2
+		status=1
+	fi
+done
 for option in $ROOT_ON; do
 	if ! has "$option" y; then
 		echo "check-kernel-config: CONFIG_$option is not built in in $config; the kernel mounts the root from the SD card with no initramfs" >&2
@@ -127,4 +168,12 @@ elif has IPV6 m && ! disables_ipv6 "$cmdline"; then
 	echo "check-kernel-config: CONFIG_IPV6 is a module in $config and $cmdline does not set ipv6.disable=1; the network share must not be reachable over IPv6" >&2
 	status=1
 fi
+# A parameter of the RP1 DPI driver on the command line, with any module
+# prefix and any value.
+for param in $DPI_CMDLINE; do
+	if grep -v '^[[:space:]]*#' "$cmdline" 2>/dev/null | grep -Eq "(^|[[:space:]]|\.)$param(=|[[:space:]]|\$)"; then
+		echo "check-kernel-config: $cmdline sets $param; the RP1 DPI driver must keep the sync and the bus format of the mode" >&2
+		status=1
+	fi
+done
 exit $status
