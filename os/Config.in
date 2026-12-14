@@ -14,3 +14,7 @@ menu "NEPTRON packages"
 	source "$BR2_EXTERNAL_NEPTRON_PATH/package/sdl-gamecontrollerdb/Config.in"
 	source "$BR2_EXTERNAL_NEPTRON_PATH/package/wsdd2/Config.in"
 endmenu
+
+menu "NEPTRON host packages"
+	source "$BR2_EXTERNAL_NEPTRON_PATH/package/dtmerge/Config.in.host"
+endmenu

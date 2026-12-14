@@ -44,7 +44,7 @@
       "arch": "rpi-arm64",
       "defconfig": "neptron_rpi_arm64_defconfig",
       "fragments": [],
-      "base_paths": ["os/board/rpi/patches", "os/package/libretro-*", "os/board/common/*.config", "os/board/pc/busybox.config", "os/board/rpi/*.config"],
+      "base_paths": ["os/board/rpi/patches", "os/package/dtmerge", "os/package/libretro-*", "os/board/common/*.config", "os/board/pc/busybox.config", "os/board/rpi/*.config"],
       "build_args": ["--arch", "rpi-arm64"],
       "images_dir": "rpi-arm64",
       "image_files": ["neptron-rpi-arm64.img"],

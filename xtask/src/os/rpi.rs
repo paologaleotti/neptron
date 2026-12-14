@@ -304,6 +304,42 @@ fn the_device_trees_and_overlays_come_from_the_kernel_not_the_firmware() {
     }
 }
 
+/// dtmerge builds on the host from a pinned commit with a hash, and the
+/// licence notes name that commit.
+#[test]
+fn dtmerge_is_a_pinned_host_tool_with_its_licence() {
+    let pi = defconfig();
+    assert_eq!(pi["BR2_PACKAGE_HOST_DTMERGE"], "y");
+    assert!(
+        read("Config.in")
+            .contains("source \"$BR2_EXTERNAL_NEPTRON_PATH/package/dtmerge/Config.in.host\"")
+    );
+    assert!(read("package/dtmerge/Config.in.host").contains("select BR2_PACKAGE_HOST_DTC"));
+    let mk = read("package/dtmerge/dtmerge.mk");
+    let commit = mk
+        .lines()
+        .find_map(|l| l.strip_prefix("DTMERGE_VERSION = "))
+        .expect("DTMERGE_VERSION");
+    assert_eq!(commit.len(), 40, "a full commit id: {commit}");
+    for line in [
+        "DTMERGE_LICENSE = BSD-3-Clause",
+        "DTMERGE_LICENSE_FILES = LICENCE",
+        "HOST_DTMERGE_DEPENDENCIES = host-dtc",
+        "$(eval $(host-generic-package))",
+    ] {
+        assert!(mk.contains(line), "dtmerge.mk misses {line}");
+    }
+    let hash = read("package/dtmerge/dtmerge.hash");
+    assert!(hash.contains(&format!("  dtmerge-{commit}.tar.gz")));
+    assert!(hash.contains("  LICENCE"));
+    let notes = read("board/rpi/LICENCES.txt");
+    assert!(
+        notes.contains(commit),
+        "LICENCES.txt names the dtmerge commit"
+    );
+    assert!(notes.contains("This image does not contain\nit."));
+}
+
 #[test]
 fn each_kernel_fragment_holds_its_concern() {
     let pi = defconfig();

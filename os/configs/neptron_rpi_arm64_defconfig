@@ -64,6 +64,10 @@ BR2_PACKAGE_RPI_FIRMWARE_CMDLINE_FILE=""
 # dtc, fdtget and fdtoverlay for board/rpi/check-device-trees.sh, which
 # post-image.sh runs on the boot partition.
 BR2_PACKAGE_HOST_DTC=y
+# dtmerge applies an overlay with its parameters as the firmware does;
+# fdtoverlay applies no parameter. check-device-trees.sh applies each
+# board form of the video output include with it.
+BR2_PACKAGE_HOST_DTMERGE=y
 BR2_PACKAGE_HOST_GENIMAGE=y
 BR2_PACKAGE_HOST_DOSFSTOOLS=y
 BR2_PACKAGE_HOST_MTOOLS=y

@@ -1,0 +1,11 @@
+config BR2_PACKAGE_HOST_DTMERGE
+	bool "host dtmerge"
+	select BR2_PACKAGE_HOST_DTC
+	help
+	  dtmerge of the Raspberry Pi utilities. It applies a device
+	  tree overlay with its parameters to a base tree, as the
+	  firmware of the Pi does. The image check of the Pi boot
+	  partition applies the video output include with it.
+	  Licence: BSD-3-Clause.
+
+	  https://github.com/raspberrypi/utils
