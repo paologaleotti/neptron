@@ -2,7 +2,7 @@
 
 `Settings > Network` shows the local address of the machine, its host name, the state of the network share, and how to reach the share from another computer. It is the place where a user reads the address: nothing about the address goes to the share (`docs/spec/network-share.md`, section 3).
 
-The panel shows the network state. Its one setting is the row `Name`, the name of the machine on the network (`docs/spec/machine-name.md`); every other row only shows.
+The panel shows the network state. Its one setting is the row `Machine name`, the name of the machine on the network (`docs/spec/machine-name.md`); every other row only shows.
 
 ## Facts that drive the design
 
@@ -23,11 +23,11 @@ The panel lists rows in this order. Every row is an information row (see "The in
 | Address | `Address` | `None (no cable or no network)` | the file is valid and has no `[[address]]` table |
 | Address | `Address` | `Not known` | the file is missing, cannot be read, does not parse, or has another version |
 | Address | `Address` | `Reading...` | the reader thread runs and no read has ended since the start of the run |
-| Name | `Name` | the setting `network.name`: `Auto (<automatic name>)` or a name (a choice row, not an information row) | always |
-| At next start | `At next start` | the name that the setting gives at the next start | the boot wrote `/run/neptron/name.toml` and the setting gives another name than the one in use |
+| Machine name | `Machine name` | the setting `network.name`: `Auto (<automatic name>)` or a name (a choice row, not an information row) | always |
+| Name at next start | `Name at next start` | the name that the setting gives at the next start | the boot wrote `/run/neptron/name.toml` and the setting gives another name than the one in use |
 | Warning | `Warning` | `Another machine has this name` | the boot wrote the name file and `/run/neptron/name-conflict` is there |
-| Host name | `Host name` | `host_name` of the file | the file is valid and its host name is valid |
-| Network name | `Network name` | `<host_name>.local` | the file is valid, its host name is valid, and the share is on |
+| Name in use | `Name in use` | `host_name` of the file | the file is valid and its host name is valid |
+| Local name | `Local name` | `<host_name>.local` | the file is valid, its host name is valid, and the share is on |
 | Share | `Share` | `On`, or `Off` when `/state/network-share-off` is there | the file is valid |
 | Windows | `Windows` | `\\<target>\share` | the file is valid, the share is on, and a target exists |
 | macOS and Linux | `macOS, Linux` | `smb://<target>/share` | the file is valid, the share is on, and a target exists |
@@ -36,9 +36,9 @@ The panel lists rows in this order. Every row is an information row (see "The in
 
 `<target>` is the address of the first `[[address]]` table. With no address it is `<host_name>.local`, which works once a lease comes, through mDNS. With no address and no valid host name there is no target, and the two share paths go. An address works on every client; mDNS needs a client that resolves `.local` names.
 
-**The network name is announced only with the share on.** `S45neptron-share` starts `mdnsd` together with the SMB server, and does not start either with the switch file there. So with the share off nothing answers for `<host_name>.local`, and the panel does not show the `Network name` row.
+**The network name is announced only with the share on.** `S45neptron-share` starts `mdnsd` together with the SMB server, and does not start either with the switch file there. So with the share off nothing answers for `<host_name>.local`, and the panel does not show the `Local name` row.
 
-**A host name that is empty or not valid** (see "The reader") gives no `Host name` row and no `Network name` row. The address rows stay, and the share paths use the first address. A host name with dots is shown as it is, and its network name is `<host_name>.local`; what `mdnsd` announces for such a name is a hardware check.
+**A host name that is empty or not valid** (see "The reader") gives no `Name in use` row and no `Local name` row. The address rows stay, and the share paths use the first address. A host name with dots is shown as it is, and its network name is `<host_name>.local`; what `mdnsd` announces for such a name is a hardware check.
 
 With `Not known` and `Reading...` the panel has the address row and the name rows only. Nothing else in the panel is sure then: the host name comes from the same file.
 
@@ -52,9 +52,9 @@ One port with a lease, share on:
 
 ```
 Address eth0                       192.168.0.112
-Name                    Auto (neptron-7f3a)
-Host name                           neptron-7f3a
-Network name                  neptron-7f3a.local
+Machine name            Auto (neptron-7f3a)
+Name in use                         neptron-7f3a
+Local name                    neptron-7f3a.local
 Share                                         On
 Windows                    \\192.168.0.112\share
 macOS, Linux           smb://192.168.0.112/share
@@ -66,9 +66,9 @@ No lease (no cable, or no DHCP answer):
 
 ```
 Address            None (no cable or no network)
-Name                    Auto (neptron-7f3a)
-Host name                           neptron-7f3a
-Network name                  neptron-7f3a.local
+Machine name            Auto (neptron-7f3a)
+Name in use                         neptron-7f3a
+Local name                    neptron-7f3a.local
 Share                                         On
 Windows               \\neptron-7f3a.local\share
 macOS, Linux      smb://neptron-7f3a.local/share
@@ -99,8 +99,8 @@ In characters of the font. The row holds 45 characters: the label, one space, th
 | --- | --- | --- | --- |
 | Address of a port | `Address enx001122334455` (23: an interface name has at most 15 characters) | `255.255.255.255` (15) | 39 |
 | No address | `Address` (7) | `None (no cable or no network)` (29) | 37 |
-| Host name | `Host name` (9) | 35 | 45 |
-| Network name | `Network name` (12) | 32, so a host name of at most 26 | 45 |
+| Name in use | `Name in use` (11) | 33 | 45 |
+| Local name | `Local name` (10) | 34, so a host name of at most 28 | 45 |
 | Windows | `Windows` (7) | `\\255.255.255.255\share` (22) | 30 |
 | macOS and Linux | `macOS, Linux` (12) | `smb://255.255.255.255/share` (27) | 40 |
 | macOS and Linux, no address | `macOS, Linux` (12) | `smb://<host_name>.local/share`, so a host name of at most 14 | 45 |

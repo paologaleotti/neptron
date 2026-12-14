@@ -1166,7 +1166,7 @@ pub fn advanced_page(config: &Config, names: Names<'_>) -> SettingsPage {
 }
 
 /// The rows of the Network panel: one address row for each port, the
-/// `Name` row of the setting with the name of the next start and the
+/// `Machine name` row of the setting with the name of the next start and the
 /// collision warning, the host name, the state of the share and, with the
 /// share on, its mDNS name and how to reach it. With no read yet (`None`)
 /// or an unknown status, the address row and the name rows alone: the
@@ -1212,10 +1212,10 @@ pub fn network_page(
                 .map(|a| a.ipv4.to_string())
                 .or_else(|| mdns.clone());
             if let Some(name) = &status.host_name {
-                rows.push(text_row(12, "Host name", name));
+                rows.push(text_row(12, "Name in use", name));
             }
             if let Some(mdns) = &mdns {
-                rows.push(text_row(13, "Network name", mdns));
+                rows.push(text_row(13, "Local name", mdns));
             }
             rows.push(text_row(14, "Share", if *share_on { "On" } else { "Off" }));
             if *share_on {
@@ -1243,10 +1243,10 @@ pub fn network_page(
 pub const NETWORK_KEYS: [&str; 1] = [NETWORK_NAME];
 
 /// The label of the row of the name setting.
-pub const NAME_LABEL: &str = "Name";
+pub const NAME_LABEL: &str = "Machine name";
 
 /// The label of the row with the name of the next start.
-pub const NEXT_NAME_LABEL: &str = "At next start";
+pub const NEXT_NAME_LABEL: &str = "Name at next start";
 
 /// The label of the row of the collision warning.
 pub const NAME_WARNING_LABEL: &str = "Warning";
@@ -1257,7 +1257,7 @@ pub const NAME_CONFLICT_TEXT: &str = "Another machine has this name";
 /// The label of the `auto` option of a row that names a thing: the video
 /// output, the screen type, the TV standard, the audio output and the
 /// machine name. The value column of the name row shows it alone, as the
-/// `Host name` row shows the name.
+/// `Name in use` row shows the name.
 pub const AUTO_LABEL: &str = "Auto";
 
 /// The label of the `auto` option of the name row: `Auto` and the
@@ -1275,7 +1275,7 @@ pub fn shown_name(value: &str) -> &str {
     if value == AUTO { AUTO_LABEL } else { value }
 }
 
-/// The `Name` row of the setting, the name that the setting gives at the
+/// The `Machine name` row of the setting, the name that the setting gives at the
 /// next start when it differs from the name in use, and the collision
 /// warning.
 fn name_rows(config: &Config, names: Names<'_>, name: &NameInfo) -> Vec<MenuItem> {
@@ -4401,7 +4401,7 @@ mod tests {
     }
 
     /// The Network page of a run with no name file and the setting at its
-    /// default, without its `Name` row: the information rows alone.
+    /// default, without its `Machine name` row: the information rows alone.
     fn net(info: Option<&NetworkInfo>) -> SettingsPage {
         let config = config();
         let (presets, detected) = (Presets::default(), Detected::default());
@@ -4547,8 +4547,8 @@ mod tests {
             texts(&page),
             [
                 ("Address eth0", "192.168.0.112"),
-                ("Host name", "neptron"),
-                ("Network name", "neptron.local"),
+                ("Name in use", "neptron"),
+                ("Local name", "neptron.local"),
                 ("Share", "On"),
                 ("Windows", "\\\\192.168.0.112\\share"),
                 ("macOS, Linux", "smb://192.168.0.112/share"),
@@ -4595,7 +4595,7 @@ mod tests {
             texts(&page),
             [
                 ("Address eth0", "192.168.0.112"),
-                ("Host name", "neptron"),
+                ("Name in use", "neptron"),
                 ("Share", "Off"),
             ],
             "with the share off mdnsd does not run, so no network name"
@@ -4645,8 +4645,8 @@ mod tests {
     fn a_host_name_with_dots_is_shown_as_it_is() {
         let page = net(Some(&named(Some("neptron.lan"), &[], true)));
         let rows = texts(&page);
-        assert!(rows.contains(&("Host name", "neptron.lan")));
-        assert!(rows.contains(&("Network name", "neptron.lan.local")));
+        assert!(rows.contains(&("Name in use", "neptron.lan")));
+        assert!(rows.contains(&("Local name", "neptron.lan.local")));
     }
 
     fn quick_names<'a>(presets: &'a Presets, detected: &'a Detected) -> Names<'a> {

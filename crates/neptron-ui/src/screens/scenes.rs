@@ -2299,7 +2299,7 @@ fn input_empty(frame: &mut UiFrame, theme: &Theme, form: Form) {
 /// The automatic name of the machine of the Network scenes.
 const MACHINE_NAME: &str = "neptron-7f3a";
 
-/// The `Name` row of the Network panel as the app gives it: `Auto`
+/// The `Machine name` row of the Network panel as the app gives it: `Auto`
 /// with the automatic name, then the pick list, at `index`.
 fn name_row(index: usize) -> MenuItem {
     let mut options = vec![ChoiceOption::new(format!("Auto ({MACHINE_NAME})")).with_short("Auto")];
@@ -2317,7 +2317,7 @@ fn name_row(index: usize) -> MenuItem {
         ]
         .map(ChoiceOption::new),
     );
-    MenuItem::new(SettingKey(23), "Name", choice(index, options))
+    MenuItem::new(SettingKey(23), "Machine name", choice(index, options))
 }
 
 /// The rows of the Network panel as the app gives them for `addresses`
@@ -2329,7 +2329,7 @@ pub(super) fn network_rows(addresses: &[(&str, &str)], share_on: bool) -> Vec<Me
 }
 
 /// [`network_rows`] for the host name `host`, with `name_rows` after the
-/// `Name` row.
+/// `Machine name` row.
 pub(super) fn network_rows_named(
     addresses: &[(&str, &str)],
     share_on: bool,
@@ -2355,9 +2355,9 @@ pub(super) fn network_rows_named(
     let target = addresses.first().map_or(mdns.as_str(), |&(_, ipv4)| ipv4);
     rows.push(name_row(0));
     rows.extend(name_rows);
-    rows.push(text(30, "Host name".to_owned(), host));
+    rows.push(text(30, "Name in use".to_owned(), host));
     if share_on {
-        rows.push(text(31, "Network name".to_owned(), &mdns));
+        rows.push(text(31, "Local name".to_owned(), &mdns));
     }
     rows.push(text(
         32,
@@ -2441,7 +2441,7 @@ fn network_name(frame: &mut UiFrame, theme: &Theme, form: Form) {
         true,
         "neptron-office",
         vec![
-            text(40, "At next start", "neptron-garage"),
+            text(40, "Name at next start", "neptron-garage"),
             text(41, "Warning", "Another machine has this name"),
         ],
     );

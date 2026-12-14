@@ -121,8 +121,8 @@ fn the_panel_shows_the_address_the_names_and_the_share() {
         [
             ("Address eth0".to_owned(), some("192.168.0.112")),
             (NAME_LABEL.to_owned(), some("Auto")),
-            ("Host name".to_owned(), some("neptron")),
-            ("Network name".to_owned(), some("neptron.local")),
+            ("Name in use".to_owned(), some("neptron")),
+            ("Local name".to_owned(), some("neptron.local")),
             ("Share".to_owned(), some("On")),
             ("Windows".to_owned(), some("\\\\192.168.0.112\\share")),
             ("macOS, Linux".to_owned(), some("smb://192.168.0.112/share")),
@@ -178,7 +178,7 @@ fn the_share_switch_hides_the_way_to_the_share_and_the_network_name() {
     std::fs::write(rig.paths.state.join(SHARE_OFF_FILE), b"").expect("the switch");
     on_the_network_panel(&mut rig);
     until_row(&mut rig, "Share", "Off");
-    assert_eq!(value(&mut rig, "Network name"), None, "mdnsd does not run");
+    assert_eq!(value(&mut rig, "Local name"), None, "mdnsd does not run");
     assert_eq!(value(&mut rig, "Windows"), None);
     assert_eq!(value(&mut rig, "Share password"), None);
     rig.finish();
@@ -307,8 +307,8 @@ fn with_no_valid_host_name_the_address_and_its_share_path_stay() {
     );
     on_the_network_panel(&mut rig);
     until_row(&mut rig, "Address eth0", "192.168.0.112");
-    assert_eq!(value(&mut rig, "Host name"), None);
-    assert_eq!(value(&mut rig, "Network name"), None);
+    assert_eq!(value(&mut rig, "Name in use"), None);
+    assert_eq!(value(&mut rig, "Local name"), None);
     assert_eq!(
         value(&mut rig, "macOS, Linux").as_deref(),
         Some("smb://192.168.0.112/share")
@@ -332,7 +332,7 @@ fn a_pick_of_the_name_row_writes_the_setting_and_shows_the_next_name() {
     write_status(&rig.paths.run, ONE_PORT);
     write_name(&rig.paths.run, NAME_IN_USE);
     on_the_network_panel(&mut rig);
-    until_row(&mut rig, "Host name", "neptron");
+    until_row(&mut rig, "Name in use", "neptron");
     assert_eq!(value(&mut rig, NAME_LABEL).as_deref(), Some("Auto"));
     assert_eq!(value(&mut rig, NEXT_NAME_LABEL), None);
     rig.focus(NAME_LABEL);

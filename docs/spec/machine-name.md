@@ -93,7 +93,7 @@ refused = "Living Room"
 
 **The key** is `network.name` in the global settings file (`/state/config/global.toml`), and in `neptron.toml` on the boot partition, which the frontend imports into that file. Kind text, 1 to 63 bytes, default `auto`, global only, not live, safety none. `auto` gives the automatic name. Any other value is a custom name.
 
-**The pick list** of the row `Name` under Settings > Network, in this order:
+**The pick list** of the row `Machine name` under Settings > Network, in this order:
 
 | Value | Shows as |
 | --- | --- |
@@ -118,11 +118,11 @@ A custom name from the file that is not in the list is added at the end, so the 
 
 The shell pattern of `S39neptron-name` is the same rule. Every entry of the pick list passes it, and a test proves it.
 
-**A bad custom name** is ignored. The machine uses its automatic name, and the file keeps the value. `refused` in the run file tells the frontend, which shows the notice `Bad name` at each start while the value stays (section 7). The row `At next start` shows the name that the next start gives: for a bad name it is the automatic name, and with the automatic name in use there is no such row.
+**A bad custom name** is ignored. The machine uses its automatic name, and the file keeps the value. `refused` in the run file tells the frontend, which shows the notice `Bad name` at each start while the value stays (section 7). The row `Name at next start` shows the name that the next start gives: for a bad name it is the automatic name, and with the automatic name in use there is no such row.
 
 ## 4. When a change takes effect
 
-At the next start of the machine. The row is not live. A pick writes `network.name` to the global file; the boot reads it. While the setting gives another name than the one in use, the Network panel shows the information row `At next start` with the name that the setting gives.
+At the next start of the machine. The row is not live. A pick writes `network.name` to the global file; the boot reads it. While the setting gives another name than the one in use, the Network panel shows the information row `Name at next start` with the name that the setting gives.
 
 The reason: the frontend runs no system command, and a change of the host name needs the DHCP client, `mdnsd`, `ksmbd` and `wsdd2` to start again. A restart of `ksmbd` closes every open copy of a client. At the next start all of them start with the new name, in the order of section 2. No service restarts at the pick.
 
@@ -155,10 +155,10 @@ The reason column of a row holds 24 characters. The help box holds two lines.
 
 | Where | Text |
 | --- | --- |
-| Row label | `Name` |
+| Row label | `Machine name` |
 | Row help (help box) | `The name of this machine on the network. A new name comes at the next start.` |
 | Option of `auto` | `Automatic (<automatic name>)` in the option list (24 characters); `Automatic` in the value column of the row, which holds 14 characters |
-| Information row | `At next start` with the name, for example `neptron-office` |
+| Information row | `Name at next start` with the name, for example `neptron-office` |
 | Information row | `Warning` with `Another machine has this name` |
 | Notice `New name` | `This machine has a new name on the network: <N>. Settings > Network > Name gives back the old name neptron.` |
 | Notice `Bad name` | `The name "<value>" in the settings file is not valid, so the network uses <N>. A name has 1 to 14 characters: a to z, 0 to 9 and -, not - first or last.` |
@@ -170,10 +170,10 @@ The Network panel, one port with a lease, share on, with a pending change:
 
 ```
 Address eth0                       192.168.0.112
-Name                    neptron-office    global
-At next start                     neptron-office
-Host name                           neptron-7f3a
-Network name                  neptron-7f3a.local
+Machine name            neptron-office    global
+Name at next start                neptron-office
+Name in use                         neptron-7f3a
+Local name                    neptron-7f3a.local
 Share                                         On
 Windows                    \\192.168.0.112\share
 macOS, Linux           smb://192.168.0.112/share
@@ -181,7 +181,7 @@ Share user                               neptron
 Share password                           neptron
 ```
 
-The value column of a choice row holds 14 characters, so the longest name fits the `Name` row. The longest name fits every other row too: `Network name` and `neptron-office.local` are 33 characters, and `smb://neptron-office.local/share` with its label is 45.
+The value column of a choice row holds 14 characters, so the longest name fits the `Machine name` row. The longest name fits every other row too: `Local name` and `neptron-office.local` are 31 characters, and `smb://neptron-office.local/share` with its label is 45.
 
 ## 8. The Windows discovery service
 
@@ -217,7 +217,7 @@ The guest boot check (`cargo xtask os boot-check`) checks that the host name is 
 
 `xtask` (`os/network_share.rs`, `os/machine_name.rs`): no fixed `neptron` or `NEPTRON` in the generated ksmbd file, the template has the placeholders; `S39neptron-name` sets the host name from the program and refuses a name that fails the pattern; `S45neptron-share` writes the ksmbd file with the name in upper case, starts `wsdd2` with the names and `mdnsd -H`; `mdns-watch` writes the conflict file on the conflict line only and passes each line to `logger`; the packet filter covers the ports of `wsdd2`; every image has `wsdd2` and the link `/etc/machine-id`.
 
-The app: the `Name` row is in the Network panel and the crawler finds it; a pick writes `network.name`; the row `At next start`; the notices `New name` (once), `Bad name` and `Collision`; the `Warning` row. UI goldens of the panel in both forms.
+The app: the `Machine name` row is in the Network panel and the crawler finds it; a pick writes `network.name`; the row `Name at next start`; the notices `New name` (once), `Bad name` and `Collision`; the `Warning` row. UI goldens of the panel in both forms.
 
 ## 10. Bench lines
 

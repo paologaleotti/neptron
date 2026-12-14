@@ -542,7 +542,7 @@ static BUILTIN: [Entry; 27] = [
     // client, mDNS, the SMB server and the Windows discovery take it at the next start.
     Entry {
         key: NETWORK_NAME,
-        label: "Name",
+        label: "Machine name",
         kind: Kind::Text {
             max_len: NETWORK_NAME_MAX_LEN,
             default: "auto",

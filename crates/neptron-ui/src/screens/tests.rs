@@ -2665,9 +2665,14 @@ fn the_network_panel_shows_information_rows_and_takes_no_change() {
         rows,
         [
             ("Address eth0", Some("192.168.0.112"), info, false),
-            ("Name", Some("Auto"), Some(crate::RowKind::Page), false),
-            ("Host name", Some("neptron-7f3a"), info, false),
-            ("Network name", Some("neptron-7f3a.local"), info, false),
+            (
+                "Machine name",
+                Some("Auto"),
+                Some(crate::RowKind::Page),
+                false
+            ),
+            ("Name in use", Some("neptron-7f3a"), info, false),
+            ("Local name", Some("neptron-7f3a.local"), info, false),
             ("Share", Some("On"), info, false),
             ("Windows", Some("\\\\192.168.0.112\\share"), info, false),
             (
