@@ -1370,8 +1370,8 @@ The state column is one line. The full entry below is the reference.
 - Raised by: the design of T123 and T117 (2026-12-09)
 - Status: open
 - Question: the RGB Dual 2 has another EEPROM, and its UUID is not known. Is it found?
-- Default: no. The user chooses `rgb-dual` and gets the "not found" notice. The board is untested.
-- Where: sections 1.4 and 3.4 of `docs/spec/video-output.md`, the HAT table.
+- Default: the owner decided on 2026-12-14 that an RGB Dual 2 is detected and that every board is refused with it, with a notice. Its driver is not in this release. The detection needs the UUID or another mark of the board, which is still not known.
+- Where: sections 4.3 and 7.3 of `docs/spec/rgb-boards.md`.
 - How to change: add its UUID after a dump from a real board.
 
 ### OP-139: No interlace on a Pi 5 with a board preset.
@@ -1562,3 +1562,39 @@ The state column is one line. The full entry below is the reference.
 - Default: yes, the wait stays, so the player hears the whole beep before a restart.
 - Where: `docs/spec/recovery-beep.md` sections 9.1 and 11 (Q4).
 - How to change: cut the beep at the end: drop the sink and stop the thread at once.
+
+### OP-160: A Neo Geo BIOS in a 7z archive or in the patched folder is not offered.
+
+- Raised by: the BIOS row of T137 (2026-12-14)
+- Status: open
+- Question: FinalBurn Neo also opens `neogeo.7z` and, with patched sets on, `bios/fbneo/patched/neogeo.zip`. The app reads only zip files in the usual places. Does the BIOS row offer the kinds of such a file?
+- Default: no. The row offers `Game default` and the kinds of the zip files that the app reads.
+- Where: `docs/spec/core-options.md` (the Neo Geo BIOS part) and `apps/neptron/src/bios_offers.rs`.
+- How to change: add a 7z reader and the patched folder to the search of the offers.
+
+### OP-161: Is the 500 MHz clock of a Pi 3 there on every unit?
+
+- Raised by: the clock package of T117 (2026-12-14)
+- Status: open
+- Question: a Pi 3 gets 1 254 pixels at 31 kHz only when the clock `plld_per` reads 500 MHz at the start and the DPI clock does not come from `pllc`. The firmware sets that rate, and no bench has read it.
+- Default: the rate is read at each start. A rate that is not 500 MHz gives the crystal clocks only (about 480 pixels at 31 kHz).
+- Where: section 5.6 of `docs/spec/rgb-boards.md`, ADR 0035, `crates/neptron-safety/src/dpi_clock.rs`.
+- How to change: after a bench read on a Pi 3, keep the rule or drop list B.
+
+### OP-162: The NTSC and PAL screen types on a GPIO board.
+
+- Raised by: the clock package of T117 (2026-12-14)
+- Status: open
+- Question: the one-rate screen types `ntsc` and `pal` have no mode on the exact clocks of a Pi 3 or 4, so the Screen type row shows them grey with "Not possible on this video output". Does a board get a TV screen type made for these clocks?
+- Default: no. The player takes `Generic 15 kHz`.
+- Where: section 5.11 of `docs/spec/rgb-boards.md` (Q5), `apps/neptron/src/pages.rs`.
+- How to change: add a preset whose line rate range holds a mode of each clock list.
+
+### OP-163: A game on a clock grid can run up to 0.17 % off its speed with no alert.
+
+- Raised by: the clock package of T117 (2026-12-14)
+- Status: open
+- Question: on the exact clocks the frame rate moves in steps, so the refresh match is 5 mHz plus half a step, and a full step at the edge of the line band. Inside that match the game runs at the screen rate with no speed alert: at most 904 ppm inside the band and 1 725 ppm at its edge. Is that bound right?
+- Default: yes. A larger difference gives the speed alert as on every output.
+- Where: section 5.5 of `docs/spec/rgb-boards.md` (steps 8 and 11), ADR 0035 decision 6, `crates/neptron-modeline/src/grid.rs`.
+- How to change: change `match_mhz` and `edge_match_mhz`.
