@@ -52,6 +52,6 @@ The default applies until the point is ticked. A different answer needs your app
 
 - [x] Does `vkms` accept interlaced user modes? (T14)
   Answer: yes. It gives vblank events at twice the field rate (OP-030).
-- [ ] Does the i3-6100T's DP-to-VGA bridge pass a 6.5 MHz pixel clock, and does 480i work with linear buffers? (T21, on your machine)
+- [ ] Does the i3-6100T's DP-to-VGA bridge pass a 6.5 MHz pixel clock, and does 480i work with the buffers that the layout walk adopts (X-tiled or linear)? (T21, on your machine)
 - [ ] Does librashader's OpenGL ES 3 path work on Pi 4 and 5? (WP 4.6)
 - [ ] Does 480i work on Pi 3, 4 and Zero 2 W over GPIO DPI with the kernel patch? (when the VGA666 arrives)
