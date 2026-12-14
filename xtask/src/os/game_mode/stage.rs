@@ -46,22 +46,17 @@ impl Stage {
         let dir = parent.join(format!("{STAGE_PREFIX}{}-{}", std::process::id(), case.id));
         remove(&dir)?;
         let stage = Self { dir };
-        let roms = stage.dir.join("roms").join(case.system);
-        let bios = stage.dir.join("bios");
-        for folder in [&roms, &bios] {
-            std::fs::create_dir_all(folder).map_err(io(folder))?;
+        for folder in [
+            stage.dir.join("roms").join(case.system),
+            stage.dir.join("bios"),
+        ] {
+            std::fs::create_dir_all(&folder).map_err(io(&folder))?;
         }
         for (need, from) in files {
-            let folder = match need.place {
-                Place::Roms => roms.clone(),
-                Place::RomFolder(name) => {
-                    let folder = roms.join(name);
-                    std::fs::create_dir_all(&folder).map_err(io(&folder))?;
-                    folder
-                }
-                Place::Bios => bios.clone(),
-            };
-            let to = folder.join(need.file);
+            let to = stage.dir.join(staged_path(case, *need));
+            if let Some(folder) = to.parent() {
+                std::fs::create_dir_all(folder).map_err(io(folder))?;
+            }
             std::fs::copy(from, &to).map_err(io(&to))?;
         }
         let relaunch = stage.dir.join(RELAUNCH_FILE);
@@ -84,6 +79,26 @@ impl Drop for Stage {
             );
         }
     }
+}
+
+/// The path of the copy of `need` inside the stage of `case`.
+pub fn staged_path(case: &GameCase, need: Need) -> PathBuf {
+    let roms = Path::new("roms").join(case.system);
+    match need.place {
+        Place::Roms => roms.join(need.file),
+        Place::RomFolder(name) => roms.join(name).join(need.file),
+        Place::Bios => Path::new("bios").join(need.file),
+    }
+}
+
+/// The line that names each copy in the stage of `case`, for a failed
+/// case: a file that the core lacks is then plain to see.
+pub fn staged_line(case: &GameCase, files: &[(Need, PathBuf)]) -> String {
+    let names: Vec<String> = files
+        .iter()
+        .map(|(need, _)| staged_path(case, *need).display().to_string())
+        .collect();
+    format!("stage:     {}", names.join(", "))
 }
 
 /// The relaunch file that starts `case`: version 1 with the game.
@@ -261,6 +276,20 @@ mod tests {
         drop(stage);
         assert!(!root.exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_stage_line_names_each_copy_by_its_path_in_the_stage() {
+        let case = CASES.into_iter().find(|c| c.id == "arcade-kinst").unwrap();
+        let files: Vec<(Need, PathBuf)> = case
+            .needs()
+            .into_iter()
+            .map(|need| (need, PathBuf::from("/sets").join(need.file)))
+            .collect();
+        assert_eq!(
+            staged_line(&case, &files),
+            "stage:     roms/arcade/kinst.zip, roms/arcade/kinst/kinst.chd"
+        );
     }
 
     #[test]

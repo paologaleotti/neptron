@@ -267,7 +267,11 @@ fn run_case(
     let guest = GuestOutput::parse(&String::from_utf8_lossy(&console));
     let v = verdict::judge(case, code, &guest, stored);
     let details = match v {
-        Verdict::Fail(_) => verdict::failure_details(&guest, stored),
+        Verdict::Fail(_) => {
+            let mut details = vec![stage::staged_line(case, files)];
+            details.extend(verdict::failure_details(&guest, stored));
+            details
+        }
         Verdict::Pass | Verdict::Skip(_) => Vec::new(),
     };
     Ok((v, details))
