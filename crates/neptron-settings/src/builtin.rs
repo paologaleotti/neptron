@@ -261,13 +261,24 @@ pub const DISPLAY_SCANOUT: &str = "display.scanout";
 /// The choices of [`DISPLAY_SCANOUT`], in menu order.
 pub const SCANOUT_LAYOUTS: &[&str] = &["auto", "linear"];
 
+/// The key of the interlace switch of a GPIO video board: one of [`INTERLACE_CHOICES`].
+/// The value lives as `interlace` in the `[video]` section of `neptron.toml` on the boot
+/// partition, as the video output does; a value in `global.toml` is not read. `off` takes
+/// every interlaced mode away from the board, so a game with 480 or 576 lines gets a
+/// progressive mode. The menu always stays progressive. The row shows only while a board
+/// is the video output on a model that offers interlace with it.
+pub const DISPLAY_INTERLACE: &str = "display.interlace";
+
+/// The choices of [`DISPLAY_INTERLACE`], in menu order.
+pub const INTERLACE_CHOICES: &[&str] = &["on", "off"];
+
 /// The picture position keys, in the order of the values on the screen.
 pub const PICTURE_KEYS: [&str; 3] = [DISPLAY_PICTURE_H, DISPLAY_PICTURE_V, DISPLAY_PICTURE_WIDTH];
 
 /// The most steps of a picture key at one level, either way.
 pub const PICTURE_STEPS_MAX: i64 = 20;
 
-static BUILTIN: [Entry; 27] = [
+static BUILTIN: [Entry; 28] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Video output",
@@ -598,6 +609,21 @@ static BUILTIN: [Entry; 27] = [
         applies_to: AppliesTo::Every,
         expert: false,
     },
+    // Each mode that interlace gives passes the validator, and the menu stays progressive,
+    // so the switch needs no confirm.
+    Entry {
+        key: DISPLAY_INTERLACE,
+        label: "Interlace",
+        kind: Kind::Choice {
+            choices: INTERLACE_CHOICES,
+            default: "on",
+        },
+        levels: Levels::GLOBAL,
+        live: true,
+        safety: Safety::Validated,
+        applies_to: AppliesTo::Every,
+        expert: false,
+    },
 ];
 
 /// A picture position key: a whole number of steps at every level, applied at once, by
@@ -716,6 +742,20 @@ mod tests {
         assert_eq!(default(GAME_RESUME_ON_START), "false");
         assert_eq!(default(DISPLAY_INTERNAL_RESOLUTION), "native");
         assert_eq!(default(DISPLAY_SCANOUT), "auto");
+        assert_eq!(default(DISPLAY_INTERLACE), "on");
+    }
+
+    #[test]
+    fn interlace_is_a_global_switch_of_a_board_that_the_validator_guards() {
+        let schema = Schema::builtin();
+        let entry = schema.get(DISPLAY_INTERLACE).unwrap();
+        assert_eq!(entry.label, "Interlace");
+        assert_eq!(entry.levels, Levels::GLOBAL);
+        assert_eq!(entry.safety, Safety::Validated);
+        assert!(entry.live && !entry.expert);
+        assert_eq!(entry.kind.default_value(), Value::Text("on".to_owned()));
+        assert!(entry.kind.check(&Value::Text("off".to_owned())).is_ok());
+        assert!(entry.kind.check(&Value::Text("auto".to_owned())).is_err());
     }
 
     #[test]
