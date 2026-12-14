@@ -165,5 +165,6 @@ pub(crate) fn panel_plan(
         considered: entries.into_iter().map(|(_, c)| c).collect(),
         held_whole,
         interlace_held_by_gpu: false,
+        interlace_frames_only: false,
     }
 }

@@ -121,6 +121,14 @@ pub enum SoftReason {
         /// Lines of the game on the screen.
         lines: u16,
     },
+    /// An interlaced game on an output that sends interlace only in the
+    /// frames of its pixel valve, 480i near 60 Hz and 576i near 50 Hz at
+    /// 15 kHz, when no such frame holds the game: its lines are pressed
+    /// into the progressive lines.
+    InterlaceFramesOnly {
+        /// Lines of the game on the screen.
+        lines: u16,
+    },
     /// `display.vertical = fit` asks a turned game to fill the screen.
     Chosen,
     /// The picture mode `fit` asks the game to fill the screen.
@@ -389,6 +397,9 @@ fn soft_reason(plan: &Plan, winner: &Considered) -> SoftReason {
     if interlace_not_sent(plan, winner) {
         return SoftReason::InterlaceNotSent { lines };
     }
+    if interlace_frames_missed(plan, winner) {
+        return SoftReason::InterlaceFramesOnly { lines };
+    }
     let interlace_refused = plan.considered.iter().any(|c| {
         c.rung == Rung::Interlaced
             && matches!(
@@ -415,6 +426,13 @@ fn interlace_not_sent(plan: &Plan, winner: &Considered) -> bool {
         .is_ok_and(|p| p.mode.line_rate_mhz() < CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ);
     let crt = plan.horizontal.is_some();
     plan.source.interlaced && crt && plan.interlace_held_by_gpu && on_15khz
+}
+
+/// An interlaced game shown progressive on a CRT whose GPU sends interlace
+/// only in the frames of its pixel valve: no such frame holds the game.
+fn interlace_frames_missed(plan: &Plan, winner: &Considered) -> bool {
+    let progressive = winner.outcome.as_ref().is_ok_and(|p| !p.mode.interlace);
+    plan.source.interlaced && plan.interlace_frames_only && progressive
 }
 
 /// The share of the screen height of a small picture, in per mille, or

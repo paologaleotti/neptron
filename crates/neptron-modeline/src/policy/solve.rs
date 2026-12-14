@@ -177,7 +177,32 @@ impl Ask<'_> {
         let width = width
             .unwrap_or(self.shape.base_width)
             .min(self.caps.max_width);
-        let list = match self.switchres(width)? {
+        let first = self.grid_pick(grid, width, self.caps.interlace)?;
+        if first.is_ok() || !self.caps.interlace {
+            return Ok(first);
+        }
+        // The pixel valve sends interlace only in its frames of 525 and
+        // 625 lines, which reach few field rates and no 25 or 31 kHz range.
+        // An interlaced mode of Switchres that no such frame holds leaves
+        // the progressive mode that an output with no interlace gets.
+        let progressive = self.grid_pick(grid, width, false)?;
+        Ok(if progressive.is_ok() {
+            progressive
+        } else {
+            first
+        })
+    }
+
+    /// The first mode of Switchres for `width`, asked with or without
+    /// `interlace`, that has a grid mode passing every check, or the reason
+    /// the first one fails.
+    fn grid_pick(
+        &self,
+        grid: &PclockGrid,
+        width: u16,
+        interlace: bool,
+    ) -> Result<Picked, ModelineError> {
+        let list = match self.switchres_scan(width, interlace)? {
             Ok(list) => list,
             Err(dropped) => return Ok(Err(dropped)),
         };
@@ -440,6 +465,16 @@ impl Ask<'_> {
     /// The modes of Switchres for the shape at `width`, with no pixel clock
     /// floor: the policy computes the width.
     fn switchres(&self, width: u16) -> Result<Result<Vec<Candidate>, Dropped>, ModelineError> {
+        self.switchres_scan(width, self.caps.interlace)
+    }
+
+    /// [`Self::switchres`] with the interlace of the GPU set to
+    /// `interlace`.
+    fn switchres_scan(
+        &self,
+        width: u16,
+        interlace: bool,
+    ) -> Result<Result<Vec<Candidate>, Dropped>, ModelineError> {
         let request = SourceGeometry {
             width,
             height: self.shape.lines,
@@ -450,6 +485,7 @@ impl Ask<'_> {
         };
         let caps = GpuCaps {
             pclock_min_hz: 0,
+            interlace,
             ..*self.caps
         };
         // A timing outside its contract field comes from the request, not

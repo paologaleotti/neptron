@@ -7,7 +7,8 @@
 //! frame that cannot reach the rate keeps its own, with the speed alert.
 
 use neptron_modeline::policy::{
-    ConsoleWidth, HorizontalScale, PolicySettings, RefreshKind, choose, decide,
+    ConsoleWidth, HorizontalScale, PictureStyle, PolicySettings, RefreshKind, SoftReason, choose,
+    decide,
 };
 use neptron_safety::validate;
 use neptron_types::{GpuCaps, PclockGrid, SourceGeometry};
@@ -260,4 +261,77 @@ fn a_one_rate_band_takes_the_nearest_total_inside_it() {
         "{m:?}"
     );
     assert!(!w.proposal.timing.changes_speed(), "{m:?}");
+}
+
+/// The winner of `source` with `style` on `profile` with the grid `khz`
+/// and interlace on, or `None` when the validator refuses every proposal.
+fn winner_on(
+    profile_id: &str,
+    source: SourceGeometry,
+    style: PictureStyle,
+    khz: &[u32],
+) -> Option<neptron_types::Modeline> {
+    let profile = preset(profile_id);
+    let caps = caps(khz, true);
+    let settings = PolicySettings {
+        style,
+        ..PolicySettings::default()
+    };
+    let plan = decide(&source, &settings, &profile, &caps).unwrap();
+    let choice = choose(&plan, |m| validate(m, &profile, &caps));
+    choice.winner.map(|w| w.proposal.mode)
+}
+
+/// The pixel valve sends interlace only in its frames of 525 and 625
+/// lines at 15 kHz. A 512i game on `arcade_25` (24.960 kHz) gets no such
+/// frame, so it shows progressive, as on an output with no interlace.
+#[test]
+fn an_interlaced_game_with_no_pixel_valve_frame_shows_progressive() {
+    let amiga = SourceGeometry {
+        interlaced: true,
+        ..crate::presets::source(640, 512, 50_000)
+    };
+    for khz in [&PI3_KHZ[..], &PI4_KHZ[..]] {
+        for style in [PictureStyle::Auto, PictureStyle::Fit, PictureStyle::Native] {
+            let mode = winner_on("arcade_25", amiga, style, khz)
+                .unwrap_or_else(|| panic!("{style:?}: a picture"));
+            assert!(!mode.interlace, "{style:?}: {mode:?}");
+        }
+    }
+}
+
+/// A 384-line game at 57.524 Hz on `generic_15`: the 525-line frame
+/// reaches 59.5 to 60.0 Hz only, so the fill that Switchres makes
+/// interlaced is shown progressive in `auto`, and needs no Fit fallback.
+#[test]
+fn a_tall_game_off_the_frame_rates_fills_progressive_in_auto() {
+    let bnzabros = crate::presets::source(496, 384, 57_524);
+    for khz in [&PI3_KHZ[..], &PI4_KHZ[..]] {
+        let mode =
+            winner_on("generic_15", bnzabros, PictureStyle::Auto, khz).expect("a picture in auto");
+        assert!(!mode.interlace, "{mode:?}");
+    }
+}
+
+/// A 480i game at 57.5 Hz on `generic_15`: the 525-line frame of the
+/// pixel valve reaches 59.52 to 60.00 Hz, more than 1 % away, so the game
+/// shows in progressive lines. The notice names the frames of the output,
+/// not a screen too short for the game.
+#[test]
+fn an_interlaced_game_off_the_frame_rates_names_the_frames_of_the_output() {
+    let game = SourceGeometry {
+        interlaced: true,
+        ..crate::presets::source(640, 480, 57_500)
+    };
+    let profile = preset("generic_15");
+    for khz in [&PI3_KHZ[..], &PI4_KHZ[..]] {
+        let caps = caps(khz, true);
+        let plan = decide(&game, &PolicySettings::default(), &profile, &caps).unwrap();
+        let w = choose(&plan, |m| validate(m, &profile, &caps))
+            .winner
+            .expect("a picture");
+        assert!(!w.proposal.mode.interlace, "{:?}", w.proposal.mode);
+        let soft = neptron_modeline::policy::notice(&plan, w.considered).and_then(|n| n.soft);
+        assert_eq!(soft, Some(SoftReason::InterlaceFramesOnly { lines: 480 }));
+    }
 }

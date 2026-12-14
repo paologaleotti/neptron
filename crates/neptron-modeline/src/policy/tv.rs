@@ -119,6 +119,7 @@ pub(crate) fn tv_plan(
         considered,
         held_whole: None,
         interlace_held_by_gpu: !caps.interlace,
+        interlace_frames_only: false,
     }
 }
 

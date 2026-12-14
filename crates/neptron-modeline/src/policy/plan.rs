@@ -38,6 +38,10 @@ pub struct Plan {
     /// interlaced lines, or a TV. False on a flat panel, which shows no
     /// interlaced mode.
     pub interlace_held_by_gpu: bool,
+    /// The GPU sends interlace only in the frames of its pixel valve (an
+    /// output with a clock grid and interlace on), to a CRT with a range
+    /// that declares interlaced lines. False on a flat panel and a TV.
+    pub interlace_frames_only: bool,
 }
 
 /// A flat panel keeps the game at a whole multiple where the picture mode

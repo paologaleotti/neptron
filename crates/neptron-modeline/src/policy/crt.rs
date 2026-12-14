@@ -160,6 +160,9 @@ pub(crate) fn crt_plan(crt: &Crt<'_>) -> Result<Plan, PolicyError> {
         held_whole: None,
         interlace_held_by_gpu: !crt.caps.interlace
             && crt.ranges.iter().any(|r| r.interlaced_lines_max > 0),
+        interlace_frames_only: crt.caps.interlace
+            && crt.caps.pclock_grid.is_some()
+            && crt.ranges.iter().any(|r| r.interlaced_lines_max > 0),
     })
 }
 
