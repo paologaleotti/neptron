@@ -725,7 +725,15 @@ fn builtin_core_options_are_announced_by_the_cores() {
             .expect("the core");
         assert!(!core.options.is_empty(), "{id} has default options");
         assert_eq!(library_name(trace), Some(core.name.as_str()), "{id}");
-        let announced = announced(trace);
+        let mut announced = announced(trace);
+        // FinalBurn Neo declares the BIOS of a Neo Geo set only for such a
+        // set, so its values come from the options file of a run of an
+        // owner's set (`cargo xtask core-trace --sets DIR`).
+        if id == "fbneo" {
+            announced.extend(self::announced(include_str!(
+                "../../../../tests/traces/fbneo-neogeo.options"
+            )));
+        }
         let machine_values = core.machine_options.iter().flat_map(|(_, list)| list);
         let shown_values = core.option_specs.iter().flat_map(|spec| match &spec.class {
             OptionClass::Shown(shown) => shown

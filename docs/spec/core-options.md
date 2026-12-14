@@ -228,7 +228,29 @@ Confirmed against `tests/traces/fbneo.trace`:
 | `fbneo-vertical-mode` | owned | `disabled` | live |
 | `fbneo-force-60hz` | owned | `disabled` | live |
 
-Waiting for a trace of a Neo Geo set, as `fbneo-diagnostic-input` waits in `docs/spec/arcade.md`: `fbneo-neogeo-mode` (`retro_common.cpp`, line 419), shown on `neogeo` as "BIOS", values `DIPSWITCH` ("Set"), `MVS_EUR`, `MVS_USA`, `MVS_JAP`, `AES_EUR`, `AES_JAP`, `UNIBIOS`, apply `restart`. The robby trace does not declare it.
+The BIOS of a Neo Geo set, from the source of the pinned core (`d7450cf138ef553c9ba00c86dd4fb5fb1d7646bb`), `src/burner/libretro/retro_common.cpp`:
+
+| Key | Class | Default | Apply | Systems |
+| --- | --- | --- | --- | --- |
+| `fbneo-neogeo-mode` | shown, "BIOS" | `DIPSWITCH` (line 436) | restart | `neogeo`, `arcade` |
+
+| Value | Label of the core (line) | NEPTRON label | What the core runs |
+| --- | --- | --- | --- |
+| `DIPSWITCH` | Use bios set in BIOS dipswitch (427) | Game default | The BIOS that the BIOS switch of the set selects |
+| `MVS_EUR` | MVS Europe/Asia (English) (428) | MVS Europe | An MVS Europe BIOS file of `neogeo.zip`: `sp-s3.sp1`, `sp-s2.sp1`, `sp-s.sp1`, `sp-45.sp1` |
+| `MVS_USA` | MVS USA (English - Censored) (429) | MVS USA | `sp-u2.sp1`, `sp1-u2`, `sp-e.sp1`, `sp1-u4.bin`, `sp1-u3.bin` |
+| `MVS_JAP` | MVS Japan (Japanese) (430) | MVS Japan | `vs-bios.rom`, `sp-j2.sp1`, `sp1.jipan.1024`, `sp-j3.sp1`, `japan-j3.bin`, `sp1-j3.bin` |
+| `AES_EUR` | AES Europe/Asia (English) (431) | AES Europe | `neo-epo.bin` |
+| `AES_JAP` | AES Japan (Japanese) (432) | AES Japan | `neo-po.bin` |
+| `UNIBIOS` | UNIBIOS (433) | UniBIOS | `uni-bios_4_0.rom` down to `uni-bios_1_0.rom` |
+
+The file names come from the table `neogeo_bioses` (lines 12 to 46). The core marks a BIOS as there when it finds the file in the archives of the set, by its CRC (`set_neogeo_bios_availability`, lines 863 to 873). `check_variables` gives each value its mode (lines 1750 to 1771). The facts that decide the behaviour:
+
+- The core declares the key only for a Neo Geo cartridge set with a BIOS switch whose default is 0 (`evaluate_neogeo_bios_mode`, lines 911 to 950; `set_environment`, lines 1089 to 1099). For any other set the row is disabled with `Not used by this game`, and the core runs the BIOS of the set. A Neo Geo set can be in the `arcade` folder too, so the row is on both systems. The library knows the board of a set only from the arcade index, which a game run does not always read, so the row does not test the board. The entry has `some_games = true` (section 4), so the launch of another game logs no `core option not used` line for the key at its default.
+- The core sets the BIOS at load and at reset (`set_neo_system_bios`, called from `retro_load_game` and `retro_reset` of `libretro.cpp`), so the option applies at a restart.
+- With no BIOS of the chosen kind in `neogeo.zip`, the core logs "No bios found for requested mode, falling back to DIPSWITCH" (line 906) and runs the BIOS of the switch.
+
+`tests/traces/fbneo-neogeo.options` holds the option line of the key as the trace program prints it, from the source of the pinned core: the key, the default, the seven values and the description of the English string table (`retro_string.cpp`, entry 57). `cargo xtask core-trace --sets DIR` compares it byte for byte with a run of an owner's Neo Geo set (`--bless` writes it). The data test reads it for FinalBurn Neo beside the robby trace, which does not declare the key.
 
 The overscan keys of FCEUmm, Snes9x and Genesis Plus GX in their `[options]` become owned: they crop the picture that the policy crops itself.
 

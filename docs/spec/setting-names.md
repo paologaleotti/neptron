@@ -135,6 +135,12 @@ Every row of the Input panel gives the note of a present pad in short words: ` (
 
 The help of the option `Digital` is "The plain controller of the console, no sticks. From the next start."
 
+The rows of the options of a core take their label, their values and their help lines from the core file (`data/cores`). They show on the page of a system and on the Game options page of the quick menu:
+
+| Row | Pages | Values | Help line |
+| --- | --- | --- | --- |
+| BIOS | The page of `neogeo` and of `arcade` (FinalBurn Neo), and the Game options page, where it is disabled with `Not used by this game` for a set that is not a Neo Geo set | `Game default`, `MVS Europe`, `MVS USA`, `MVS Japan`, `AES Europe`, `AES Japan`, `UniBIOS` (`docs/spec/core-options.md`, section 6.4) | Which Neo Geo system software the game starts with. |
+
 ### Library, Network, Machine
 
 | Row before | Row now | Values now | Help line |

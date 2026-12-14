@@ -1,0 +1,1 @@
+option fbneo-neogeo-mode = "DIPSWITCH" [DIPSWITCH|MVS_EUR|MVS_USA|MVS_JAP|AES_EUR|AES_JAP|UNIBIOS] Neo-Geo mode
