@@ -79,7 +79,7 @@ A case passes when all of these hold:
 2. `profile` equals `display` of the screen case.
 3. The mode on the wire equals the mode of the screen case in every field of `Modeline`: `pclock_hz`, `hactive`, `hsync_start`, `hsync_end`, `htotal`, `vactive`, `vsync_start`, `vsync_end`, `vtotal`, `interlace`, `doublescan`, `hsync_positive`, `vsync_positive`. The values are integers and booleans. There is no tolerance. A field that is missing on either side fails.
 
-A failure prints each field that differs with both values, both modelines in full, and the `mode set:` lines of the frontend. A failure is a finding: the fix is in the product, the simulator or the case table, after a person looks at it. The command never writes a stored case.
+A failure prints each field that differs with both values, both modelines in full, the `mode set:` lines of the frontend, and each reply line of `neptronctl` as the guest printed it (`game-mode-session`, `game-mode-video`, `game-mode-log`), also a reply that is not valid JSON or has an unexpected shape. The verdict alone can say only that a value is null; the raw reply shows what the frontend said. A failure is a finding: the fix is in the product, the simulator or the case table, after a person looks at it. The command never writes a stored case.
 
 ## 7. Skip, summary and exit status
 

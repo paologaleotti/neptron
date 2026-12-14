@@ -43,6 +43,10 @@ pub struct GuestOutput {
     pub mode_lines: Vec<String>,
     /// The failure the script reported.
     pub failure: Option<String>,
+    /// Each reply line of `neptronctl` as the guest printed it, its marker
+    /// first, also one whose JSON does not parse: a failed case shows
+    /// what the frontend said, not only what the check read from it.
+    pub replies: Vec<String>,
     /// Every other line.
     pub other: Vec<String>,
 }
@@ -54,6 +58,9 @@ impl GuestOutput {
         let mut out = Self::default();
         for line in text.lines() {
             let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+            if [SESSION_LINE, VIDEO_LINE, LOG_LINE].contains(&word) {
+                out.replies.push(line.to_owned());
+            }
             match word {
                 SESSION_LINE => out.session = serde_json::from_str(rest).ok(),
                 VIDEO_LINE => out.video = serde_json::from_str(rest).ok(),
@@ -233,6 +240,22 @@ pub fn modeline_text(mode: &Value) -> String {
         n("vtotal"),
         flags.join(" ")
     )
+}
+
+/// The lines that show a failed case: the mode on the wire and the mode of
+/// the stored case, the choice of the frontend, each reply of the guest as
+/// it printed it, and the other lines of the guest.
+pub fn failure_details(guest: &GuestOutput, stored: &Expected) -> Vec<String> {
+    let wire = guest.video.as_ref().map_or(&Value::Null, |v| &v["mode"]);
+    let simulator = stored.mode.as_ref().unwrap_or(&Value::Null);
+    let mut details = vec![
+        format!("wire:      {}", modeline_text(wire)),
+        format!("simulator: {}", modeline_text(simulator)),
+    ];
+    details.extend(guest.mode_lines.iter().map(|l| format!("frontend:  {l}")));
+    details.extend(guest.replies.iter().map(|l| format!("reply:     {l}")));
+    details.extend(guest.other.iter().map(|l| format!("guest:     {l}")));
+    details
 }
 
 /// The counts of a run.
@@ -490,6 +513,41 @@ mod tests {
         assert_eq!(
             judge(&CASES[0], 137, &running(), &expected()),
             Verdict::Fail(vec!["the guest script exited with 137".into()])
+        );
+    }
+
+    /// A reply that the check cannot read as a session still shows as the
+    /// guest printed it: the verdict alone says only that the session is
+    /// null.
+    #[test]
+    fn a_failed_case_prints_the_raw_replies_of_the_guest() {
+        let session = r#"{"error":"no_session","message":"no game runs"}"#;
+        let text = format!(
+            "{SESSION_LINE} {session}\n{VIDEO_LINE} {{broken\n\
+             {LOG_LINE} {{\"lines\":[\"relaunch: the relaunch file is not valid\"]}}\n\
+             kernel line\n"
+        );
+        let guest = GuestOutput::parse(&text);
+        let Verdict::Fail(failures) = judge(&CASES[0], 0, &guest, &expected()) else {
+            panic!("passed");
+        };
+        assert!(
+            failures[0].starts_with("the session is null with null"),
+            "{failures:?}"
+        );
+        let details = failure_details(&guest, &expected());
+        assert_eq!(
+            details,
+            [
+                "wire:      none".to_owned(),
+                format!("simulator: {}", modeline_text(&wire_mode())),
+                format!("reply:     {SESSION_LINE} {session}"),
+                format!("reply:     {VIDEO_LINE} {{broken"),
+                format!(
+                    "reply:     {LOG_LINE} {{\"lines\":[\"relaunch: the relaunch file is not valid\"]}}"
+                ),
+                "guest:     kernel line".to_owned(),
+            ]
         );
     }
 

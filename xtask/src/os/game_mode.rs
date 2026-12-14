@@ -222,8 +222,8 @@ pub const WAIT_SLICE_MS: u64 = 60_000;
 const LOG_LINES: u32 = 400;
 
 /// Boots the guest of `case` and judges it. A failure comes with the lines
-/// that show it: both modelines, the choice of the frontend and the other
-/// lines of the guest.
+/// that show it ([`verdict::failure_details`]): both modelines, the choice
+/// of the frontend, the raw replies and the other lines of the guest.
 fn run_case(
     repo: &Repo,
     args: &GameModeArgs,
@@ -266,18 +266,10 @@ fn run_case(
     };
     let guest = GuestOutput::parse(&String::from_utf8_lossy(&console));
     let v = verdict::judge(case, code, &guest, stored);
-    let mut details = Vec::new();
-    if let Verdict::Fail(_) = v {
-        let wire = guest
-            .video
-            .as_ref()
-            .map_or(&serde_json::Value::Null, |v| &v["mode"]);
-        let simulator = stored.mode.as_ref().unwrap_or(&serde_json::Value::Null);
-        details.push(format!("wire:      {}", verdict::modeline_text(wire)));
-        details.push(format!("simulator: {}", verdict::modeline_text(simulator)));
-        details.extend(guest.mode_lines.iter().map(|l| format!("frontend:  {l}")));
-        details.extend(guest.other.iter().map(|l| format!("guest:     {l}")));
-    }
+    let details = match v {
+        Verdict::Fail(_) => verdict::failure_details(&guest, stored),
+        Verdict::Pass | Verdict::Skip(_) => Vec::new(),
+    };
     Ok((v, details))
 }
 
