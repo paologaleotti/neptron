@@ -71,3 +71,9 @@ pub use neptron_modeline::policy::{
     TvWidth, VerticalMode, WholeReason, cable_signal, for_every_game, grid_has_progressive_mode,
     press_stops, standard_for_game,
 };
+/// The validator and the replay of the DPI clock choice, for a mode that
+/// the app writes to a boot file and never commits: the panel timing of a
+/// GPIO board. A `ValidatedMode` still comes only from the validator.
+pub use neptron_safety::{
+    ClockChoice, ClockParent, Rejection, ValidatedMode, dpi_clock_choice, validate as validate_mode,
+};
