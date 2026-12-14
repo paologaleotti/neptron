@@ -3565,7 +3565,7 @@ fn a_system_page_opens_at_the_system_level_from_the_global_settings() {
     snap.settings = SettingsPage::new(NEO_GEO_PAGE, "Neo Geo", neo_geo_rows());
     run.step(&snap, &[]);
     assert!(
-        run.labels().ends_with(&["Controller", "BIOS"]),
+        run.labels().ends_with(&["Controller type", "BIOS"]),
         "{:?}",
         run.labels()
     );

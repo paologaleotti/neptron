@@ -85,14 +85,14 @@ fn a_game_plays_on_the_analog_pad_of_its_core_and_l_presses_l2_on_a_pad_with_non
         rig.frames(2);
 
         rig.open_menu();
-        rig.focus("Controller");
+        rig.focus("Controller type");
         let row = rig
             .shell()
             .snapshot()
             .settings
             .rows
             .iter()
-            .find(|r| r.label == "Controller")
+            .find(|r| r.label == "Controller type")
             .cloned()
             .expect("the row");
         assert_eq!(row.unavailable, None);
@@ -101,7 +101,7 @@ fn a_game_plays_on_the_analog_pad_of_its_core_and_l_presses_l2_on_a_pad_with_non
         };
         assert_eq!(index, 0);
         let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(labels, ["Test DualShock", "Digital pad"]);
+        assert_eq!(labels, ["Test DualShock", "Digital"]);
         rig.finish();
     });
 }

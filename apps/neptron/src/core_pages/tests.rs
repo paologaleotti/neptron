@@ -276,7 +276,7 @@ fn the_page_of_a_system_shows_its_controller_and_its_options_at_the_system_level
     let page = system_page(&config, &catalog, neogeo, MachineClass::Pc, None).expect("a page");
     assert_eq!(page.title, "Neo Geo");
     let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
-    assert_eq!(labels, ["Controller", "BIOS"]);
+    assert_eq!(labels, ["Controller type", "BIOS"]);
     assert_eq!(
         page.rows[0].unavailable.as_deref(),
         Some(PAD_NOT_FOR_SYSTEM)
@@ -358,7 +358,7 @@ fn the_system_page_shows_the_internal_resolution_with_its_lines_and_the_value_of
     let page =
         system_page(&config, &catalog, dc, MachineClass::Pc, Some(&panel(2_160))).expect("a page");
     let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
-    assert_eq!(labels, ["Controller", RESOLUTION_LABEL]);
+    assert_eq!(labels, ["Controller type", RESOLUTION_LABEL]);
     let row = &page.rows[1];
     assert_eq!(row.help, RESOLUTION_HELP);
     assert_eq!(row.source, UiLevel::System);

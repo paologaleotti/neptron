@@ -62,17 +62,14 @@ fn option_row(key: SettingKey, label: &str, index: usize, options: Vec<ChoiceOpt
     row
 }
 
-/// The rows of the page of the Neo Geo: the Controller of a core with no
+/// The rows of the page of the Neo Geo: the Controller type of a core with no
 /// analog pad, and the BIOS, set for the system.
 pub(super) fn neo_geo_rows() -> Vec<MenuItem> {
     let controller = option_row(
         SettingKey(0x0003_0000),
-        "Controller",
+        "Controller type",
         0,
-        vec![
-            ChoiceOption::new("Analog pad"),
-            ChoiceOption::new("Digital pad"),
-        ],
+        vec![ChoiceOption::new("Analog"), ChoiceOption::new("Digital")],
     )
     .unavailable("Not for this system");
     let mut bios = option_row(
@@ -266,12 +263,9 @@ fn resolution_row(
 fn playstation_rows() -> Vec<MenuItem> {
     let mut controller = option_row(
         SettingKey(0x0003_0100),
-        "Controller",
+        "Controller type",
         0,
-        vec![
-            ChoiceOption::new("DualShock"),
-            ChoiceOption::new("Digital pad"),
-        ],
+        vec![ChoiceOption::new("DualShock"), ChoiceOption::new("Digital")],
     );
     controller.scopes = Scopes {
         system: true,

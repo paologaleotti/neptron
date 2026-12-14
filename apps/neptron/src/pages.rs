@@ -137,22 +137,28 @@ pub const NOT_USED_ON_A_PANEL: &str = "Not used on a flat panel";
 /// that the run drives.
 pub const NOT_USED_ON_A_TV: &str = "Not used on a TV";
 
-/// The reason that the Controller row of the quick menu is disabled: the
+/// The reason that the Controller type row of the quick menu is disabled: the
 /// core of the game names no analog pad, so its ports get the plain pad.
 pub const PAD_NOT_FOR_SYSTEM: &str = "Not for this system";
 
-/// The label of the `analog` option of the Controller row when the core
-/// names no analog pad. The row is then disabled.
-pub const ANALOG_PAD_LABEL: &str = "Analog pad";
+/// The label of the row of `input.pad_type`, on the quick menu and on the
+/// page of a system. The page of a controller has a row `Controller` for
+/// the device on its port.
+pub const PAD_TYPE_LABEL: &str = "Controller type";
 
-/// The label of the `digital` option of the Controller row.
-pub const DIGITAL_PAD_LABEL: &str = "Digital pad";
+/// The label of the `analog` option of the Controller type row when the
+/// core names no analog pad. The row is then disabled.
+pub const ANALOG_PAD_LABEL: &str = "Analog";
 
-/// The help line of the `analog` option of the Controller row.
+/// The label of the `digital` option of the Controller type row.
+pub const DIGITAL_PAD_LABEL: &str = "Digital";
+
+/// The help line of the `analog` option of the Controller type row.
 pub const ANALOG_PAD_HELP: &str = "Two sticks; it starts in digital mode. From the next start.";
 
-/// The help line of the `digital` option of the Controller row.
-pub const DIGITAL_PAD_HELP: &str = "The first pad of the console, no sticks. From the next start.";
+/// The help line of the `digital` option of the Controller type row.
+pub const DIGITAL_PAD_HELP: &str =
+    "The plain controller of the console, no sticks. From the next start.";
 
 /// The help line of both options of the Screen buffer row.
 pub const SCREEN_BUFFER_HELP: &str =
@@ -3854,7 +3860,7 @@ mod tests {
         let find = |page: &SettingsPage| {
             page.rows
                 .iter()
-                .find(|r| r.label == "Controller")
+                .find(|r| r.label == PAD_TYPE_LABEL)
                 .cloned()
                 .expect("the Controller row")
         };
@@ -3909,7 +3915,7 @@ mod tests {
         assert_eq!(rows[0], ("Resume", &SettingValue::Action(RESUME)));
         assert_eq!(rows[1].0, "Volume");
         assert!(page.rows[1].scopes.game, "the volume of the game");
-        assert_eq!(rows[2].0, "Controller");
+        assert_eq!(rows[2].0, PAD_TYPE_LABEL);
         assert_eq!(
             rows[3],
             (
@@ -4679,7 +4685,7 @@ mod tests {
             [
                 "Resume",
                 "Volume",
-                "Controller",
+                "Controller type",
                 crate::core_pages::GAME_OPTIONS_LABEL,
                 "Picture",
                 POSITION_LABEL,

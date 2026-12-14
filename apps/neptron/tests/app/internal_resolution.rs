@@ -258,7 +258,7 @@ fn the_page_of_the_system_writes_the_value_and_a_crt_greys_the_values_above_nati
         rig.boot(None);
         rig.scanned();
         open_system_page(&mut rig);
-        assert_eq!(labels(&mut rig), ["Controller", RESOLUTION_LABEL]);
+        assert_eq!(labels(&mut rig), ["Controller type", RESOLUTION_LABEL]);
         let item = row(&mut rig, RESOLUTION_LABEL);
         let tube = Some(NATIVE_ON_TUBE.to_owned());
         assert_eq!(

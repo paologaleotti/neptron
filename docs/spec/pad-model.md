@@ -7,7 +7,7 @@ A statement about libretro comes from `libretro.h`. A statement about a core is 
 ## 0. The owner's decisions
 
 - Q1 (b): the left stick acts as the D-pad in the menus, and in each game of a system that has no stick. The core file says it (key `stick`).
-- Q2 (b): on PlayStation the pad is a DualShock by default. It starts in digital mode, as the real pad does. A setting for each system and each game chooses "DualShock" or "Digital pad".
+- Q2 (b): on PlayStation the pad is a DualShock by default. It starts in digital mode, as the real pad does. A setting for each system and each game chooses "DualShock" or "Digital".
 - Q3 (b): on Dreamcast and Naomi, a pad with no L2 and no R2 uses L and R as the triggers at full travel. The core file says it (key `shoulder_triggers`).
 - Q4 (b): the guided mapping keeps its 20 steps. A hold of 5 s skips the controls that remain.
 - Q5 (a): the quick menu stays on Select and Start.
@@ -140,9 +140,9 @@ The 20 steps stay. The L2 and R2 steps already take a half axis, so a trigger ma
 - **Games**: with a core whose file has no `stick` key, the session adds the directions of the left stick of each port to its D-pad. The core still gets the stick values. With `stick` the core gets the stick only.
 - The right stick and the trigger axes give no menu action.
 - The quick menu stays Select and Start held for 0.5 s, on every pad (Q5). L3 and R3 open nothing.
-- **The Controller row**: the first page of the quick menu shows `Controller` after the volume, at the game level. Its options are the `name` of `pad_device` (`DualShock`) and `Digital pad`. The help of each option:
+- **The Controller type row**: the first page of the quick menu shows `Controller type` after the volume, at the game level. Its options are the `name` of `pad_device` (`DualShock`) and `Digital`. The help of each option:
   - DualShock: `Two sticks; it starts in digital mode. From the next start.`
-  - Digital pad: `The first pad of the console, no sticks. From the next start.`
+  - Digital: `The plain controller of the console, no sticks. From the next start.`
   A change takes effect at the next start of the game, so each help says it. In a game whose core has no `pad_device` the row is disabled with `Not for this system`. The system level has no row yet: the settings file sets it, and the system page of task S05 can show it.
 
 ## 6. Tests and bench
@@ -201,7 +201,7 @@ The owner's answers are in section 0. The questions as they were asked:
 
 **Q2. Which PlayStation pad, and can the player change it?**
 - (a) The DualShock on every port, fixed. It starts in digital mode, as the real pad does, and a DualShock game switches it to analog itself.
-- (b) The DualShock by default, and a setting `Controller type` (`DualShock`, `Digital pad`) per system and per game, applied at the next launch. Recommended: plug and play, with a fix for the rare game that refuses an analog pad.
+- (b) The DualShock by default, and a setting `Controller type` (`DualShock`, `Digital`) per system and per game, applied at the next launch. Recommended: plug and play, with a fix for the rare game that refuses an analog pad.
 - (c) The digital pad by default, the DualShock by setting.
 - Default: (b).
 

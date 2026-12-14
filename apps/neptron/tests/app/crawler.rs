@@ -312,7 +312,7 @@ fn every_row_of_the_core_option_pages_is_reachable() {
         rig.finish();
         let rows = [
             "Test Options",
-            "Controller",
+            "Controller type",
             "Level",
             "Restart option",
             "Gone option",

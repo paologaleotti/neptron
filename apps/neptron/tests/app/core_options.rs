@@ -451,12 +451,12 @@ fn the_page_of_a_system_writes_its_file_from_the_settings() {
             .collect();
         assert_eq!(
             labels,
-            ["Controller", "Level", "Restart option", "Gone option"]
+            ["Controller type", "Level", "Restart option", "Gone option"]
         );
         pick(&mut rig, "Level", "Two");
         assert_eq!(row(&mut rig, "Level").source, Level::System);
-        pick(&mut rig, "Controller", "Digital pad");
-        assert_eq!(row(&mut rig, "Controller").source, Level::System);
+        pick(&mut rig, "Controller type", "Digital");
+        assert_eq!(row(&mut rig, "Controller type").source, Level::System);
         rig.finish();
         let text = read_settings(&rig, "systems/testopt.toml");
         assert!(text.contains("neptron_testcore_level = \"2\""), "{text}");

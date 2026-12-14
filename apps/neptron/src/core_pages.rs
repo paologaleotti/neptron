@@ -365,7 +365,7 @@ fn controller_row(
         .map_or(crate::pages::ANALOG_PAD_LABEL, |pad| pad.name.as_str());
     let mut item = MenuItem::new(
         key,
-        "Controller",
+        crate::pages::PAD_TYPE_LABEL,
         SettingValue::Choice {
             index: usize::from(digital),
             options: vec![

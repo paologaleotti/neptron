@@ -66,7 +66,7 @@ The session sets the option only when `k` changes. A core that takes the new val
 ### 3.1 Where it is
 
 - The Game options page of the quick menu: the first row, before the shown options of the core. A change is at the game level. The keep prompt of the quick menu moves it to the system level, as every quick menu change.
-- The page of the system in Settings > Systems: after `Controller`, before the shown options of the core. A change is at the system level.
+- The page of the system in Settings > Systems: after `Controller type`, before the shown options of the core. A change is at the system level.
 
 The row exists for a system whose core of this machine class has an `[internal_resolution]` table and offers at least one scale above 1 on this class after the machine limit (section 5). Else there is no row: a system of a software core, or Dreamcast on a Pi 4 or a Pi 5 while their limit is 1. The Systems panel lists a system that has this row, as it lists a system with a Controller or a shown option. The Game options row of the quick menu is enabled when the page has this row or a shown option.
 

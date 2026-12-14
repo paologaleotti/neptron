@@ -527,7 +527,7 @@ static BUILTIN: [Entry; 27] = [
     // global one. The core gets its device at the load, so a change waits for the next game.
     Entry {
         key: INPUT_PAD_TYPE,
-        label: "Controller",
+        label: "Controller type",
         kind: Kind::Choice {
             choices: PAD_TYPES,
             default: "analog",
@@ -903,7 +903,7 @@ mod tests {
     fn the_pad_type_belongs_to_a_game_or_a_system_and_waits_for_the_next_game() {
         let schema = Schema::builtin();
         let entry = schema.get(INPUT_PAD_TYPE).unwrap();
-        assert_eq!(entry.label, "Controller");
+        assert_eq!(entry.label, "Controller type");
         assert!(entry.levels.allows(Level::Game));
         assert!(entry.levels.allows(Level::System));
         assert!(!entry.levels.allows(Level::Global));
