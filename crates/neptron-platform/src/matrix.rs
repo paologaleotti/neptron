@@ -1,7 +1,7 @@
 //! The GPU capability table, `data/hardware/matrix.toml`, and the lookup
 //! from a detected GPU and connector to its capabilities.
 
-use neptron_types::{GpuCaps, OutputKind};
+use neptron_types::{GpuCaps, OutputKind, PCLOCK_GRID_DIVIDER_MAX, PclockGrid};
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -342,6 +342,9 @@ struct EntryFile {
     /// Added after version 1 was written; optional, so older files read.
     #[serde(default)]
     digital: Vec<DigitalFile>,
+    /// Added after version 1 was written, with the next field; optional.
+    pclock_grid_source_hz: Option<u32>,
+    pclock_grid_divider_max: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -357,7 +360,8 @@ impl TryFrom<EntryFile> for GpuEntry {
     type Error = MatrixError;
 
     fn try_from(file: EntryFile) -> Result<Self, MatrixError> {
-        let entry = GpuEntry {
+        let grid_fields = (file.pclock_grid_source_hz, file.pclock_grid_divider_max);
+        let mut entry = GpuEntry {
             caps: GpuCaps {
                 pclock_min_hz: file.pclock_min_hz,
                 pclock_max_hz: file.pclock_max_hz,
@@ -387,10 +391,46 @@ impl TryFrom<EntryFile> for GpuEntry {
                 })
                 .collect(),
         };
-        if let Some(rule) = broken_rule(&entry) {
-            return Err(MatrixError::Entry { id: entry.id, rule });
+        // The grid reads the clock limits, so they are checked first and a
+        // broken limit gets its own message.
+        let checked = broken_rule(&entry)
+            .map_or_else(|| grid_of(grid_fields, &entry.caps), Err)
+            .and_then(|grid| {
+                entry.caps.pclock_grid = grid;
+                grid_rule(&entry).map_or(Ok(()), Err)
+            });
+        match checked {
+            Ok(()) => Ok(entry),
+            Err(rule) => Err(MatrixError::Entry { id: entry.id, rule }),
         }
-        Ok(entry)
+    }
+}
+
+/// The grid of whole dividers of the source of `fields` (`source_hz`,
+/// `divider_max`), inside the clock limits of `caps`, or the rule the two
+/// fields break.
+fn grid_of(
+    fields: (Option<u32>, Option<u8>),
+    caps: &GpuCaps,
+) -> Result<Option<PclockGrid>, &'static str> {
+    match fields {
+        (None, None) => Ok(None),
+        (Some(source_hz), Some(divider_max))
+            if source_hz > 0 && (1..=PCLOCK_GRID_DIVIDER_MAX).contains(&divider_max) =>
+        {
+            PclockGrid::of_whole_dividers(
+                source_hz,
+                divider_max,
+                caps.pclock_min_hz,
+                caps.pclock_max_hz,
+            )
+            .map(Some)
+            .map_err(|_| "the pixel clock grid has no whole-kHz clock inside the clock limits")
+        }
+        (Some(_), Some(_)) => {
+            Err("pclock_grid_source_hz is 0, or pclock_grid_divider_max is not 1 to 15")
+        }
+        _ => Err("pclock_grid_source_hz and pclock_grid_divider_max must come together"),
     }
 }
 
@@ -459,6 +499,13 @@ fn broken_rule(entry: &GpuEntry) -> Option<&'static str> {
         .into_iter()
         .chain(digital_rules)
         .find_map(|(broken, rule)| broken.then_some(rule))
+}
+
+/// The first rule of the pixel clock grid that `entry`, with its grid,
+/// breaks, if any.
+fn grid_rule(entry: &GpuEntry) -> Option<&'static str> {
+    (entry.caps.pclock_grid.is_some() && !entry.digital.is_empty())
+        .then_some("a pixel clock grid with digital limits")
 }
 
 fn check_ids(entries: &[GpuEntry]) -> Result<(), MatrixError> {

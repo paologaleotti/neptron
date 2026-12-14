@@ -50,6 +50,71 @@ fn entry_rule(text: &str) -> &'static str {
 }
 
 #[test]
+fn a_grid_source_gives_the_whole_khz_dividers_inside_the_limits() {
+    let text = table("pclock_grid_source_hz = 19_200_000\npclock_grid_divider_max = 15");
+    let text = text.replace("pclock_min_hz = 25_000_000", "pclock_min_hz = 1_280_000");
+    let matrix = Matrix::parse(&text).unwrap();
+    let grid = matrix.entries()[0].caps.pclock_grid.unwrap();
+    // 165 MHz is the top of ENTRY: every clock of the crystal fits.
+    assert_eq!(
+        grid.clocks_khz(),
+        &[
+            1_280, 1_600, 1_920, 2_400, 3_200, 3_840, 4_800, 6_400, 9_600, 19_200
+        ]
+    );
+    // No grid fields, no grid: an older file reads as before.
+    let plain = Matrix::parse(&table("")).unwrap();
+    assert_eq!(plain.entries()[0].caps.pclock_grid, None);
+}
+
+#[test]
+fn the_grid_fields_come_together_and_in_their_limits() {
+    for (extra, rule) in [
+        (
+            "pclock_grid_source_hz = 19_200_000",
+            "pclock_grid_source_hz and pclock_grid_divider_max must come together",
+        ),
+        (
+            "pclock_grid_divider_max = 15",
+            "pclock_grid_source_hz and pclock_grid_divider_max must come together",
+        ),
+        (
+            "pclock_grid_source_hz = 19_200_000\npclock_grid_divider_max = 16",
+            "pclock_grid_source_hz is 0, or pclock_grid_divider_max is not 1 to 15",
+        ),
+        (
+            "pclock_grid_source_hz = 0\npclock_grid_divider_max = 15",
+            "pclock_grid_source_hz is 0, or pclock_grid_divider_max is not 1 to 15",
+        ),
+        // ENTRY starts at 25 MHz: no clock of a 19.2 MHz crystal is inside.
+        (
+            "pclock_grid_source_hz = 19_200_000\npclock_grid_divider_max = 15",
+            "the pixel clock grid has no whole-kHz clock inside the clock limits",
+        ),
+    ] {
+        assert_eq!(entry_rule(&table(extra)), rule, "{extra}");
+    }
+}
+
+#[test]
+fn a_grid_entry_with_broken_clock_limits_names_the_limits() {
+    let text = table("pclock_grid_source_hz = 19_200_000\npclock_grid_divider_max = 15")
+        .replace("pclock_max_hz = 165_000_000", "pclock_max_hz = 1_000_000");
+    assert_eq!(
+        entry_rule(&text),
+        "pclock_min_hz is above pclock_max_hz, or pclock_max_hz is 0"
+    );
+}
+
+#[test]
+fn a_grid_entry_takes_no_digital_limits() {
+    let text = table("pclock_grid_source_hz = 19_200_000\npclock_grid_divider_max = 15")
+        .replace("pclock_min_hz = 25_000_000", "pclock_min_hz = 1_280_000")
+        + "[[gpu.digital]]\nconnectors = [\"HDMI-A\"]\npclock_max_hz = 148_500_000\nmax_width = 1920\nmax_height = 1080\n";
+    assert_eq!(entry_rule(&text), "a pixel clock grid with digital limits");
+}
+
+#[test]
 fn the_shipped_table_is_valid() {
     let matrix = Matrix::builtin().unwrap();
     assert!(matrix.entries().len() >= 9);
