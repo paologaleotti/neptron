@@ -217,8 +217,9 @@ pub const TV_AUTO_STANDARD: TvStandard = crate::display::TV_SAFE_STANDARD;
 pub const NOT_OFFERED: &str = "Not offered by this video output";
 
 /// The reason that a screen type cannot be chosen on a video output whose
-/// pixel clock has a grid: no clock and total of the grid give a line rate
-/// and a field rate of the preset (`grid_has_mode`).
+/// pixel clock has a grid: no clock and total of the grid give a progressive
+/// mode with a line rate and a field rate of the preset
+/// (`grid_has_progressive_mode`).
 pub const NO_GRID_MODE: &str = "Not possible on this video output";
 
 /// The reason that SECAM cannot be chosen on the composite output of a
@@ -1825,7 +1826,7 @@ fn screen_type_option(id: String) -> ChoiceOption {
     }
 }
 
-/// The preset `id` has a mode on the clock grid of the detected output,
+/// The preset `id` has a progressive mode on the clock grid of the detected output,
 /// or is no preset, or the output has no grid.
 fn preset_has_grid_mode(id: &str, names: Names<'_>) -> bool {
     let Some(caps) = &names.detected.caps else {
@@ -1834,7 +1835,7 @@ fn preset_has_grid_mode(id: &str, names: Names<'_>) -> bool {
     names
         .presets
         .get(id)
-        .is_none_or(|profile| neptron_video::grid_has_mode(profile, caps))
+        .is_none_or(|profile| neptron_video::grid_has_progressive_mode(profile, caps))
 }
 
 /// The option of an audio output: `auto`, a listed device with its label
@@ -3705,16 +3706,33 @@ mod tests {
                 .unavailable
                 .clone()
         };
-        let on_grid = options(&pi3);
-        for name in ["15 kHz NTSC", "15 kHz PAL"] {
-            assert_eq!(
-                reason(&on_grid, name).as_deref(),
-                Some(NO_GRID_MODE),
-                "{name}"
-            );
-        }
-        for name in [AUTO_LABEL, "Generic 15 kHz", "Arcade 15 kHz", "PC 31 kHz"] {
-            assert_eq!(reason(&on_grid, name), None, "{name}");
+        // A Pi 4 with interlace makes 576i on `pal`, the frame of the pixel
+        // valve, but no progressive mode: the row still refuses it.
+        let pi4_grid =
+            neptron_types::PclockGrid::of_whole_dividers(54_000_000, 15, 3_600_000, 54_000_000)
+                .expect("the grid of a Pi 4");
+        let pi4 = Detected {
+            caps: Some(neptron_types::GpuCaps {
+                pclock_min_hz: 3_600_000,
+                pclock_max_hz: 54_000_000,
+                interlace: true,
+                pclock_grid: Some(pi4_grid),
+                ..pi3.caps.expect("the caps of a Pi 3")
+            }),
+            ..Detected::default()
+        };
+        for detected in [&pi3, &pi4] {
+            let on_grid = options(detected);
+            for name in ["15 kHz NTSC", "15 kHz PAL"] {
+                assert_eq!(
+                    reason(&on_grid, name).as_deref(),
+                    Some(NO_GRID_MODE),
+                    "{name}"
+                );
+            }
+            for name in [AUTO_LABEL, "Generic 15 kHz", "Arcade 15 kHz", "PC 31 kHz"] {
+                assert_eq!(reason(&on_grid, name), None, "{name}");
+            }
         }
         let free = options(&Detected::default());
         for name in ["15 kHz NTSC", "15 kHz PAL"] {

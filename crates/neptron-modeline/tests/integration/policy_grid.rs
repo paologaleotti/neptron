@@ -313,6 +313,27 @@ fn a_tall_game_off_the_frame_rates_fills_progressive_in_auto() {
     }
 }
 
+/// `pal` on a Pi 4 has no progressive mode on the grid (one line rate,
+/// 288 lines at 50 Hz: no clock and total make it), only the 625-line
+/// frame of the pixel valve. A turned game of 320 lines in `fit` gets that
+/// frame, not no picture. The Screen type row does not offer `pal` there,
+/// but the policy still gives a picture for a stored setting.
+#[test]
+fn a_fit_on_pal_with_no_progressive_grid_mode_takes_the_pixel_valve_frame() {
+    let profile = preset("pal");
+    assert!(!neptron_modeline::policy::grid_has_progressive_mode(
+        &profile,
+        &caps(&PI4_KHZ, true)
+    ));
+    let ddonpach = SourceGeometry {
+        rotation: neptron_types::Rotation::R90,
+        ..crate::presets::source(320, 240, 57_550)
+    };
+    let mode = winner_on("pal", ddonpach, PictureStyle::Fit, &PI4_KHZ).expect("a picture in fit");
+    assert!(mode.interlace, "{mode:?}");
+    assert_eq!(mode.vtotal, 625, "{mode:?}");
+}
+
 /// A 480i game at 57.5 Hz on `generic_15`: the 525-line frame of the
 /// pixel valve reaches 59.52 to 60.00 Hz, more than 1 % away, so the game
 /// shows in progressive lines. The notice names the frames of the output,

@@ -522,7 +522,7 @@ fn one_rate(h: u64, v: u64, lines: (u16, u16), interlaced: (u16, u16)) -> CrtRan
 }
 
 #[test]
-fn a_one_rate_preset_has_no_grid_mode_without_interlace() {
+fn a_one_rate_preset_has_no_progressive_grid_mode() {
     let ntsc = crt(
         "ntsc",
         vec![one_rate(15_734_260, 59_940, (192, 240), (448, 480))],
@@ -534,30 +534,61 @@ fn a_one_rate_preset_has_no_grid_mode_without_interlace() {
     for grid in [pi3(), pi3_with_plld(), pi4()] {
         for interlace in [false, true] {
             let caps = grid_caps(grid, interlace);
-            assert!(!grid_has_mode(&ntsc, &caps), "ntsc {grid:?} {interlace}");
-            assert!(grid_has_mode(&crt("g", vec![generic_15()]), &caps));
-            assert!(grid_has_mode(&crt("p", vec![pc_31()]), &caps));
+            assert!(
+                !grid_has_progressive_mode(&ntsc, &caps),
+                "ntsc {grid:?} {interlace}"
+            );
+            assert!(grid_has_progressive_mode(
+                &crt("g", vec![generic_15()]),
+                &caps
+            ));
+            assert!(grid_has_progressive_mode(&crt("p", vec![pc_31()]), &caps));
         }
-        assert!(!grid_has_mode(&pal, &grid_caps(grid, false)), "{grid:?}");
+        assert!(
+            !grid_has_progressive_mode(&pal, &grid_caps(grid, false)),
+            "{grid:?}"
+        );
     }
-    // 576i at 27 MHz and 1 728 on a Pi 4, at 50 MHz and 3 200 on a Pi 3
-    // with list B: only with interlace.
-    assert!(grid_has_mode(&pal, &grid_caps(pi4(), true)));
-    assert!(grid_has_mode(&pal, &grid_caps(pi3_with_plld(), true)));
-    assert!(!grid_has_mode(&pal, &grid_caps(pi3(), true)));
+}
+
+/// 576i at 27 MHz and 1 728 on a Pi 4, and at 50 MHz and 3 200 on a Pi 3
+/// with list B, is the only mode of `pal` there: the frame of the pixel
+/// valve. A game that fits the progressive lines of `pal` has no picture
+/// in it, so interlace on does not offer the preset.
+#[test]
+fn a_one_rate_preset_with_only_a_pixel_valve_frame_is_not_offered() {
+    let pal = crt(
+        "pal",
+        vec![one_rate(15_625_000, 50_000, (192, 288), (448, 576))],
+    );
+    for grid in [pi3(), pi3_with_plld(), pi4()] {
+        assert!(
+            !grid_has_progressive_mode(&pal, &grid_caps(grid, true)),
+            "{grid:?}"
+        );
+    }
 }
 
 #[test]
-fn the_standard_ntsc_line_rate_gives_480i_on_a_pi_4() {
+fn the_standard_ntsc_line_rate_gives_only_480i_on_a_pi_4_and_is_not_offered() {
     // 4.5 MHz / 286 is 15 734 265.7 mHz: the preset holds it cut, not
     // rounded, and 27 MHz / 1 716 rounds to 15 734 266.
     let standard = crt(
         "ntsc",
         vec![one_rate(15_734_266, 59_940, (192, 240), (448, 480))],
     );
-    assert!(grid_has_mode(&standard, &grid_caps(pi4(), true)));
-    assert!(!grid_has_mode(&standard, &grid_caps(pi4(), false)));
-    assert!(!grid_has_mode(&standard, &grid_caps(pi3_with_plld(), true)));
+    assert!(!grid_has_progressive_mode(
+        &standard,
+        &grid_caps(pi4(), true)
+    ));
+    assert!(!grid_has_progressive_mode(
+        &standard,
+        &grid_caps(pi4(), false)
+    ));
+    assert!(!grid_has_progressive_mode(
+        &standard,
+        &grid_caps(pi3_with_plld(), true)
+    ));
 }
 
 #[test]
@@ -570,7 +601,7 @@ fn an_output_with_no_grid_has_a_mode_for_every_preset() {
         pclock_grid: None,
         ..grid_caps(pi4(), false)
     };
-    assert!(grid_has_mode(&ntsc, &free));
+    assert!(grid_has_progressive_mode(&ntsc, &free));
 }
 
 /// The total nearest 60.099 Hz on a Pi 3 at 19.2 MHz and 260 lines is

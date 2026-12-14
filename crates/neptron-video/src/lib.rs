@@ -68,6 +68,6 @@ pub use neptron_modeline::policy::{
     Rung, ScanlineOutcome, SixtyHzGames, SoftReason, SomeGames, TV_60HZ_GAME_MIN_MHZ,
     TV_525_CONSOLE_WIDTH_SAMPLES, TV_525_PICTURE_LINES, TV_625_CONSOLE_WIDTH_SAMPLES,
     TV_625_PICTURE_LINES, TV_CONSOLE_LINES_MIN, TV_SAFE_WIDTH_SAMPLES, TV_SPEED_SILENT_PPM, Timing,
-    TvWidth, VerticalMode, WholeReason, cable_signal, for_every_game, grid_has_mode, press_stops,
-    standard_for_game,
+    TvWidth, VerticalMode, WholeReason, cable_signal, for_every_game, grid_has_progressive_mode,
+    press_stops, standard_for_game,
 };

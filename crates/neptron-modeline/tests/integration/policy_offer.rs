@@ -19,12 +19,12 @@ use std::path::Path;
 use neptron_modeline::policy::{
     DeclineReason, Declined, Offer, Offered, PictureChoices, PictureStyle, Plan, PolicyError,
     PolicySettings, RefreshKind, RefreshPolicy, RowAnswer, Rung, ScanlineChoice, choose, decide,
-    grid_has_mode, offer, panel_scanlines, picture_choices, walk_ladder,
+    grid_has_progressive_mode, offer, panel_scanlines, picture_choices, walk_ladder,
 };
 use neptron_safety::validate;
 use neptron_types::{
-    CrtRange, GpuCaps, Modeline, MonitorKind, MonitorProfile, ScanlineMode, SourceGeometry,
-    TvStandard,
+    CrtRange, GpuCaps, Modeline, MonitorKind, MonitorProfile, PclockGrid, ScanlineMode,
+    SourceGeometry, TvStandard,
 };
 
 use crate::arcade_table::{self, Board};
@@ -85,6 +85,25 @@ fn caps_of(id: &str) -> GpuCaps {
         .unwrap_or_else(|| panic!("{id} is in data/hardware/matrix.toml"))
 }
 
+/// The caps of a Pi 3 DPI whose start found `plld_per` at 500 MHz: the
+/// grid holds list A of the matrix and list B, each whole divider of
+/// `plld_per` rounded down to a whole kHz.
+fn pi3_list_b_caps() -> GpuCaps {
+    let caps = caps_of("pi_vc4_dpi");
+    let list_a = caps
+        .pclock_grid
+        .expect("the Pi 3 grid")
+        .clocks_khz()
+        .to_vec();
+    let rate_khz = u32::try_from(neptron_safety::PLLD_PER_RATE_HZ / 1_000).expect("500 000 kHz");
+    let list_b = neptron_safety::PLLD_DIVIDERS.map(|n| rate_khz / n);
+    let clocks: Vec<u32> = list_a.into_iter().chain(list_b).collect();
+    GpuCaps {
+        pclock_grid: Some(PclockGrid::from_khz(&clocks).expect("lists A and B")),
+        ..caps
+    }
+}
+
 fn composite() -> GpuCaps {
     caps_of("pi_vc4_composite")
 }
@@ -92,7 +111,7 @@ fn composite() -> GpuCaps {
 fn presets_on(caps: GpuCaps) -> Vec<Screen> {
     let (offered, hidden): (Vec<_>, Vec<_>) = all_presets()
         .into_iter()
-        .partition(|profile| grid_has_mode(profile, &caps));
+        .partition(|profile| grid_has_progressive_mode(profile, &caps));
     // The Screen type row does not offer a preset whose rates the clock grid
     // cannot make, and only a one-rate preset is such a preset.
     for profile in &hidden {
@@ -943,10 +962,10 @@ fn part_of(screens: Vec<Screen>, part: Part) -> Vec<Screen> {
 
 /// The presets of `part` with `gpu`, every candidate.
 fn presets_run(gpu: &str, part: Part, every_scanline: bool) {
-    let caps = if gpu == "open" {
-        open_caps()
-    } else {
-        caps_of(gpu)
+    let caps = match gpu {
+        "open" => open_caps(),
+        PI3_LIST_B => pi3_list_b_caps(),
+        _ => caps_of(gpu),
     };
     let screens = part_of(presets_on(caps), part);
     let depth = Depth {
@@ -1071,8 +1090,12 @@ const GPU_GROUPS: [(&str, &[&str]); 4] = [
     ("pi5_rp1_dpi", &["pi5_rp1_dpi"]),
 ];
 
+/// The run of a Pi 3 DPI with list B ([`pi3_list_b_caps`]): not an entry
+/// of the matrix, as the start adds list B to the caps of `pi_vc4_dpi`.
+const PI3_LIST_B: &str = "pi_vc4_dpi with list B";
+
 macro_rules! every_gpu_group {
-    ($($test:ident: $gpu:literal, $part:literal;)*) => {
+    ($($test:ident: $gpu:expr, $part:literal;)*) => {
         $(
             #[test]
             fn $test() {
@@ -1092,6 +1115,9 @@ every_gpu_group! {
     pi4_vc4_dpi_part_1: "pi4_vc4_dpi", 0;
     pi4_vc4_dpi_part_2: "pi4_vc4_dpi", 1;
     pi4_vc4_dpi_part_3: "pi4_vc4_dpi", 2;
+    pi_vc4_dpi_list_b_part_1: PI3_LIST_B, 0;
+    pi_vc4_dpi_list_b_part_2: PI3_LIST_B, 1;
+    pi_vc4_dpi_list_b_part_3: PI3_LIST_B, 2;
     pi5_rp1_dpi_part_1: "pi5_rp1_dpi", 0;
     pi5_rp1_dpi_part_2: "pi5_rp1_dpi", 1;
     pi5_rp1_dpi_part_3: "pi5_rp1_dpi", 2;

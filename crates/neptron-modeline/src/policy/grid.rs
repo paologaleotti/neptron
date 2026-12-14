@@ -28,24 +28,26 @@ const PS_PER_S: u128 = 1_000_000_000_000;
 const PS_PER_NS: u128 = 1_000;
 const MILLI: u64 = 1_000;
 
-/// The CRT `profile` has a line rate and a field rate that the clock grid
-/// of `caps` can make: a grid clock and a whole total give a line rate
-/// inside a range, and a whole number of lines gives a field rate inside
-/// it, progressive or, when `caps` sends interlace, in a frame of the
-/// pixel valve. Always true for an output with no grid and for a profile
-/// that is not a CRT.
+/// The CRT `profile` has a progressive mode that the clock grid of `caps`
+/// can make: a grid clock and a whole total give a line rate inside a
+/// range, and a whole number of lines gives a field rate inside it. A frame
+/// of the pixel valve does not count, with interlace on or off: the policy
+/// puts a progressive game in it only on the interlaced rung, for a game
+/// taller than the progressive lines of the profile, so a game that fits
+/// those lines gets no picture there. Always true for an output with no
+/// grid and for a profile that is not a CRT.
 ///
-/// The Screen type row offers no preset for which this is false: the policy
-/// finds no mode for any game on it. A one-rate preset (`ntsc`, `pal`)
-/// is the usual case, as its band of line rates is a few millihertz wide.
-pub fn grid_has_mode(profile: &MonitorProfile, caps: &GpuCaps) -> bool {
+/// The Screen type row offers no preset for which this is false. A
+/// one-rate preset (`ntsc`, `pal`) is the usual case, as its band of line
+/// rates is a few millihertz wide.
+pub fn grid_has_progressive_mode(profile: &MonitorProfile, caps: &GpuCaps) -> bool {
     let (Some(grid), MonitorKind::Crt { ranges }) = (caps.pclock_grid, &profile.kind) else {
         return true;
     };
     ranges.iter().any(|range| {
         grid.clocks_khz()
             .iter()
-            .any(|&khz| clock_has_mode(khz, range, caps.interlace))
+            .any(|&khz| clock_has_progressive_mode(khz, range))
     })
 }
 
@@ -441,9 +443,10 @@ pub(crate) fn interlace_form(mode: Modeline) -> Option<Modeline> {
     })
 }
 
-/// Some total and number of lines at the clock of `khz` give a mode with
-/// its line rate and its field rate inside `range` ([`inside`]).
-fn clock_has_mode(khz: u32, range: &CrtRange, interlace: bool) -> bool {
+/// Some total and number of lines at the clock of `khz` give a
+/// progressive mode with its line rate and its field rate inside `range`
+/// ([`inside`]).
+fn clock_has_progressive_mode(khz: u32, range: &CrtRange) -> bool {
     let Ok(pclock_hz) = u32::try_from(u64::from(khz) * MILLI) else {
         return false;
     };
@@ -457,7 +460,7 @@ fn clock_has_mode(khz: u32, range: &CrtRange, interlace: bool) -> bool {
     let high = range.h_max_mhz.max(1);
     let first = u16::try_from(clock_mhz / high).unwrap_or(u16::MAX);
     let last = u16::try_from(clock_mhz.div_ceil(low)).unwrap_or(u16::MAX);
-    let probe = |htotal, vtotal, interlace| Modeline {
+    let probe = |htotal, vtotal| Modeline {
         pclock_hz,
         hactive: 0,
         hsync_start: 0,
@@ -467,26 +470,19 @@ fn clock_has_mode(khz: u32, range: &CrtRange, interlace: bool) -> bool {
         vsync_start: 0,
         vsync_end: 0,
         vtotal,
-        interlace,
+        interlace: false,
         doublescan: false,
         hsync_positive: false,
         vsync_positive: false,
     };
     (first.max(1)..=last).any(|htotal| {
         let line_mhz = clock_mhz / u64::from(htotal);
-        let progressive = range.progressive_lines_max > 0 && {
+        range.progressive_lines_max > 0 && {
             let fewest = u16::try_from(line_mhz / range.v_max_mhz.max(1)).unwrap_or(u16::MAX);
             let most = u16::try_from(line_mhz.div_ceil(range.v_min_mhz.max(1))).unwrap_or(u16::MAX);
             (fewest.max(range.progressive_lines_min.saturating_add(1))..=most)
-                .any(|vtotal| inside(&probe(htotal, vtotal, false), range))
-        };
-        let interlaced = interlace
-            && range.interlaced_lines_max > 0
-            && PIXEL_VALVE_INTERLACED_FRAMES_LINES
-                .into_iter()
-                .filter(|&(_, active_max)| active_max >= range.interlaced_lines_min)
-                .any(|(vtotal, _)| inside(&probe(htotal & !1, vtotal, true), range));
-        progressive || interlaced
+                .any(|vtotal| inside(&probe(htotal, vtotal), range))
+        }
     })
 }
 
