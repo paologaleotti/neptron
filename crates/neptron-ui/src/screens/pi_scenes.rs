@@ -393,7 +393,7 @@ fn with_display_pi4() -> Snapshot {
         setting(
             MONITOR,
             "Screen type",
-            choice(0, names(&["Auto", "generic_15", "pc_31_120"])),
+            choice(0, names(&["Auto", "Generic 15 kHz", "PC 31 kHz"])),
             Level::Default,
             global,
         ),

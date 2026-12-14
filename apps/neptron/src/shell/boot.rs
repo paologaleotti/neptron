@@ -665,7 +665,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             .profiles()
             .iter()
             .enumerate()
-            .map(|(i, p)| ProfileEntry::new(profile_id(i), p.id.clone()))
+            .map(|(i, p)| {
+                let name = crate::presets::screen_type_name(&p.id).map_or(p.id.as_str(), |n| n.0);
+                ProfileEntry::new(profile_id(i), name)
+            })
             .collect();
         self.snap.display = Some(DisplayInfo::new(self.runtime.output.clone(), String::new()));
         self.refresh_profile();

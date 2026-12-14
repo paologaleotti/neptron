@@ -1417,7 +1417,10 @@ pub(super) fn display_rows(scopes: Scopes) -> Vec<MenuItem> {
         setting(
             MONITOR,
             "Screen type",
-            choice(2, names(&["Auto", "generic_15", "pc_31_120", "vesa_480"])),
+            choice(
+                2,
+                names(&["Auto", "Generic 15 kHz", "PC 31 kHz", "vesa_480"]),
+            ),
             Level::Global,
             global,
         ),
@@ -1445,8 +1448,8 @@ pub(super) fn with_display() -> Snapshot {
     let mut snap = with_systems();
     snap.display = Some(DisplayInfo::new("VGA-1", "640x480 59.94 Hz"));
     snap.profiles = vec![
-        ProfileEntry::new(ProfileId(1), "generic_15"),
-        ProfileEntry::new(ProfileId(2), "pc_31_120"),
+        ProfileEntry::new(ProfileId(1), "Generic 15 kHz"),
+        ProfileEntry::new(ProfileId(2), "PC 31 kHz"),
         ProfileEntry::new(ProfileId(3), "vesa_480"),
     ];
     snap.active_profile = Some(ProfileId(2));
@@ -1542,7 +1545,10 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
         setting(
             MONITOR,
             "Screen type",
-            choice(0, names(&["auto", "generic_15", "ntsc", "pal"])),
+            choice(
+                0,
+                names(&["auto", "Generic 15 kHz", "15 kHz NTSC", "15 kHz PAL"]),
+            ),
             Level::Default,
             global,
         )

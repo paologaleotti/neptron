@@ -114,16 +114,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             .iter()
             .position(|p| p.id == id)
             .map(profile_id);
-        // A monitor of its EDID is no preset: the panel shows its name. A
-        // TV profile is built in: the panel names the kind of display, and
-        // the mode line names the standard.
-        let name = match monitor {
-            _ if self.snap.active_profile.is_some() => String::new(),
-            Monitor::Profile(profile) if matches!(profile.kind, MonitorKind::Tv { .. }) => {
-                TV_MONITOR_NAME.to_owned()
-            }
-            Monitor::Edid(edid) => edid.name.clone().unwrap_or_else(|| edid.profile.id.clone()),
-            Monitor::Profile(profile) => profile.id.clone(),
+        let name = if self.snap.active_profile.is_some() {
+            String::new()
+        } else {
+            unlisted_monitor_name(monitor)
         };
         if let Some(display) = &mut self.snap.display {
             display.monitor = name;
@@ -486,11 +480,39 @@ fn copy_status(status: Option<&VideoStatusText>, video: &mut Option<VideoStatus>
     shown.alert = status.alert;
 }
 
+/// The Screen fact of a monitor that is in no row of the profile list.
+/// A monitor of its EDID is no preset: the fact is its name. A TV profile
+/// is built in: the fact names the kind of display, and the mode line names
+/// the standard. A generic preset has its name of the Screen type row.
+fn unlisted_monitor_name(monitor: &Monitor) -> String {
+    match monitor {
+        Monitor::Profile(profile) if matches!(profile.kind, MonitorKind::Tv { .. }) => {
+            TV_MONITOR_NAME.to_owned()
+        }
+        Monitor::Edid(edid) => edid.name.clone().unwrap_or_else(|| edid.profile.id.clone()),
+        Monitor::Profile(profile) => crate::presets::screen_type_name(&profile.id)
+            .map_or_else(|| profile.id.clone(), |(name, _)| name.to_owned()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use neptron_types::{TV_525_240P, TV_525_480I, TV_625_288P};
+    use neptron_types::{MonitorProfile, TV_525_240P, TV_525_480I, TV_625_288P};
 
     use super::*;
+
+    #[test]
+    fn the_screen_fact_of_an_unlisted_generic_preset_is_its_name() {
+        let crt = |id: &str| {
+            Monitor::Profile(MonitorProfile {
+                id: id.to_owned(),
+                kind: MonitorKind::Crt { ranges: Vec::new() },
+            })
+        };
+        assert_eq!(unlisted_monitor_name(&crt("generic_15")), "Generic 15 kHz");
+        assert_eq!(unlisted_monitor_name(&crt("pc_70_120")), "PC 31 to 70 kHz");
+        assert_eq!(unlisted_monitor_name(&crt("d9200")), "d9200");
+    }
 
     #[test]
     fn only_a_tv_names_its_standard_on_the_mode_line() {

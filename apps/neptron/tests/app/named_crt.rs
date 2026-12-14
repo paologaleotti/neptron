@@ -311,7 +311,7 @@ fn a_kept_preset_bounds_the_safe_default_of_the_run() {
             rig.tap(&[Control::A]);
             rig.focus("Screen type");
             rig.tap(&[Control::A]);
-            rig.focus("arcade_15");
+            rig.focus("Arcade 15 kHz");
             let from = rig.display.mode_calls().len();
             rig.tap(&[Control::A]);
             rig.keep();

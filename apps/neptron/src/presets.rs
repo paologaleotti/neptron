@@ -120,6 +120,38 @@ impl Presets {
     }
 }
 
+/// The name that the menus show for the screen type `id`, with its short
+/// form for the value column of a settings row when the name is longer
+/// than that column. `None` for a model preset, such as `d9200`: it keeps
+/// its id, which the owners of that monitor know from Switchres. The files
+/// and the setting keep the id.
+pub fn screen_type_name(id: &str) -> Option<(&'static str, Option<&'static str>)> {
+    SCREEN_TYPE_NAMES
+        .iter()
+        .find(|(known, _, _)| *known == id)
+        .map(|(_, name, short)| (*name, *short))
+}
+
+/// The id, the name and the short form of each generic preset.
+const SCREEN_TYPE_NAMES: [(&str, &str, Option<&str>); 12] = [
+    ("pal", "15 kHz PAL", None),
+    ("ntsc", "15 kHz NTSC", None),
+    ("generic_15", "Generic 15 kHz", None),
+    ("arcade_15", "Arcade 15 kHz", None),
+    ("arcade_15ex", "Arcade 15 kHz ext", Some("Arcade 15 ext")),
+    ("arcade_25", "Arcade 25 kHz", None),
+    ("arcade_31", "Arcade 31 kHz", None),
+    ("arcade_15_25", "Arcade 15/25 kHz", Some("Arc 15/25 kHz")),
+    ("arcade_15_31", "Arcade 15/31 kHz", Some("Arc 15/31 kHz")),
+    (
+        "arcade_15_25_31",
+        "Arcade 15/25/31 kHz",
+        Some("Arc 15/25/31"),
+    ),
+    ("pc_31_120", "PC 31 kHz", None),
+    ("pc_70_120", "PC 31 to 70 kHz", Some("PC 31-70 kHz")),
+];
+
 fn read_profile(path: &Path) -> Result<MonitorProfile, PresetError> {
     let text = std::fs::read_to_string(path).map_err(|source| PresetError::Read {
         path: path.to_owned(),
@@ -172,6 +204,33 @@ mod tests {
         let mut sorted = ids.clone();
         sorted.sort_unstable();
         assert_eq!(ids, sorted);
+    }
+
+    #[test]
+    fn each_generic_preset_has_a_name_that_fits_a_row_and_a_model_keeps_its_id() {
+        let (presets, _) = Presets::load(&monitors_dir()).expect("the folder");
+        for (id, _, _) in SCREEN_TYPE_NAMES {
+            assert!(presets.get(id).is_some(), "{id} is a shipped preset");
+        }
+        for profile in presets.profiles() {
+            let Some((name, short)) = screen_type_name(&profile.id) else {
+                continue;
+            };
+            let shown = short.unwrap_or(name);
+            assert!(shown.chars().count() <= 14, "{shown}");
+            assert_eq!(short.is_some(), name.chars().count() > 14, "{name}");
+        }
+        assert_eq!(
+            screen_type_name("generic_15"),
+            Some(("Generic 15 kHz", None))
+        );
+        assert_eq!(
+            screen_type_name("arcade_15_25_31"),
+            Some(("Arcade 15/25/31 kHz", Some("Arc 15/25/31")))
+        );
+        for model in ["d9200", "m2929", "pstar", "nope"] {
+            assert_eq!(screen_type_name(model), None, "{model}");
+        }
     }
 
     #[test]

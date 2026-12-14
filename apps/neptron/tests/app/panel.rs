@@ -147,7 +147,7 @@ fn a_1080p_panel_shows_the_menu_and_a_game_at_a_whole_scale() {
             rig.focus("Screen type");
             rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "options");
-            rig.focus("pc_31_120");
+            rig.focus("PC 31 kHz");
             rig.tap(&[Control::A]);
             assert!(matches!(rig.shell().guard().phase(), Phase::Pending(_)));
             let crt = rig.display.active_mode().expect("a mode");

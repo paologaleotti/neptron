@@ -308,7 +308,7 @@ fn another_monitor_with_the_keep_dialog_open_takes_the_change_back() {
             rig.tap(&[Control::A]);
             rig.focus("Screen type");
             rig.tap(&[Control::A]);
-            rig.focus("pc_31_120");
+            rig.focus("PC 31 kHz");
             rig.tap(&[Control::A]);
             assert!(matches!(rig.shell().guard().phase(), Phase::Pending(_)));
             assert_eq!(rig.screen(), CONFIRM_SCREEN);

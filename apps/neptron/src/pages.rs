@@ -214,6 +214,9 @@ pub const NOT_OFFERED: &str = "Not offered by this video output";
 /// Raspberry Pi 5: its RP1 encoder has no SECAM (OP-134, Q9).
 pub const NOT_ON_BOARD: &str = "Not on this board";
 
+/// The label of the `flat` option of the Screen type row.
+pub const FLAT_PANEL_LABEL: &str = "Flat panel";
+
 /// The label of the address row with no port: no address, or none known.
 pub const ADDRESS_LABEL: &str = "Address";
 
@@ -1682,9 +1685,9 @@ fn names_of(key: &str, names: Names<'_>, config: &Config) -> Vec<String> {
 }
 
 /// The option of a row that names a thing: `auto` and `flat` of the
-/// monitor row say what they drive, the panel's name and native mode. An
-/// audio output shows its short label, with the device part of its raw
-/// name as the detail.
+/// screen type say what they drive, the panel's name and native mode, and
+/// a screen type shows its name. An audio output shows its short label,
+/// with the device part of its raw name as the detail.
 fn name_option(key: &str, name: String, names: Names<'_>) -> ChoiceOption {
     if key == AUDIO_OUTPUT {
         return output_option(name, names.outputs);
@@ -1694,10 +1697,26 @@ fn name_option(key: &str, name: String, names: Names<'_>) -> ChoiceOption {
         (DISPLAY_MONITOR, FLAT) => names.detected.flat_text(),
         _ => None,
     };
-    let option = ChoiceOption::new(name);
+    let option = match key {
+        DISPLAY_MONITOR => screen_type_option(name),
+        _ => ChoiceOption::new(name),
+    };
     match detail {
         Some(detail) => option.with_detail(detail),
         None => option,
+    }
+}
+
+/// The option of the screen type `id`: `Flat panel` for `flat`, the name
+/// of a generic preset with its short form, or the id of any other preset.
+fn screen_type_option(id: String) -> ChoiceOption {
+    if id == FLAT {
+        return ChoiceOption::new(FLAT_PANEL_LABEL);
+    }
+    match crate::presets::screen_type_name(&id) {
+        Some((name, Some(short))) => ChoiceOption::new(name).with_short(short),
+        Some((name, None)) => ChoiceOption::new(name),
+        None => ChoiceOption::new(id),
     }
 }
 
@@ -3453,8 +3472,14 @@ mod tests {
         assert_eq!(*index, 0);
         assert_eq!(options[0].label, AUTO);
         assert_eq!(options[0].detail, "NPT FHD 24  1920x1080 60 Hz");
-        assert_eq!(options[1].label, FLAT);
+        assert_eq!(options[1].label, FLAT_PANEL_LABEL);
         assert_eq!(options.len(), 2, "no preset in this test");
+        let screen = config.schema().get(DISPLAY_MONITOR).expect("monitor");
+        assert_eq!(
+            value_of(screen, UiValue::Choice(1), names, &config),
+            Some(Value::Text(FLAT.to_owned())),
+            "the value on disk stays flat"
+        );
     }
 
     #[test]
