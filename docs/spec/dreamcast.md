@@ -269,18 +269,18 @@ New sources in `SYSTEM_SOURCES` (`crates/neptron-testkit/src/screen/case.rs`):
 
 The rates are LIKELY, worked from the SPG registers (200 MHz SH4, 858 pixels a line, 525 or 263 lines). 59_830 is rounded. OP-150 holds them until the GL trace gives the real numbers. The GL trace (section 9, results of step B) shows 59.945 Hz at load for 480 lines, and no new rate at a change to 263 lines: the core keeps 59.945 Hz. So the simulator sources keep their values until the owner decides on OP-150; the 240-line rate of the core is not the rate of the SPG registers. `dc_480i` and `naomi_480i` are the sources that the cable rule makes on an interlaced cable, not frames that the core marks. A Naomi game on a 15 kHz case uses `naomi_480i`; on 31 kHz and on a panel it uses `naomi_480p`.
 
-New cases for `GATE_CASES` (`screen/gate.rs`), named `<source>-<display>[-pi5]` as in `docs/spec/interlaced-systems.md`, section 12:
+New cases for `GATE_CASES` (`screen/gate.rs`), named `<source>-<display>[-pi4]` as in `docs/spec/interlaced-systems.md`, section 12:
 
 | Display class | Cases | What they prove |
 | --- | --- | --- |
-| 15 kHz | `dc_480i-generic_15-pi5`, `dc_480i-generic_15` (Intel), `dc_480i-arcade_15`, `dc_240p-generic_15`, `naomi_480i-generic_15-pi5`, `naomi_480i-generic_15` (Intel) | 480i at 1:1 on a GPU with interlace; the notice and the soft picture on Intel; 240p at 1:1; Naomi as 480i on 15 kHz |
+| 15 kHz | `dc_480i-generic_15-pi4`, `dc_480i-generic_15` (Intel), `dc_480i-arcade_15`, `dc_240p-generic_15`, `naomi_480i-generic_15-pi4`, `naomi_480i-generic_15` (Intel) | 480i at 1:1 on a GPU with interlace; the notice and the soft picture on Intel; 240p at 1:1; Naomi as 480i on 15 kHz |
 | 31 kHz | `dc_480p-pc_31_120`, `dc_480p-arcade_31`, `naomi_480p-arcade_31`, `dc_240p-arcade_31` | 480p at 1:1; 240 lines at 2x |
 | Multi-sync arcade monitor | `dc_480p-arcade_15_25_31`, `dc_480p-d9800`, `naomi_480p-arcade_15_25_31` | VGA cable, 480p at 1:1 |
 | TV on composite | `dc_480i-ntsc`, `dc_480i-pal`, `dc_240p-ntsc` | 480i on the TV rules; a 60 Hz game on a PAL TV |
 | Panel | `dc_480p-1920x1080@60`, `naomi_480p-1920x1080@60`, `dc_240p-1920x1080@60` | 480p in 960 lines; 240 lines in all 1080 lines, the rule of every 240-line source on a 1080 panel |
-| TATE | `naomi_480p_r270-arcade_31` on a horizontal tube; the same case with `display.orientation=90`; `naomi_480p_r270-generic_15-pi5` with `display.orientation=90` | A turned game upright on a horizontal tube, and 1:1 on a turned tube |
+| TATE | `naomi_480p_r270-arcade_31` on a horizontal tube; the same case with `display.orientation=90`; `naomi_480p_r270-generic_15-pi4` with `display.orientation=90` | A turned game upright on a horizontal tube, and 1:1 on a turned tube |
 
-The `-pi5` cases use `pi5_rp1_dpi` (interlace sent). The other 15 kHz cases use the default GPU `intel_gen9` (no interlace). The TV cases use `pi_vc4_composite`. Every case goes into `PINNED` after the orchestrator looks at its picture (CLAUDE.md rule 21). The same cases get lines in `docs/spec/video-policy-cases.md` and goldens in `crates/neptron-modeline/tests/golden/policy_sources.toml`.
+The `-pi4` cases use `pi4_vc4_dpi+interlace`: the Pi 4 DPI with the vc4 DPI patch, which sends interlace in the form of its pixel valve (`docs/spec/rgb-boards.md`, section 8.5). The Pi 5 DPI sends no interlace. The other 15 kHz cases use the default GPU `intel_gen9` (no interlace). The TV cases use `pi_vc4_composite`. Every case goes into `PINNED` after the orchestrator looks at its picture (CLAUDE.md rule 21). The same cases get lines in `docs/spec/video-policy-cases.md` and goldens in `crates/neptron-modeline/tests/golden/policy_sources.toml`.
 
 ## 5. Saves
 
@@ -489,7 +489,7 @@ The orchestrator records them in `docs/open-points.md` with their ids.
 
 For a later step, into `docs/hardware-checklist.md`, each labelled `needs-hardware`:
 
-- A Dreamcast game on an RGB cable on a 15 kHz CRT on the Pi 5: 480i at 1:1, with no flicker beyond the game's own interlace.
+- A Dreamcast game on an RGB cable on a 15 kHz CRT on a Pi 4 DPI with the vc4 DPI patch: 480i at 1:1, with no flicker beyond the game's own interlace. On a Pi 5 DPI: 480 lines fitted into 240, with the notice of an interlaced game on a GPU that sends no interlace.
 - The same game on Intel at 15 kHz: the notice "interlace not sent" shows, and the picture is soft but stable.
 - A Dreamcast game on a 31 kHz monitor: 480p at 1:1; a game that refuses VGA runs, with no notice.
 - A 240p Dreamcast game on 15 kHz: 240p at 1:1.

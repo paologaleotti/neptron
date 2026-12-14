@@ -56,6 +56,16 @@ pub const CENTRE_MATCH_PERMILLE: u32 = 3;
 /// The speed of a case holds while it is within this of its stored value,
 /// in parts per million: 0.1 %.
 pub const SPEED_MATCH_PPM: i64 = 1_000;
+/// The speed of a case on a pixel clock grid holds while it is within this
+/// of its stored value, in parts per million. One step of the total on a
+/// grid moves the speed by 400 to 1 800 ppm, so the bound of other cases
+/// does not see a step; the speed of a grid mode is exact, and this bound
+/// is three millihertz at 60 Hz.
+pub const SPEED_MATCH_GRID_PPM: i64 = 50;
+
+/// The GPU parts of a case name whose output has a pixel clock grid: `pi`
+/// is the Pi 3 DPI of the console width cases.
+const GRID_GPUS: [&str; 4] = ["pi", "pi3", "pi3_plld", "pi4"];
 
 /// The cases of the gate that have no golden picture: the 25 kHz class;
 /// the flicker filter on an interlaced mode of a CRT and of a TV, on a
@@ -67,18 +77,21 @@ pub const SPEED_MATCH_PPM: i64 = 1_000;
 /// Flycast on each display class (`docs/spec/dreamcast.md`, section 4.5):
 /// 480i at 1:1 where the GPU sends interlace, 480p at 1:1 on a VGA tube,
 /// 240 lines at 1:1 and at 2x, the TV rules, a panel, and a turned Naomi
-/// set on a horizontal and on a turned tube; and two arcade frames of
+/// set on a horizontal and on a turned tube; two arcade frames of
 /// FinalBurn Neo on a 15 kHz CRT: a Neo Geo game 320 pixels wide, and
-/// Killer Instinct, a board with a disk image and no console timing.
-pub const GATE_CASES: [GoldenCase; 61] = [
+/// Killer Instinct, a board with a disk image and no console timing; and
+/// the Pi 3 and 4 DPI on their clock grids (`docs/spec/rgb-boards.md`):
+/// the grid width of each model, a Pi 3 at 31 kHz with list A and with
+/// list B, and 480i and 576i in the frames of the pixel valve.
+pub const GATE_CASES: [GoldenCase; 71] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
     ("rtype-arcade_25", "arcade_25", None, "rtype", &[]),
     (
-        "ps1_480i_pcsx-generic_15-pi5-flicker",
+        "ps1_480i_pcsx-generic_15-pi4-flicker",
         "generic_15",
-        Some("pi5_rp1_dpi"),
+        Some(PI4),
         "ps1_480i_pcsx",
         &[FLICKER_ON],
     ),
@@ -201,9 +214,9 @@ pub const GATE_CASES: [GoldenCase; 61] = [
         &[],
     ),
     (
-        "dc_480i-generic_15-pi5",
+        "dc_480i-generic_15-pi4",
         "generic_15",
-        Some(PI5),
+        Some(PI4),
         "dc_480i",
         &[],
     ),
@@ -211,9 +224,9 @@ pub const GATE_CASES: [GoldenCase; 61] = [
     ("dc_480i-arcade_15", "arcade_15", None, "dc_480i", &[]),
     ("dc_240p-generic_15", "generic_15", None, "dc_240p", &[]),
     (
-        "naomi_480i-generic_15-pi5",
+        "naomi_480i-generic_15-pi4",
         "generic_15",
-        Some(PI5),
+        Some(PI4),
         "naomi_480i",
         &[],
     ),
@@ -272,9 +285,9 @@ pub const GATE_CASES: [GoldenCase; 61] = [
         &["orientation=90"],
     ),
     (
-        "naomi_480p_r270-generic_15-pi5-o90",
+        "naomi_480p_r270-generic_15-pi4-o90",
         "generic_15",
-        Some(PI5),
+        Some(PI4),
         "naomi_480p_r270",
         &["orientation=90"],
     ),
@@ -286,6 +299,82 @@ pub const GATE_CASES: [GoldenCase; 61] = [
         &[],
     ),
     ("kinst-generic_15", "generic_15", None, "kinst", &[]),
+    // The width of the clock grid of each model: the console time at the
+    // fastest clock that fits, the game scaled across into it.
+    (
+        "ps1_320-generic_15-pi3",
+        "generic_15",
+        Some("pi_vc4_dpi"),
+        "ps1_320",
+        &[],
+    ),
+    (
+        "ps1_320-generic_15-pi4",
+        "generic_15",
+        Some("pi4_vc4_dpi"),
+        "ps1_320",
+        &[],
+    ),
+    (
+        "snes_256-generic_15-pi4",
+        "generic_15",
+        Some("pi4_vc4_dpi"),
+        "snes_256",
+        &[],
+    ),
+    // A Pi 3 at 31 kHz: about 480 pixels across with list A, 1 254 at
+    // 50 MHz with list B.
+    (
+        "vga_480p-pc_31_120-pi3",
+        "pc_31_120",
+        Some("pi_vc4_dpi"),
+        "vga_480p",
+        &[],
+    ),
+    (
+        "vga_480p-pc_31_120-pi3_plld",
+        "pc_31_120",
+        Some("pi_vc4_dpi+plld"),
+        "vga_480p",
+        &[],
+    ),
+    // 480i and 576i in the frames of the pixel valve.
+    (
+        "ps1_480i-generic_15-pi3",
+        "generic_15",
+        Some(PI3_INTERLACE),
+        "ps1_480i",
+        &[],
+    ),
+    (
+        "ps1_480i-generic_15-pi4",
+        "generic_15",
+        Some(PI4),
+        "ps1_480i",
+        &[],
+    ),
+    (
+        "ps1_512i_pal-generic_15-pi3",
+        "generic_15",
+        Some(PI3_INTERLACE),
+        "ps1_512i_pal",
+        &[],
+    ),
+    (
+        "ps1_512i_pal-generic_15-pi4",
+        "generic_15",
+        Some(PI4),
+        "ps1_512i_pal",
+        &[],
+    ),
+    // The menu on a Pi 3 at 31 kHz with list A.
+    (
+        "vga_480p-arcade_31-pi3",
+        "arcade_31",
+        Some("pi_vc4_dpi"),
+        "vga_480p",
+        &[],
+    ),
 ];
 
 /// The stored cases on a PC or multisync CRT that the user has set up for
@@ -320,8 +409,11 @@ pub fn stored_case(tables: &Tables, case: &GoldenCase) -> Result<Case, RunError>
     Ok(case)
 }
 
-/// The GPU of a Raspberry Pi 5 on its DPI output, which sends interlace.
-const PI5: &str = "pi5_rp1_dpi";
+/// The GPU of a Raspberry Pi 4 on its DPI output, with the kernel patch
+/// that sends interlace in the form of its pixel valve.
+const PI4: &str = "pi4_vc4_dpi+interlace";
+/// The GPU of a Raspberry Pi 3 on its DPI output, with that patch.
+const PI3_INTERLACE: &str = "pi_vc4_dpi+interlace";
 
 /// The setting of a case on a PAL TV that did not keep the 60 Hz picture.
 const FIFTY_HZ: &str = "tv_60hz_games=50hz";
@@ -737,14 +829,6 @@ pub const PINNED: &[Pinned] = &[
         false,
     ),
     pin(
-        "ps1_480i_pcsx-generic_15-pi5",
-        [0, 0, 0, 0],
-        (973, 993),
-        (500, 500),
-        0,
-        false,
-    ),
-    pin(
         "ps1_320-arcade_15",
         [0, 0, 0, 0],
         (971, 995),
@@ -985,14 +1069,6 @@ pub const PINNED: &[Pinned] = &[
         false,
     ),
     pin(
-        "ps1_480i_pcsx-generic_15-pi5-flicker",
-        [0, 0, 0, 0],
-        (973, 993),
-        (500, 500),
-        0,
-        false,
-    ),
-    pin(
         "ps1_480i-ntsc-flicker",
         [0, 0, 0, 0],
         (1000, 1000),
@@ -1131,7 +1207,7 @@ pub const PINNED: &[Pinned] = &[
     pin(
         "md_320-generic_15-pi",
         [0, 0, 0, 0],
-        (968, 931),
+        (973, 927),
         (500, 499),
         -16,
         false,
@@ -1205,7 +1281,7 @@ pub const PINNED: &[Pinned] = &[
         [0, 0, 0, 0],
         (979, 889),
         (500, 510),
-        0,
+        201,
         false,
     ),
     // The Dreamcast and Naomi cases: 480i at 1:1 where the GPU sends
@@ -1214,14 +1290,6 @@ pub const PINNED: &[Pinned] = &[
     // Naomi game.
     // The Dreamcast and the Naomi draw 640 clocks of 13.5 MHz, 47.41 us:
     // about 3.5 % of the visible line of a 15 kHz tube stays black.
-    pin(
-        "dc_480i-generic_15-pi5",
-        [0, 0, 0, 0],
-        (965, 995),
-        (500, 501),
-        0,
-        false,
-    ),
     pin(
         "dc_480i-generic_15",
         [0, 0, 0, 0],
@@ -1242,14 +1310,6 @@ pub const PINNED: &[Pinned] = &[
         "dc_240p-generic_15",
         [0, 0, 0, 0],
         (966, 995),
-        (500, 501),
-        0,
-        false,
-    ),
-    pin(
-        "naomi_480i-generic_15-pi5",
-        [0, 0, 0, 0],
-        (965, 995),
         (500, 501),
         0,
         false,
@@ -1404,14 +1464,6 @@ pub const PINNED: &[Pinned] = &[
         false,
     ),
     pin(
-        "naomi_480p_r270-generic_15-pi5-o90",
-        [0, 0, 0, 0],
-        (965, 995),
-        (500, 501),
-        0,
-        false,
-    ),
-    pin(
         "ps1_320-panel_1080-1x",
         [0, 0, 0, 0],
         (667, 889),
@@ -1458,6 +1510,128 @@ pub const PINNED: &[Pinned] = &[
         (500, 500),
         2908,
         true,
+    ), // The Pi 3 and Pi 4 DPI on their clock grids. The PAL 512i game runs
+    // at the rate of its 625-line frame, 50.000 Hz on a Pi 4 and
+    // 50.033 Hz on a Pi 3, so its speed changes.
+    pin(
+        "ps1_480i_pcsx-generic_15-pi4",
+        [0, 0, 0, 0],
+        (973, 994),
+        (499, 498),
+        -267,
+        false,
+    ),
+    pin(
+        "ps1_480i_pcsx-generic_15-pi4-flicker",
+        [0, 0, 0, 0],
+        (973, 994),
+        (499, 498),
+        -267,
+        false,
+    ),
+    pin(
+        "dc_480i-generic_15-pi4",
+        [0, 0, 0, 0],
+        (970, 991),
+        (503, 501),
+        -66,
+        false,
+    ),
+    pin(
+        "naomi_480i-generic_15-pi4",
+        [0, 0, 0, 0],
+        (970, 991),
+        (503, 501),
+        -66,
+        false,
+    ),
+    pin(
+        "naomi_480p_r270-generic_15-pi4-o90",
+        [0, 0, 0, 0],
+        (970, 991),
+        (503, 501),
+        -66,
+        false,
+    ),
+    pin(
+        "ps1_320-generic_15-pi3",
+        [0, 0, 0, 0],
+        (971, 995),
+        (500, 501),
+        -66,
+        false,
+    ),
+    pin(
+        "ps1_320-generic_15-pi4",
+        [0, 0, 0, 0],
+        (976, 991),
+        (499, 502),
+        0,
+        false,
+    ),
+    pin(
+        "snes_256-generic_15-pi4",
+        [0, 0, 0, 0],
+        (967, 932),
+        (501, 499),
+        -49,
+        false,
+    ),
+    pin(
+        "vga_480p-pc_31_120-pi3",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        -516,
+        false,
+    ),
+    pin(
+        "vga_480p-pc_31_120-pi3_plld",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        200,
+        false,
+    ),
+    pin(
+        "ps1_480i-generic_15-pi3",
+        [0, 0, 0, 0],
+        (976, 991),
+        (502, 501),
+        216,
+        false,
+    ),
+    pin(
+        "ps1_480i-generic_15-pi4",
+        [0, 0, 0, 0],
+        (976, 991),
+        (501, 501),
+        0,
+        false,
+    ),
+    pin(
+        "ps1_512i_pal-generic_15-pi3",
+        [0, 0, 0, 0],
+        (977, 889),
+        (497, 501),
+        5466,
+        true,
+    ),
+    pin(
+        "ps1_512i_pal-generic_15-pi4",
+        [0, 0, 0, 0],
+        (976, 889),
+        (496, 501),
+        4802,
+        true,
+    ),
+    pin(
+        "vga_480p-arcade_31-pi3",
+        [0, 0, 0, 0],
+        (1000, 1000),
+        (500, 500),
+        -516,
+        false,
     ),
     pin(
         "neogeo_320-generic_15",
@@ -1772,6 +1946,16 @@ fn filter_faults(m: &Measures, p: &Picture) -> Vec<String> {
     }
 }
 
+/// The bound of the speed of the stored case `case`: tighter on a pixel
+/// clock grid.
+fn speed_match_ppm(case: &str) -> i64 {
+    if case.split('-').any(|part| GRID_GPUS.contains(&part)) {
+        SPEED_MATCH_GRID_PPM
+    } else {
+        SPEED_MATCH_PPM
+    }
+}
+
 /// Where the picture `p` differs from the stored values `v`.
 fn differences(p: &Picture, v: &Pinned) -> Vec<String> {
     let mut out = Vec::new();
@@ -1797,7 +1981,9 @@ fn differences(p: &Picture, v: &Pinned) -> Vec<String> {
         Some(c) => out.push(format!("centre {c:?}, stored {:?}", v.centre)),
         None => out.push("no lit picture on the glass".into()),
     }
-    if (p.mode_speed_ppm - v.speed_ppm).abs() > SPEED_MATCH_PPM || p.speed_alert != v.speed_alert {
+    if (p.mode_speed_ppm - v.speed_ppm).abs() > speed_match_ppm(v.case)
+        || p.speed_alert != v.speed_alert
+    {
         out.push(format!(
             "speed {} ppm (alert {}), stored {} ppm (alert {})",
             p.mode_speed_ppm, p.speed_alert, v.speed_ppm, v.speed_alert
@@ -2176,12 +2362,12 @@ mod tests {
         assert_eq!(
             names,
             [
-                "ps1_480i_pcsx-generic_15-pi5",
+                "ps1_480i_pcsx-generic_15-pi4",
                 "ps1_480i-ntsc",
                 "ps1_480i-pal"
             ]
         );
-        let flicker = [35, 35, 35];
+        let flicker = [34, 35, 35];
         for ((name, f), flicker) in interlaced.into_iter().zip(flicker) {
             assert_eq!(f.field_offset_milli, FIELD_OFFSET_MILLI, "{name}");
             assert!(f.own_lines, "{name}");
@@ -2313,16 +2499,16 @@ mod tests {
                 )
             })
             .collect();
-        const PI5_ON: u32 = 18;
+        const PI4_ON: u32 = 17;
         const NTSC_ON: u32 = 18;
         assert_eq!(
             facts,
             [
                 (
-                    "ps1_480i_pcsx-generic_15-pi5-flicker",
+                    "ps1_480i_pcsx-generic_15-pi4-flicker",
                     "flicker",
-                    Some(PI5_ON),
-                    Some(35),
+                    Some(PI4_ON),
+                    Some(34),
                     false
                 ),
                 (
@@ -2589,7 +2775,7 @@ mod tests {
     /// fails: the same flicker as with the filter off, or more.
     #[test]
     fn a_filter_that_does_not_lower_the_flicker_fails_the_gate() {
-        let name = "ps1_480i_pcsx-generic_15-pi5-flicker";
+        let name = "ps1_480i_pcsx-generic_15-pi4-flicker";
         let mut m = flicker_case(name);
         assert!(!matches!(judged(name, &m), Verdict::Fail(_)));
         let on = picture(&m).fields.unwrap().flicker_permille;
@@ -2911,5 +3097,20 @@ mod tests {
         let mut m = measures(0);
         m.picture.as_mut().unwrap().mode_speed_ppm = -166_000;
         assert!(matches!(verdict("c", &m, &[], &PIN), Verdict::Fail(_)));
+    }
+
+    #[test]
+    fn a_grid_case_takes_the_tighter_speed_bound() {
+        for case in [
+            "snes_256-generic_15-pi4",
+            "vga_480p-pc_31_120-pi3_plld",
+            "ps1_480i-generic_15-pi3",
+            "md_320-generic_15-pi",
+        ] {
+            assert_eq!(speed_match_ppm(case), SPEED_MATCH_GRID_PPM, "{case}");
+        }
+        for case in ["snes_256-generic_15", "ps1_480i_pcsx-generic_15-pi5"] {
+            assert_eq!(speed_match_ppm(case), SPEED_MATCH_PPM, "{case}");
+        }
     }
 }

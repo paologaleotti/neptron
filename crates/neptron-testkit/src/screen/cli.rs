@@ -140,7 +140,7 @@ pub const TATE_CASES: [(&str, &str, &str, &[&str]); 16] = [
 /// The reference cases of 480i and 480p systems with a golden glass
 /// (`docs/spec/interlaced-systems.md`): the PlayStation at 240p and 480i
 /// and a VGA frame on a 15 kHz CRT with the bench PC (no interlace) and
-/// with the Raspberry Pi 5 (interlace), on a 15 kHz arcade tube, a PC
+/// with the Raspberry Pi 4 (interlace), on a 15 kHz arcade tube, a PC
 /// monitor, an NTSC and a PAL TV and a 1080p panel. Name, display, GPU
 /// entry (`None` for the default of the display), source and settings.
 pub const INTERLACED_CASES: [GoldenCase; 14] = [
@@ -148,9 +148,9 @@ pub const INTERLACED_CASES: [GoldenCase; 14] = [
     ("ps1_512-generic_15", "generic_15", None, "ps1_512", &[]),
     ("ps1_480i-generic_15", "generic_15", None, "ps1_480i", &[]),
     (
-        "ps1_480i_pcsx-generic_15-pi5",
+        "ps1_480i_pcsx-generic_15-pi4",
         "generic_15",
-        Some("pi5_rp1_dpi"),
+        Some("pi4_vc4_dpi+interlace"),
         "ps1_480i_pcsx",
         &[],
     ),
@@ -1367,14 +1367,16 @@ mod tests {
             scanlines: "none",
             notices: &["fitted", "soft=InterlaceNotSent { lines: 480 }"],
         },
-        // The Pi 5 sends interlace: 480i, 1:1, at the 59.817 Hz of PCSX
-        // ReARMed.
+        // The Pi 4 with the kernel patch sends interlace: 480i, 1:1, in
+        // the 525-line frame of its pixel valve at 27 MHz and 1 720, the
+        // nearest even total to the 59.817 Hz of PCSX ReARMed. The 640
+        // pixels take the 47.68 us of the console, 1 287 pixels.
         Interlaced {
-            mode: (1_280, 480, true),
-            field_rate_mhz: 59_817,
-            dest: (0, 0, 1_280, 480),
-            scale_milli: (2_000, 1_000),
-            fill: (973, 993),
+            mode: (1_287, 480, true),
+            field_rate_mhz: 59_801,
+            dest: (0, 0, 1_287, 480),
+            scale_milli: (2_011, 1_000),
+            fill: (973, 994),
             aspect_error_permille: 0,
             scanlines: "none",
             notices: &[],

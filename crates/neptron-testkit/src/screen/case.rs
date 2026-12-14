@@ -8,8 +8,8 @@ use std::fmt;
 use neptron_platform::Matrix;
 use neptron_settings::{PICTURE_STEPS_MAX, Schema, internal_resolution_scale};
 use neptron_types::{
-    GpuCaps, Modeline, MonitorKind, MonitorProfile, Orientation, Rotation, SourceGeometry,
-    TvStandard,
+    GpuCaps, Modeline, MonitorKind, MonitorProfile, Orientation, PclockGrid, Rotation,
+    SourceGeometry, TvStandard,
 };
 use neptron_video::{
     PictureAdjust, PolicySettings, REFERENCE_SOURCES, ScanlineSettings, SettingsError,
@@ -61,7 +61,7 @@ pub const PLAYSTATION_WIDTHS: [u16; 5] = [320, 256, 640, 512, 368];
 /// interlaced cable (`dc_480i`) and progressive on VGA (`dc_480p`), and a
 /// 240-line game at 59.830 Hz. The rates are worked from the registers
 /// of the video chip (OP-150) until the GL trace gives the real ones.
-pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 18] = [
+pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 19] = [
     (
         "snes_256",
         &SNES_WIDTHS,
@@ -131,6 +131,11 @@ pub const SYSTEM_SOURCES: [(&str, &[u16], SourceGeometry); 18] = [
         "ps1_320_pal_pi",
         &PLAYSTATION_WIDTHS,
         system_source(320, 256, PCSX_PAL_MHZ, false),
+    ),
+    (
+        "ps1_512i_pal",
+        &PLAYSTATION_WIDTHS,
+        system_source(640, 512, 49_761, true),
     ),
     ("vga_480p", &[], system_source(640, 480, 60_000, false)),
     (
@@ -343,6 +348,15 @@ pub enum CaseError {
     /// The capability table does not load.
     #[error("data/hardware/matrix.toml: {0}")]
     Matrix(String),
+    /// A modifier of the GPU id is not one of [`GPU_MODIFIERS`], or does
+    /// not apply to the entry.
+    #[error("GPU {gpu:?}: {why}; the modifiers are: +interlace, +plld")]
+    BadGpuModifier {
+        /// The GPU text that was given.
+        gpu: String,
+        /// What is wrong.
+        why: String,
+    },
     /// The source name is no reference source and no arcade set.
     #[error(
         "no source {name:?}: not a reference source ({references}) and not a set of docs/spec/arcade-table.md ({boards})"
@@ -453,15 +467,23 @@ impl DisplaySpec {
     }
 }
 
-/// The screen for `spec` with the GPU entry `gpu` of `matrix`. A preset
+/// The modifiers that a GPU text can add to an entry id, each after a
+/// `+`: `interlace` turns interlace on, the Pi 3 and 4 DPI with the vc4
+/// DPI patch of the image; `plld` adds the clocks of `plld_per` at
+/// 500 MHz to the grid, list B of a Pi 3 whose start reads that rate.
+pub const GPU_MODIFIERS: [&str; 2] = ["interlace", "plld"];
+
+/// The screen for `spec` with the GPU entry `gpu` of `matrix`, an id with
+/// its [`GPU_MODIFIERS`]. A preset
 /// profile comes from `load_preset`. A panel gets the widest digital
 /// limits of the entry, the limits of its DisplayPort link on the bench
 /// PC; a CRT and a TV get the analog caps.
 ///
 /// # Errors
 ///
-/// [`CaseError::UnknownGpu`] for an id that is not in the table, and the
-/// error of `load_preset`.
+/// [`CaseError::UnknownGpu`] for an id that is not in the table,
+/// [`CaseError::BadGpuModifier`] for a modifier that is not known or does
+/// not apply, and the error of `load_preset`.
 pub fn screen<E>(
     spec: &DisplaySpec,
     gpu: &str,
@@ -471,12 +493,15 @@ pub fn screen<E>(
 where
     E: From<CaseError>,
 {
+    let mut parts = gpu.split('+');
+    let id = parts.next().unwrap_or_default();
+    let modifiers: Vec<&str> = parts.collect();
     let entry = matrix
         .entries()
         .iter()
-        .find(|e| e.id == gpu)
+        .find(|e| e.id == id)
         .ok_or_else(|| CaseError::UnknownGpu {
-            id: gpu.to_owned(),
+            id: id.to_owned(),
             known: matrix
                 .entries()
                 .iter()
@@ -507,6 +532,12 @@ where
         caps.max_width = link.max_width;
         caps.max_height = link.max_height;
     }
+    for modifier in modifiers {
+        caps = modified(caps, modifier).map_err(|why| CaseError::BadGpuModifier {
+            gpu: gpu.to_owned(),
+            why,
+        })?;
+    }
     Ok(Screen {
         name: spec.name(),
         spec: spec.clone(),
@@ -514,6 +545,40 @@ where
         gpu: gpu.to_owned(),
         caps,
     })
+}
+
+/// `caps` with one of [`GPU_MODIFIERS`], or what is wrong.
+fn modified(caps: GpuCaps, modifier: &str) -> Result<GpuCaps, String> {
+    match modifier {
+        "interlace" => Ok(GpuCaps {
+            interlace: true,
+            ..caps
+        }),
+        "plld" => {
+            let grid = caps
+                .pclock_grid
+                .ok_or_else(|| "+plld needs an entry with a pixel clock grid".to_owned())?;
+            let plld_per = neptron_safety::ClockParent {
+                name: "plld_per".to_owned(),
+                rate_hz: neptron_safety::PLLD_PER_RATE_HZ,
+            };
+            let mut clocks = grid.clocks_khz().to_vec();
+            clocks.extend(neptron_safety::pi3_plld_clocks_khz(&[plld_per], "plld_per"));
+            clocks.sort_unstable();
+            clocks.dedup();
+            let grid = PclockGrid::from_khz(&clocks).map_err(|e| format!("+plld: {e}"))?;
+            let top_hz = clocks.last().map_or(0, |&khz| khz.saturating_mul(1_000));
+            Ok(GpuCaps {
+                pclock_grid: Some(grid),
+                pclock_max_hz: caps.pclock_max_hz.max(top_hz),
+                ..caps
+            })
+        }
+        other => Err(format!(
+            "{other:?} is not a modifier: {}",
+            GPU_MODIFIERS.join(", ")
+        )),
+    }
 }
 
 /// The screen that a game of `source` gets on `screen` with `settings`,

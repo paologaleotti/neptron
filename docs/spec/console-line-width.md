@@ -23,7 +23,7 @@ The step runs in `Ask::call` (`policy/solve.rs`) after `onto_line_band`, in plac
 3. The sync keeps the Switchres time. The centre of the picture after the leading edge of the sync keeps the Switchres time.
 4. Each porch and the sync keep at least 90 % of the nominal time of the range, and the sync at most 110 %, as `whole_khz` does. A porch at its floor moves the picture by the least amount that keeps it. When the blank cannot hold both floors, no `htotal` with a longer active time exists: the result is the longest active time the floors allow (the clamp).
 
-The result is in whole kHz (ADR 0009), so `whole_khz` does not run after it. One pixel of `htotal` is 1/427 of the line at worst (native 320 on the Raspberry Pi, no clock floor). The policy does not model the divider of the Pi DPI clock; a clock that the kernel rounds scales the whole line, so the width stays and the rate changes, and the read-back check of the engine sees it.
+The result is in whole kHz (ADR 0009), so `whole_khz` does not run after it. One pixel of `htotal` is 1/427 of the line at worst (native 320 on the Raspberry Pi 5, no clock floor). On an output with a pixel clock grid (the DPI of a Pi 3 and 4) the clock is fixed to the grid: the active pixels carry the console time at the grid clock, and the total keeps the field rate (`docs/spec/rgb-boards.md`, section 5.5).
 
 Each proposal carries `ConsoleWidth`: the console's time with the active time it got, or the clamp with both times, or the mode of Switchres with the reason (section 5).
 
@@ -182,7 +182,7 @@ Measured with `cargo xtask screen gate` (115 cases: 92 pass, 23 accepted, 0 fail
 
 | Case | Mode now | Fill across, before / now | Shape against the console |
 | --- | --- | --- | --- |
-| `dc_480i-generic_15-pi5`, `naomi_480i-generic_15-pi5`, `naomi_480p_r270-generic_15-pi5-o90` | 640x480i, 13.512 MHz, `htotal` 862: 15.675 kHz, 59.94 Hz, 47.37 µs active | 999 / 965 | -0.5 % |
+| `dc_480i-generic_15-pi4`, `naomi_480i-generic_15-pi4`, `naomi_480p_r270-generic_15-pi4-o90` (Pi 4 DPI with the vc4 DPI patch) | The grid mode of `docs/spec/rgb-boards.md`, 5.5: 27 MHz, `htotal` 1716, about 1280 pixels for the 47.41 µs of the console. The gate prints the measures; none is stored yet | not stored | not stored |
 | `dc_480i-generic_15`, `naomi_480i-generic_15` (Intel, 480 lines as 240p) | 1280x240p, 27.004 MHz, `htotal` 1726: 15.645 kHz, 59.94 Hz, 47.40 µs | 1000 / 963 | -0.3 % |
 | `dc_240p-generic_15` | 1280x240p, 26.993 MHz, `htotal` 1722: 15.675 kHz, 59.83 Hz, 47.42 µs | 1000 / 966 | -0.3 % |
 | `dc_480i-arcade_15` | 1280x248p, 26.993 MHz, `htotal` 1674, 59.94 Hz | 998 / 1000 | -0.4 % |

@@ -8,7 +8,7 @@ This spec makes exact the owner's eight decisions of OP-120 (2026-11-27) for sys
 - **480i game**: an interlaced frame of 289 lines or more (`SourceGeometry::interlaced`), for example 640x480 at 59.940 Hz. The core sends whole frames: both fields woven, 480 lines.
 - **480p game**: a progressive frame of 480 lines, for example DOS VGA or the Dreamcast VGA cable, 640x480 at 60 Hz.
 - **Display classes**: a 15 kHz CRT (`generic_15`, `arcade_15`), a 25 kHz CRT (`arcade_25`), a 31 kHz CRT (`pc_31_120`, `arcade_31`), an NTSC TV and a PAL TV (the composite output), a flat panel. A CRT with ranges in more than one class (`arcade_15_25_31`, `d9800`) follows the range that the policy picks.
-- **The Intel limit**: the PC GPUs of `data/hardware/matrix.toml` (`intel_gen9`, `intel_i915`, `intel_xe`, and the AMD and NVIDIA entries) have `interlace = false`. They cannot send an interlaced mode. `pi_vc4_dpi` has the same limit. `pi5_rp1_dpi` and `pi_vc4_composite` send interlaced modes.
+- **The Intel limit**: the PC GPUs of `data/hardware/matrix.toml` (`intel_gen9`, `intel_i915`, `intel_xe`, and the AMD and NVIDIA entries) have `interlace = false`. They cannot send an interlaced mode. `pi5_rp1_dpi` has the same limit, and so have `pi_vc4_dpi` and `pi4_vc4_dpi` until the image carries the vc4 DPI patch (`docs/spec/rgb-boards.md`, section 8.5). `pi_vc4_composite` sends interlaced modes.
 
 ## 2. Decision 1: a mode change at each change between 240p and 480i
 
@@ -48,15 +48,16 @@ The NES, the Neo Geo and the arcade boards draw one width per game and have no k
 | --- | --- | --- |
 | SNES, Intel or AMD, 15 kHz | 1536 | 256: 6, 512: 3 |
 | SNES, Intel, 31 kHz (`pc_31_120`) | 1024 | 256: 4, 512: 2 |
-| SNES, Raspberry Pi DPI (no clock floor) | 512 | 256: 2, 512: 1 |
+| SNES, Raspberry Pi 5 DPI (no clock floor) | 512 | 256: 2, 512: 1 |
 | Mega Drive, Intel, 15 kHz and 31 kHz | 1280 | 320: 4, 256: 5 |
-| Mega Drive, Raspberry Pi DPI | 1280 | 320: 4, 256: 5 |
-| PlayStation, every GPU of the matrix | 1280 | 320: 4, 256: 5, 640: 2; 512: 2.5 and 368: 3.478 with sharp bilinear |
+| Mega Drive, Raspberry Pi 5 DPI | 1280 | 320: 4, 256: 5 |
+| PlayStation, every GPU of the matrix with no clock grid | 1280 | 320: 4, 256: 5, 640: 2; 512: 2.5 and 368: 3.478 with sharp bilinear |
+| Every system, Raspberry Pi 3 and 4 DPI (clock grid) | The grid width of `docs/spec/rgb-boards.md`, section 5.5: the console time at the grid clock, for example 915 (Pi 3) or 1287 (Pi 4) for 47.68 µs | One shared mode; each width scaled by a factor that need not be whole, with sharp bilinear |
 
-**Where the mode of today stays.** The test `every_width_of_a_system_is_a_whole_factor_of_one_mode_or_the_mode_of_today` runs every preset of `data/monitors` with `intel_gen9`, `amd_amdgpu`, `pi_vc4_dpi`, `pi5_rp1_dpi` and the unknown GPU. Each width either takes one shared mode at whole factors, with the lines, the scan, the placement height and the rate (within `REFRESH_MATCH_MHZ`) of today, or takes the mode of today. The cases that keep the mode of today, so a width change there is still a modeset:
+**Where the mode of today stays.** The test `every_width_of_a_system_is_a_whole_factor_of_one_mode_or_the_mode_of_today` runs every preset of `data/monitors` with `intel_gen9`, `amd_amdgpu`, `pi5_rp1_dpi` and the unknown GPU. The Pi 3 and 4 DPI have a clock grid and share one grid mode at factors that need not be whole (`every_playstation_width_shares_one_grid_mode_on_a_crt`). Each width either takes one shared mode at whole factors, with the lines, the scan, the placement height and the rate (within `REFRESH_MATCH_MHZ`) of today, or takes the mode of today. The cases that keep the mode of today, so a width change there is still a modeset:
 
 - The SNES and the Mega Drive on `arcade_25`, with every GPU: 224 lines are padded into the 384 lines of the 25 kHz range (a bordered shape).
-- The Mega Drive on `d9200`, `d9400`, `d9800`, `m3129`, `pstar` and the CRT presets `ntsc` and `pal`, with Intel, AMD and the unknown GPU: 1280 pixels at the line rate of those ranges is below the pixel clock floor of 25 MHz, and 2560 is wider than the GPU. With a GPU of no floor (the Raspberry Pi) the wide mode holds.
+- The Mega Drive on `d9200`, `d9400`, `d9800`, `m3129`, `pstar` and the CRT presets `ntsc` and `pal`, with Intel, AMD and the unknown GPU: 1280 pixels at the line rate of those ranges is below the pixel clock floor of 25 MHz, and 2560 is wider than the GPU. With a GPU of no floor (the Raspberry Pi 5) the wide mode holds.
 
 **What the player sees.** The same picture, at the same shape and borders: the measures of the screen simulator before and after are equal (section 12). Only the mode width changes.
 
@@ -148,7 +149,7 @@ A 480i game shows the frames of the core, as they come, scaled by the panel rule
 
 ## 10. The cases
 
-The simulator sources of this spec: `snes_256` and `snes_512` (224 lines at 60.099 Hz) and `md_320` and `md_256` (224 lines at 59.922 Hz) with the widths of their system data; `ps1_256`, `ps1_320`, `ps1_368`, `ps1_512` and `ps1_640` (240 lines at 59.826 Hz) and `ps1_480i` (640x480 interlaced at 59.940 Hz) with the PlayStation widths; and `vga_480p` (640x480 progressive at 60.000 Hz, no widths). The GPU is the default of the simulator (`intel_gen9` on a CRT and a panel, `pi_vc4_composite` on a TV); the column "interlace GPU" is `pi5_rp1_dpi`.
+The simulator sources of this spec: `snes_256` and `snes_512` (224 lines at 60.099 Hz) and `md_320` and `md_256` (224 lines at 59.922 Hz) with the widths of their system data; `ps1_256`, `ps1_320`, `ps1_368`, `ps1_512` and `ps1_640` (240 lines at 59.826 Hz) and `ps1_480i` (640x480 interlaced at 59.940 Hz) with the PlayStation widths; and `vga_480p` (640x480 progressive at 60.000 Hz, no widths). The GPU is the default of the simulator (`intel_gen9` on a CRT and a panel, `pi_vc4_composite` on a TV); the column "interlace GPU" is `pi4_vc4_dpi+interlace`, the Pi 4 DPI with the vc4 DPI patch.
 
 | Display | PlayStation 240p, every width | PlayStation 480i | 480p (VGA) |
 | --- | --- | --- | --- |
@@ -180,7 +181,7 @@ The measures of each case are in section 12.
 | `ps1_320-generic_15` | 1280x240p, 59.826 Hz | 1280x240 | 4 / 1 | 1000 / 995 | 0 | none |
 | `ps1_512-generic_15` | 1280x240p | 1280x240 | 2.5 / 1 | 1000 / 995 | 0 | none |
 | `ps1_480i-generic_15` (Intel) | 1280x240p, 59.940 Hz | 1280x240 | 2 / 0.5 | 1000 / 997 | 0 | decision 5 |
-| `ps1_480i_pcsx-generic_15-pi5` | 1280x480i | 1280x480 | 2 / 1 | 1000 / 995 | 0 | none |
+| `ps1_480i_pcsx-generic_15-pi4` | 1287x480i, 27 MHz, `htotal` 1720, 59.801 Hz | 1287x480 | 2.011 / 1 | printed by the gate, not stored yet | 0 | none |
 | `ps1_320-arcade_15` | 1280x240p | 1280x240 | 4 / 1 | 1000 / 995 | 0 | none |
 | `ps1_480i-arcade_15` (Intel) | 1280x248p | 1280x248 | 2 / 0.517 | 1000 / 998 | 0 | decision 5 |
 | `ps1_320-pc_31_120` | 1280x480p, scanlines 75 % | 1280x480 | 4 / 2 | 1000 / 1000 | 0 | none |

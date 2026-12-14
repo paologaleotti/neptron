@@ -44,7 +44,7 @@ pub const SEQUENCES: [SequenceSpec; 4] = [
     SequenceSpec {
         name: "playstation_240p_480i",
         display: "generic_15",
-        gpu: Some("pi5_rp1_dpi"),
+        gpu: Some("pi4_vc4_dpi+interlace"),
         steps: &[
             ("ps1_320", 30),
             ("ps1_480i", 40),
@@ -68,7 +68,7 @@ pub const SEQUENCES: [SequenceSpec; 4] = [
     SequenceSpec {
         name: "snes_224p_then_480i",
         display: "generic_15",
-        gpu: Some("pi5_rp1_dpi"),
+        gpu: Some("pi4_vc4_dpi+interlace"),
         steps: &[("snes_256", 30), ("ps1_480i", 10)],
     },
 ];
