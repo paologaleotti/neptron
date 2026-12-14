@@ -1,4 +1,5 @@
 use super::*;
+use crate::video_output::board::{BOARDS, Board, MonitorAnswer};
 use crate::video_output::facts::{Card, Model};
 use crate::video_output::include::directive_lines;
 
@@ -64,17 +65,20 @@ fn auto_drives_no_pin_on_any_model() {
     }
 }
 
-/// Every directive line that an include of this version may hold: the
-/// composite lines of a Pi 4 as the spec gives them. No line drives a
-/// GPIO pin.
+/// Every directive line that the include of a choice that is not a board
+/// may hold: the composite lines of a Pi 4 as the spec gives them. No line
+/// drives a GPIO pin.
 const DIRECTIVES_OF_THIS_VERSION: [&str; 2] = ["enable_tvout=1", "dtparam=composite"];
 
 #[test]
-fn no_valid_choice_of_this_version_drives_a_pin() {
+fn only_a_board_choice_drives_a_pin() {
     for model in Model::ALL {
         let facts = facts(model);
         for value in allowed(&facts) {
             let choice = VideoChoice::parse(&value).expect("an allowed value parses");
+            if matches!(choice, VideoChoice::Board { .. }) {
+                continue;
+            }
             let applied = validate(&choice, &facts).expect("an allowed value is valid");
             let Some(forms) = applied.include else {
                 continue;
@@ -113,12 +117,29 @@ fn the_allowed_values_follow_the_menu_order() {
     assert_eq!(allowed(&facts(Model::Pc)), ["auto", "VGA-1", "HDMI-A-1"]);
     assert_eq!(
         allowed(&facts(Model::Pi3)),
-        ["auto", "HDMI-A-1", "Composite-1"]
+        [
+            "auto",
+            "HDMI-A-1",
+            "Composite-1",
+            "vga666",
+            "pi2scart",
+            "rgb-pi",
+            "rgb-dual"
+        ]
     );
     for model in [Model::Pi4, Model::Pi5] {
         assert_eq!(
             allowed(&facts(model)),
-            ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"]
+            [
+                "auto",
+                "HDMI-A-1",
+                "HDMI-A-2",
+                "Composite-1",
+                "vga666",
+                "pi2scart",
+                "rgb-pi",
+                "rgb-dual"
+            ]
         );
     }
     assert_eq!(allowed(&facts(Model::OtherArm)), ["auto", "Virtual-1"]);
@@ -158,7 +179,7 @@ fn a_name_that_a_pi_does_not_have_is_not_an_output() {
     assert_eq!(refusal.reason, Reason::NotAnOutput);
     assert_eq!(
         refusal.to_string(),
-        "output = \"vga66\" is not an output of this machine. Allowed: auto, HDMI-A-1, Composite-1."
+        "output = \"vga66\" is not an output of this machine. Allowed: auto, HDMI-A-1, Composite-1, vga666, pi2scart, rgb-pi, rgb-dual."
     );
     let refusal =
         validate(&connector(None, "HDMI-A-2"), &facts(Model::Pi3)).expect_err("a Pi 3 has one");
@@ -198,7 +219,7 @@ fn the_dpi_connector_is_never_a_value() {
         validate(&connector(None, "DPI-1"), &facts(Model::Pi4))
             .expect_err("DPI")
             .to_string(),
-        "output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi, rgb-dual or custom."
+        "output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi or rgb-dual."
     );
 }
 
@@ -372,4 +393,196 @@ fn a_comment_in_the_include_needs_no_restart() {
     let composite = validate(&connector(None, "Composite-1"), &pi4).expect("composite");
     pi4.include = "# by hand\nenable_tvout=1\n\n# more\ndtparam=composite\n".to_owned();
     assert_eq!(restart_kind(&composite, &pi4), RestartKind::App);
+}
+
+fn board(board: Board, monitor: Option<MonitorAnswer>) -> VideoChoice {
+    VideoChoice::Board { board, monitor }
+}
+
+#[test]
+fn each_board_with_each_answer_it_takes_is_valid_on_each_pi() {
+    for preset in &BOARDS {
+        for answer in preset.answers {
+            for model in Model::PI {
+                let what = format!("{:?} {answer:?} {model:?}", preset.board);
+                let applied = validate(&board(preset.board, Some(*answer)), &facts(model))
+                    .unwrap_or_else(|r| panic!("{what}: {r}"));
+                assert_eq!(applied.open, Open::Dpi, "{what}");
+                assert_eq!(applied.monitor, Some(*answer), "{what}");
+                assert_eq!(
+                    applied.default_preset(),
+                    Some(answer.default_preset()),
+                    "{what}"
+                );
+                assert_eq!(
+                    applied.interlace,
+                    matches!(model, Model::Pi3 | Model::Pi4),
+                    "{what}"
+                );
+                let lines = directive_lines(&applied.include.expect("a Pi").text);
+                assert_eq!(
+                    lines.first().map(String::as_str),
+                    Some("dtparam=composite=off")
+                );
+                let texts: Vec<&str> = applied.notices.iter().map(|n| n.text.as_str()).collect();
+                let mut want = vec![untested_notice(preset.board)];
+                if model == Model::Pi5 && preset.board.preset().twelve_bit_models.contains(&model) {
+                    want.push(TWELVE_BIT_NOTICE.to_owned());
+                }
+                assert_eq!(texts, want, "{what}");
+                assert!(
+                    applied.notices.iter().all(|n| n.kind == NoticeKind::Info),
+                    "{what}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_notices_of_a_board_have_the_texts_of_the_spec() {
+    assert_eq!(
+        untested_notice(Board::Vga666),
+        "VGA666 is untested on this Pi. No picture? Hold Select and Start while the Pi starts."
+    );
+    let pi5 = validate(&board(Board::Pi2Scart, None), &facts(Model::Pi5)).expect("valid");
+    assert!(
+        pi5.notices
+            .iter()
+            .any(|n| n.text == "On a Pi 5, this RGB board shows fewer colours (12-bit).")
+    );
+    let rgb_pi = validate(&board(Board::RgbPi, None), &facts(Model::Pi5)).expect("valid");
+    assert!(!rgb_pi.notices.iter().any(|n| n.text == TWELVE_BIT_NOTICE));
+}
+
+#[test]
+fn the_development_image_turns_the_serial_console_off_with_a_notice() {
+    let mut dev = facts(Model::Pi4);
+    dev.dev_variant = true;
+    let applied = validate(&board(Board::Vga666, Some(MonitorAnswer::Khz31)), &dev).expect("valid");
+    assert!(
+        applied
+            .notices
+            .iter()
+            .any(|n| n.text == "The serial console is off while an RGB board is in use. Use SSH.")
+    );
+    let lines = directive_lines(&applied.include.expect("a Pi").text);
+    assert!(lines.contains(&"enable_uart=0".to_owned()));
+    let auto = validate(&VideoChoice::Auto, &dev).expect("valid");
+    assert!(auto.notices.is_empty());
+    assert!(directive_lines(&auto.include.expect("a Pi").text).is_empty());
+}
+
+#[test]
+fn a_scart_board_with_no_monitor_line_takes_15_khz() {
+    for b in [Board::Pi2Scart, Board::RgbPi] {
+        let applied = validate(&board(b, None), &facts(Model::Pi3)).expect("valid");
+        assert_eq!(applied.monitor, Some(MonitorAnswer::Khz15), "{b:?}");
+        assert_eq!(
+            applied.choice,
+            board(b, Some(MonitorAnswer::Khz15)),
+            "{b:?}"
+        );
+    }
+}
+
+#[test]
+fn a_board_that_asks_for_its_monitor_is_refused_with_no_answer() {
+    let refusal = validate(&board(Board::Vga666, None), &facts(Model::Pi4)).expect_err("refused");
+    assert_eq!(
+        refusal.to_string(),
+        "output = \"vga666\" needs a monitor line. Allowed: 15khz, 15-31khz, 31khz."
+    );
+    let refusal = validate(&board(Board::RgbDual, None), &facts(Model::Pi4)).expect_err("refused");
+    assert_eq!(
+        refusal.to_string(),
+        "output = \"rgb-dual\" needs a monitor line. Allowed: 15khz, 31khz."
+    );
+}
+
+#[test]
+fn an_answer_that_the_board_does_not_take_is_refused() {
+    let pi = facts(Model::Pi3);
+    let refusal = validate(&board(Board::RgbDual, Some(MonitorAnswer::Khz15And31)), &pi)
+        .expect_err("refused");
+    assert_eq!(refusal.key, "monitor");
+    assert_eq!(
+        refusal.to_string(),
+        "monitor = \"15-31khz\" is not allowed with output = \"rgb-dual\". Allowed: 15khz, 31khz."
+    );
+    for b in [Board::Pi2Scart, Board::RgbPi] {
+        for answer in [MonitorAnswer::Khz15And31, MonitorAnswer::Khz31] {
+            let refusal = validate(&board(b, Some(answer)), &pi).expect_err("refused");
+            assert_eq!(
+                refusal.to_string(),
+                format!(
+                    "monitor = \"{}\" is not allowed with output = \"{}\". Allowed: 15khz, or no monitor line.",
+                    answer.value(),
+                    b.preset().value
+                )
+            );
+        }
+    }
+}
+
+#[test]
+fn a_board_needs_a_raspberry_pi_3_4_or_5() {
+    for b in Board::ALL {
+        let refusal = validate(&board(b, Some(MonitorAnswer::Khz15)), &facts(Model::Pc))
+            .expect_err("refused");
+        assert_eq!(
+            refusal.to_string(),
+            format!(
+                "output = \"{}\" needs a Raspberry Pi 3, 4 or 5. Allowed here: auto, VGA-1, HDMI-A-1.",
+                b.preset().value
+            )
+        );
+        let refusal = validate(
+            &board(b, Some(MonitorAnswer::Khz15)),
+            &facts(Model::OtherArm),
+        )
+        .expect_err("refused");
+        assert_eq!(refusal.reason, Reason::NeedsPi, "{b:?}");
+        assert_eq!(refusal.allowed, ["auto", "Virtual-1"], "{b:?}");
+    }
+}
+
+#[test]
+fn the_custom_layout_is_not_in_this_release() {
+    let refusal = validate(&VideoChoice::Custom, &facts(Model::Pi3)).expect_err("refused");
+    assert_eq!(
+        refusal.to_string(),
+        "output = \"custom\" is not in this release. Allowed: auto, HDMI-A-1, Composite-1, vga666, pi2scart, rgb-pi, rgb-dual."
+    );
+    for model in Model::ALL {
+        let refusal = validate(&VideoChoice::Custom, &facts(model)).expect_err("refused");
+        assert_eq!(refusal.reason, Reason::NotInRelease, "{model:?}");
+    }
+}
+
+#[test]
+fn a_change_to_or_from_a_board_restarts_the_machine() {
+    let vga = board(Board::Vga666, Some(MonitorAnswer::Khz15));
+    for model in Model::PI {
+        let mut facts = facts(model);
+        let applied = validate(&vga, &facts).expect("valid");
+        assert_eq!(restart_kind(&applied, &facts), RestartKind::Machine);
+        facts.include = applied.include.clone().expect("a Pi").text;
+        assert_eq!(restart_kind(&applied, &facts), RestartKind::App);
+        let other =
+            validate(&board(Board::Vga666, Some(MonitorAnswer::Khz31)), &facts).expect("valid");
+        assert_eq!(restart_kind(&other, &facts), RestartKind::Machine);
+        let auto = validate(&VideoChoice::Auto, &facts).expect("valid");
+        assert_eq!(restart_kind(&auto, &facts), RestartKind::Machine);
+    }
+}
+
+#[test]
+fn a_choice_that_is_not_a_board_has_no_monitor_and_no_interlace_limit() {
+    for model in Model::ALL {
+        let applied = validate(&VideoChoice::Auto, &facts(model)).expect("valid");
+        assert_eq!(applied.monitor, None);
+        assert_eq!(applied.default_preset(), None);
+        assert!(applied.interlace);
+    }
 }

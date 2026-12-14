@@ -16,6 +16,8 @@
 //! on the cards of this boot. A connector with no card, or on a card that
 //! is gone, falls back to the output rule with a notice: never a
 //! connector of the same name on another card, never a `DPI` connector.
+//! A board choice also takes the rule with a notice: the start does not
+//! check a board yet, so it never opens a `DPI` connector.
 //!
 //! Every run, not only the first of a boot, opens [`run_applied`]: a
 //! choice that the include of the boot does not bring takes the rule.
@@ -402,6 +404,13 @@ pub fn open_plan(
     let prefixed = matches!(applied.choice, VideoChoice::Connector { card: Some(_), .. });
     match &applied.open {
         Open::Rule => OpenPlan::Rule { notice: None },
+        // A board opens its `DPI` connector only after the checks of the
+        // start: the live device tree, the clock table of the model, and
+        // no composite card on a Pi 5. With no such checks the run takes
+        // the rule, as for a boot that does not show the board.
+        Open::Dpi => OpenPlan::Rule {
+            notice: Some(did_not_change_notice(rule)),
+        },
         Open::Named {
             card: None,
             connector: _,

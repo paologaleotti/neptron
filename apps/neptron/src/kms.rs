@@ -209,12 +209,15 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
         neptron_platform::detect(&paths.sysfs).unwrap_or_default(),
         held.as_deref(),
     );
-    let facts = MachineFacts::of_platform(
-        model,
-        &platform,
-        held.as_deref(),
-        neptron::boot_write::read_include(&paths.boot),
-    );
+    let facts = MachineFacts {
+        dev_variant: neptron::boot_write::read_dev_variant(&paths.boot),
+        ..MachineFacts::of_platform(
+            model,
+            &platform,
+            held.as_deref(),
+            neptron::boot_write::read_include(&paths.boot),
+        )
+    };
     let mut mount = SystemMount;
     let Prestart {
         imported,

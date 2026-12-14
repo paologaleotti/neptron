@@ -1,5 +1,7 @@
 use std::fmt;
 
+use super::board::{BOARDS, Board};
+
 /// The key of the output in the `[video]` section.
 pub const OUTPUT_KEY: &str = "output";
 
@@ -17,6 +19,18 @@ pub enum Reason {
     /// The `DPI` connector, which only a GPIO board drives. A board is
     /// named by the board.
     DpiConnector,
+    /// A GPIO board on a machine that is not a Raspberry Pi 3, 4 or 5.
+    NeedsPi,
+    /// A board that must be told its monitor, with no `monitor` line.
+    NeedsMonitor,
+    /// A `monitor` value that the board does not take. The key of the
+    /// refusal is `monitor`.
+    MonitorNotAllowed {
+        /// The board of `output`.
+        board: Board,
+    },
+    /// The custom pin layout, which this release does not offer.
+    NotInRelease,
 }
 
 /// A refused choice: the key, the value, the reason and the allowed
@@ -59,8 +73,44 @@ impl fmt::Display for Refusal {
             ),
             Reason::DpiConnector => write!(
                 f,
-                "{key} = \"{value}\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi, rgb-dual or custom."
+                "{key} = \"{value}\" is the connector of a GPIO board. Name the board: {}.",
+                board_values()
+            ),
+            Reason::NeedsPi => write!(
+                f,
+                "{key} = \"{value}\" needs a Raspberry Pi 3, 4 or 5. Allowed here: {allowed}."
+            ),
+            Reason::NeedsMonitor => write!(
+                f,
+                "{key} = \"{value}\" needs a monitor line. Allowed: {allowed}."
+            ),
+            Reason::MonitorNotAllowed { board } => {
+                let preset = board.preset();
+                let or_none = if preset.needs_monitor {
+                    ""
+                } else {
+                    ", or no monitor line"
+                };
+                write!(
+                    f,
+                    "{key} = \"{value}\" is not allowed with {OUTPUT_KEY} = \"{}\". Allowed: {allowed}{or_none}.",
+                    preset.value
+                )
+            }
+            Reason::NotInRelease => write!(
+                f,
+                "{key} = \"{value}\" is not in this release. Allowed: {allowed}."
             ),
         }
+    }
+}
+
+/// The board values in the order of the menu: `vga666, pi2scart, rgb-pi
+/// or rgb-dual`.
+fn board_values() -> String {
+    let values: Vec<&str> = BOARDS.iter().map(|p| p.value).collect();
+    match values.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => values.join(""),
     }
 }

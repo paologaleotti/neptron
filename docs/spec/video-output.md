@@ -506,7 +506,7 @@ The research said that the RGB Dual uses mode 5. The Recalbox overlay and driver
 
 ### 3.5 The serial console of the development image
 
-The development image turns on the PL011 on GPIO 14 and 15 (`enable_uart=1`, `dtoverlay=disable-bt`). Every board format uses GPIO 14 and 15 for colour (VERIFIED: the pin groups). So in the development image a board form of the include also writes `enable_uart=0`, after the `enable_uart=1` of the common part (3.2), and `validate` adds the notice "The serial console is off while a GPIO board is in use. Use SSH."
+The development image turns on the PL011 on GPIO 14 and 15 (`enable_uart=1`, `dtoverlay=disable-bt`). Every board format uses GPIO 14 and 15 for colour (VERIFIED: the pin groups). So in the development image a board form of the include also writes `enable_uart=0`, after the `enable_uart=1` of the common part (3.2), and `validate` adds the notice "The serial console is off while an RGB board is in use. Use SSH."
 
 What `disable-bt` leaves (VERIFIED: `disable-bt-overlay.dts`): it sets `uart0` to `okay`, points its `pinctrl-0` to `uart0_pins`, and empties `uart0_pins` and `bt_pins`, and it points the alias `serial0` to the PL011. So the kernel pin control claims no pin for the PL011; GPIO 14 and 15 get their UART function from the firmware, when `enable_uart=1` (LIKELY: the firmware sets the pin function for the serial console). With `enable_uart=0` read last, the firmware does not set GPIO 14 and 15 (UNVERIFIED), the PL011 still binds with no pins, `console=serial0` writes to no pin, and the DPI pin group takes GPIO 14 and 15. The two facts that need hardware are checklist lines: that `enable_uart=0` after `enable_uart=1` leaves GPIO 14 and 15 to the DPI group, and that the PL011 with no pins does no harm. On a Pi 5 the development image has no `disable-bt`, and `enable_uart=0` keeps the RP1 UART of GPIO 14 and 15 off (UNVERIFIED, same line).
 
@@ -656,9 +656,9 @@ The place alone already keeps a 15 kHz last known good away from a 31 kHz answer
 
 | Case | Notice, in the first run of a boot and as the help line of the entry |
 | --- | --- |
-| An untested board | `GPIO boards are untested. Hold Select and Start at power-on to go back.` (Info) |
-| VGA666 or Pi2SCART on a Pi 5, or a custom format of mode 2 or 5 on a Pi 5 | `This board gives 12-bit colour on a Pi 5.` (Info). VERIFIED: `rp1_dpi_hw.c`, "due to a HW limitation, bit-depth is effectively RGB444" |
-| A board in the development image | `The serial console is off while a GPIO board is in use. Use SSH.` (Info) |
+| An untested board | `VGA666 is untested on this Pi. No picture? Hold Select and Start while the Pi starts.` (with the board's name) (Info) |
+| VGA666 or Pi2SCART on a Pi 5, or a custom format of mode 2 or 5 on a Pi 5 | `On a Pi 5, this RGB board shows fewer colours (12-bit).` (Info). VERIFIED: `rp1_dpi_hw.c`, "due to a HW limitation, bit-depth is effectively RGB444" |
+| A board in the development image | `The serial console is off while an RGB board is in use. Use SSH.` (Info) |
 | A board on a Pi 5 with no USB sound | The notice of S09 Q6 (section 6) |
 | An RGB Dual found, with any output that is not `rgb-dual` | `A Recalbox RGB Dual is fitted. Choose it in Video output.` (Info). The row shows the entry as "RGB-Dual (found)" |
 | `rgb-dual` with no RGB Dual found | `No RGB Dual was found on the pins. NEPTRON drives them as an RGB Dual.` (Warning) |

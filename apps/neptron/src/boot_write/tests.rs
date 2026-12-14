@@ -375,3 +375,21 @@ fn a_missing_or_unreadable_include_reads_as_empty() {
     assert_eq!(read_include(&dir), COMPOSITE);
     remove(&dir);
 }
+
+#[test]
+fn the_serial_console_line_of_config_txt_marks_the_development_image() {
+    let dir = boot("dev-variant", BootPlatform::Pi);
+    let config = dir.join(PI_MARKER);
+    fs::write(&config, "dtoverlay=\narm_64bit=1\n").expect("config.txt");
+    assert!(!read_dev_variant(&dir));
+    fs::write(&config, "dtoverlay=\n# enable_uart=1\narm_64bit=1\n").expect("config.txt");
+    assert!(!read_dev_variant(&dir), "a comment is no directive");
+    fs::write(&config, "dtoverlay=\n  enable_uart=1 \n[pi3]\n").expect("config.txt");
+    assert!(read_dev_variant(&dir));
+    fs::remove_file(&config).expect("remove");
+    assert!(
+        !read_dev_variant(&dir),
+        "no file reads as the release image"
+    );
+    remove(&dir);
+}

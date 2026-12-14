@@ -1,3 +1,4 @@
+use super::board::{Board, BoardSound, MonitorAnswer};
 use super::choice::{AUTO, VideoChoice};
 use super::facts::Model;
 
@@ -8,6 +9,27 @@ const PI4_COMPOSITE_LINES: [&str; 2] = ["enable_tvout=1", "dtparam=composite"];
 
 /// The connector name of the composite output of a Raspberry Pi.
 const COMPOSITE: &str = "Composite-1";
+
+/// The first lines of every board form. The composite encoder is off, so
+/// that it never runs beside the board, and the core clock stays at one
+/// rate, so that the PLL the firmware moves with it never feeds a DPI
+/// clock.
+const BOARD_HEAD: [&str; 2] = ["dtparam=composite=off", "core_freq_fixed=1"];
+
+/// The line of the development image: its `config.txt` turns the serial
+/// console on GPIO 14 and 15 on, and every board uses those pins for
+/// colour. The firmware reads the include after the common part.
+const SERIAL_OFF: &str = "enable_uart=0";
+
+/// The stock overlay that every board uses on every model.
+const DPI_OVERLAY: &str = "dtoverlay=vc4-kms-dpi-generic";
+
+/// The NEPTRON overlay that sets a pin group with GPIO 0 and 1 free.
+const PIN_OVERLAY: &str = "dtoverlay=neptron-dpi-pins";
+
+/// The line that moves the PWM sound of a Pi 3 and 4 to GPIO 18 and 19.
+/// One line, so the firmware applies it whole or not at all.
+const SOUND_GPIO_18_19: &str = "dtoverlay=audremap,pins_18_19";
 
 /// The first lines of every include that NEPTRON writes. Only directive
 /// lines count, so the comments change no comparison.
@@ -47,13 +69,20 @@ pub fn directive_lines(text: &str) -> Vec<String> {
 
 /// The include forms of `choice` on `model`, or `None` on a machine with
 /// no boot include (every machine that is not a Raspberry Pi 3, 4 or 5).
+/// `dev_variant` is true on the development image.
 ///
 /// On a Pi 3 and a Pi 5 the output rule chooses between HDMI and composite
 /// with no restart, so every connector has the empty form. On a Pi 4 the
 /// firmware turns HDMI off when composite is on: `Composite-1` needs the
 /// composite form, a named HDMI port the empty form, and `auto` accepts
 /// both, because its rule can choose composite at a boot with no display.
-pub(super) fn forms(model: Model, choice: &VideoChoice) -> Option<IncludeForms> {
+///
+/// A board with its monitor answer has one form: the same text on every
+/// model but for the sound line, so a card moved to another model never
+/// boots the board with the composite encoder on. A board with no answer
+/// and the custom layout get the empty form: `validate` refuses them, and
+/// a form that is not checked never drives a pin.
+pub(super) fn forms(model: Model, choice: &VideoChoice, dev_variant: bool) -> Option<IncludeForms> {
     if !model.is_pi() {
         return None;
     }
@@ -64,7 +93,23 @@ pub(super) fn forms(model: Model, choice: &VideoChoice) -> Option<IncludeForms> 
         (Model::Pi4, VideoChoice::Connector { name, .. }) if name == COMPOSITE => {
             (composite.clone(), vec![composite])
         }
-        (_, VideoChoice::Auto | VideoChoice::Connector { .. }) => (empty.clone(), vec![empty]),
+        (
+            _,
+            VideoChoice::Board {
+                board,
+                monitor: Some(answer),
+            },
+        ) => {
+            let lines = board_lines(model, *board, *answer, dev_variant);
+            (lines.clone(), vec![lines])
+        }
+        (
+            _,
+            VideoChoice::Auto
+            | VideoChoice::Connector { .. }
+            | VideoChoice::Board { monitor: None, .. }
+            | VideoChoice::Custom,
+        ) => (empty.clone(), vec![empty]),
     };
     let mut text = HEADER.to_owned();
     // The firmware reads this file: only text of the model table goes in,
@@ -72,7 +117,17 @@ pub(super) fn forms(model: Model, choice: &VideoChoice) -> Option<IncludeForms> 
     if let Some(value) = comment_value(model, choice) {
         text.push_str("# output = \"");
         text.push_str(value);
-        text.push_str("\"\n");
+        text.push('"');
+        if let VideoChoice::Board {
+            monitor: Some(answer),
+            ..
+        } = choice
+        {
+            text.push_str(", monitor = \"");
+            text.push_str(answer.value());
+            text.push('"');
+        }
+        text.push('\n');
     }
     for line in &lines {
         text.push_str(line);
@@ -81,11 +136,40 @@ pub(super) fn forms(model: Model, choice: &VideoChoice) -> Option<IncludeForms> 
     Some(IncludeForms { text, accepted })
 }
 
+/// The directive lines of `board` with `answer` on `model`, in the order
+/// the firmware must read them: the composite encoder off before the board
+/// overlay, so the parameter reaches `vc4-kms-v3d`; the format and the
+/// timing after the overlay they set; the pin overlay last of the video
+/// lines, so its pin group replaces the group of the format.
+fn board_lines(
+    model: Model,
+    board: Board,
+    answer: MonitorAnswer,
+    dev_variant: bool,
+) -> Vec<String> {
+    let preset = board.preset();
+    let mut lines: Vec<String> = BOARD_HEAD.map(str::to_owned).to_vec();
+    if dev_variant {
+        lines.push(SERIAL_OFF.to_owned());
+    }
+    lines.push(DPI_OVERLAY.to_owned());
+    lines.push(preset.bus.directive_line().to_owned());
+    lines.extend(answer.panel_timing().directive_lines());
+    lines.push(format!("{PIN_OVERLAY},{}", preset.bus.pin_group()));
+    if board.sound(model, answer) == BoardSound::Gpio18And19 {
+        lines.push(SOUND_GPIO_18_19.to_owned());
+    }
+    lines
+}
+
 /// The value for the comment line of the include, from the connector
-/// table of `model`, or `None` for a name that is not in it.
+/// table of `model` or the board table, or `None` for a name that is in
+/// neither.
 fn comment_value(model: Model, choice: &VideoChoice) -> Option<&'static str> {
     match choice {
         VideoChoice::Auto => Some(AUTO),
+        VideoChoice::Board { board, .. } => Some(board.preset().value),
+        VideoChoice::Custom => None,
         VideoChoice::Connector { name, .. } => model
             .pi_connectors()
             .iter()

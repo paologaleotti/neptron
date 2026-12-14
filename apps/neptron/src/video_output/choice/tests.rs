@@ -1,4 +1,5 @@
 use super::*;
+use crate::video_output::Board;
 
 fn connector(card: Option<&str>, name: &str) -> VideoChoice {
     VideoChoice::Connector {
@@ -61,19 +62,59 @@ fn the_file_value_reads_back_as_the_same_choice() {
         VideoChoice::Auto,
         connector(None, "VGA-1"),
         connector(Some("card2"), "DP-1"),
+        VideoChoice::Custom,
     ] {
+        assert_eq!(VideoChoice::parse(&choice.file_value()), Ok(choice));
+    }
+    for board in Board::ALL {
+        let choice = VideoChoice::Board {
+            board,
+            monitor: None,
+        };
         assert_eq!(VideoChoice::parse(&choice.file_value()), Ok(choice));
     }
 }
 
 #[test]
-fn every_row_is_offered_on_every_model_and_needs_no_monitor() {
+fn the_board_values_and_custom_ignore_ascii_case() {
+    for (value, board) in [
+        ("VGA666", Board::Vga666),
+        ("Pi2SCART", Board::Pi2Scart),
+        ("RGB-Pi", Board::RgbPi),
+        ("RGB-Dual", Board::RgbDual),
+    ] {
+        assert_eq!(
+            VideoChoice::parse(value),
+            Ok(VideoChoice::Board {
+                board,
+                monitor: None
+            })
+        );
+    }
+    assert_eq!(VideoChoice::parse("Custom"), Ok(VideoChoice::Custom));
+    assert_eq!(VideoChoice::parse("vga66"), Ok(connector(None, "vga66")));
+}
+
+#[test]
+fn auto_and_the_connectors_are_offered_everywhere_and_the_boards_on_a_pi() {
     assert_eq!(CHOICES[0].value, ChoiceValue::Auto);
     assert_eq!(CHOICES[1].value, ChoiceValue::Connector);
-    for row in CHOICES {
+    for row in &CHOICES[..2] {
         assert_eq!(row.models, Model::ALL);
         assert!(!row.needs_monitor);
-        assert!(row.tested);
+    }
+    let boards: Vec<ChoiceValue> = CHOICES[2..].iter().map(|r| r.value).collect();
+    assert_eq!(
+        boards,
+        Board::ALL.map(ChoiceValue::Board),
+        "the boards in the order of the menu"
+    );
+    for row in &CHOICES[2..] {
+        let ChoiceValue::Board(board) = row.value else {
+            unreachable!("a board row");
+        };
+        assert_eq!(row.models, Model::PI);
+        assert_eq!(row.needs_monitor, board.preset().needs_monitor);
     }
 }
 

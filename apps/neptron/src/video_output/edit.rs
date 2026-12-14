@@ -23,11 +23,20 @@ pub struct VideoEdit {
 }
 
 impl VideoEdit {
-    /// The edit of a pick in the Video output row: `output`, and no `monitor`.
+    /// The edit of a pick in the Video output row: `output`, and `monitor`
+    /// for a board that asks for its monitor; no `monitor` line for any
+    /// other choice.
     pub fn pick(choice: &VideoChoice) -> Self {
+        let monitor = match choice {
+            VideoChoice::Board {
+                board,
+                monitor: Some(answer),
+            } if board.preset().needs_monitor => MonitorEdit::Set(answer.value().to_owned()),
+            _ => MonitorEdit::Remove,
+        };
         Self {
             output: choice.file_value(),
-            monitor: MonitorEdit::Remove,
+            monitor,
             remove_old_output: false,
         }
     }
@@ -123,7 +132,7 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
         .or_insert_with(|| Item::Table(Table::new()));
     let table = video.as_table_like_mut().ok_or(EditError::NotASection)?;
     let mut added = 0;
-    changed |= set(table, OUTPUT_KEY, &edit.output, &mut added)?;
+    changed |= set(table, OUTPUT_KEY, &edit.output, &[], &mut added)?;
     changed |= match &edit.monitor {
         MonitorEdit::Keep => false,
         MonitorEdit::Remove => remove_key(&mut doc, SECTION, MONITOR_KEY),
@@ -132,7 +141,7 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
                 .get_mut(SECTION)
                 .and_then(Item::as_table_like_mut)
                 .ok_or(EditError::NotASection)?;
-            set(table, MONITOR_KEY, monitor, &mut added)?
+            set(table, MONITOR_KEY, monitor, &[OUTPUT_KEY], &mut added)?
         }
     };
     if !changed {
@@ -155,13 +164,16 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
 
 /// Sets `key` to the text `value`, and tells whether the value changed:
 /// `'auto'` and `"auto"` are the same value. A value that is there keeps
-/// its spaces and its comment. A new key comes right after the header of
-/// the section, after the `added` keys that this write made before it. A
-/// table under the key is the user's text, so it is never replaced.
+/// its spaces and its comment. A new key comes right after the last key
+/// of `after` that the section has, so `output` stays above `monitor`.
+/// With none of them, it comes right after the header of the section,
+/// after the `added` keys that this write made before it. A table under
+/// the key is the user's text, so it is never replaced.
 fn set(
     table: &mut dyn TableLike,
     key: &'static str,
     value: &str,
+    after: &[&str],
     added: &mut usize,
 ) -> Result<bool, EditError> {
     match table.get_mut(key) {
@@ -172,8 +184,19 @@ fn set(
             *old.decor_mut() = decor;
         }
         Some(Item::None) | None => {
-            insert_at(table, *added, key, toml_edit::value(value));
-            *added += 1;
+            let behind = table
+                .iter()
+                .enumerate()
+                .filter(|(_, (k, _))| after.contains(k))
+                .map(|(i, _)| i + 1)
+                .max();
+            match behind {
+                Some(index) => insert_at(table, index, key, toml_edit::value(value)),
+                None => {
+                    insert_at(table, *added, key, toml_edit::value(value));
+                    *added += 1;
+                }
+            }
         }
         Some(Item::Table(_) | Item::ArrayOfTables(_)) => return Err(EditError::NotAValue { key }),
     }

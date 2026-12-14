@@ -373,7 +373,7 @@ dtparam=vsync-invert
 dtoverlay=neptron-dpi-pins,rgb666-gpio2
 ```
 
-The timing lines follow 5.9. `core_freq_fixed=1` keeps the core clock and PLLC at one rate (5.4, research 10.6); a Pi 5 ignores it for the DPI, whose clock is the RP1 PLL. The other forms differ in the format line (`dtparam=rgb666-padhi` for mode 6), the timing of the answer, the pin parameter, and the sound line of section 9. The development image adds `enable_uart=0` (video-output 3.5). No form sets the overlay parameter `interlaced`.
+The timing lines follow 5.9. `core_freq_fixed=1` keeps the core clock and PLLC at one rate (5.4, research 10.6); a Pi 5 ignores it for the DPI, whose clock is the RP1 PLL. The other forms differ in the format line (`dtparam=rgb666-padhi` for mode 6), the timing of the answer, the pin parameter, and the sound line of section 9. Only a Pi 3 and a Pi 4 get a sound line: a board on a Pi 5 gives no sound (9), so its include has no `audremap` line. The development image adds `enable_uart=0` (video-output 3.5). No form sets the overlay parameter `interlaced`.
 
 **`neptron-dpi-pins`.** Source `os/board/rpi/overlays/neptron-dpi-pins-overlay.dts`, built with the `dtc` of Buildroot's `host-dtc` in `post-image.sh`, with `-@` so that its labels resolve. One fragment sets `pinctrl-0` of the `dpi` node. One parameter for each `gpio2` group: `rgb666-gpio2`, `rgb666-padhi-gpio2`, `rgb565-gpio2`, `rgb565-padhi-gpio2`. The labels exist on the Pi 3, 4 and 5 (research 2.4, 3.1). Its licence is GPL-2.0, as the kernel overlays it targets, with an SPDX line in the source and a line in `os/board/rpi/LICENCES.txt`.
 
@@ -474,7 +474,7 @@ NEPTRON does not carry the Recalbox clock patch: it rounds every divider up and 
 As video-output 6, with these changes:
 
 - **The RGB Dual at 31 kHz.** The VGA plug of the board carries no sound, and Recalbox moves the sound to the jack when the 31 kHz switch is on (research 5.4). So `rgb-dual` with `31khz` writes no `audremap` line, and the sound stays on the jack (LIKELY; checklist D3).
-- **The switches of the RGB Dual.** NEPTRON does not read them (OP-136). They are inputs of the Pi (research 5.4), so their position changes nothing in NEPTRON: the monitor answer decides the modes and the sound. The help line of the RGB Dual question says to set the 31 kHz switch the same way as the answer.
+- **The switches of the RGB Dual.** NEPTRON does not read them (OP-136). They are inputs of the Pi (research 5.4), so their position changes nothing in NEPTRON: the monitor answer decides the modes and the sound. The confirm of each RGB Dual entry says the position of the 31 kHz switch for its answer (11.3).
 - **The jack with `audremap` on a Pi 4.** `enable_jack` does nothing on the BCM2711 (research 2.5), so with RGB-Pi or the RGB Dual at 15 kHz the jack of a Pi 4 is silent. The include does not set `enable_jack` on any model, so the behaviour is the same on a Pi 3 and a Pi 4.
 - **`audremap` is one line.** `dtoverlay=audremap,pins_18_19` is one line of the include, so the firmware applies it whole or not at all.
 - **The Pi 5.** No board gives sound (research 3.4). `audio.output = "auto"` takes a USB device, else the notice of S09 Q6.
@@ -509,16 +509,16 @@ The hold works with no picture: Select and Start (or Right Shift and Enter) from
 
 ### 11.1 The entries
 
-The Video output row on a Pi lists, after the connectors: `VGA666`, `Pi2SCART`, `RGB-Pi`, `RGB-Dual`. On a PC, a Zero 2 W or an unknown ARM board they are not listed (video-output 1.4, rule 3). There is no Custom entry in this release (4.2).
+The Video output row on a Pi lists, after the connectors, one entry for each board and monitor answer, seven in all: `VGA666 15 kHz`, `VGA666 15-31 kHz`, `VGA666 31 kHz`, `Pi2SCART`, `RGB-Pi`, `RGB-Dual 15 kHz`, `RGB-Dual 31 kHz`. A pick names the answer, so no monitor question follows (owner to confirm: these entries replace the questions of 11.3). The value column of the row and the accept button of the confirm show a short form of at most 14 characters, for example `VGA666 15-31k`. On a PC, a Zero 2 W or an unknown ARM board they are not listed (video-output 1.4, rule 3). There is no Custom entry in this release (4.2).
 
 ### 11.2 The untested mark
 
-The mark is per pair (board, model): the clock, the colour depth and the sound differ per model, so a pass on a Pi 4 says nothing about a Pi 3. `CHOICES` gets, for each board, the list of models on which every line of its row passed (12.4); today the list is empty for every board.
+The mark is per pair (board, model): the clock, the colour depth and the sound differ per model, so a pass on a Pi 4 says nothing about a Pi 3. `BoardPreset.tested_models` holds, for each board, the list of models on which every line of its row passed (12.4); today the list is empty for every board.
 
 | State | Entry label | Help line and first-run notice (Info) |
 | --- | --- | --- |
-| Untested on this model | `VGA666 (untested)` | `VGA666 is untested on this Pi. With no picture, hold Select and Start at power-on.` |
-| Tested on this model | `VGA666` | none |
+| Untested on this model | `VGA666 15 kHz (untested)` | Help line: `Untested on this Pi. No picture? Hold Select and Start while the Pi starts.` Notice: `VGA666 is untested on this Pi. No picture? Hold Select and Start while the Pi starts.` |
+| Tested on this model | `VGA666 15 kHz` | none |
 | RGB Dual found | `RGB-Dual (found)`, or `RGB-Dual (found, untested)` | as video-output 4.6 |
 | Refused by the HAT (4.3) | the label, disabled | the refusal text of 4.3 |
 
@@ -526,19 +526,19 @@ The other notices of video-output 4.6 stay, with the RGB Dual 2 texts of 4.3 and
 
 ### 11.3 The questions
 
-The VGA666 question (three entries, no default) and the RGB Dual question (two entries, the help line about the switch) are those of video-output 3.8. The focus starts on Cancel.
+The monitor questions of video-output 3.8 are not built: the seven entries of 11.1 name the answer (owner to confirm). A pick of a board entry shows the confirm of video-output 3.8: `Change the video output?`, then `The Pi restarts to change the video output. No picture? Hold Select and Start while the Pi starts.` The confirm of an RGB Dual entry puts the position of the 31 kHz switch after the restart text: `Set the 31 kHz switch of the board to off.` for `RGB-Dual 15 kHz`, and `Set the 31 kHz switch of the board to on.` for `RGB-Dual 31 kHz`. The focus starts on Cancel.
 
 ### 11.4 A user with only a CRT
 
 The board is chosen in the Video output row, which needs a picture, or in `neptron.toml`. A user with only a CRT does one of these once:
 
-- **An HDMI display once.** Choose the board in the Video output row, answer the monitor question, confirm. The machine restarts on the board. The HDMI display is then off (decision 3).
+- **An HDMI display once.** Choose the entry of the board and its monitor in the Video output row, confirm. The machine restarts on the board. The HDMI display is then off (decision 3).
 - **Composite once (Pi 3 and 4).** A CRT with a composite input shows the menu with no board; then as above.
 - **One line from a PC.** Put the card in a PC and add to `neptron.toml` on the boot partition, under `[video]`: `output = "rgb-pi"` (or `"pi2scart"`), or `output = "vga666"` with `monitor = "15khz"` (or `"31khz"`, `"15-31khz"`), or `output = "rgb-dual"` with `monitor = "15khz"` or `"31khz"`. The shipped file has these lines as comments (11.5).
 - **The RGB Dual.** Set the 31 kHz switch the same way as the `monitor` answer (9).
 - **The Pi 5.** Plug a USB sound adapter for sound (9).
 
-The confirm and the first-run notice say how to get back: hold Select and Start at power-on.
+The confirm and the first-run notice say how to get back: "No picture? Hold Select and Start while the Pi starts."
 
 ### 11.5 The shipped Pi `neptron.toml`
 

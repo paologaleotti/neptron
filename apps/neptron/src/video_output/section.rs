@@ -2,9 +2,10 @@ use toml_edit::{Document, Item, Key, TableLike};
 
 use crate::boot_file::{FILE_NAME, FileRead};
 
+use super::board::MonitorAnswer;
 use super::choice::VideoChoice;
 use super::facts::MachineFacts;
-use super::refusal::OUTPUT_KEY;
+use super::refusal::{OUTPUT_KEY, Reason, Refusal};
 use super::validate::{Applied, Notice, applied_auto, validate};
 use neptron_ui::snapshot::NoticeKind;
 
@@ -219,23 +220,64 @@ pub fn choose(file: &FileRead, facts: &MachineFacts) -> StartChoice {
 }
 
 /// The applied form of a section that parsed, or the text of its error.
+/// A board takes the `monitor` line; any other output refuses it. An
+/// error of the answer names the line of `monitor`, any other error the
+/// line of `output`. A board on a machine that is not a Raspberry Pi gets
+/// that refusal before any check of its answer.
 pub(super) fn checked(section: &Section, facts: &MachineFacts) -> Result<Applied, String> {
-    let applied = match &section.output {
-        Some(Located { value, line }) => {
-            let at = |text: String| format!("{FILE_NAME}, line {line}: {text} {AUTO_END}");
-            let choice = VideoChoice::parse(value).map_err(|r| at(r.to_string()))?;
-            validate(&choice, facts).map_err(|r| at(r.to_string()))?
-        }
-        None => applied_auto(facts),
+    let Some(Located { value, line }) = &section.output else {
+        return match &section.monitor {
+            Some(monitor) => Err(monitor_only_for_boards(monitor, &VideoChoice::Auto)),
+            None => Ok(applied_auto(facts)),
+        };
     };
-    if let Some(Located { value, line }) = &section.monitor {
-        return Err(format!(
-            "{FILE_NAME}, line {line}: {MONITOR_KEY} = \"{}\" is not allowed with {OUTPUT_KEY} = \"{}\". {AUTO_END}",
-            value.escape_debug(),
-            applied.choice
-        ));
+    let at = |line: usize, text: String| format!("{FILE_NAME}, line {line}: {text} {AUTO_END}");
+    let mut choice = VideoChoice::parse(value).map_err(|r| at(*line, r.to_string()))?;
+    let refused = |r: Refusal| {
+        let line = match (r.key, &section.monitor) {
+            (MONITOR_KEY, Some(monitor)) => monitor.line,
+            _ => *line,
+        };
+        at(line, r.to_string())
+    };
+    if matches!(choice, VideoChoice::Board { .. }) && !facts.model.is_pi() {
+        return validate(&choice, facts).map_err(refused);
     }
-    Ok(applied)
+    match (&mut choice, &section.monitor) {
+        (VideoChoice::Board { board, monitor }, Some(located)) => {
+            let Some(answer) = MonitorAnswer::parse(&located.value) else {
+                let refusal = Refusal {
+                    key: MONITOR_KEY,
+                    value: located.value.clone(),
+                    reason: Reason::MonitorNotAllowed { board: *board },
+                    allowed: board
+                        .preset()
+                        .answers
+                        .iter()
+                        .map(|a| a.value().to_owned())
+                        .collect(),
+                };
+                return Err(at(located.line, refusal.to_string()));
+            };
+            *monitor = Some(answer);
+        }
+        (VideoChoice::Board { .. }, None) => {}
+        (_, Some(located)) => {
+            validate(&choice, facts).map_err(refused)?;
+            return Err(monitor_only_for_boards(located, &choice));
+        }
+        (_, None) => {}
+    }
+    validate(&choice, facts).map_err(refused)
+}
+
+/// The error of a `monitor` line with an output that is not a board.
+fn monitor_only_for_boards(monitor: &Located, choice: &VideoChoice) -> String {
+    format!(
+        "{FILE_NAME}, line {}: {MONITOR_KEY} = \"{}\" is not allowed with {OUTPUT_KEY} = \"{choice}\". {MONITOR_KEY} is only for an RGB board. {AUTO_END}",
+        monitor.line,
+        monitor.value.escape_debug(),
+    )
 }
 
 /// The start choice of `auto` with `notices`.

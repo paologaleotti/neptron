@@ -136,6 +136,10 @@ pub struct MachineFacts {
     /// file is missing or cannot be read, as the firmware sees it, and on
     /// a PC.
     pub include: String,
+    /// True on the development image, whose `config.txt` turns the serial
+    /// console on GPIO 14 and 15 on. A board uses those pins for colour,
+    /// so its include turns the console off again.
+    pub dev_variant: bool,
 }
 
 impl MachineFacts {
@@ -145,6 +149,7 @@ impl MachineFacts {
             model,
             cards,
             include: String::new(),
+            dev_variant: false,
         }
     }
 
@@ -186,6 +191,7 @@ impl MachineFacts {
             model,
             cards,
             include,
+            dev_variant: false,
         }
     }
 

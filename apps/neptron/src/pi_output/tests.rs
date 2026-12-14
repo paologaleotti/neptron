@@ -278,5 +278,7 @@ fn the_pi_scenes_show_the_texts_of_the_app() {
             .into_iter()
             .map(|e| crate::pages::shown_name(&e.label).to_owned())
             .collect();
-    assert_eq!(entries, pi_texts::PI4_OUTPUTS);
+    // The scene shows the connectors only. The board entries follow them
+    // in the app; the scene lives in neptron-ui.
+    assert_eq!(entries[..4], pi_texts::PI4_OUTPUTS);
 }

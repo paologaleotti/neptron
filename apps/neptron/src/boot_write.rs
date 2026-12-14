@@ -358,6 +358,22 @@ pub fn read_include(boot: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// The directive line of the development image in [`PI_MARKER`]: it turns
+/// the serial console on GPIO 14 and 15 on.
+pub const SERIAL_CONSOLE_LINE: &str = "enable_uart=1";
+
+/// True when [`PI_MARKER`] in `boot` turns the serial console on: the
+/// development image. A file that cannot be read gives false, as the
+/// release image: the board include then leaves the console line out,
+/// and the console only shares its pins with the board.
+pub fn read_dev_variant(boot: &Path) -> bool {
+    fs::read(boot.join(PI_MARKER)).is_ok_and(|bytes| {
+        directive_lines(&String::from_utf8_lossy(&bytes))
+            .iter()
+            .any(|line| line == SERIAL_CONSOLE_LINE)
+    })
+}
+
 /// The directive lines of the file at `path`.
 pub(crate) fn read_lines(path: &Path) -> Result<Vec<String>, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;

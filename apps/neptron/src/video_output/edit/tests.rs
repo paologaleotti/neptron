@@ -54,8 +54,9 @@ fn a_pick_of_a_connector_or_auto_removes_the_monitor() {
     }
 }
 
-/// A key that is new in a section comes right after its header; two new
-/// keys of one write keep the order output, monitor.
+/// A key that is new in a section comes right after its header, and a
+/// new `monitor` comes right after `output`: the section keeps the order
+/// output, monitor.
 #[test]
 fn a_new_key_comes_right_after_its_header() {
     let board = |output: &str| VideoEdit {
@@ -65,7 +66,7 @@ fn a_new_key_comes_right_after_its_header() {
     };
     assert_eq!(
         edit("[video]\noutput = \"auto\"\n", &board("vga666")).expect("edits"),
-        "[video]\nmonitor = \"15khz\"\noutput = \"vga666\"\n"
+        "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n"
     );
     assert_eq!(
         edit("[video]\n# mine\nwidth = 3\n", &board("vga666")).expect("edits"),
@@ -323,4 +324,32 @@ fn the_help_lines_of_the_pi_text_stay_after_a_pick() {
             "# NEPTRON settings.\n\n[video]\noutput = \"HDMI-A-1\"\n{help_of_output}{help_of_monitor}{display}"
         )
     );
+}
+
+#[test]
+fn a_pick_of_a_board_writes_the_answer_that_it_asks_for() {
+    use crate::video_output::{Board, MonitorAnswer};
+    let vga = VideoEdit::pick(&VideoChoice::Board {
+        board: Board::Vga666,
+        monitor: Some(MonitorAnswer::Khz31),
+    });
+    assert_eq!(vga.output, "vga666");
+    assert_eq!(vga.monitor, MonitorEdit::Set("31khz".to_owned()));
+    let out = edit("[video]\noutput = \"auto\"\n", &vga).expect("edits");
+    assert_eq!(out, "[video]\noutput = \"vga666\"\nmonitor = \"31khz\"\n");
+    let commented = "[video]\n# a note\nkeep = 1\noutput = \"auto\" # mine\nother = 2\n";
+    assert_eq!(
+        edit(commented, &vga).expect("edits"),
+        "[video]\n# a note\nkeep = 1\noutput = \"vga666\" # mine\nmonitor = \"31khz\"\nother = 2\n"
+    );
+    let out = edit("", &vga).expect("edits");
+    assert_eq!(out, "[video]\noutput = \"vga666\"\nmonitor = \"31khz\"\n");
+    let scart = VideoEdit::pick(&VideoChoice::Board {
+        board: Board::Pi2Scart,
+        monitor: Some(MonitorAnswer::Khz15),
+    });
+    assert_eq!(scart.output, "pi2scart");
+    assert_eq!(scart.monitor, MonitorEdit::Remove);
+    let out = edit(&out, &scart).expect("edits");
+    assert_eq!(out, "[video]\noutput = \"pi2scart\"\n");
 }

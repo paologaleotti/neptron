@@ -111,11 +111,11 @@ fn an_old_place_value_is_validated_as_the_file_value() {
     for (value, text) in [
         (
             "DPI-1",
-            "neptron.toml: output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi, rgb-dual or custom. The video output is auto.",
+            "neptron.toml: output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi or rgb-dual. The video output is auto.",
         ),
         (
             "vga666",
-            "neptron.toml: output = \"vga666\" is not an output of this machine. Allowed: auto, HDMI-A-1, HDMI-A-2, Composite-1. The video output is auto.",
+            "neptron.toml: output = \"vga666\" needs a monitor line. Allowed: 15khz, 15-31khz, 31khz. The video output is auto.",
         ),
     ] {
         let start = choice_of(&ThisStart::Value(value.to_owned()), &file, &facts);
@@ -425,6 +425,8 @@ fn applied_with(value: &str, open: Open) -> Applied {
         open,
         include: None,
         notices: Vec::new(),
+        monitor: None,
+        interlace: true,
     }
 }
 
@@ -506,6 +508,36 @@ fn a_name_on_no_card_never_opens_a_dpi_connector() {
         assert!(refused.is_err(), "{value}");
     }
     assert!(!matches!(plan, OpenPlan::Named { .. }));
+}
+
+#[test]
+fn a_board_never_opens_its_dpi_connector_with_no_start_checks() {
+    let boot_cards = platform(&[("card1", "HDMI-A-1"), ("card1", "DPI-1")]);
+    for model in Model::PI {
+        let facts = MachineFacts::of_platform(model, &boot_cards, None, String::new());
+        let file = FileRead::Read(b"[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n".to_vec());
+        let start = choose(&file, &facts);
+        assert_eq!(start.applied.open, Open::Dpi, "{model:?}");
+        let plan = open_plan(
+            &start.applied,
+            &boot_cards,
+            None,
+            rule_output(model, &boot_cards),
+        );
+        let auto = validate(&VideoChoice::Auto, &facts).expect("valid");
+        let rule = open_plan(&auto, &boot_cards, None, rule_output(model, &boot_cards));
+        assert_eq!(rule, OpenPlan::Rule { notice: None }, "{model:?}");
+        let OpenPlan::Rule {
+            notice: Some(notice),
+        } = plan
+        else {
+            panic!("{model:?}: {plan:?}");
+        };
+        assert!(
+            notice.starts_with("The video output did not change. This start uses "),
+            "{model:?}: {notice}"
+        );
+    }
 }
 
 #[test]

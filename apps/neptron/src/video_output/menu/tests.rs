@@ -1,5 +1,5 @@
 use super::*;
-use crate::video_output::{Card, Model};
+use crate::video_output::{Card, Model, MonitorAnswer};
 
 fn pc_two_cards() -> MachineFacts {
     MachineFacts::new(
@@ -76,6 +76,7 @@ fn each_pi_lists_the_names_of_its_model_in_both_states() {
             vec!["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"],
         ),
     ] {
+        let names = [names, BOARD_LABELS.to_vec()].concat();
         for cards in [
             vec![Card::new("card1", &["HDMI-A-1"])],
             vec![Card::new("card1", &["Composite-1"])],
@@ -100,7 +101,7 @@ fn a_pi_4_restarts_the_machine_only_between_hdmi_and_composite() {
     let entries = menu_entries(&hdmi, &choice("HDMI-A-1"), &[]);
     let kinds: Vec<_> = entries.iter().map(|e| e.restart).collect();
     assert_eq!(
-        kinds,
+        kinds[..4],
         [
             Some(RestartKind::App),
             None,
@@ -113,7 +114,7 @@ fn a_pi_4_restarts_the_machine_only_between_hdmi_and_composite() {
     let entries = menu_entries(&composite, &choice("Composite-1"), &[]);
     let kinds: Vec<_> = entries.iter().map(|e| e.restart).collect();
     assert_eq!(
-        kinds,
+        kinds[..4],
         [
             Some(RestartKind::App),
             Some(RestartKind::Machine),
@@ -128,10 +129,17 @@ fn a_pi_3_and_a_pi_5_restart_only_neptron_for_a_connector() {
     for model in [Model::Pi3, Model::Pi5] {
         let facts = MachineFacts::new(model, vec![Card::new("card1", &["HDMI-A-1"])]);
         let entries = menu_entries(&facts, &VideoChoice::Auto, &[]);
+        let connectors = 1 + model.pi_connectors().len();
         assert!(
-            entries[1..]
+            entries[1..connectors]
                 .iter()
                 .all(|e| e.restart == Some(RestartKind::App)),
+            "{model:?}"
+        );
+        assert!(
+            entries[connectors..]
+                .iter()
+                .all(|e| e.restart == Some(RestartKind::Machine)),
             "{model:?}"
         );
     }
@@ -157,4 +165,135 @@ fn the_confirm_texts_are_the_texts_of_the_spec() {
         MACHINE_RESTART_MESSAGE,
         "The Pi restarts to change the video output."
     );
+}
+
+#[test]
+fn the_board_confirm_says_how_to_get_back() {
+    assert_eq!(
+        BOARD_RESTART_MESSAGE,
+        "The Pi restarts to change the video output. No picture? Hold Select and Start while the Pi starts."
+    );
+}
+
+#[test]
+fn the_rgb_dual_confirm_names_the_position_of_its_31_khz_switch() {
+    let facts = MachineFacts::new(Model::Pi4, vec![Card::new("card1", &["HDMI-A-1"])]);
+    let entries = menu_entries(&facts, &VideoChoice::Auto, &[]);
+    let messages: Vec<&str> = entries
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.choice,
+                VideoChoice::Board {
+                    board: Board::RgbDual,
+                    ..
+                }
+            )
+        })
+        .map(|e| confirm_message(e, RestartKind::Machine))
+        .collect();
+    assert_eq!(messages, [RGB_DUAL_15_MESSAGE, RGB_DUAL_31_MESSAGE]);
+    assert_eq!(
+        RGB_DUAL_15_MESSAGE,
+        "The Pi restarts to change the video output. Set the 31 kHz switch of the board to off. No picture? Hold Select and Start while the Pi starts."
+    );
+    assert_eq!(
+        RGB_DUAL_31_MESSAGE,
+        "The Pi restarts to change the video output. Set the 31 kHz switch of the board to on. No picture? Hold Select and Start while the Pi starts."
+    );
+}
+
+/// The board entries of a Raspberry Pi, after its connectors: one for
+/// each answer of a board that asks, each marked untested.
+const BOARD_LABELS: [&str; 7] = [
+    "VGA666 15 kHz (untested)",
+    "VGA666 15-31 kHz (untested)",
+    "VGA666 31 kHz (untested)",
+    "Pi2SCART (untested)",
+    "RGB-Pi (untested)",
+    "RGB-Dual 15 kHz (untested)",
+    "RGB-Dual 31 kHz (untested)",
+];
+
+#[test]
+fn each_board_entry_names_its_answer_and_writes_it() {
+    let facts = MachineFacts::new(Model::Pi4, vec![Card::new("card1", &["HDMI-A-1"])]);
+    let entries = menu_entries(&facts, &VideoChoice::Auto, &[]);
+    let boards: Vec<&MenuEntry> = entries
+        .iter()
+        .filter(|e| matches!(e.choice, VideoChoice::Board { .. }))
+        .collect();
+    let shorts: Vec<Option<&str>> = boards.iter().map(|e| e.short.as_deref()).collect();
+    assert_eq!(
+        shorts,
+        [
+            Some("VGA666 15k"),
+            Some("VGA666 15-31k"),
+            Some("VGA666 31k"),
+            Some("Pi2SCART"),
+            Some("RGB-Pi"),
+            Some("RGB-Dual 15k"),
+            Some("RGB-Dual 31k"),
+        ]
+    );
+    for entry in &boards {
+        assert!(
+            entry
+                .short
+                .as_ref()
+                .is_some_and(|s| s.chars().count() <= 14),
+            "{entry:?}"
+        );
+        assert_eq!(entry.help_line, Some(UNTESTED_HELP), "{entry:?}");
+        assert_eq!(entry.refused, None, "{entry:?}");
+        let VideoChoice::Board { board, monitor } = entry.choice else {
+            unreachable!("filtered");
+        };
+        if board != Board::RgbDual {
+            assert_eq!(
+                confirm_message(entry, RestartKind::Machine),
+                BOARD_RESTART_MESSAGE
+            );
+        }
+        assert_eq!(
+            monitor.is_some(),
+            board.preset().needs_monitor,
+            "a pick names the answer of a board that asks: {entry:?}"
+        );
+    }
+    assert_eq!(
+        UNTESTED_HELP,
+        "Untested on this Pi. No picture? Hold Select and Start while the Pi starts."
+    );
+}
+
+#[test]
+fn the_board_in_use_is_the_entry_of_its_answer() {
+    let facts = MachineFacts::new(Model::Pi3, vec![Card::new("card0", &["HDMI-A-1"])]);
+    for (output, answer, label) in [
+        ("vga666", "31khz", "VGA666 31 kHz (untested)"),
+        ("rgb-dual", "15khz", "RGB-Dual 15 kHz (untested)"),
+        ("pi2scart", "", "Pi2SCART (untested)"),
+    ] {
+        let VideoChoice::Board { board, .. } = choice(output) else {
+            panic!("{output} is a board");
+        };
+        let current = VideoChoice::Board {
+            board,
+            monitor: MonitorAnswer::parse(answer),
+        };
+        let entries = menu_entries(&facts, &current, &[]);
+        assert_eq!(entries[in_use(&entries)].label, label, "{output}");
+        let unchanged = entries.iter().filter(|e| e.restart.is_none()).count();
+        assert_eq!(unchanged, 1, "{output}: one entry in use");
+    }
+}
+
+#[test]
+fn a_pc_and_another_arm_board_list_no_board() {
+    for model in [Model::Pc, Model::OtherArm] {
+        let facts = MachineFacts::new(model, vec![Card::new("card0", &["HDMI-A-1"])]);
+        let entries = menu_entries(&facts, &VideoChoice::Auto, &[]);
+        assert_eq!(labels(&entries), ["auto", "HDMI-A-1"], "{model:?}");
+    }
 }

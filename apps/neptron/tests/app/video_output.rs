@@ -11,7 +11,10 @@ use neptron::pi_output::{
     COMPOSITE_TEXT, FIRMWARE_CONFIG, NEXT_START_NOTICE, NOT_CHANGED_NOTICE, OUTPUT_FILE,
     POWER_ON_RECOVERY_WINDOW_NS, PiOutput,
 };
-use neptron::video_output::{APP_RESTART_MESSAGE, MACHINE_RESTART_MESSAGE, directive_lines};
+use neptron::video_output::{
+    APP_RESTART_MESSAGE, BOARD_RESTART_MESSAGE, MACHINE_RESTART_MESSAGE, RGB_DUAL_15_MESSAGE,
+    RGB_DUAL_31_MESSAGE, directive_lines,
+};
 use neptron_input::BLIND_RECOVERY_HOLD_NS;
 use neptron_library::MachineClass;
 use neptron_types::Control;
@@ -29,6 +32,39 @@ const HOLD_FRAMES: u32 = (BLIND_RECOVERY_HOLD_NS / 16_000_000) as u32 + 30;
 
 /// The entries of the Video output row of a Pi 4, in both states.
 const PI4_ENTRIES: [&str; 4] = ["Auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
+
+/// The board entries that a Pi 4 lists after its connectors. No bench
+/// proved a board on a Pi 4, so each is marked untested.
+const PI4_BOARD_ENTRIES: [&str; 7] = [
+    "VGA666 15 kHz (untested)",
+    "VGA666 15-31 kHz (untested)",
+    "VGA666 31 kHz (untested)",
+    "Pi2SCART (untested)",
+    "RGB-Pi (untested)",
+    "RGB-Dual 15 kHz (untested)",
+    "RGB-Dual 31 kHz (untested)",
+];
+
+/// The confirm texts of [`PI4_BOARD_ENTRIES`]: each board restarts the Pi.
+fn pi4_board_messages() -> Vec<Option<String>> {
+    let mut messages = vec![Some(BOARD_RESTART_MESSAGE.to_owned()); 5];
+    messages.push(Some(RGB_DUAL_15_MESSAGE.to_owned()));
+    messages.push(Some(RGB_DUAL_31_MESSAGE.to_owned()));
+    messages
+}
+
+/// The Video output row of a Pi 4 with the entry `index` in use: the
+/// connectors with their `confirms`, then the board entries, each with a
+/// confirm.
+fn pi4_row(index: usize, confirms: [bool; 4]) -> (usize, Vec<String>, Vec<bool>) {
+    let labels = PI4_ENTRIES
+        .iter()
+        .chain(&PI4_BOARD_ENTRIES)
+        .map(|l| (*l).to_owned())
+        .collect();
+    let flags = confirms.into_iter().chain([true; 7]).collect();
+    (index, labels, flags)
+}
 
 /// Makes the boot partition of the rig, with its `config.txt`.
 fn boot_partition(rig: &Rig) {
@@ -175,22 +211,19 @@ fn the_output_row_switches_a_pi_4_to_composite_with_a_reboot() {
             rig.frames(2);
             open_display(&mut rig);
             open_output(&mut rig);
-            assert_eq!(
-                output_row(&mut rig),
-                (
-                    0,
-                    PI4_ENTRIES.map(str::to_owned).to_vec(),
-                    vec![false, true, true, true]
-                )
-            );
+            assert_eq!(output_row(&mut rig), pi4_row(0, [false, true, true, true]));
             assert_eq!(
                 messages(&mut rig),
                 [
-                    None,
-                    Some(APP_RESTART_MESSAGE.to_owned()),
-                    Some(APP_RESTART_MESSAGE.to_owned()),
-                    Some(MACHINE_RESTART_MESSAGE.to_owned())
+                    vec![
+                        None,
+                        Some(APP_RESTART_MESSAGE.to_owned()),
+                        Some(APP_RESTART_MESSAGE.to_owned()),
+                        Some(MACHINE_RESTART_MESSAGE.to_owned())
+                    ],
+                    pi4_board_messages()
                 ]
+                .concat()
             );
             let outcome = pick(&mut rig, "Composite-1");
             assert_eq!(outcome, Some(Outcome::Reboot));
@@ -280,22 +313,19 @@ fn on_composite_a_pi_4_lists_the_same_entries_and_hdmi_restarts_the_pi() {
             rig.frames(2);
             open_display(&mut rig);
             open_output(&mut rig);
-            assert_eq!(
-                output_row(&mut rig),
-                (
-                    3,
-                    PI4_ENTRIES.map(str::to_owned).to_vec(),
-                    vec![true, true, true, false]
-                )
-            );
+            assert_eq!(output_row(&mut rig), pi4_row(3, [true, true, true, false]));
             assert_eq!(
                 messages(&mut rig),
                 [
-                    Some(APP_RESTART_MESSAGE.to_owned()),
-                    Some(MACHINE_RESTART_MESSAGE.to_owned()),
-                    Some(MACHINE_RESTART_MESSAGE.to_owned()),
-                    None
+                    vec![
+                        Some(APP_RESTART_MESSAGE.to_owned()),
+                        Some(MACHINE_RESTART_MESSAGE.to_owned()),
+                        Some(MACHINE_RESTART_MESSAGE.to_owned()),
+                        None
+                    ],
+                    pi4_board_messages()
                 ]
+                .concat()
             );
             assert_eq!(pick(&mut rig, "HDMI-A-1"), Some(Outcome::Reboot));
             rig.finish();

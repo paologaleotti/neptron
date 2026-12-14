@@ -1,5 +1,6 @@
 use std::fmt;
 
+use super::board::{BOARDS, Board, MonitorAnswer};
 use super::facts::Model;
 use super::refusal::{OUTPUT_KEY, Reason, Refusal};
 
@@ -8,6 +9,9 @@ pub const AUTO: &str = "auto";
 
 /// The start of a card node name of `/dev/dri`, such as `card1`.
 pub const CARD_PREFIX: &str = "card";
+
+/// The file value of the custom pin layout, which this release refuses.
+pub const CUSTOM: &str = "custom";
 
 /// Where the picture goes. Pure data: it does no I/O.
 ///
@@ -27,6 +31,17 @@ pub enum VideoChoice {
         /// The DRM name. It is matched exactly, with its case.
         name: String,
     },
+    /// A GPIO board on the DPI pins of a Raspberry Pi.
+    Board {
+        /// The board.
+        board: Board,
+        /// The monitor answer of the file, or `None` with no `monitor`
+        /// line. `validate` gives the answer that applies.
+        monitor: Option<MonitorAnswer>,
+    },
+    /// The custom pin layout. This release refuses it, so a file that
+    /// names it gets `auto` and a notice that says why.
+    Custom,
 }
 
 /// The kind of value of a row of [`CHOICES`].
@@ -36,6 +51,8 @@ pub enum ChoiceValue {
     Auto,
     /// The connector names of the machine.
     Connector,
+    /// A GPIO board.
+    Board(Board),
 }
 
 /// One row of the list of choices: the menu, the file parser and the
@@ -48,31 +65,34 @@ pub struct ChoiceRow {
     pub models: &'static [Model],
     /// True when the row needs a `monitor` line.
     pub needs_monitor: bool,
-    /// True when a bench test proved the row.
-    pub tested: bool,
 }
 
-/// Every kind of choice, in the order of the menu.
-pub const CHOICES: [ChoiceRow; 2] = [
+/// Every kind of choice, in the order of the menu. The custom pin layout
+/// is not a row: this release does not offer it.
+pub const CHOICES: [ChoiceRow; 6] = [
     ChoiceRow {
         value: ChoiceValue::Auto,
         models: &Model::ALL,
         needs_monitor: false,
-        tested: true,
     },
     ChoiceRow {
         value: ChoiceValue::Connector,
         models: &Model::ALL,
         needs_monitor: false,
-        tested: true,
     },
+    board_row(Board::Vga666),
+    board_row(Board::Pi2Scart),
+    board_row(Board::RgbPi),
+    board_row(Board::RgbDual),
 ];
 
 impl VideoChoice {
     /// The choice of a value of `output`, before any fact of the machine
-    /// counts. [`AUTO`] ignores ASCII case, as every closed list does. A
-    /// connector name keeps its case: DRM names are case-sensitive, and
-    /// the names of a PC are no closed list.
+    /// counts. [`AUTO`], the board values and [`CUSTOM`] ignore ASCII
+    /// case, as every closed list does. A board has no monitor answer
+    /// yet: the `monitor` line is a key of its own. A connector name keeps
+    /// its case: DRM names are case-sensitive, and the names of a PC are
+    /// no closed list.
     ///
     /// # Errors
     ///
@@ -81,6 +101,15 @@ impl VideoChoice {
     pub fn parse(value: &str) -> Result<Self, Refusal> {
         if value.eq_ignore_ascii_case(AUTO) {
             return Ok(Self::Auto);
+        }
+        if let Some(board) = Board::parse(value) {
+            return Ok(Self::Board {
+                board,
+                monitor: None,
+            });
+        }
+        if value.eq_ignore_ascii_case(CUSTOM) {
+            return Ok(Self::Custom);
         }
         match value.split_once('/') {
             Some((card, name)) => {
@@ -104,8 +133,8 @@ impl VideoChoice {
         }
     }
 
-    /// The value of `output` in the file: `auto`, `HDMI-A-1` or
-    /// `card1/HDMI-A-1`.
+    /// The value of `output` in the file: `auto`, `HDMI-A-1`,
+    /// `card1/HDMI-A-1`, a board such as `vga666`, or `custom`.
     pub fn file_value(&self) -> String {
         self.to_string()
     }
@@ -120,7 +149,20 @@ impl fmt::Display for VideoChoice {
                 name,
             } => write!(f, "{card}/{name}"),
             Self::Connector { card: None, name } => f.write_str(name),
+            Self::Board { board, .. } => f.write_str(board.preset().value),
+            Self::Custom => f.write_str(CUSTOM),
         }
+    }
+}
+
+/// The row of a board: offered on a Raspberry Pi 3, 4 and 5. The models
+/// that a bench proved are in [`super::BoardPreset::tested_models`].
+const fn board_row(board: Board) -> ChoiceRow {
+    let preset = &BOARDS[board as usize];
+    ChoiceRow {
+        value: ChoiceValue::Board(board),
+        models: &Model::PI,
+        needs_monitor: preset.needs_monitor,
     }
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::video_output::board::{Board, MonitorAnswer};
 use crate::video_output::facts::{Card, Model};
 use crate::video_output::include::directive_lines;
 use crate::video_output::validate::Open;
@@ -111,7 +112,7 @@ fn an_unknown_value_on_a_pi_gives_auto_with_the_outputs_of_the_model() {
     assert_auto(
         "[video]\n\noutput = \"vga66\"\n",
         &pi3(),
-        "neptron.toml, line 3: output = \"vga66\" is not an output of this machine. Allowed: auto, HDMI-A-1, Composite-1. The video output is auto.",
+        "neptron.toml, line 3: output = \"vga66\" is not an output of this machine. Allowed: auto, HDMI-A-1, Composite-1, vga666, pi2scart, rgb-pi, rgb-dual. The video output is auto.",
     );
 }
 
@@ -147,7 +148,7 @@ fn the_dpi_connector_gives_auto() {
     assert_auto(
         "[video]\n\noutput = \"DPI-1\"\n",
         &pi3(),
-        "neptron.toml, line 3: output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi, rgb-dual or custom. The video output is auto.",
+        "neptron.toml, line 3: output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi or rgb-dual. The video output is auto.",
     );
 }
 
@@ -156,12 +157,12 @@ fn a_monitor_with_a_connector_or_auto_gives_auto() {
     assert_auto(
         "[video]\noutput = \"HDMI-A-1\"\nmonitor = \"31khz\"\n",
         &pc(),
-        "neptron.toml, line 3: monitor = \"31khz\" is not allowed with output = \"HDMI-A-1\". The video output is auto.",
+        "neptron.toml, line 3: monitor = \"31khz\" is not allowed with output = \"HDMI-A-1\". monitor is only for an RGB board. The video output is auto.",
     );
     assert_auto(
         "[video]\nmonitor = \"15khz\"\n",
         &pc(),
-        "neptron.toml, line 2: monitor = \"15khz\" is not allowed with output = \"auto\". The video output is auto.",
+        "neptron.toml, line 2: monitor = \"15khz\" is not allowed with output = \"auto\". monitor is only for an RGB board. The video output is auto.",
     );
 }
 
@@ -175,7 +176,7 @@ fn a_line_end_in_a_value_or_a_key_stays_in_one_notice_line() {
     assert_auto(
         "[video]\nmonitor = \"15khz\\n\"\n",
         &pc(),
-        "neptron.toml, line 2: monitor = \"15khz\\n\" is not allowed with output = \"auto\". The video output is auto.",
+        "neptron.toml, line 2: monitor = \"15khz\\n\" is not allowed with output = \"auto\". monitor is only for an RGB board. The video output is auto.",
     );
     let start = choice_of("[video]\n\"bad\\nkey\" = \"x\"\n", &pc());
     assert_eq!(start.notices.len(), 1);
@@ -332,6 +333,9 @@ fn every_error_on_a_pi_gives_an_include_with_no_overlay() {
     for text in [
         "[video\n",
         "[video]\noutput = \"vga666\"\n",
+        "[video]\noutput = \"vga666\"\nmonitor = \"20khz\"\n",
+        "[video]\noutput = \"rgb-dual\"\nmonitor = \"15-31khz\"\n",
+        "[video]\noutput = \"custom\"\nmonitor = \"15khz\"\n",
         "[video]\noutput = \"DPI-1\"\n",
         "[video]\nbad = 1\n",
     ] {
@@ -370,4 +374,77 @@ fn the_section_keeps_the_lines_of_its_values() {
         })
     );
     assert_eq!(section.old_output, None);
+}
+
+#[test]
+fn a_board_with_its_monitor_line_is_the_choice() {
+    let start = choice_of(
+        "[video]\noutput = \"VGA666\"\nmonitor = \"31KHZ\"\n",
+        &pi3(),
+    );
+    assert_eq!(
+        start.applied.choice,
+        VideoChoice::Board {
+            board: Board::Vga666,
+            monitor: Some(MonitorAnswer::Khz31),
+        }
+    );
+    assert_eq!(start.applied.open, Open::Dpi);
+    assert_eq!(start.notices, start.applied.notices);
+    let start = choice_of("[video]\noutput = \"pi2scart\"\n", &pi3());
+    assert_eq!(start.applied.monitor, Some(MonitorAnswer::Khz15));
+}
+
+#[test]
+fn a_board_error_gives_auto_with_the_texts_of_the_spec() {
+    assert_auto(
+        "[video]\n\noutput = \"vga666\"\n",
+        &pi3(),
+        "neptron.toml, line 3: output = \"vga666\" needs a monitor line. Allowed: 15khz, 15-31khz, 31khz. The video output is auto.",
+    );
+    assert_auto(
+        "[video]\n\noutput = \"rgb-dual\"\n",
+        &pi3(),
+        "neptron.toml, line 3: output = \"rgb-dual\" needs a monitor line. Allowed: 15khz, 31khz. The video output is auto.",
+    );
+    assert_auto(
+        "[video]\noutput = \"pi2scart\"\nmonitor = \"31khz\"\n",
+        &pi3(),
+        "neptron.toml, line 3: monitor = \"31khz\" is not allowed with output = \"pi2scart\". Allowed: 15khz, or no monitor line. The video output is auto.",
+    );
+    assert_auto(
+        "[video]\noutput = \"rgb-dual\"\nmonitor = \"15-31khz\"\n",
+        &pi3(),
+        "neptron.toml, line 3: monitor = \"15-31khz\" is not allowed with output = \"rgb-dual\". Allowed: 15khz, 31khz. The video output is auto.",
+    );
+    assert_auto(
+        "[video]\nmonitor = \"20khz\"\noutput = \"vga666\"\n",
+        &pi3(),
+        "neptron.toml, line 2: monitor = \"20khz\" is not allowed with output = \"vga666\". Allowed: 15khz, 15-31khz, 31khz. The video output is auto.",
+    );
+    assert_auto(
+        "[video]\n\noutput = \"vga666\"\nmonitor = \"15khz\"\n",
+        &pc(),
+        "neptron.toml, line 3: output = \"vga666\" needs a Raspberry Pi 3, 4 or 5. Allowed here: auto, VGA-1, HDMI-A-1. The video output is auto.",
+    );
+}
+
+#[test]
+fn a_board_off_a_pi_names_the_pi_before_any_error_of_its_answer() {
+    for monitor in ["20khz", "15-31khz"] {
+        assert_auto(
+            &format!("[video]\noutput = \"rgb-dual\"\nmonitor = \"{monitor}\"\n"),
+            &pc(),
+            "neptron.toml, line 2: output = \"rgb-dual\" needs a Raspberry Pi 3, 4 or 5. Allowed here: auto, VGA-1, HDMI-A-1. The video output is auto.",
+        );
+    }
+}
+
+#[test]
+fn the_custom_layout_gives_auto_with_its_reason() {
+    assert_auto(
+        "[video]\n\noutput = \"custom\"\n[video.custom]\nformat = \"rgb666\"\n",
+        &pi3(),
+        "neptron.toml, line 3: output = \"custom\" is not in this release. Allowed: auto, HDMI-A-1, Composite-1, vga666, pi2scart, rgb-pi, rgb-dual. The video output is auto.",
+    );
 }

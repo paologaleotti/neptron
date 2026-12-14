@@ -11,8 +11,11 @@
 //! that it cannot parse.
 //!
 //! `auto` is the result of every error and of the recovery. It never
-//! drives a GPIO pin: its include has no overlay line on any model.
+//! drives a GPIO pin: its include has no overlay line on any model. Only
+//! a board choice, written by the user or by a confirmed pick, drives the
+//! pins.
 
+mod board;
 mod choice;
 mod edit;
 mod facts;
@@ -24,13 +27,18 @@ mod section;
 mod validate;
 mod write;
 
-pub use choice::{AUTO, CARD_PREFIX, CHOICES, ChoiceRow, ChoiceValue, VideoChoice};
+pub use board::{
+    BOARDS, Board, BoardPreset, BoardSound, BusFormat, MonitorAnswer, PANEL_15_KHZ, PANEL_31_KHZ,
+    PanelTiming,
+};
+pub use choice::{AUTO, CARD_PREFIX, CHOICES, CUSTOM, ChoiceRow, ChoiceValue, VideoChoice};
 pub use edit::{EditError, MonitorEdit, VideoEdit, edit};
 pub use facts::{COMPATIBLE_FILE, Card, DEVICE_TREE, MachineFacts, Model};
 pub use include::{IncludeForms, directive_lines};
 pub use menu::{
-    APP_RESTART_MESSAGE, CHANGE_QUESTION, MACHINE_RESTART_MESSAGE, MenuEntry, NO_DISPLAY_HELP,
-    in_use, menu_entries,
+    APP_RESTART_MESSAGE, BOARD_RESTART_MESSAGE, CHANGE_QUESTION, MACHINE_RESTART_MESSAGE,
+    MenuEntry, NO_DISPLAY_HELP, RGB_DUAL_15_MESSAGE, RGB_DUAL_31_MESSAGE, UNTESTED_MARK,
+    confirm_message, in_use, menu_entries,
 };
 pub use migrate::{
     FilesIo, Migrated, MigrationError, MigrationInput, MigrationIo, MigrationPlan, ThisStart,
@@ -41,7 +49,10 @@ pub use section::{
     CUSTOM_KEY, Located, MONITOR_KEY, OLD_SECTION, OldKey, PI_DAC_NAME, SECTION, SECTION_KEYS,
     Section, SectionError, StartChoice, choose, parse_section,
 };
-pub use validate::{Applied, Notice, Open, RestartKind, applied_auto, restart_kind, validate};
+pub use validate::{
+    Applied, Notice, Open, RestartKind, SERIAL_OFF_NOTICE, TWELVE_BIT_NOTICE, UNTESTED_HELP,
+    applied_auto, restart_kind, untested_notice, validate,
+};
 pub use write::{
     BAK_FILE, BAK_TEMP, FILE_TEMP, FileChange, WriteError, Written, write, write_recovery,
 };

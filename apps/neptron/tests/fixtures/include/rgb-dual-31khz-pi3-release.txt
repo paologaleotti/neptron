@@ -1,0 +1,19 @@
+# Written by NEPTRON from [video] in neptron.toml at each change.
+# Do not edit: NEPTRON writes it again at the next start.
+# output = "rgb-dual", monitor = "31khz"
+dtparam=composite=off
+core_freq_fixed=1
+dtoverlay=vc4-kms-dpi-generic
+dtparam=rgb666-padhi
+dtparam=clock-frequency=19200000
+dtparam=hactive=480
+dtparam=hfp=12
+dtparam=hsync=48
+dtparam=hbp=70
+dtparam=vactive=480
+dtparam=vfp=10
+dtparam=vsync=3
+dtparam=vbp=32
+dtparam=hsync-invert
+dtparam=vsync-invert
+dtoverlay=neptron-dpi-pins,rgb666-padhi-gpio2

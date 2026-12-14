@@ -36,9 +36,7 @@ use crate::network::{NameInfo, NetworkInfo};
 use crate::pi_output::RESTARTING;
 use crate::presets::Presets;
 use crate::storage::FormatOffer;
-use crate::video_output::{
-    APP_RESTART_MESSAGE, CHANGE_QUESTION, MACHINE_RESTART_MESSAGE, MenuEntry, RestartKind,
-};
+use crate::video_output::{CHANGE_QUESTION, MenuEntry, RestartKind};
 
 /// The first setting key of an action row. Keys below it are positions in
 /// the schema.
@@ -826,6 +824,12 @@ pub fn video_output_row(mut row: MenuItem, menu: &VideoMenu, in_game: bool) -> M
             if let Some(help) = entry.help {
                 option = option.with_detail(help);
             }
+            if let Some(help) = entry.help_line {
+                option = option.with_help(help);
+            }
+            if let Some(short) = &entry.short {
+                option = option.with_short(short.clone());
+            }
             let Some(kind) = entry.restart else {
                 return match &entry.refused {
                     Some(reason) => option.unavailable(reason.clone()),
@@ -842,10 +846,7 @@ pub fn video_output_row(mut row: MenuItem, menu: &VideoMenu, in_game: bool) -> M
             } else {
                 None
             };
-            let message = match kind {
-                RestartKind::App => APP_RESTART_MESSAGE,
-                RestartKind::Machine => MACHINE_RESTART_MESSAGE,
-            };
+            let message = crate::video_output::confirm_message(entry, kind);
             match reason {
                 Some(reason) => option.unavailable(reason),
                 None => option.with_confirm(CHANGE_QUESTION, message, RESTARTING),
@@ -2153,6 +2154,7 @@ mod tests {
     use neptron_settings::Storage;
 
     use super::*;
+    use crate::video_output::{APP_RESTART_MESSAGE, MACHINE_RESTART_MESSAGE};
 
     fn config() -> Config {
         Config::load(&Storage::new("/nonexistent/config"), None).0
@@ -2634,7 +2636,26 @@ mod tests {
             let (index, options) = options_of(&row);
             assert_eq!(index, in_use, "{output}");
             let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
-            assert_eq!(labels, ["Auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"]);
+            assert_eq!(labels[..4], ["Auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"]);
+            for option in &options[4..] {
+                assert_eq!(option.unavailable, None, "{output}");
+                assert!(option.label.ends_with(" (untested)"), "{}", option.label);
+                assert!(
+                    option.value_text().chars().count() <= 14,
+                    "{}",
+                    option.label
+                );
+                assert_eq!(option.help, crate::video_output::UNTESTED_HELP);
+                let confirm = option.confirm.as_ref().expect("a confirm");
+                let message = if option.label.starts_with("RGB-Dual 15") {
+                    crate::video_output::RGB_DUAL_15_MESSAGE
+                } else if option.label.starts_with("RGB-Dual 31") {
+                    crate::video_output::RGB_DUAL_31_MESSAGE
+                } else {
+                    crate::video_output::BOARD_RESTART_MESSAGE
+                };
+                assert_eq!(confirm.message, message, "{}", option.label);
+            }
             for (option, kind) in options.iter().zip(kinds) {
                 assert_eq!(option.unavailable, None, "{output}");
                 let message = option.confirm.as_ref().map(|c| {
@@ -2664,7 +2685,7 @@ mod tests {
         let reasons: Vec<_> = options.iter().map(|o| o.unavailable.as_deref()).collect();
         assert_eq!(
             reasons,
-            [None, None, None, Some(POWER_NO_LAUNCHER)],
+            [vec![None, None, None], vec![Some(POWER_NO_LAUNCHER); 8]].concat(),
             "only a machine restart needs the launcher"
         );
     }
