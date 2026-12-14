@@ -27,6 +27,58 @@ pub const UNKNOWN_GPU_CAPS: GpuCaps = GpuCaps {
 /// The lowest pixel clock of an unknown GPU, in hertz.
 pub const UNKNOWN_GPU_PCLOCK_MIN_HZ: u32 = 25_000_000;
 
+/// The capabilities of a parallel RGB output of a `vc4-drm` card that
+/// matches no entry of the table: no mode. The vc4 DPI clock is exact only
+/// on the grid of a known board, and a clock off that grid reaches the
+/// tube at another line rate, so the validator refuses every mode instead.
+/// The stock `vc4-kms-vga666` overlay puts a `dumb-vga-dac` bridge on the
+/// DPI, which shows as a `VGA` connector, so the rule covers every kind of
+/// a `vc4-drm` card except [`VC4_DIGITAL_CONNECTOR_KINDS`].
+pub const UNMATCHED_VC4_DPI_CAPS: GpuCaps = GpuCaps {
+    pclock_min_hz: 0,
+    pclock_max_hz: 0,
+    interlace: false,
+    flip_per_field: false,
+    pclock_grid: None,
+    max_width: 0,
+    max_height: 0,
+};
+
+/// The kernel driver of the Raspberry Pi 3 and 4 display pipeline.
+pub const VC4_DRIVER: &str = "vc4-drm";
+
+/// The DRM connector type of a parallel RGB output.
+pub const DPI_CONNECTOR_KIND: &str = "DPI";
+
+/// The DRM connector type that a DPI with a `dumb-vga-dac` bridge shows.
+pub const VGA_CONNECTOR_KIND: &str = "VGA";
+
+/// The connector kinds of a `vc4-drm` card whose clock does not come from
+/// the DPI divider: HDMI and the composite encoder. Every other kind of
+/// that card is the DPI, under its own name or behind a bridge.
+pub const VC4_DIGITAL_CONNECTOR_KINDS: [&str; 2] = ["HDMI-A", "Composite"];
+
+/// The capabilities of an output that matches no entry of the table, from
+/// what is known of it: its kernel driver (`None` when it could not be
+/// read), whether its GPU is a PCI device, and its connector kind.
+///
+/// - A `vc4-drm` card on any kind but [`VC4_DIGITAL_CONNECTOR_KINDS`]:
+///   [`UNMATCHED_VC4_DPI_CAPS`].
+/// - An unknown driver of a GPU that is not on PCI, on a `DPI` or `VGA`
+///   connector: the same, because such an output can be the DPI of a Pi.
+///   The vc4 of a Pi is a device tree device, never a PCI one.
+/// - Every other output: [`UNKNOWN_GPU_CAPS`].
+pub fn caps_without_entry(driver: Option<&str>, on_pci: bool, connector_kind: &str) -> GpuCaps {
+    let parallel = connector_kind == DPI_CONNECTOR_KIND || connector_kind == VGA_CONNECTOR_KIND;
+    let vc4_dpi =
+        driver == Some(VC4_DRIVER) && !VC4_DIGITAL_CONNECTOR_KINDS.contains(&connector_kind);
+    if vc4_dpi || (driver.is_none() && !on_pci && parallel) {
+        UNMATCHED_VC4_DPI_CAPS
+    } else {
+        UNKNOWN_GPU_CAPS
+    }
+}
+
 /// The versions of the table format that this crate reads.
 pub const MATRIX_VERSION: u32 = 1;
 
@@ -228,7 +280,7 @@ impl Matrix {
     /// limits for that connector, when it has them.
     pub fn caps_for_output(&self, gpu: &Gpu, connector_kind: &str, output: OutputKind) -> GpuCaps {
         let Some(entry) = self.lookup(gpu, connector_kind) else {
-            return UNKNOWN_GPU_CAPS;
+            return unmatched_caps(gpu, connector_kind);
         };
         if output == OutputKind::Analog {
             return entry.caps;
@@ -249,11 +301,16 @@ impl Matrix {
     }
 
     /// The capabilities of `gpu` on a connector of type `connector_kind`:
-    /// those of its entry, or [`UNKNOWN_GPU_CAPS`].
+    /// those of its entry, or with no entry [`caps_without_entry`].
     pub fn caps_for(&self, gpu: &Gpu, connector_kind: &str) -> GpuCaps {
         self.lookup(gpu, connector_kind)
-            .map_or(UNKNOWN_GPU_CAPS, |entry| entry.caps)
+            .map_or_else(|| unmatched_caps(gpu, connector_kind), |entry| entry.caps)
     }
+}
+
+/// The capabilities of `gpu` on `connector_kind` when no entry matches.
+fn unmatched_caps(gpu: &Gpu, connector_kind: &str) -> GpuCaps {
+    caps_without_entry(gpu.driver.as_deref(), gpu.pci_id.is_some(), connector_kind)
 }
 
 impl GpuEntry {
@@ -502,10 +559,36 @@ fn broken_rule(entry: &GpuEntry) -> Option<&'static str> {
 }
 
 /// The first rule of the pixel clock grid that `entry`, with its grid,
-/// breaks, if any.
+/// breaks, if any. A `vc4-drm` entry that can match a connector of the DPI
+/// (any kind but [`VC4_DIGITAL_CONNECTOR_KINDS`], such as `DPI` or the
+/// `VGA` of a bridge) needs a grid: with no grid the policy asks clocks
+/// that the vc4 divider does not make, and an interlaced mode that the
+/// pixel valve does not send.
 fn grid_rule(entry: &GpuEntry) -> Option<&'static str> {
-    (entry.caps.pclock_grid.is_some() && !entry.digital.is_empty())
-        .then_some("a pixel clock grid with digital limits")
+    let grid = entry.caps.pclock_grid.is_some();
+    let vc4_dpi = entry.driver == VC4_DRIVER
+        && (entry.connectors.is_empty()
+            || entry
+                .connectors
+                .iter()
+                .any(|c| !VC4_DIGITAL_CONNECTOR_KINDS.contains(&c.as_str())));
+    let rules = [
+        (
+            grid && !entry.digital.is_empty(),
+            "a pixel clock grid with digital limits",
+        ),
+        (
+            vc4_dpi && !grid && entry.caps.interlace,
+            "a vc4-drm DPI entry with interlace and no pixel clock grid",
+        ),
+        (
+            vc4_dpi && !grid,
+            "a vc4-drm DPI entry with no pixel clock grid",
+        ),
+    ];
+    rules
+        .into_iter()
+        .find_map(|(broken, rule)| broken.then_some(rule))
 }
 
 fn check_ids(entries: &[GpuEntry]) -> Result<(), MatrixError> {

@@ -31,11 +31,12 @@ Each `[[gpu]]` table is one entry:
 - An entry that names PCI ids or compatible strings beats one that names only a driver. At the same level, an entry that names connectors beats one that does not.
 - Two entries at the same level that can match the same GPU and connector are an error, so the order of the file never decides.
 - A GPU that matches no entry gets the unknown-GPU values, which are constants in the code, not data: 25 MHz lowest pixel clock, no interlace, no flip per field, 165 MHz highest pixel clock, 1920 by 1200.
+- A `vc4-drm` GPU on a `DPI` connector that matches no entry gets no mode (`UNMATCHED_VC4_DPI_CAPS`: every limit is 0). The vc4 DPI clock is exact only on the grid of a known board. A clock off the grid reaches the tube at another line rate.
 
 ## Rules for values
 
 - Values come from the hardware support matrix of the Definition.
-- Where the matrix says a capability is not proven, the entry leaves it off and names it in a quirk. The parser refuses an entry with `interlace_unproven` or `interlace_needs_kernel_patch` and interlace on, and an entry with `low_pixel_clock_unproven` and a lowest pixel clock below 25 MHz.
+- Where the matrix says a capability is not proven, the entry leaves it off and names it in a quirk. The parser refuses an entry with `interlace_unproven` or `interlace_needs_kernel_patch` and interlace on, and an entry with `low_pixel_clock_unproven` and a lowest pixel clock below 25 MHz. A `vc4-drm` entry that can match a `DPI` connector must have a pixel clock grid.
 - `flip_per_field` is true only for `pi5_rp1_composite`: its driver flips the buffers once per field from its interrupt (`rp1vec_hw_update` in `rp1_vec_hw.c`). The source says so; a board has not shown it yet. Every other entry has no proof and keeps it false.
 - The highest pixel clock (165 MHz) and the largest mode (1920 by 1200) are the unknown-GPU values everywhere except composite. The matrix gives no value for them. They are a conservative default, not a measured limit. They stay the limits of the CRT path on every connector.
 - Digital limits are given only where a source states them. A GPU with none gives a digital output its entry's values, so a 1440p or 4K panel there runs in its largest listed mode that fits.

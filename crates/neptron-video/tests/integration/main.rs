@@ -24,3 +24,4 @@ mod playstation;
 mod scanlines;
 mod stall;
 mod tate;
+mod unmatched_dpi;

@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use neptron_platform::{
-    Connector, ConnectorStatus, DisplayClass, EdidProfile, Matrix, Platform, display_class,
-    panel_profile_from_edid, profile_for_display,
+    Connector, ConnectorStatus, DisplayClass, EdidProfile, Matrix, Platform, caps_without_entry,
+    display_class, panel_profile_from_edid, profile_for_display,
 };
 use neptron_types::{GpuCaps, Modeline, MonitorKind, OutputKind, TvStandard};
 use neptron_video::{
@@ -86,7 +86,9 @@ pub struct Detected {
     /// [`FLAT`].
     pub panel: Option<EdidProfile>,
     /// The capabilities of the GPU of that output, from the capability
-    /// table; `None` when nothing was detected.
+    /// table, or from the driver and the connector kind when the table or
+    /// the driver is missing (`caps_without_entry`); `None` when no
+    /// connector was detected.
     pub caps: Option<GpuCaps>,
     /// The kind of link of that output, by the class rule: digital only
     /// for a flat panel on a digital link, else analog.
@@ -187,7 +189,16 @@ impl Detected {
         let chosen = named.or(source).or_else(|| connected.first().copied());
         let matrix = Matrix::builtin().ok();
         let gpu = chosen.and_then(|c| Some((platform.gpu_of(c)?, c.kind.as_str())));
-        let caps = gpu.and_then(|(g, kind)| Some(matrix.as_ref()?.caps_for(g, kind)));
+        // With no entry, no table or no driver, what is known of the
+        // connector decides, so a DPI of a Pi never gets the caps of a PC.
+        let caps = chosen.map(|c| match (platform.gpu_of(c), matrix.as_ref()) {
+            (Some(g), Some(m)) => m.caps_for(g, &c.kind),
+            (g, _) => caps_without_entry(
+                g.and_then(|g| g.driver.as_deref()),
+                g.is_some_and(|g| g.pci_id.is_some()),
+                &c.kind,
+            ),
+        });
         let digital_caps = gpu.and_then(|(g, kind)| {
             Some(
                 matrix
@@ -602,7 +613,8 @@ impl Detected {
     /// clock and the largest mode are cut to the analog caps of the table,
     /// so no CRT path runs with the digital limits: a DAC that the kernel
     /// reports only after the display opened, or a digital adapter with no
-    /// EDID. A digital output keeps `opened`.
+    /// EDID. The clock grid of the table stays when `opened` has none. A
+    /// digital output keeps `opened`.
     pub fn policy_caps(&self, opened: &GpuCaps) -> GpuCaps {
         if self.output == OutputKind::Digital {
             return *opened;
@@ -612,6 +624,9 @@ impl Detected {
             pclock_max_hz: opened.pclock_max_hz.min(analog.pclock_max_hz),
             max_width: opened.max_width.min(analog.max_width),
             max_height: opened.max_height.min(analog.max_height),
+            // A backend that does not carry the grid must not turn a DPI
+            // into an output of free clocks.
+            pclock_grid: opened.pclock_grid.or(analog.pclock_grid),
             ..*opened
         }
     }

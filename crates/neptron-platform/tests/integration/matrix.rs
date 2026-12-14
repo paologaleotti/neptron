@@ -2,7 +2,10 @@
 
 use std::path::Path;
 
-use neptron_platform::{Gpu, Matrix, MatrixError, PciId, Quirk, UNKNOWN_GPU_CAPS, detect};
+use neptron_platform::{
+    Gpu, Matrix, MatrixError, PciId, Quirk, UNKNOWN_GPU_CAPS, UNMATCHED_VC4_DPI_CAPS,
+    caps_without_entry, detect,
+};
 use neptron_types::OutputKind;
 
 fn pci_gpu(driver: &str, vendor: u16, device: u16) -> Gpu {
@@ -112,6 +115,118 @@ fn a_grid_entry_takes_no_digital_limits() {
         .replace("pclock_min_hz = 25_000_000", "pclock_min_hz = 1_280_000")
         + "[[gpu.digital]]\nconnectors = [\"HDMI-A\"]\npclock_max_hz = 148_500_000\nmax_width = 1920\nmax_height = 1080\n";
     assert_eq!(entry_rule(&text), "a pixel clock grid with digital limits");
+}
+
+#[test]
+fn a_vc4_dpi_entry_needs_a_grid() {
+    let vc4 = |extra: &str| {
+        table(extra)
+            .replace("driver = \"drv\"", "driver = \"vc4-drm\"")
+            .replace("pclock_min_hz = 25_000_000", "pclock_min_hz = 1_280_000")
+    };
+    for connectors in [
+        "connectors = [\"DPI\"]",
+        "connectors = [\"DPI\", \"HDMI-A\"]",
+        "connectors = [\"VGA\"]",
+        "connectors = [\"HDMI-A\", \"VGA\"]",
+        "",
+    ] {
+        assert_eq!(
+            entry_rule(&vc4(connectors)),
+            "a vc4-drm DPI entry with no pixel clock grid",
+            "{connectors:?}"
+        );
+        assert_eq!(
+            entry_rule(&vc4(connectors).replace("interlace = false", "interlace = true")),
+            "a vc4-drm DPI entry with interlace and no pixel clock grid",
+            "{connectors:?}"
+        );
+    }
+    let grid =
+        "connectors = [\"DPI\"]\npclock_grid_source_hz = 19_200_000\npclock_grid_divider_max = 15";
+    assert!(Matrix::parse(&vc4(grid)).is_ok());
+    assert!(Matrix::parse(&vc4(grid).replace("interlace = false", "interlace = true")).is_ok());
+    // The HDMI and composite connectors of vc4 need no grid.
+    assert!(Matrix::parse(&vc4("connectors = [\"HDMI-A\"]")).is_ok());
+    assert!(Matrix::parse(&vc4("connectors = [\"Composite\"]")).is_ok());
+}
+
+#[test]
+fn a_vc4_dpi_output_with_no_entry_gets_no_mode() {
+    let matrix = Matrix::builtin().unwrap();
+    let unknown_pi = of_gpu("vc4-drm", "brcm,bcm2837-unknown");
+    assert!(matrix.lookup(&unknown_pi, "DPI").is_none());
+    for caps in [
+        matrix.caps_for(&unknown_pi, "DPI"),
+        matrix.caps_for_output(&unknown_pi, "DPI", OutputKind::Analog),
+        matrix.caps_for_output(&unknown_pi, "DPI", OutputKind::Digital),
+    ] {
+        assert_eq!(caps, UNMATCHED_VC4_DPI_CAPS);
+    }
+    // The validator refuses a clock above the highest and a size above the
+    // largest, so no mode passes.
+    let none = UNMATCHED_VC4_DPI_CAPS;
+    assert_eq!(
+        (none.pclock_max_hz, none.max_width, none.max_height),
+        (0, 0, 0)
+    );
+    // The DPI behind the dumb-vga-dac bridge of `vc4-kms-vga666` is a
+    // `VGA` connector, and an entry for the board matches no other kind:
+    // every kind of the vc4 card but HDMI and composite gets no mode.
+    for kind in ["VGA", "DPI", "Unknown"] {
+        assert_eq!(
+            matrix.caps_for(&unknown_pi, kind),
+            UNMATCHED_VC4_DPI_CAPS,
+            "{kind}"
+        );
+    }
+    let pi3 = of_gpu("vc4-drm", "brcm,bcm2835-vc4");
+    assert!(matrix.lookup(&pi3, "VGA").is_none());
+    assert_eq!(matrix.caps_for(&pi3, "VGA"), UNMATCHED_VC4_DPI_CAPS);
+    // HDMI and composite of the same GPU, and another driver on DPI, keep
+    // the caps of an unknown GPU.
+    assert_eq!(matrix.caps_for(&unknown_pi, "HDMI-A"), UNKNOWN_GPU_CAPS);
+    assert_eq!(matrix.caps_for(&unknown_pi, "Composite"), UNKNOWN_GPU_CAPS);
+    let other = of_gpu("rp1-dpi", "brcm,unknown");
+    assert_eq!(matrix.caps_for(&other, "DPI"), UNKNOWN_GPU_CAPS);
+}
+
+/// With no entry and no table, what is known of the output decides: a
+/// vc4 card off HDMI and composite, or an unknown driver on a parallel
+/// kind off PCI, gets no mode; a GPU on PCI keeps the unknown-GPU caps.
+#[test]
+fn an_output_with_no_entry_takes_the_safe_caps_of_what_is_known() {
+    assert_eq!(
+        caps_without_entry(Some("vc4-drm"), false, "VGA"),
+        UNMATCHED_VC4_DPI_CAPS
+    );
+    assert_eq!(
+        caps_without_entry(Some("vc4-drm"), false, "DPI"),
+        UNMATCHED_VC4_DPI_CAPS
+    );
+    assert_eq!(
+        caps_without_entry(Some("vc4-drm"), false, "HDMI-A"),
+        UNKNOWN_GPU_CAPS
+    );
+    assert_eq!(
+        caps_without_entry(Some("vc4-drm"), false, "Composite"),
+        UNKNOWN_GPU_CAPS
+    );
+    assert_eq!(
+        caps_without_entry(None, false, "DPI"),
+        UNMATCHED_VC4_DPI_CAPS
+    );
+    assert_eq!(
+        caps_without_entry(None, false, "VGA"),
+        UNMATCHED_VC4_DPI_CAPS
+    );
+    assert_eq!(caps_without_entry(None, false, "HDMI-A"), UNKNOWN_GPU_CAPS);
+    assert_eq!(
+        caps_without_entry(Some("i915"), true, "VGA"),
+        UNKNOWN_GPU_CAPS
+    );
+    // A GPU on PCI is never the DPI of a Pi, with or without its driver.
+    assert_eq!(caps_without_entry(None, true, "VGA"), UNKNOWN_GPU_CAPS);
 }
 
 #[test]

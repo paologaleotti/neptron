@@ -1575,3 +1575,54 @@ fn a_named_preset_uses_no_last_known_good_outside_its_ranges() {
         None
     );
 }
+
+/// A connector of the DPI of a Pi never gets the caps of a PC: a `VGA-1`
+/// of a `vc4-drm` card (the bridge of `vc4-kms-vga666`) with no entry, and
+/// a `DPI` or `VGA` connector whose card has no known driver, get the
+/// no-mode caps, and the backend and the policy get them too.
+#[test]
+fn a_pi_dpi_output_with_no_entry_or_no_driver_gets_no_mode() {
+    let none = neptron_platform::UNMATCHED_VC4_DPI_CAPS;
+    let mut vga = pi3();
+    vga.connectors.push(Connector {
+        card: "card1".to_owned(),
+        ..connector("VGA-1", "VGA", None)
+    });
+    let detected = Detected::of(&vga, "VGA-1", None);
+    assert_eq!(detected.caps, Some(none));
+    assert_eq!(detected.backend_caps("15khz").pclock_max_hz, 0);
+    assert_eq!(detected.policy_caps(&none).pclock_max_hz, 0);
+
+    for (name, kind) in [("DPI-1", "DPI"), ("VGA-1", "VGA")] {
+        let blind = Platform {
+            gpus: Vec::new(),
+            connectors: vec![connector(name, kind, None)],
+        };
+        assert_eq!(Detected::of(&blind, name, None).caps, Some(none), "{name}");
+    }
+    let hdmi = Platform {
+        gpus: Vec::new(),
+        connectors: vec![connector("HDMI-A-1", "HDMI-A", None)],
+    };
+    assert_eq!(
+        Detected::of(&hdmi, "HDMI-A-1", None).caps,
+        Some(neptron_platform::UNKNOWN_GPU_CAPS)
+    );
+}
+
+/// The clock grid of the table reaches the policy when the caps of the
+/// open display carry none.
+#[test]
+fn the_policy_caps_keep_the_grid_of_the_table() {
+    let grid = neptron_types::PclockGrid::from_khz(&[9_600, 19_200]).expect("a grid");
+    let table = GpuCaps {
+        pclock_grid: Some(grid),
+        ..neptron_platform::UNKNOWN_GPU_CAPS
+    };
+    let detected = Detected {
+        caps: Some(table),
+        ..Detected::default()
+    };
+    let opened = neptron_platform::UNKNOWN_GPU_CAPS;
+    assert_eq!(detected.policy_caps(&opened).pclock_grid, Some(grid));
+}

@@ -36,8 +36,9 @@ pub use machine_name::{
     usable_pi_serial,
 };
 pub use matrix::{
-    DigitalLimits, GpuEntry, MATRIX_VERSION, Matrix, MatrixError, Quirk, UNKNOWN_GPU_CAPS,
-    UNKNOWN_GPU_PCLOCK_MIN_HZ,
+    DPI_CONNECTOR_KIND, DigitalLimits, GpuEntry, MATRIX_VERSION, Matrix, MatrixError, Quirk,
+    UNKNOWN_GPU_CAPS, UNKNOWN_GPU_PCLOCK_MIN_HZ, UNMATCHED_VC4_DPI_CAPS,
+    VC4_DIGITAL_CONNECTOR_KINDS, VC4_DRIVER, VGA_CONNECTOR_KIND, caps_without_entry,
 };
 pub use modes::{CTA_MODES, DMT_MODES, ListedModes, listed_modes};
 pub use network::{
