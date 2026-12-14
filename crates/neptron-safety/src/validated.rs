@@ -1,6 +1,7 @@
 use neptron_types::{GpuCaps, Modeline, MonitorKind, MonitorProfile, TvStandard};
 
 use crate::measure::Measure;
+use crate::pixel_valve::check_pixel_valve_interlace;
 use crate::rails::check_rails;
 use crate::range::{Polarity, check_ranges};
 use crate::structure::check_structure;
@@ -109,6 +110,19 @@ fn check_gpu(mode: &Modeline, caps: &GpuCaps) -> Result<(), Rejection> {
         return Err(Rejection::Interlace {
             forbidden_by: InterlaceLimit::Gpu,
         });
+    }
+    if let Some(grid) = &caps.pclock_grid {
+        if !grid.contains_hz(mode.pclock_hz) {
+            let (below_khz, above_khz) = grid.around_hz(mode.pclock_hz);
+            return Err(Rejection::PixelClockOffGrid {
+                value_hz: mode.pclock_hz,
+                below_khz,
+                above_khz,
+            });
+        }
+        if mode.interlace {
+            check_pixel_valve_interlace(mode)?;
+        }
     }
     Ok(())
 }
@@ -492,6 +506,85 @@ mod tests {
         );
         let progressive = panel(vec![vga()]);
         assert!(validate(&vga(), &progressive, &no_interlace).is_ok());
+    }
+
+    #[test]
+    fn a_grid_refuses_every_other_clock_with_the_nearest_clocks() {
+        let grid = neptron_types::PclockGrid::from_khz(&[6_400, 9_600, 19_200]).unwrap();
+        let caps = GpuCaps {
+            pclock_min_hz: 1_280_000,
+            pclock_max_hz: 50_000_000,
+            pclock_grid: Some(grid),
+            ..CAPS
+        };
+        let on_grid = Modeline {
+            pclock_hz: 19_200_000,
+            ..vga()
+        };
+        assert!(validate(&on_grid, &panel(vec![on_grid]), &caps).is_ok());
+        let off_grid = Modeline {
+            pclock_hz: 25_175_000,
+            ..vga()
+        };
+        assert_eq!(
+            validate(&off_grid, &panel(vec![off_grid]), &caps),
+            Err(Rejection::PixelClockOffGrid {
+                value_hz: 25_175_000,
+                below_khz: Some(19_200),
+                above_khz: None,
+            })
+        );
+        // The same mode with no grid passes the clock limits.
+        let no_grid = GpuCaps {
+            pclock_grid: None,
+            ..caps
+        };
+        assert!(validate(&off_grid, &panel(vec![off_grid]), &no_grid).is_ok());
+    }
+
+    #[test]
+    fn a_grid_takes_an_interlaced_mode_only_in_the_form_of_the_pixel_valve() {
+        let grid = neptron_types::PclockGrid::from_khz(&[19_200]).unwrap();
+        let caps = GpuCaps {
+            pclock_min_hz: 1_280_000,
+            pclock_max_hz: 50_000_000,
+            pclock_grid: Some(grid),
+            ..CAPS
+        };
+        let valve = Modeline {
+            pclock_hz: 19_200_000,
+            hactive: 960,
+            hsync_start: 1_000,
+            hsync_end: 1_090,
+            htotal: 1_220,
+            vactive: 480,
+            vsync_start: 488,
+            vsync_end: 494,
+            vtotal: 525,
+            interlace: true,
+            doublescan: false,
+            hsync_positive: false,
+            vsync_positive: false,
+        };
+        assert!(validate(&valve, &panel(vec![valve]), &caps).is_ok());
+        let even_total = Modeline {
+            vtotal: 524,
+            ..valve
+        };
+        assert_eq!(
+            validate(&even_total, &panel(vec![even_total]), &caps),
+            Err(Rejection::PixelValveInterlace {
+                rule: crate::PixelValveRule::FrameLines,
+                value: 524,
+            })
+        );
+        // The rule is the valve's: an output with no grid keeps today's
+        // rules for the same mode.
+        let no_grid = GpuCaps {
+            pclock_grid: None,
+            ..caps
+        };
+        assert!(validate(&even_total, &panel(vec![even_total]), &no_grid).is_ok());
     }
 
     /// The digital limits of the GPU entry `pi4_vc4_hdmi`.

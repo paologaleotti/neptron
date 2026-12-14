@@ -8,6 +8,7 @@ mod class;
 mod dpi_clock;
 mod limits;
 mod measure;
+mod pixel_valve;
 mod rails;
 mod range;
 mod rejection;
@@ -20,5 +21,6 @@ pub use dpi_clock::{
     PLLD_PER_RATE_HZ, PLLD_RATE_TOLERANCE_HZ, dpi_clock_choice, pi3_plld_clocks_khz,
     whole_divider_clocks_khz,
 };
+pub use pixel_valve::PixelValveRule;
 pub use rejection::{Axis, InterlaceLimit, PorchEdge, Rejection};
 pub use validated::{ValidatedMode, validate};

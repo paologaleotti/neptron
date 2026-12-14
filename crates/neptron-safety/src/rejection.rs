@@ -2,6 +2,8 @@ use std::fmt;
 
 use neptron_types::{Modeline, TvStandard};
 
+use crate::PixelValveRule;
+
 /// Why `validate` refuses a mode. Each variant carries the value it found
 /// and the limit it checked the value against.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +78,26 @@ pub enum Rejection {
         min_hz: u32,
         /// Highest pixel clock allowed, in hertz.
         max_hz: u32,
+    },
+    /// The output makes only the clocks of its grid exactly
+    /// (`GpuCaps::pclock_grid`), and the clock of the mode is not one.
+    PixelClockOffGrid {
+        /// The pixel clock of the mode, in hertz.
+        value_hz: u32,
+        /// The highest clock of the grid below it, in kHz.
+        below_khz: Option<u32>,
+        /// The lowest clock of the grid above it, in kHz.
+        above_khz: Option<u32>,
+    },
+    /// The mode is interlaced on the pixel valve of a Raspberry Pi 3 or 4
+    /// (an output with a grid), and the valve would not send it as a 2:1
+    /// interlace with the timing of the mode.
+    PixelValveInterlace {
+        /// The rule the mode breaks.
+        rule: PixelValveRule,
+        /// The value of the mode that breaks it, in the unit the rule
+        /// gives.
+        value: u64,
     },
     /// The active area is wider or taller than the GPU can send
     /// (`GpuCaps::max_width`, `GpuCaps::max_height`).
@@ -221,6 +243,27 @@ impl fmt::Display for Rejection {
                 f,
                 "pixel clock {value_hz} Hz is outside {min_hz} to {max_hz} Hz"
             ),
+            Rejection::PixelClockOffGrid {
+                value_hz,
+                below_khz,
+                above_khz,
+            } => {
+                let khz =
+                    |c: Option<u32>| c.map_or_else(|| "none".to_owned(), |k| format!("{k} kHz"));
+                write!(
+                    f,
+                    "pixel clock {value_hz} Hz is not an exact clock of the output; \
+                     the nearest are {} below and {} above",
+                    khz(*below_khz),
+                    khz(*above_khz)
+                )
+            }
+            Rejection::PixelValveInterlace { rule, value } => {
+                write!(
+                    f,
+                    "interlace on the pixel valve: {rule}, the mode has {value}"
+                )
+            }
             Rejection::ActiveSize {
                 axis,
                 value_px,
@@ -428,6 +471,23 @@ mod tests {
                     standard: TvStandard::NtscJ,
                 },
                 "720x288 at 13500000 Hz pixel clock is not one of the two ntsc_j modes",
+            ),
+            (
+                Rejection::PixelClockOffGrid {
+                    value_hz: 25_175_000,
+                    below_khz: Some(19_200),
+                    above_khz: None,
+                },
+                "pixel clock 25175000 Hz is not an exact clock of the output; \
+                 the nearest are 19200 kHz below and none above",
+            ),
+            (
+                Rejection::PixelValveInterlace {
+                    rule: PixelValveRule::FrameLines,
+                    value: 524,
+                },
+                "interlace on the pixel valve: the frame must have 525 or 625 lines, \
+                 the mode has 524",
             ),
         ];
         for (rejection, message) in cases {
