@@ -8,7 +8,7 @@ use neptron_input::{
 use neptron_types::Control;
 use neptron_ui::snapshot::{ActionId, MenuItem, PageId, SettingKey, SettingValue, SettingsPage};
 
-use crate::pages::{ACTION_KEY_BASE, fit_name};
+use crate::pages::{ACTION_KEY_BASE, fit_name, pad_note};
 
 /// The page of the controller on port 0. The ports that follow have the
 /// next ids.
@@ -18,15 +18,18 @@ pub const PAD_PAGE_FIRST: u32 = 0x0100;
 /// follow have the next ids.
 pub const MAP_BUTTONS_FIRST: u32 = 0x0100;
 
-/// The action of `Reset to default` on the page of port 0. The ports that
+/// The action of `Reset layout` on the page of port 0. The ports that
 /// follow have the next ids.
 pub const RESET_LAYOUT_FIRST: u32 = 0x0110;
+
+/// The value of the Layout row of a pad whose layout NEPTRON knows.
+pub const BUILT_IN: &str = "Built-in";
 
 /// The label of the row that starts the guided mapping.
 pub const MAP_BUTTONS_LABEL: &str = "Map buttons";
 
 /// The label of the row that removes the map of the player.
-pub const RESET_LAYOUT_LABEL: &str = "Reset to default";
+pub const RESET_LAYOUT_LABEL: &str = "Reset layout";
 
 /// Why the actions of the page are disabled in a game: the mapping runs
 /// only in the game list.
@@ -39,7 +42,7 @@ pub const NO_CONTROLLER: &str = "No controller";
 /// is damaged or newer: a new layout could not be kept.
 pub const FILE_LOCKED: &str = "File cannot be written";
 
-/// Why `Reset to default` is disabled for a pad with no map of the player.
+/// Why `Reset layout` is disabled for a pad with no map of the player.
 pub const ALREADY_DEFAULT: &str = "Already default";
 
 /// The most characters of the name of a pad on the guided mapping.
@@ -103,12 +106,8 @@ pub fn pad_page_rows(
     let port = port_of_page(page).unwrap_or_default();
     let present = entry.filter(|e| e.present);
     let name = present.map_or_else(|| "None".to_owned(), |e| fit_name(&e.pad.name, 33));
-    let kind = present.map_or("", |e| match e.map {
-        MapKind::Known => "Known",
-        MapKind::Generic => "Generic",
-        MapKind::Player => "Yours",
-    });
-    let mut rows = vec![text(60, "Controller", &name), text(61, "Layout", kind)];
+    let kind = present.map_or_else(String::new, |e| layout_text(e.map));
+    let mut rows = vec![text(60, "Controller", &name), text(61, "Layout", &kind)];
     let reason = match (present, in_game, writable) {
         (None, _, _) => Some(NO_CONTROLLER),
         (Some(_), true, _) => Some(NOT_IN_GAME),
@@ -126,7 +125,7 @@ pub fn pad_page_rows(
         ActionId(RESET_LAYOUT_FIRST + u32::from(port)),
     )
     .with_confirm(
-        "Reset this controller?",
+        "Reset the layout?",
         "Your layout of this model is removed. The default layout comes back.",
         "Resetting...",
     );
@@ -372,6 +371,20 @@ fn join_no(names: &[&str]) -> String {
     }
 }
 
+/// The value of the Layout row: `Built-in` for a layout that NEPTRON
+/// knows, else the [`pad_note`] of the Input panel with a capital first
+/// letter, so both pages use one word.
+fn layout_text(map: MapKind) -> String {
+    let Some(note) = pad_note(map) else {
+        return BUILT_IN.to_owned();
+    };
+    let mut chars = note.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 fn text(n: u32, label: &str, text: &str) -> MenuItem {
     MenuItem::new(
         SettingKey(ACTION_KEY_BASE + n),
@@ -404,6 +417,28 @@ mod tests {
             present,
             map,
         }
+    }
+
+    #[test]
+    fn the_layout_row_and_the_input_row_use_the_same_note() {
+        let layout = |map| {
+            let page = pad_page_rows(
+                pad_page(0),
+                "Player 1",
+                Some(&entry(map, true)),
+                None,
+                (false, true),
+            );
+            rows(&page)[1].1.clone()
+        };
+        assert_eq!(layout(MapKind::Known), BUILT_IN);
+        assert_eq!(layout(MapKind::Generic), "Generic");
+        assert_eq!(layout(MapKind::Player), "Custom");
+        for map in [MapKind::Generic, MapKind::Player] {
+            let note = pad_note(map).expect("a note");
+            assert_eq!(layout(map).to_lowercase(), note);
+        }
+        assert_eq!(pad_note(MapKind::Known), None);
     }
 
     fn rows(page: &SettingsPage) -> Vec<(String, String, Option<String>)> {
@@ -477,9 +512,9 @@ mod tests {
             head,
             [
                 ("Controller", "USB Joystick", None),
-                ("Layout", "Yours", None),
+                ("Layout", "Custom", None),
                 ("Map buttons", "", None),
-                ("Reset to default", "", None),
+                ("Reset layout", "", None),
                 ("Up", "Hat 0 up", None),
                 ("Down", "Hat 0 down", None),
             ]

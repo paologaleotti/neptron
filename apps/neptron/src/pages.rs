@@ -281,15 +281,26 @@ pub const NO_PAD: &str = "None";
 /// for it.
 pub const AWAY_SUFFIX: &str = " (away)";
 
-/// What follows the name of a present pad that uses the generic layout.
-pub const GENERIC_SUFFIX: &str = " (generic layout)";
+/// The note of a present pad that uses the generic layout.
+pub const GENERIC_NOTE: &str = "generic";
 
-/// What follows the name of a present pad with a map of the player.
-pub const YOURS_SUFFIX: &str = " (your layout)";
+/// The note of a present pad with a layout that the player made.
+pub const CUSTOM_NOTE: &str = "custom";
+
+/// The note that says where the layout of a present pad comes from, in
+/// the same words on the rows of the Input panel and on the page of the
+/// pad: none for a layout that NEPTRON knows.
+pub fn pad_note(map: MapKind) -> Option<&'static str> {
+    match map {
+        MapKind::Known => None,
+        MapKind::Generic => Some(GENERIC_NOTE),
+        MapKind::Player => Some(CUSTOM_NOTE),
+    }
+}
 
 /// The label of the row of a pad on an extra port: it drives the menus,
 /// and the core does not read it.
-pub const EXTRA_PAD_LABEL: &str = "Extra pad";
+pub const EXTRA_PAD_LABEL: &str = "Extra controller";
 
 /// The characters that a row of a settings list holds with a scroll bar:
 /// the label, one space and the text. A pad name is cut to fit, so the row
@@ -916,7 +927,7 @@ pub fn input_page(config: &Config, names: Names<'_>, roster: &Roster) -> Setting
 }
 
 /// The label of the row of the pad on `port`, and the title of its page:
-/// `Player 1` to `Player 4`, or `Extra pad`.
+/// `Player 1` to `Player 4`, or `Extra controller`.
 pub fn port_label(port: u8) -> String {
     if port < PLAYER_PORTS {
         format!("Player {}", port + 1)
@@ -969,19 +980,17 @@ const PLAYER_ROW_FIRST: u32 = 20;
 const EXTRA_ROW_FIRST: u32 = 24;
 
 /// The text of the row of a pad: its name, with `(away)` when it went
-/// away, `(generic layout)` for a present pad with the generic layout, or
-/// `(your layout)` for a map of the player, cut so that the row with
-/// `label` fits.
+/// away, or the [`pad_note`] of a present pad, `(generic)` or `(custom)`.
+/// The name is cut so that the row with `label` fits.
 fn pad_text(entry: &RosterEntry, label: &str, max_chars: usize) -> String {
-    let suffix = match (entry.present, entry.map) {
-        (false, _) => AWAY_SUFFIX,
-        (true, MapKind::Generic) => GENERIC_SUFFIX,
-        (true, MapKind::Player) => YOURS_SUFFIX,
-        (true, MapKind::Known) => "",
+    let suffix = if entry.present {
+        pad_note(entry.map).map_or_else(String::new, |note| format!(" ({note})"))
+    } else {
+        AWAY_SUFFIX.to_owned()
     };
     let room = max_chars
         .saturating_sub(label.chars().count() + 1)
-        .saturating_sub(suffix.len());
+        .saturating_sub(suffix.chars().count());
     format!("{}{suffix}", fit_name(&entry.pad.name, room))
 }
 
@@ -4198,8 +4207,8 @@ mod tests {
                 ("Player 2", "PS4 Controller (away)"),
                 ("Player 3", "None"),
                 ("Player 4", "Pad \u{e9}???"),
-                ("Extra pad", "Extra One"),
-                ("Extra pad", "Extra Two"),
+                ("Extra controller", "Extra One"),
+                ("Extra controller", "Extra Two"),
                 ("Keyboard", "Player 1"),
                 ("Hold Start for menu", "0 s"),
             ])
@@ -4236,9 +4245,9 @@ mod tests {
         assert_eq!(
             rows[..3],
             pairs(&[
-                ("Player 1", "USB Joystick (your layout)"),
+                ("Player 1", "USB Joystick (custom)"),
                 ("Player 2", "USB Joystick (away)"),
-                ("Player 3", "A Very Long Gamep... (your layout)"),
+                ("Player 3", "A Very Long Gamepad Na... (custom)"),
             ])
         );
         for (label, text) in &rows[..3] {
@@ -4271,20 +4280,24 @@ mod tests {
             )
             .expect("a port");
         roster
-            .set(5, Some(generic_entry("Generic USB Joystick", true)))
+            .set(5, Some(generic_entry("USB Gamepad", true)))
+            .expect("a port");
+        roster
+            .set(6, Some(generic_entry("Generic USB Joystick", true)))
             .expect("a port");
         let rows = input_rows(&roster);
         assert_eq!(
-            rows[..5],
+            rows[..6],
             pairs(&[
                 ("Player 1", "8BitDo Pad"),
-                ("Player 2", "USB Joystick (generic layout)"),
+                ("Player 2", "USB Joystick (generic)"),
                 ("Player 3", "USB Joystick (away)"),
-                ("Player 4", "A Very Long Ga... (generic layout)"),
-                ("Extra pad", "Generic USB J... (generic layout)"),
+                ("Player 4", "A Very Long Gamepad N... (generic)"),
+                ("Extra controller", "USB Gamepad (generic)"),
+                ("Extra controller", "Generic USB J... (generic)"),
             ])
         );
-        for (label, text) in &rows[..5] {
+        for (label, text) in &rows[..6] {
             assert!(
                 label.chars().count() + 1 + text.chars().count() <= ROW_MAX_CHARS,
                 "{label} {text}"
@@ -4311,8 +4324,8 @@ mod tests {
         };
         assert_eq!(input_row_key(&roster, 0), key_of("Player 1", 0));
         assert_eq!(input_row_key(&roster, 2), key_of("Player 3", 0));
-        assert_eq!(input_row_key(&roster, 5), key_of("Extra pad", 0));
-        assert_eq!(input_row_key(&roster, 7), key_of("Extra pad", 1));
+        assert_eq!(input_row_key(&roster, 5), key_of("Extra controller", 0));
+        assert_eq!(input_row_key(&roster, 7), key_of("Extra controller", 1));
         assert_eq!(input_row_key(&roster, 1), None, "no pad");
         assert_eq!(input_row_key(&roster, 9), None, "no port");
     }
@@ -4349,7 +4362,7 @@ mod tests {
                 Some(crate::pad_page::pad_page(5)),
             ]
         );
-        assert_eq!(port_label(5), "Extra pad");
+        assert_eq!(port_label(5), "Extra controller");
         assert_eq!(port_label(3), "Player 4");
     }
 
@@ -4363,7 +4376,7 @@ mod tests {
         let rows = input_rows(&roster);
         assert_eq!(rows[0].1, "A Very Long Gamepad Name From A...");
         assert_eq!(rows[1].1, "A Very Long Gamepad Name ... (away)");
-        assert_eq!(rows[4].1, "A Very Long Gamepad Name From ...");
+        assert_eq!(rows[4].1, "A Very Long Gamepad Nam...");
         for (label, text) in [&rows[0], &rows[4]] {
             assert!(
                 label.chars().count() + 1 + text.chars().count() <= LINK_ROW_MAX_CHARS,

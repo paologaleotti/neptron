@@ -2590,7 +2590,7 @@ fn the_input_panel_shows_the_players_and_the_start_hold() {
                 "None",
                 "None",
             ],
-            &["8BitDo SN30 Pro+ Bluetooth Gamepad"],
+            &["8BitDo SN30 Pro+ Blueto..."],
         ),
     );
     run.step(&snap, &[]);
@@ -2612,7 +2612,7 @@ fn the_input_panel_shows_the_players_and_the_start_hold() {
             ("Player 2", info, false),
             ("Player 3", info, false),
             ("Player 4", info, false),
-            ("Extra pad", page, false),
+            ("Extra controller", page, false),
             ("Keyboard", info, false),
             ("Hold Start for menu", Some(crate::RowKind::Value), false),
         ]
@@ -3049,7 +3049,7 @@ fn input_snapshot(mut snap: Snapshot) -> Snapshot {
         super::INPUT_PAGE,
         "Input",
         super::scenes::input_rows(
-            ["Pad A", "Pad B", "USB Joystick (generic layout)", "None"],
+            ["Pad A", "Pad B", "USB Joystick (generic)", "None"],
             &["Pad E"],
         ),
     );
@@ -3093,7 +3093,7 @@ fn open_panel_on_the_panel_on_show_moves_its_focus_and_a_lost_row_gives_the_firs
     let snap = input_snapshot(with_systems());
     run.step(&snap, &super::scenes::TO_INPUT);
     run.step(&snap, &[Down, Down, Down, Down]);
-    assert_eq!(run.focused(), Some("Extra pad"));
+    assert_eq!(run.focused(), Some("Extra controller"));
     let depth = run.screens.depth();
     assert!(
         run.screens

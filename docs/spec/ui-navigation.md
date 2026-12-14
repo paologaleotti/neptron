@@ -146,7 +146,7 @@ Not in this panel yet: the version and a sleep timer.
 
 ### The Input panel
 
-`Settings > Input` shows the pad of each of the four players as information rows (`Player 1` to `Player 4`), one `Extra pad` row for each pad on ports 4 to 7, `Keyboard` (`Player 1`), and the number row `Hold Start for menu`. A pad that went away in a game shows with `(away)`. The app builds the page again when a pad comes, goes or moves while the page is in the snapshot. `docs/spec/input-players.md` is the spec.
+`Settings > Input` shows the pad of each of the four players as information rows (`Player 1` to `Player 4`), one `Extra controller` row for each pad on ports 4 to 7, `Keyboard` (`Player 1`), and the number row `Hold Start for menu`. A pad that went away in a game shows with `(away)`. The app builds the page again when a pad comes, goes or moves while the page is in the snapshot. `docs/spec/input-players.md` is the spec.
 
 ### The Network panel
 

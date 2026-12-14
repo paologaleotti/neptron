@@ -211,7 +211,7 @@ fn the_input_panel_shows_five_pads_and_follows_a_hotplug() {
                 ("Player 2", "Pad 2"),
                 ("Player 3", "Pad 3"),
                 ("Player 4", "Pad 4"),
-                ("Extra pad", "Pad 5"),
+                ("Extra controller", "Pad 5"),
                 ("Keyboard", "Player 1"),
                 ("Hold Start for menu", "0 s"),
             ])

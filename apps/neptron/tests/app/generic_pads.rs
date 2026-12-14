@@ -85,10 +85,7 @@ fn a_pad_with_no_mapping_plays_tells_once_and_starts_its_mapping() {
             rows(&mut rig)[..2],
             [
                 ("Player 1".to_owned(), "Pad 1".to_owned()),
-                (
-                    "Player 2".to_owned(),
-                    "USB Joystick (generic layout)".to_owned()
-                ),
+                ("Player 2".to_owned(), "USB Joystick (generic)".to_owned()),
             ]
         );
         assert!(notices(&mut rig).is_empty());

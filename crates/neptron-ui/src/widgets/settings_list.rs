@@ -1408,7 +1408,7 @@ mod tests {
             "Player 1",
             SettingValue::Link {
                 page,
-                text: "USB Joystick (your layout)".to_owned(),
+                text: "USB Joystick (custom)".to_owned(),
             },
         )];
         items[0].scopes = ALL;
@@ -1433,7 +1433,7 @@ mod tests {
             rows,
             [(
                 "Player 1",
-                Some("USB Joystick (your layout)"),
+                Some("USB Joystick (custom)"),
                 None,
                 Some(RowKind::Page),
                 false

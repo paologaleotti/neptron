@@ -251,7 +251,7 @@ fn a_generic_pad_is_mapped_from_its_notice_and_plays_with_its_map_after_a_relaun
         rig.boot(None);
         rig.frames(2);
         open_pad_page(&mut rig, "Player 2");
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Yours"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Custom"));
         assert_eq!(row(&mut rig, "A").as_deref(), Some("Button 0"));
         assert!(
             rig.shell().snapshot().notices.is_empty(),
@@ -305,7 +305,7 @@ fn a_known_pad_is_remapped_for_both_pads_of_its_model_and_reset() {
         let second = rig.plug(twin);
         rig.frames(2);
         open_pad_page(&mut rig, "Player 1");
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Known"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Built-in"));
         assert_eq!(row(&mut rig, "A").as_deref(), Some("East button"));
         map_buttons(&mut rig);
         for raw in PAD_ANSWERS {
@@ -327,7 +327,7 @@ fn a_known_pad_is_remapped_for_both_pads_of_its_model_and_reset() {
         rig.pads.set(first, PadButton::South, false);
         rig.frames(4);
         assert!(rig.shell().snapshot().pad_mapping.is_none(), "kept");
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Yours"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Custom"));
         assert_eq!(row(&mut rig, "A").as_deref(), Some("Button 0"));
         assert_eq!(row(&mut rig, "Up").as_deref(), Some("Button 10"));
 
@@ -342,21 +342,21 @@ fn a_known_pad_is_remapped_for_both_pads_of_its_model_and_reset() {
         assert_eq!(
             rows(&mut rig)[..2],
             [
-                ("Player 1".to_owned(), "Pad 1 (your layout)".to_owned()),
-                ("Player 2".to_owned(), "Pad 1 (your layout)".to_owned()),
+                ("Player 1".to_owned(), "Pad 1 (custom)".to_owned()),
+                ("Player 2".to_owned(), "Pad 1 (custom)".to_owned()),
             ]
         );
 
-        // Reset to default, from the keyboard, through its question.
+        // Reset layout, from the keyboard, through its question.
         rig.focus("Player 2");
         rig.tap(&[Control::A]);
         rig.frames(2);
-        rig.focus("Reset to default");
+        rig.focus("Reset layout");
         rig.tap(&[Control::A]);
         rig.tap(&[Control::Right]);
         rig.tap(&[Control::A]);
         rig.frames(4);
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Known"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Built-in"));
         assert_eq!(rig.screen(), "page", "the reset closed its box");
         rig.pads.set(first, PadButton::South, true);
         rig.frames(2);
@@ -390,7 +390,7 @@ fn a_mapping_ends_with_no_change_from_the_keyboard_and_at_its_timeouts() {
         rig.tap(&[Control::B]);
         rig.frames(2);
         assert!(rig.shell().snapshot().pad_mapping.is_none());
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Known"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Built-in"));
         rig.pads.set(one, PadButton::West, true);
         rig.frames(2);
         assert!(
@@ -428,7 +428,7 @@ fn a_mapping_ends_with_no_change_from_the_keyboard_and_at_its_timeouts() {
             (full - 200_000_000..=full + 200_000_000).contains(&waited),
             "ended after {waited} ns"
         );
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Known"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Built-in"));
 
         // A review with no answer gives the old map back.
         map_buttons(&mut rig);
@@ -441,7 +441,7 @@ fn a_mapping_ends_with_no_change_from_the_keyboard_and_at_its_timeouts() {
         });
         // The source takes the old maps at its next poll.
         rig.frames(3);
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Known"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Built-in"));
         rig.pads.set(one, PadButton::West, true);
         rig.frames(2);
         assert!(rig.shell().ports().expect("ports").is_held(0, Control::Y));
@@ -609,7 +609,7 @@ fn a_newer_file_is_not_used_and_a_new_layout_keeps_it_as_the_backup() {
         rig.frames(2);
 
         open_pad_page(&mut rig, "Player 1");
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Known"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Built-in"));
         map_buttons(&mut rig);
         for raw in PAD_ANSWERS {
             answer(&mut rig, one, raw);
@@ -624,15 +624,15 @@ fn a_newer_file_is_not_used_and_a_new_layout_keeps_it_as_the_backup() {
         rig.pads.set(one, PadButton::South, false);
         rig.frames(4);
         assert!(rig.shell().snapshot().pad_mapping.is_none());
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Yours"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Custom"));
 
         // Reset works too, and the backup stays the newer file.
-        rig.focus("Reset to default");
+        rig.focus("Reset layout");
         rig.tap(&[Control::A]);
         rig.tap(&[Control::Right]);
         rig.tap(&[Control::A]);
         rig.frames(4);
-        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Known"));
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Built-in"));
         rig.finish();
         let file = rig.state_file(PAD_MAPS);
         assert!(file.contains("version = 1"), "{file}");

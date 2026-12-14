@@ -161,8 +161,8 @@ left_y = "-a1"
 - A control key holds its binding. A control with no key has no binding (it was skipped).
 - The control keys: `b`, `y`, `select`, `start`, `up`, `down`, `left`, `right`, `a`, `x`, `l`, `r`, `l2`, `r2`, `l3`, `r3`, `left_x`, `left_y`, `right_x`, `right_y`.
 - The binding texts: `b3` (button 3), `h0up`, `h0right`, `h0down`, `h0left` (hat 0), `a2+` and `a2-` (a half of axis 2 from the centre), `a4+full` and `a4-full` (axis 4 from its end), `a0` and `-a0` (a stick axis, normal or inverted). A stick text is valid only for an axis control, and the other texts only for a button control.
-- **Append-only.** A key is never renamed or removed. A new key is added, and an older build ignores it. An entry with a damaged binding loses that binding only, with a log line. An entry with no valid identity is skipped. A file that does not parse, whose `pad` key is not a list, or whose version is not a number, reads as no map, with a notice, and the app refuses to write it, so the file of the player is never lost. While the file cannot be written, `Map buttons` and `Reset to default` are disabled with the reason `File cannot be written`, and `Set up this controller` opens the Input panel.
-- An identity is compared as a value: an entry written by hand in capitals is the same identity. When the file has more than one entry of an identity, the last one is the map in memory; `Keep` replaces that entry, with its unknown keys, and drops the others; `Reset to default` removes them all.
+- **Append-only.** A key is never renamed or removed. A new key is added, and an older build ignores it. An entry with a damaged binding loses that binding only, with a log line. An entry with no valid identity is skipped. A file that does not parse, whose `pad` key is not a list, or whose version is not a number, reads as no map, with a notice, and the app refuses to write it, so the file of the player is never lost. While the file cannot be written, `Map buttons` and `Reset layout` are disabled with the reason `File cannot be written`, and `Set up this controller` opens the Input panel.
+- An identity is compared as a value: an entry written by hand in capitals is the same identity. When the file has more than one entry of an identity, the last one is the map in memory; `Keep` replaces that entry, with its unknown keys, and drops the others; `Reset layout` removes them all.
 - The text of the file is made before anything changes. When it cannot be made, the layout is not kept, nothing is written, and the player gets a notice.
 - **Room for per-game and per-system maps.** A later build adds the keys `system` and `game` to a `[[pad]]` table. This build skips an entry with either key, so it never applies a per-game map to every game.
 - A write starts from the file as the app read it at the start of the run. It replaces or removes only the `[[pad]]` table of the one identity with no `system` and no `game` key, and keeps every other table and every unknown key as they are. In the table that it replaces, it keeps the unknown keys too. So a newer key survives a write of an older build. Comments are not kept.
@@ -170,33 +170,33 @@ left_y = "-a1"
 ### The flow of the stored maps
 
 - The app reads the file once, at the start of each run, before the first poll of the input source, and gives the maps to the source (`PadRoster::set_player_maps`). So the maps hold in the game list and in every game.
-- `Keep` adds or replaces the map of that identity, gives the maps to the source, and queues the write. `Reset to default` removes it, gives the maps to the source, and queues the write.
+- `Keep` adds or replaces the map of that identity, gives the maps to the source, and queues the write. `Reset layout` removes it, gives the maps to the source, and queues the write.
 - The source gives each open pad of that identity its new map at the next poll: the mapper releases every control the pad holds, and the next poll reads it with the new map. So a change takes effect at once, in the menus, and the next game (a new run) reads the file.
 - The trait `PadRoster` of `neptron-input` carries it: `set_player_maps(maps)`, `capture(Some(key))` and `capture(None)`, `captured()` (`Capture::Waiting`, `Capture::Pad(RawState)` or `Capture::Gone`), and `pad_map(key)`, the map that the source reads a pad with, for the page. A source with no pad ignores them.
 - Two pads of one model share the map.
 
 ## The Input panel and the page of a controller
 
-- A player row and an extra pad row of a present pad open the page of that pad. The row keeps its text (`USB Joystick (generic layout)`) and gets the arrow of a row that opens a page. Its row value is `SettingValue::Link { page, text }`: an information text and a page. A row with no pad, or of an away pad, stays an information row. The arrow takes the room of one character, so the text of such a row is cut to 43 characters with its label (`LINK_ROW_MAX_CHARS`).
-- The suffix of a row: none for a known pad, ` (generic layout)` for the generic layout, ` (your layout)` for a map of the player.
+- A player row and an extra pad row of a present pad open the page of that pad. The row keeps its text (`USB Joystick (generic)`) and gets the arrow of a row that opens a page. Its row value is `SettingValue::Link { page, text }`: an information text and a page. A row with no pad, or of an away pad, stays an information row. The arrow takes the room of one character, so the text of such a row is cut to 43 characters with its label (`LINK_ROW_MAX_CHARS`).
+- The note of a row: none for a known pad, ` (generic)` for the generic layout, ` (custom)` for a map of the player. One function gives the note (`pages::pad_note`), and the `Layout` row of the page of the pad uses the same word. A name too long for the row is cut, and the note stays.
 - The page of a controller is a page of the app, one page id per port (`pad_page(port)`). Its title is the label of the row (`Player 1`). Its rows:
 
 | Row | Kind | Text |
 | --- | --- | --- |
 | `Controller` | information | the name of the pad |
-| `Layout` | information | `Known`, `Generic` or `Yours` |
+| `Layout` | information | `Built-in` (the map `Known`), `Generic` or `Custom` |
 | `Map buttons` | action | starts the guided mapping |
-| `Reset to default` | action, asks first | removes the map of the player |
+| `Reset layout` | action, asks first | removes the map of the player |
 | one row per RetroPad control | information | the binding: `Hat 0 up`, `Button 2`, `Axis 4 + (from its end)`, `Axis 1 inverted`, `South button` for a known pad, `None` for a control with no binding |
 
-- `Reset to default` is disabled with the reason `Already default` when the pad has no map of the player. It asks first: `Reset this controller?`, `Your layout of this model is removed. The default layout comes back.`
+- `Reset layout` is disabled with the reason `Already default` when the pad has no map of the player. It asks first: `Reset the layout?`, `Your layout of this model is removed. The default layout comes back.`
 - When the pad of the port goes away while the page is open, the page shows `Controller` `None`, and the actions are disabled with the reason `No controller`.
 
 ## In a game
 
 The simplest correct rule: **the mapping runs only in the game list.** In a game the source belongs to the session, and the core reads the pad: a change of map under a paused core, and a pad that sends nothing to the menu, are both risks for no gain.
 
-- In a game the Input panel and the page of a controller show as in the game list, read only: `Map buttons` and `Reset to default` are disabled with the reason `Not during a game`.
+- In a game the Input panel and the page of a controller show as in the game list, read only: `Map buttons` and `Reset layout` are disabled with the reason `Not during a game`.
 - The notice of a generic pad in a game: `Set up this controller` opens the Input panel on the row of the pad (`docs/spec/input-generic-pads.md`).
 
 ## Set up this controller

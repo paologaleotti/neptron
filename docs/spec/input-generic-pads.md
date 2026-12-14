@@ -157,7 +157,7 @@ A pad that the kernel enumerates can send only neutral reports: a PS3 arcade sti
 
 ## The Input panel
 
-A player row and an extra pad row of a pad with the generic layout show ` (generic layout)` after the name: `USB Joystick (generic layout)`. A known pad shows its name alone, and a pad with a map of the player ` (your layout)`. A present pad opens the page of its controller, so its row has the arrow and keeps a fit of 43 characters: `Player 1`, a space, and 34 characters, so the name before ` (generic layout)` has at most 17. A held pad shows ` (away)`, with no kind, and the fit of 44 characters.
+A player row and an extra pad row of a pad with the generic layout show ` (generic)` after the name: `USB Joystick (generic)`. A known pad shows its name alone, and a pad with a map of the player ` (custom)`. A present pad opens the page of its controller, so its row has the arrow and keeps a fit of 43 characters: `Player 1`, a space, and 34 characters, so the name before ` (generic)` has at most 24. A longer name is cut, and the note stays (`docs/spec/input-players.md`). A held pad shows ` (away)`, with no kind, and the fit of 44 characters.
 
 ## Tests
 

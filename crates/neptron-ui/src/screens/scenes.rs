@@ -2116,7 +2116,7 @@ pub(super) fn input_rows(players: [&str; 4], extra: &[&str]) -> Vec<MenuItem> {
         extra
             .iter()
             .zip(45..)
-            .map(|(name, key)| pad(key, "Extra pad".to_owned(), name)),
+            .map(|(name, key)| pad(key, "Extra controller".to_owned(), name)),
     );
     rows.push(text(49, "Keyboard".to_owned(), "Player 1"));
     rows.push(setting(
@@ -2152,17 +2152,17 @@ fn input_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<MenuItem
 /// game, player 3 with the generic layout, and a fifth pad with the
 /// generic layout. A present pad opens its page, so its row has the arrow.
 /// The longest names the app keeps: 34 characters on a row with the
-/// arrow, 35 with ` (away)` (28 before it), and 17 before
-/// ` (generic layout)` or 18 before ` (your layout)`.
+/// arrow, 35 with ` (away)` (28 before it), 24 before ` (generic)` and
+/// 25 before ` (custom)`. An Extra controller row has 8 characters less.
 fn input(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let rows = input_rows(
         [
-            "Arcade Stick (your layout)",
+            "Arcade Stick (custom)",
             "Nintendo Switch Pro Contr... (away)",
-            "USB Joystick (generic layout)",
+            "USB Joystick (generic)",
             "8BitDo SN30 Pro+ Bluetooth Gamep...",
         ],
-        &["Generic USB J... (generic layout)"],
+        &["USB Gamepad (generic)"],
     );
     input_with(frame, theme, form, rows);
 }
@@ -2180,10 +2180,10 @@ pub(super) fn pad_page_rows() -> Vec<MenuItem> {
     };
     let mut rows = vec![
         text(60, "Controller", "Arcade Stick"),
-        text(61, "Layout", "Yours"),
+        text(61, "Layout", "Custom"),
         action(62, "Map buttons"),
-        action(63, "Reset to default").with_confirm(
-            "Reset this controller?",
+        action(63, "Reset layout").with_confirm(
+            "Reset the layout?",
             "Your layout of this model is removed. The default layout comes back.",
             "Resetting...",
         ),
@@ -2217,7 +2217,7 @@ fn pad_page(frame: &mut UiFrame, theme: &Theme, form: Form) {
     snap.settings = SettingsPage::new(
         INPUT_PAGE,
         "Input",
-        input_rows(["Arcade Stick (your layout)", "None", "None", "None"], &[]),
+        input_rows(["Arcade Stick (custom)", "None", "None", "None"], &[]),
     );
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_INPUT, frame);
