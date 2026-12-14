@@ -91,7 +91,8 @@ pub enum Quirk {
     /// Interlace is reported to work under conditions that are not proven,
     /// so interlace is off.
     InterlaceUnproven,
-    /// Interlaced scanout needs linear or X-tiled buffers.
+    /// No effect: the test-only commit of the kernel decides the layout of
+    /// the scanout buffers. The name stays readable in a matrix file.
     InterlaceNeedsLinearScanout,
     /// Interlace needs a kernel patch that is not in the stock kernel.
     InterlaceNeedsKernelPatch,

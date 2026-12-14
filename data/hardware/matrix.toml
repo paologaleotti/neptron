@@ -36,7 +36,7 @@ interlace = false
 flip_per_field = false
 max_width = 1920
 max_height = 1200
-quirks = ["low_pixel_clock_unproven", "interlace_unproven", "interlace_needs_linear_scanout"]
+quirks = ["low_pixel_clock_unproven", "interlace_unproven"]
 
 # The limits of a digital link to a flat panel on the HD 530 class. An
 # analog output, also a DP-to-VGA DAC, keeps the values above.

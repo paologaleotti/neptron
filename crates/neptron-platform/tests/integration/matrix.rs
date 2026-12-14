@@ -68,7 +68,7 @@ fn hd_530_is_intel_gen9_with_conservative_values() {
     assert!(!entry.caps.interlace);
     assert!(entry.quirks.contains(&Quirk::LowPixelClockUnproven));
     assert!(entry.quirks.contains(&Quirk::InterlaceUnproven));
-    assert!(entry.quirks.contains(&Quirk::InterlaceNeedsLinearScanout));
+    assert!(!entry.quirks.contains(&Quirk::InterlaceNeedsLinearScanout));
 }
 
 #[test]
