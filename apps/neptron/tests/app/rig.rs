@@ -158,6 +158,9 @@ pub struct Rig {
     /// The machine class of each run; `None` detects it from the GPU of
     /// the fake sysfs.
     pub machine: Option<neptron_library::MachineClass>,
+    /// The tone devices of the beep of the recovery hold, for each run.
+    /// `None` beeps on the fake sound card only.
+    pub tones: Option<neptron::beep::ToneSource>,
 }
 
 /// Runs `body` in a child process of the test binary with the test core's
@@ -329,6 +332,7 @@ impl Rig {
             prompt_hung: false,
             catalog: None,
             machine: None,
+            tones: None,
         }
     }
 
@@ -401,6 +405,7 @@ impl Rig {
             catalog: self.catalog.clone(),
             machine: self.machine,
             video: Some(video),
+            tones: self.tones.clone(),
         };
         let rule = match next.as_ref().and_then(|n| n.game.as_ref()) {
             Some(_) => PortRule::Game,

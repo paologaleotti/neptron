@@ -37,6 +37,7 @@ mod picture_position;
 mod picture_walk;
 mod players;
 mod recovery;
+mod recovery_beep;
 mod remapping;
 mod rescan;
 mod rig;

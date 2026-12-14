@@ -15,7 +15,20 @@ use crate::pi_output::{NEXT_START_NOTICE, NOT_CHANGED_NOTICE};
 use crate::power::{self, PowerRequest};
 use crate::relaunch::{NextRun, PadRecord};
 use crate::video_output::{RestartKind, VideoChoice, VideoEdit, restart_kind, validate};
-use crate::video_start::{PowerOnHold, power_on_hold};
+use crate::video_start::{PowerOnHold, in_power_on_window, power_on_hold};
+
+/// What a fire of the blind recovery hotkey does after
+/// [`Shell::power_on_recovery`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PowerOnFire {
+    /// Not a hold at power-on: the usual blind recovery, with its cue.
+    Usual,
+    /// A hold at power-on that beeped: the usual blind recovery follows,
+    /// with no cue on top of the beep.
+    UsualBeeped,
+    /// A hold at power-on that beeped and needs nothing more.
+    Done,
+}
 
 impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Shell<D, S, I, C> {
     /// A pick of `name` on the Output row: an entry other than the one in
@@ -143,42 +156,58 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// The recovery hold at power-on ([`power_on_hold`]) on a machine
     /// whose output is named, or whose include is not the `auto` text: the
     /// output goes back to `auto`, with a reboot when the include changes,
-    /// else a relaunch. Returns false when the hold is the usual blind
-    /// recovery.
-    pub(super) fn power_on_recovery(&mut self, now_ns: u64) -> bool {
+    /// else a relaunch. Every hold at power-on beeps once
+    /// ([`Self::play_beep`]), also when it is the usual blind recovery.
+    pub(super) fn power_on_recovery(&mut self, now_ns: u64) -> PowerOnFire {
         let since_start_ns = self.first_run_ns.map(|start| now_ns.saturating_sub(start));
+        let first_run = since_start_ns.is_some();
+        let since_start_ns = since_start_ns.unwrap_or(u64::MAX);
+        if !in_power_on_window(first_run, since_start_ns) {
+            return PowerOnFire::Usual;
+        }
         let Some(video) = &self.runtime.video else {
-            return false;
+            return PowerOnFire::Usual;
         };
-        let hold = power_on_hold(
-            since_start_ns.is_some(),
-            since_start_ns.unwrap_or(u64::MAX),
-            &video.current,
-            &video.facts,
-        );
+        let hold = power_on_hold(first_run, since_start_ns, &video.current, &video.facts);
         let PowerOnHold::Reset { include, restart } = hold else {
-            return false;
+            self.log(
+                "the recovery hold at power-on finds the output auto: the usual blind recovery"
+                    .to_owned(),
+            );
+            self.play_beep(now_ns);
+            return PowerOnFire::UsualBeeped;
         };
         let marker = BootPlatform::of_model(video.facts.model).marker();
         if self.video_change.is_some() {
-            return true;
+            self.log(
+                "the recovery hold at power-on: a change of the video output waits already"
+                    .to_owned(),
+            );
+            self.play_beep(now_ns);
+            return PowerOnFire::Done;
         }
         // The recovery ends a change that waits for a Keep, as the usual
         // recovery does.
         self.roll_back();
         if restart == RestartKind::Machine && !power::takes_request(self.run_state()) {
-            return false;
+            self.log(
+                "the recovery hold at power-on cannot restart the machine now: the usual blind recovery"
+                    .to_owned(),
+            );
+            self.play_beep(now_ns);
+            return PowerOnFire::UsualBeeped;
         }
         self.log(format!(
             "the recovery hold at power-on resets the video output: a restart of {restart:?}"
         ));
-        self.play_cue();
         self.outbox.send(Job::VideoOutput {
             write: VideoWrite::Recovery,
             marker,
             include,
         });
+        // After the send: the write must never wait for the beep.
+        self.play_beep(now_ns);
         self.video_change = Some(restart);
-        true
+        PowerOnFire::Done
     }
 }

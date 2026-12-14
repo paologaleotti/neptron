@@ -485,6 +485,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         });
         let screensaver =
             super::screensaver::Screensaver::new(now_ns, config.screensaver_timeout_ns());
+        let beeper = crate::beep::Beeper::new(runtime.tones.clone());
         let mut shell = Shell {
             paths,
             config,
@@ -554,6 +555,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             sixty_hz_asking: false,
             first_run_ns: next.is_none().then_some(now_ns),
             video_change: None,
+            beeper,
+            cue_muted: false,
             video_menu,
             outcome: None,
         };

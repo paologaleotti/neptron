@@ -150,6 +150,9 @@ pub struct Runtime {
     /// What the Output row needs. `None` makes the row read-only: a run
     /// with no connector of its own, such as a desktop window.
     pub video: Option<crate::video_start::RunVideo>,
+    /// The tone devices of the beep of the recovery hold, such as the PC
+    /// speaker. `None` beeps on the sound card only.
+    pub tones: Option<crate::beep::ToneSource>,
 }
 
 /// How a run ends.
@@ -311,6 +314,12 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// The restart of a pick of the Output row whose files the writer
     /// thread writes; the restart waits for its result.
     video_change: Option<crate::video_output::RestartKind>,
+    /// The beep of the recovery hold at power-on: one at a time, and the
+    /// owner of its tone thread.
+    beeper: crate::beep::Beeper,
+    /// True while a fire of the blind recovery that beeped runs the usual
+    /// recovery: the beep is its sound, so no cue plays.
+    cue_muted: bool,
     /// The Output row, from [`Runtime::video`]; `None` keeps it read-only.
     video_menu: Option<crate::pages::VideoMenu>,
     outcome: Option<Outcome>,
@@ -683,8 +692,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     }
 
     /// Ends the run off the frame loop: every queued write reaches its
-    /// file. Returns the writes that failed. The end is clean, so the
-    /// guard record clears its run marker first.
+    /// file, then the tone thread of a beep is joined. Returns the writes
+    /// that failed and the problems of the beep on the tone devices. The
+    /// end is clean, so the guard record clears its run marker first.
     pub fn finish(mut self) -> Vec<String> {
         // The writes below (the guard record, the last save RAM flush, the
         // outbox) can take longer than the watchdog waits.
@@ -704,8 +714,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 messages.push(text);
             }
         }
-        let Self { outbox, .. } = self;
+        // The other fields drop at the end of this function, after the
+        // joins: the sound sink of the game list stays open until the tone
+        // thread ends, so the end of the run does not cut the beep on the
+        // sound card first.
+        let Self { outbox, beeper, .. } = self;
+        // The writes of a recovery reach their files before the run waits
+        // for the rest of its beep.
         messages.extend(outbox.finish());
+        messages.extend(beeper.finish());
         messages
     }
 

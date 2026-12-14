@@ -1,13 +1,15 @@
 //! The device backend: DRM/KMS on the launcher's descriptor, SDL3
 //! gamepads, evdev keyboards and the SDL3 audio sink.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use neptron::beep::{EarlyBeep, ToneSource};
 use neptron::boot_output::{self, OutputPlan};
-use neptron::devices::{audio_output_setting, open_audio};
+use neptron::devices::{MaybeSink, audio_output_setting, open_audio};
 use neptron::display::{AUTO, Detected, usable_tv_output};
 use neptron::display_wait::{
     Look, NO_DISPLAY_EXIT_CODE, OpenFailure, Waited, open_failure_exit_code, wait_line,
@@ -146,6 +148,14 @@ pub fn run(
     let clock = Monotonic {
         start: Instant::now(),
     };
+    // A beep of an earlier process that ended in an abort or a kill leaves
+    // the PC speaker on, also in a boot whose later runs exit at once with
+    // no display card. This runs on the main thread before anything that
+    // can beep: one read of the input class of sysfs and one event to each
+    // tone device, with no wait.
+    for line in neptron_audio::silence_tone_devices(&paths.sysfs, std::path::Path::new(DEV_ROOT)) {
+        crate::say!("neptron: {line}");
+    }
     let boot_output = paths.boot_output();
     // The first run of a boot chooses the output; a relaunch keeps it.
     let kept = match &next {
@@ -243,7 +253,9 @@ pub fn run(
             &mut mount,
         );
         let fire = early_fire(&file_choice, applied, &facts, rule, &mut files);
+        let beep = early_beep(paths, &clock);
         fire_light(model, paths, None, fire.light());
+        end_beep(beep, &clock);
         return match fire_exit(&fire, true) {
             FireExit::Reboot => ExitCode::from(neptron::power::REBOOT_EXIT_CODE),
             FireExit::NoDisplay | FireExit::GoOn => ExitCode::from(NO_DISPLAY_EXIT_CODE),
@@ -264,7 +276,14 @@ pub fn run(
                 &mut mount,
             );
             let fire = early_fire(&file_choice, applied.clone(), &facts, rule, &mut files);
+            // With the output auto already, the hold goes on to the run,
+            // whose own fire beeps: one beep for one hold, and the player
+            // holds on until the usual recovery of the run.
+            let beep = (fire != EarlyFire::Usual).then(|| early_beep(paths, &clock));
             fire_light(model, paths, led.take(), fire.light());
+            if let Some(beep) = beep {
+                end_beep(beep, &clock);
+            }
             if fire_exit(&fire, false) == FireExit::Reboot {
                 return ExitCode::from(neptron::power::REBOOT_EXIT_CODE);
             }
@@ -327,8 +346,10 @@ pub fn run(
             crate::say!("neptron: {line}");
         }
         if recovers {
+            let beep = early_beep(paths, &clock);
             let after = after_recovery(&outcome);
             fire_light(model, paths, led.take(), after.light);
+            end_beep(beep, &clock);
             if after.auto {
                 file_choice = VideoChoice::Auto;
             }
@@ -587,6 +608,7 @@ pub fn run(
         catalog: None,
         machine: None,
         video: Some(run_video),
+        tones: Some(tone_source(paths)),
     };
     let (mut input, held_down) = listener.into_parts();
     if !hold_spent {
@@ -702,6 +724,54 @@ fn fire_light(
     if let Some(line) =
         neptron::power_on::blink(&mut CapsLock(neptron_input::CapsLockLights::new()), pause)
     {
+        crate::say!("neptron: {line}");
+    }
+}
+
+/// The root of the device files of the machine.
+const DEV_ROOT: &str = "/dev";
+
+/// The tone devices of the machine for the beep of the recovery hold. The
+/// beep thread waits with a real sleep; it is not the frame thread.
+fn tone_source(paths: &neptron::paths::Paths) -> ToneSource {
+    ToneSource {
+        sysfs: paths.sysfs.clone(),
+        dev: PathBuf::from(DEV_ROOT),
+        pause: Arc::new(|ns: u64| std::thread::sleep(Duration::from_nanos(ns))),
+    }
+}
+
+/// Starts the beep of a hold that fired before the run opened its sound:
+/// on the device that `audio.output` names, opened for the beep alone, and
+/// on the tone devices. The HDMI card of the display is not known yet, so
+/// `auto` takes no display card.
+fn early_beep(
+    paths: &neptron::paths::Paths,
+    clock: &Monotonic,
+) -> EarlyBeep<neptron_audio::Sdl3Sink> {
+    let opened = open_audio(
+        Sdl3Outputs::start().map_err(|e| e.to_string()),
+        &audio_output_setting(paths),
+        None,
+    );
+    crate::say!("neptron: the beep: {}", opened.log);
+    let card = match opened.sink {
+        MaybeSink::Device(sink) => Some(sink),
+        MaybeSink::Silent => None,
+    };
+    let mut log = Vec::new();
+    let beep = EarlyBeep::start(card, Some(&tone_source(paths)), clock.now_ns(), &mut log);
+    for line in log {
+        crate::say!("neptron: {line}");
+    }
+    beep
+}
+
+/// Waits for the end of an early beep, then closes its sound card before
+/// the run opens it again, and logs the lines of the beep.
+fn end_beep(beep: EarlyBeep<neptron_audio::Sdl3Sink>, clock: &Monotonic) {
+    let pause = |ns: u64| std::thread::sleep(Duration::from_nanos(ns));
+    for line in beep.finish(|| clock.now_ns(), pause) {
         crate::say!("neptron: {line}");
     }
 }

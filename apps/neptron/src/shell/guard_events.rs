@@ -11,6 +11,7 @@ use neptron_video::{
     DisplayConfig, Guard, GuardEvent, GuardRecord, GuardStep, RevertReason, SafeReason, VideoEngine,
 };
 
+use super::video_output::PowerOnFire;
 use super::{PendingChange, Shell, Stage};
 use crate::display::{Detected, tv_setting, tv_standard};
 use crate::display_watch::{Fallback, RecoveryView};
@@ -123,9 +124,20 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// signal, the guard tries the settings under a prompt instead: the
     /// tone and the notice of the recovery come with it.
     pub(super) fn recover(&mut self, now_ns: u64) {
-        if self.power_on_recovery(now_ns) {
+        let fire = self.power_on_recovery(now_ns);
+        if fire == PowerOnFire::Done {
             return;
         }
+        // One sound for one fire: a hold at power-on beeped, so its usual
+        // recovery plays no cue on top.
+        self.cue_muted = fire == PowerOnFire::UsualBeeped;
+        self.recover_usual(now_ns);
+        self.cue_muted = false;
+    }
+
+    /// The usual blind recovery: the safe default, or the settings under a
+    /// prompt, with the cue and the notice.
+    fn recover_usual(&mut self, now_ns: u64) {
         self.detect_again(now_ns);
         if let Some(step) = self.with_engine(|guard, engine| guard.recover(engine)) {
             let prompt = matches!(step.event, Some(GuardEvent::PromptOpened(_)));
@@ -369,8 +381,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     }
 
     /// The audio cue of the blind recovery. In the game list the app owns
-    /// the sink; in a game the session writes the cue to its sink.
+    /// the sink; in a game the session writes the cue to its sink. No cue
+    /// while the beep of the same fire plays ([`Shell::recover`]).
     pub(super) fn play_cue(&mut self) {
+        if self.cue_muted {
+            return;
+        }
         let rate = match &self.stage {
             Stage::List(list) => list.audio.rate_hz(),
             Stage::Game(game) => match game.session.audio_sink() {
@@ -398,6 +414,43 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             Stage::Game(game) => game.session.write_cue(&cue),
             Stage::Ended => 0,
         };
+    }
+
+    /// The beep of the recovery hold at power-on, at `now_ns`: on the sound
+    /// card at its fixed level, which no volume scales and the mute of a
+    /// game does not stop, and on the tone devices. No second beep while
+    /// one plays.
+    pub(super) fn play_beep(&mut self, now_ns: u64) {
+        let mut lines = Vec::new();
+        if self.beeper.start(now_ns, &mut lines) {
+            let rate = match &self.stage {
+                Stage::List(list) => Some(list.audio.rate_hz()),
+                Stage::Game(game) => game.session.audio_sink().map(AudioSink::rate_hz),
+                Stage::Ended => None,
+            };
+            match rate {
+                Some(rate) => {
+                    let beep = neptron_audio::beep_samples(rate);
+                    let frames = beep.len() / 2;
+                    let taken = match &mut self.stage {
+                        Stage::List(list) => list.audio.write(&beep),
+                        Stage::Game(game) => game.session.write_cue(&beep),
+                        Stage::Ended => 0,
+                    };
+                    if taken < frames {
+                        lines.push(format!(
+                            "the sound card took {taken} of the {frames} frames of the beep"
+                        ));
+                    }
+                }
+                None => lines.push("the beep has no sound card".to_owned()),
+            }
+        } else {
+            lines.push("a beep plays already: no second beep".to_owned());
+        }
+        for line in lines {
+            self.log(line);
+        }
     }
 }
 

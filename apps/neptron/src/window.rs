@@ -105,6 +105,8 @@ pub fn run(
         catalog: None,
         machine: None,
         video: None,
+        // A desktop run has no hold at power-on and plays no PC speaker.
+        tones: None,
     };
     let devices = Devices {
         display,

@@ -478,7 +478,7 @@ pub fn power_on_hold(
     current: &VideoChoice,
     facts: &MachineFacts,
 ) -> PowerOnHold {
-    if !first_run || since_start_ns > POWER_ON_RECOVERY_WINDOW_NS {
+    if !in_power_on_window(first_run, since_start_ns) {
         return PowerOnHold::Usual;
     }
     let include = recovery_include(facts);
@@ -491,6 +491,14 @@ pub fn power_on_hold(
         RestartKind::App
     };
     PowerOnHold::Reset { include, restart }
+}
+
+/// True when a hold `since_start_ns` after the start of a run is a hold
+/// at power-on: only in the first run of a boot (`first_run`), inside
+/// [`POWER_ON_RECOVERY_WINDOW_NS`]. Such a hold beeps also when it is the
+/// usual recovery.
+pub fn in_power_on_window(first_run: bool, since_start_ns: u64) -> bool {
+    first_run && since_start_ns <= POWER_ON_RECOVERY_WINDOW_NS
 }
 
 /// `text` as a notice of one line: the text itself when it has at most
