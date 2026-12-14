@@ -613,6 +613,11 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: BOTH,
     },
     SceneDef {
+        name: "screens/display-pi4-board-interlace",
+        build: pi_scenes::display_pi4_board_interlace,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/notice-output-stays-hdmi",
         build: pi_scenes::notice_output_stays_hdmi,
         forms: BOTH,

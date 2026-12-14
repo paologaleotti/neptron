@@ -1,6 +1,6 @@
 //! The scenes of the video output: the option list of the Video output row of a
 //! Pi 4, with the GPIO boards after the connectors, and of a PC, its questions,
-//! the notices of the output and of the
+//! the Interlace row of a board, the notices of the output and of the
 //! sound, and the TV standards of the composite output of a Pi 5. The texts are those of the app; a test of the app keeps them
 //! equal.
 
@@ -19,6 +19,9 @@ use super::scenes::{
     display_tv_rows, notice_over_list, setting, with_helps, with_systems,
 };
 use super::{DISPLAY_PAGE, GRID_PAGE, Screens};
+
+/// The key of the Interlace row in the scenes.
+const INTERLACE: SettingKey = SettingKey(40);
 
 /// The texts of the video output of a Raspberry Pi, as the app gives them.
 pub mod pi_texts {
@@ -176,6 +179,19 @@ pub(super) fn output_pi4_rgb_dual_confirm(frame: &mut UiFrame, theme: &Theme, fo
     let (mut screens, snap) = open_output(frame, theme, form, Output::Hdmi);
     screens.update(&snap, &[UiAction::Down; RGB_DUAL_15_ENTRY], frame);
     screens.update(&snap, &[UiAction::Accept], frame);
+}
+
+/// The Display panel of a Pi 4 whose video output is the longest board
+/// entry, with the focus on its Interlace row.
+pub(super) fn display_pi4_board_interlace(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let mut snap = with_display_pi4();
+    if let Some(at) = snap.settings.rows.iter().position(|r| r.key == OUTPUT) {
+        snap.settings.rows[at] = output_row(LONGEST_ENTRY);
+        snap.settings.rows.insert(at + 1, interlace_row());
+    }
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_DISPLAY, frame);
+    screens.update(&snap, &[UiAction::Down], frame);
 }
 
 /// The question of `HDMI-A-2` over the option list, in the HDMI state: a
@@ -435,6 +451,25 @@ fn output_row(in_use: usize) -> MenuItem {
     .with_help(super::row_help::VIDEO_OUTPUT)
 }
 
+/// The Interlace row of a board, with On in use.
+fn interlace_row() -> MenuItem {
+    let options = vec![
+        ChoiceOption::new("On").with_help(super::row_help::INTERLACE_ON),
+        ChoiceOption::new("Off").with_help(super::row_help::INTERLACE_OFF),
+    ];
+    setting(
+        INTERLACE,
+        "Interlace",
+        choice(0, options),
+        Level::Global,
+        Scopes {
+            global: true,
+            ..Scopes::NONE
+        },
+    )
+    .with_help(super::row_help::INTERLACE)
+}
+
 /// The Video output row of a PC with two cards: every connector, with the card
 /// prefix on the name that both cards have, and the detail of a connector
 /// with no display.
@@ -532,14 +567,15 @@ mod tests {
     /// The longest board entry, its short value, its help line, the
     /// confirm with its message and the confirm of the RGB Dual with the
     /// position of its switch show whole on the 15 kHz menu canvas in
-    /// both forms.
+    /// both forms, and so do the Interlace row and its help line.
     #[test]
     fn the_board_entries_and_their_confirm_fit_in_both_forms() {
         type Build = fn(&mut UiFrame, &Theme, Form);
-        let scenes: [(&str, Build); 3] = [
+        let scenes: [(&str, Build); 4] = [
             ("boards", output_pi4_boards),
             ("confirm", output_pi4_board_confirm),
             ("rgb-dual", output_pi4_rgb_dual_confirm),
+            ("interlace", display_pi4_board_interlace),
         ];
         for form in [Form::Landscape, Form::Portrait] {
             for (name, build) in scenes {
@@ -561,11 +597,12 @@ mod tests {
                         texts::BOARD_RESTART_MESSAGE,
                         texts::BOARD_SHORTS[LONGEST_ENTRY - FIRST_BOARD_ENTRY],
                     ],
-                    _ => &[
+                    "rgb-dual" => &[
                         texts::CHANGE_QUESTION,
                         texts::RGB_DUAL_15_MESSAGE,
                         texts::BOARD_SHORTS[RGB_DUAL_15_ENTRY - FIRST_BOARD_ENTRY],
                     ],
+                    _ => &["Interlace", super::super::row_help::INTERLACE],
                 };
                 for text in want {
                     assert!(

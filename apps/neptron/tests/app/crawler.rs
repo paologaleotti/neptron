@@ -254,6 +254,89 @@ fn on_a_pi_4_the_output_entries_and_their_question_are_found_and_never_accepted(
     });
 }
 
+/// With a board in `[video]` on a Pi 4, the crawl finds the Interlace
+/// row under the Video output row, and a pick of Off writes only its line
+/// with no restart.
+#[test]
+#[ignore = "tier 2"]
+fn on_a_pi_4_with_a_board_the_interlace_row_is_found_and_writes_its_line() {
+    let name = test_name(
+        module_path!(),
+        "on_a_pi_4_with_a_board_the_interlace_row_is_found_and_writes_its_line",
+    );
+    in_child(&name, |dir| {
+        let mut rig = Rig::new(dir);
+        rig.machine = Some(neptron_library::MachineClass::Pi4);
+        rig.output = "HDMI-A-1".to_owned();
+        std::fs::create_dir_all(&rig.paths.boot).expect("boot");
+        std::fs::write(rig.paths.boot.join(neptron::pi_output::FIRMWARE_CONFIG), "")
+            .expect("config.txt");
+        let file = "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n";
+        std::fs::write(rig.paths.boot_file(), file).expect("neptron.toml");
+        // The include of the board is in place, so the start restarts
+        // nothing.
+        let board = neptron::video_output::VideoChoice::Board {
+            board: neptron::video_output::Board::Vga666,
+            monitor: Some(neptron::video_output::MonitorAnswer::Khz15),
+        };
+        let facts =
+            neptron::video_output::MachineFacts::new(neptron::video_output::Model::Pi4, Vec::new());
+        let include = neptron::video_output::validate(&board, &facts)
+            .expect("valid")
+            .include
+            .expect("a Pi");
+        std::fs::write(
+            rig.paths.boot.join(neptron::boot_write::INCLUDE_FILE),
+            include.text,
+        )
+        .expect("the include");
+        rig.boot(None);
+        rig.frames(2);
+        rig.until(600, "the scan", |r| {
+            !r.shell().snapshot().systems.is_empty()
+        });
+        // A start with a board shows its notices before home.
+        crate::tv::dismiss_notices(&mut rig);
+        let mut found = Found {
+            class: DisplayClass::Crt,
+            screens: BTreeSet::new(),
+            labels: BTreeSet::new(),
+            disabled: BTreeSet::new(),
+            forms: BTreeSet::new(),
+        };
+        crawl(&mut rig, &mut found, 0);
+        assert!(found.labels.contains("Interlace"), "{:?}", found.labels);
+        rig.focus("Settings");
+        rig.tap(&[Control::A]);
+        rig.focus("Display");
+        rig.tap(&[Control::A]);
+        let labels: Vec<String> = rig
+            .shell()
+            .snapshot()
+            .settings
+            .rows
+            .iter()
+            .map(|r| r.label.clone())
+            .collect();
+        assert_eq!(labels[..2], ["Video output", "Interlace"]);
+        rig.focus("Interlace");
+        rig.tap(&[Control::A]);
+        assert_eq!(rig.screen(), "options");
+        rig.focus("Off");
+        rig.tap(&[Control::A]);
+        rig.until(600, "the write", |r| {
+            std::fs::read_to_string(r.paths.boot_file())
+                .is_ok_and(|t| t.contains("interlace = false"))
+        });
+        rig.frames(10);
+        assert_eq!(
+            std::fs::read_to_string(rig.paths.boot_file()).expect("neptron.toml"),
+            format!("{file}interlace = false\n")
+        );
+        rig.finish();
+    });
+}
+
 #[test]
 #[ignore = "tier 2"]
 fn with_a_format_offer_the_row_is_found_and_never_accepted() {
@@ -506,6 +589,9 @@ fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
     for entry in Schema::builtin().entries() {
         let shown = if entry.key == neptron_settings::DISPLAY_INTERNAL_RESOLUTION {
             entry.shown(class) && has_resolution
+        } else if entry.key == neptron_settings::DISPLAY_INTERLACE {
+            // The row shows only while a board is the video output.
+            false
         } else {
             entry.shown(class)
         };

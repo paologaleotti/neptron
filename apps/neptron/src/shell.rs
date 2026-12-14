@@ -320,6 +320,9 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// The restart of a pick of the Video output row whose files the writer
     /// thread writes; the restart waits for its result.
     video_change: Option<crate::video_output::RestartKind>,
+    /// The value of the Interlace row whose write to `[video]` waits for
+    /// the writer thread.
+    interlace_change: Option<bool>,
     /// The beep of the recovery hold at power-on: one at a time, and the
     /// owner of its tone thread.
     beeper: crate::beep::Beeper,

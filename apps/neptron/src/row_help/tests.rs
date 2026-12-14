@@ -85,7 +85,8 @@ fn catalog() -> Catalog {
 
 /// Every page of the help table as the app builds it, with each variant of
 /// its rows: a CRT, a TV with PAL, a flat panel, safe mode after failed
-/// boots, a game, the share on with a name for the next start and a clash,
+/// boots, a game, a board as the video output of a Pi, the share on with
+/// a name for the next start and a clash,
 /// each pad page with and without a pad, extra pads, a format offer, and a
 /// system with an analog pad.
 fn real_pages() -> Vec<SettingsPage> {
@@ -109,6 +110,20 @@ fn real_pages() -> Vec<SettingsPage> {
             pages.push(display);
         }
         pages.push(video_page(&config, names));
+        let board = crate::pages::VideoMenu {
+            entries: Vec::new(),
+            power: true,
+            blocked: None,
+            interlace: Some(true),
+        };
+        pages.push(display_page(
+            &config,
+            crate::pages::Names {
+                video: Some(&board),
+                ..names
+            },
+            false,
+        ));
         let discs = Some(DiscState {
             count: 2,
             index: 0,

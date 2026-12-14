@@ -4,7 +4,7 @@ use crate::boot_file::FILE_NAME;
 
 use super::choice::VideoChoice;
 use super::refusal::OUTPUT_KEY;
-use super::section::{MONITOR_KEY, OLD_SECTION, SECTION, line_of};
+use super::section::{INTERLACE_KEY, MONITOR_KEY, OLD_SECTION, SECTION, line_of};
 
 /// The byte order mark that some Windows editors write. The edit keeps
 /// it.
@@ -14,12 +14,14 @@ const BOM: char = '\u{feff}';
 /// the file stays as the user wrote it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoEdit {
-    /// The value of `output`.
-    pub output: String,
+    /// The value of `output`; `None` keeps the line as it is.
+    pub output: Option<String>,
     /// What happens to `monitor`.
     pub monitor: MonitorEdit,
     /// True to remove the 0.1 key `[display] output`.
     pub remove_old_output: bool,
+    /// The value of `interlace`; `None` keeps the line as it is.
+    pub interlace: Option<bool>,
 }
 
 impl VideoEdit {
@@ -35,9 +37,21 @@ impl VideoEdit {
             _ => MonitorEdit::Remove,
         };
         Self {
-            output: choice.file_value(),
+            output: Some(choice.file_value()),
             monitor,
             remove_old_output: false,
+            interlace: None,
+        }
+    }
+
+    /// The edit of the Interlace row: `interlace` only. The output and its
+    /// monitor stay as the user wrote them.
+    pub fn interlace(on: bool) -> Self {
+        Self {
+            output: None,
+            monitor: MonitorEdit::Keep,
+            remove_old_output: false,
+            interlace: Some(on),
         }
     }
 
@@ -45,9 +59,10 @@ impl VideoEdit {
     /// `[display] output`.
     pub fn recovery() -> Self {
         Self {
-            output: VideoChoice::Auto.file_value(),
+            output: Some(VideoChoice::Auto.file_value()),
             monitor: MonitorEdit::Remove,
             remove_old_output: true,
+            interlace: None,
         }
     }
 }
@@ -132,7 +147,9 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
         .or_insert_with(|| Item::Table(Table::new()));
     let table = video.as_table_like_mut().ok_or(EditError::NotASection)?;
     let mut added = 0;
-    changed |= set(table, OUTPUT_KEY, &edit.output, &[], &mut added)?;
+    if let Some(output) = &edit.output {
+        changed |= set(table, OUTPUT_KEY, output.as_str().into(), &[], &mut added)?;
+    }
     changed |= match &edit.monitor {
         MonitorEdit::Keep => false,
         MonitorEdit::Remove => remove_key(&mut doc, SECTION, MONITOR_KEY),
@@ -141,9 +158,28 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
                 .get_mut(SECTION)
                 .and_then(Item::as_table_like_mut)
                 .ok_or(EditError::NotASection)?;
-            set(table, MONITOR_KEY, monitor, &[OUTPUT_KEY], &mut added)?
+            set(
+                table,
+                MONITOR_KEY,
+                monitor.as_str().into(),
+                &[OUTPUT_KEY],
+                &mut added,
+            )?
         }
     };
+    if let Some(on) = edit.interlace {
+        let table = doc
+            .get_mut(SECTION)
+            .and_then(Item::as_table_like_mut)
+            .ok_or(EditError::NotASection)?;
+        changed |= set(
+            table,
+            INTERLACE_KEY,
+            on.into(),
+            &[OUTPUT_KEY, MONITOR_KEY],
+            &mut added,
+        )?;
+    }
     if !changed {
         return Ok(text.to_owned());
     }
@@ -162,8 +198,8 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
     Ok(out)
 }
 
-/// Sets `key` to the text `value`, and tells whether the value changed:
-/// `'auto'` and `"auto"` are the same value. A value that is there keeps
+/// Sets `key` to `value`, a text or a boolean, and tells whether the
+/// value changed: `'auto'` and `"auto"` are the same value. A value that is there keeps
 /// its spaces and its comment. A new key comes right after the last key
 /// of `after` that the section has, so `output` stays above `monitor`.
 /// With none of them, it comes right after the header of the section,
@@ -172,15 +208,15 @@ pub fn edit(text: &str, edit: &VideoEdit) -> Result<String, EditError> {
 fn set(
     table: &mut dyn TableLike,
     key: &'static str,
-    value: &str,
+    value: Value,
     after: &[&str],
     added: &mut usize,
 ) -> Result<bool, EditError> {
     match table.get_mut(key) {
-        Some(Item::Value(old)) if old.as_str() == Some(value) => return Ok(false),
+        Some(Item::Value(old)) if same(old, &value) => return Ok(false),
         Some(Item::Value(old)) => {
             let decor = old.decor().clone();
-            *old = Value::from(value);
+            *old = value;
             *old.decor_mut() = decor;
         }
         Some(Item::None) | None => {
@@ -191,9 +227,9 @@ fn set(
                 .map(|(i, _)| i + 1)
                 .max();
             match behind {
-                Some(index) => insert_at(table, index, key, toml_edit::value(value)),
+                Some(index) => insert_at(table, index, key, Item::Value(value)),
                 None => {
-                    insert_at(table, *added, key, toml_edit::value(value));
+                    insert_at(table, *added, key, Item::Value(value));
                     *added += 1;
                 }
             }
@@ -201,6 +237,15 @@ fn set(
         Some(Item::Table(_) | Item::ArrayOfTables(_)) => return Err(EditError::NotAValue { key }),
     }
     Ok(true)
+}
+
+/// Whether `old` holds the value of `new`, whatever its quotes.
+fn same(old: &Value, new: &Value) -> bool {
+    match (new.as_str(), new.as_bool()) {
+        (Some(text), _) => old.as_str() == Some(text),
+        (None, Some(on)) => old.as_bool() == Some(on),
+        (None, None) => false,
+    }
 }
 
 /// Inserts `key` as the entry number `index` of `table`. toml_edit adds a

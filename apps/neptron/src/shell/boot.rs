@@ -500,6 +500,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             ),
             power: runtime.power,
             blocked: video.blocked.clone(),
+            interlace: video.interlace,
         });
         let screensaver =
             super::screensaver::Screensaver::new(now_ns, config.screensaver_timeout_ns());
@@ -574,6 +575,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             sixty_hz_asking: false,
             first_run_ns: next.is_none().then_some(now_ns),
             video_change: None,
+            interlace_change: None,
             beeper,
             cue_muted: false,
             video_menu,

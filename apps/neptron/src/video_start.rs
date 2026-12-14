@@ -542,6 +542,9 @@ pub struct RunVideo {
     pub blocked: Option<String>,
     /// The connectors with a display on them, as `(card, name)`.
     pub displays: Vec<(String, String)>,
+    /// The value of the Interlace row ([`interlace_row`]); `None` hides
+    /// the row.
+    pub interlace: Option<bool>,
 }
 
 impl RunVideo {
@@ -554,6 +557,7 @@ impl RunVideo {
         platform: &Platform,
     ) -> Self {
         Self {
+            interlace: interlace_row(&current, facts.model, file),
             facts,
             current,
             blocked: edit_block(file),
@@ -565,6 +569,28 @@ impl RunVideo {
                 .collect(),
         }
     }
+}
+
+/// The value of the Interlace row for the choice `current` of `[video]`
+/// on `model`, from the `interlace` line of `file`: true when the line is
+/// missing or is not a boolean, as the start reads it. `None`, so no row,
+/// for a choice that is not a board and for a board that offers no
+/// interlace on `model`.
+pub fn interlace_row(current: &VideoChoice, model: Model, file: &FileRead) -> Option<bool> {
+    let VideoChoice::Board { board, .. } = current else {
+        return None;
+    };
+    if !board.preset().interlace_models.contains(&model) {
+        return None;
+    }
+    let line = match file {
+        FileRead::Read(bytes) => std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|text| crate::video_output::parse_section(text).ok())
+            .and_then(|section| section.interlace),
+        FileRead::Missing | FileRead::Unreadable { .. } | FileRead::TooLarge { .. } => None,
+    };
+    Some(line.and_then(|(value, _)| value).unwrap_or(true))
 }
 
 /// Why a pick cannot write the file as it reads now: the text of the

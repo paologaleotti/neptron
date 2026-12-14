@@ -59,7 +59,8 @@ Each settings row has a help line in the help box under the rows of its page. A 
 
 | Row before | Row now | Values now | Help line |
 | --- | --- | --- | --- |
-| Output | **Video output** | `Auto`, then the connectors. While `Auto` is chosen, its detail is the connector in use. | The connector that sends the picture. |
+| Output | **Video output** | `Auto`, then the connectors. While `Auto` is chosen, its detail is the connector in use. On a Raspberry Pi, then one entry for each GPIO board and monitor answer, such as `VGA666 15-31 kHz (untested)`, short `VGA666 15-31k` (rgb-boards.md). | The connector that sends the picture. |
+| (new) | **Interlace** | `On`, `Off`. Only while a GPIO board is the video output on a Pi 3 or 4. Help of `On`: "A game with 480 or 576 lines gets an interlaced mode." Help of `Off`: "No interlace: every game gets a progressive mode." | Lets a game with 480 or 576 lines use interlace. |
 | Monitor profile | **Screen type** | `Auto` (detail: EDID name and mode), `Flat panel`, then the presets (see below) | What screen is connected. NEPTRON sends only modes it can show. |
 | TV standard | same | `Auto` (detail `NTSC (60 Hz)`), the standards unchanged | The colour and line system of the TV. |
 | 60 Hz games on a PAL TV | **60 Hz games** | `60 Hz`, `50 Hz` | What a 60 Hz game gets on a PAL TV. |

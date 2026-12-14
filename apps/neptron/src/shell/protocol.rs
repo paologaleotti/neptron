@@ -4,7 +4,7 @@ use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::PadRoster;
 use neptron_ipc::{GpuStats, Stats};
 use neptron_session::{FrameTimesReport, Spread};
-use neptron_settings::{DISPLAY_ORIENTATION, DISPLAY_OUTPUT, Level};
+use neptron_settings::{DISPLAY_INTERLACE, DISPLAY_ORIENTATION, DISPLAY_OUTPUT, Level};
 use neptron_types::{Control, InputEvent};
 
 use super::{Shell, Stage};
@@ -166,6 +166,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         if entry.key == DISPLAY_OUTPUT {
             return Err(format!(
                 "{key} changes at the next start, in the settings file; the guard does not cover it"
+            ));
+        }
+        if entry.key == DISPLAY_INTERLACE {
+            return Err(format!(
+                "{key} is in [video] of neptron.toml; the Interlace row writes it"
             ));
         }
         let value = value_of_json(json).ok_or_else(|| format!("{json} is not a setting value"))?;

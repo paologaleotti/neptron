@@ -60,9 +60,10 @@ fn a_pick_of_a_connector_or_auto_removes_the_monitor() {
 #[test]
 fn a_new_key_comes_right_after_its_header() {
     let board = |output: &str| VideoEdit {
-        output: output.to_owned(),
+        output: Some(output.to_owned()),
         monitor: MonitorEdit::Set("15khz".to_owned()),
         remove_old_output: false,
+        interlace: None,
     };
     assert_eq!(
         edit("[video]\noutput = \"auto\"\n", &board("vga666")).expect("edits"),
@@ -138,9 +139,10 @@ fn the_old_place_of_the_output_is_removed_on_request() {
     let out = edit(
         text,
         &VideoEdit {
-            output: "Composite-1".to_owned(),
+            output: Some("Composite-1".to_owned()),
             monitor: MonitorEdit::Remove,
             remove_old_output: true,
+            interlace: None,
         },
     )
     .expect("edits");
@@ -171,9 +173,10 @@ fn keep_leaves_the_monitor_line_as_it_is() {
     let out = edit(
         text,
         &VideoEdit {
-            output: "HDMI-A-1".to_owned(),
+            output: Some("HDMI-A-1".to_owned()),
             monitor: MonitorEdit::Keep,
             remove_old_output: false,
+            interlace: None,
         },
     )
     .expect("edits");
@@ -197,9 +200,10 @@ fn the_same_values_give_the_text_back_byte_for_byte() {
         "[display]\ntv = \"pal\"\n[video]\noutput = \"auto\"\n",
     ] {
         let edit_auto = VideoEdit {
-            output: "auto".to_owned(),
+            output: Some("auto".to_owned()),
             monitor: MonitorEdit::Remove,
             remove_old_output: true,
+            interlace: None,
         };
         assert_eq!(edit(text, &edit_auto).expect("edits"), text);
     }
@@ -237,18 +241,20 @@ fn a_value_that_was_not_text_is_replaced() {
 /// `[display] output`.
 fn recovery() -> VideoEdit {
     VideoEdit {
-        output: "auto".to_owned(),
+        output: Some("auto".to_owned()),
         monitor: MonitorEdit::Remove,
         remove_old_output: true,
+        interlace: None,
     }
 }
 
 /// The edit of the migration of an old place.
 fn migration(value: &str) -> VideoEdit {
     VideoEdit {
-        output: value.to_owned(),
+        output: Some(value.to_owned()),
         monitor: MonitorEdit::Keep,
         remove_old_output: true,
+        interlace: None,
     }
 }
 
@@ -333,7 +339,7 @@ fn a_pick_of_a_board_writes_the_answer_that_it_asks_for() {
         board: Board::Vga666,
         monitor: Some(MonitorAnswer::Khz31),
     });
-    assert_eq!(vga.output, "vga666");
+    assert_eq!(vga.output.as_deref(), Some("vga666"));
     assert_eq!(vga.monitor, MonitorEdit::Set("31khz".to_owned()));
     let out = edit("[video]\noutput = \"auto\"\n", &vga).expect("edits");
     assert_eq!(out, "[video]\noutput = \"vga666\"\nmonitor = \"31khz\"\n");
@@ -348,8 +354,39 @@ fn a_pick_of_a_board_writes_the_answer_that_it_asks_for() {
         board: Board::Pi2Scart,
         monitor: Some(MonitorAnswer::Khz15),
     });
-    assert_eq!(scart.output, "pi2scart");
+    assert_eq!(scart.output.as_deref(), Some("pi2scart"));
     assert_eq!(scart.monitor, MonitorEdit::Remove);
     let out = edit(&out, &scart).expect("edits");
     assert_eq!(out, "[video]\noutput = \"pi2scart\"\n");
+}
+
+#[test]
+fn the_interlace_edit_sets_only_its_line_below_output_and_monitor() {
+    let file =
+        "# mine\n[video]\noutput = \"VGA666\"  # the board\nmonitor = \"15khz\"\nwidth = 3\n";
+    let off = edit(file, &VideoEdit::interlace(false)).expect("edits");
+    assert_eq!(
+        off,
+        "# mine\n[video]\noutput = \"VGA666\"  # the board\nmonitor = \"15khz\"\ninterlace = false\nwidth = 3\n"
+    );
+    let on = edit(&off, &VideoEdit::interlace(true)).expect("edits");
+    assert_eq!(
+        on,
+        "# mine\n[video]\noutput = \"VGA666\"  # the board\nmonitor = \"15khz\"\ninterlace = true\nwidth = 3\n"
+    );
+    assert_eq!(edit(&on, &VideoEdit::interlace(true)).expect("edits"), on);
+    let text = "[video]\noutput = \"rgb-pi\"\ninterlace = \"off\" # typo\n";
+    assert_eq!(
+        edit(text, &VideoEdit::interlace(false)).expect("edits"),
+        "[video]\noutput = \"rgb-pi\"\ninterlace = false # typo\n"
+    );
+}
+
+#[test]
+fn a_pick_keeps_the_interlace_line() {
+    let file = "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\ninterlace = false\n";
+    assert_eq!(
+        edit(file, &pick("auto")).expect("edits"),
+        "[video]\noutput = \"auto\"\ninterlace = false\n"
+    );
 }

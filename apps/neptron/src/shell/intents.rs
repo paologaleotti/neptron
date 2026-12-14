@@ -4,8 +4,9 @@ use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::PadRoster;
 use neptron_session::{ExitReport, Flush, FrameTimesReport};
 use neptron_settings::{
-    AUDIO_VOLUME, DISPLAY_MONITOR, DISPLAY_ORIENTATION, DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY,
-    DISPLAY_STYLE, DISPLAY_TV_60HZ_GAMES, INPUT_MENU_HOLD_START_SECONDS, Level, Safety, Value,
+    AUDIO_VOLUME, DISPLAY_INTERLACE, DISPLAY_MONITOR, DISPLAY_ORIENTATION, DISPLAY_OUTPUT,
+    DISPLAY_REFRESH_POLICY, DISPLAY_STYLE, DISPLAY_TV_60HZ_GAMES, INPUT_MENU_HOLD_START_SECONDS,
+    Level, Safety, Value,
 };
 use neptron_ui::Intent;
 use neptron_ui::screens::INPUT_PAGE;
@@ -84,6 +85,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 if key == DISPLAY_OUTPUT {
                     if let Value::Text(name) = &value {
                         self.choose_output(name);
+                    }
+                    return;
+                }
+                if key == DISPLAY_INTERLACE {
+                    if let Value::Text(choice) = &value {
+                        self.change_interlace(choice == "on");
                     }
                     return;
                 }
@@ -565,7 +572,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         let Some(entry) = self.config.schema().get(key).copied() else {
             return;
         };
-        if key == DISPLAY_OUTPUT || self.config.file(level).is_none() {
+        // The store of both rows is `[video]` of `neptron.toml`.
+        if key == DISPLAY_OUTPUT || key == DISPLAY_INTERLACE || self.config.file(level).is_none() {
             return;
         }
         // A turn of the screen in a game would plan the game and the menu

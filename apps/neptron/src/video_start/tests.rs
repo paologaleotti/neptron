@@ -709,3 +709,27 @@ fn an_error_of_the_include_step_names_its_file() {
         "cannot write /boot/neptron-output.txt: refused"
     );
 }
+
+#[test]
+fn the_interlace_row_shows_for_a_board_that_offers_interlace_on_the_model() {
+    use crate::video_output::{Board, MonitorAnswer};
+    let vga = VideoChoice::Board {
+        board: Board::Vga666,
+        monitor: Some(MonitorAnswer::Khz15),
+    };
+    let file = |text: &str| FileRead::Read(text.as_bytes().to_vec());
+    let base = "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n";
+    for model in [Model::Pi3, Model::Pi4] {
+        assert_eq!(interlace_row(&vga, model, &file(base)), Some(true));
+        assert_eq!(interlace_row(&vga, model, &FileRead::Missing), Some(true));
+        let off = format!("{base}interlace = false\n");
+        assert_eq!(interlace_row(&vga, model, &file(&off)), Some(false));
+        let bad = format!("{base}interlace = \"off\"\n");
+        assert_eq!(interlace_row(&vga, model, &file(&bad)), Some(true));
+    }
+    assert_eq!(interlace_row(&vga, Model::Pi5, &file(base)), None);
+    assert_eq!(
+        interlace_row(&VideoChoice::Auto, Model::Pi4, &file(base)),
+        None
+    );
+}

@@ -1,5 +1,5 @@
-//! The video output during a run: a pick of the Video output row, and the reset
-//! by the recovery hold at power-on ([`crate::video_start::power_on_hold`]).
+//! The video output during a run: a pick of the Video output row, the
+//! Interlace row of a board, and the reset by the recovery hold at power-on ([`crate::video_start::power_on_hold`]).
 //! The writer thread writes `[video]` in `neptron.toml`, then the boot
 //! include for a machine restart; the restart waits for its result.
 
@@ -65,7 +65,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             .as_ref()
             .is_some_and(|menu| menu.blocked.is_some());
         let state = self.run_state();
-        if self.video_change.is_some() || blocked || !state.in_list || state.pending || state.ended
+        if self.video_change.is_some()
+            || self.interlace_change.is_some()
+            || blocked
+            || !state.in_list
+            || state.pending
+            || state.ended
         {
             return;
         }
@@ -92,12 +97,73 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.video_change = Some(kind);
     }
 
+    /// A pick on the Interlace row: the writer thread sets `interlace` in
+    /// `[video]`, and nothing restarts. Ignored with no row, while a write
+    /// waits, and when the file cannot be written.
+    ///
+    /// It is public for the tier 2 tests.
+    pub fn change_interlace(&mut self, on: bool) {
+        let Some(video) = &self.runtime.video else {
+            return;
+        };
+        let blocked = self
+            .video_menu
+            .as_ref()
+            .is_none_or(|menu| menu.interlace.is_none() || menu.blocked.is_some());
+        if blocked || self.video_change.is_some() || self.interlace_change.is_some() {
+            return;
+        }
+        let marker = BootPlatform::of_model(video.facts.model).marker();
+        self.log(format!("interlace {} asked", if on { "on" } else { "off" }));
+        self.outbox.send(Job::VideoOutput {
+            write: VideoWrite::Pick(VideoEdit::interlace(on)),
+            marker,
+            include: None,
+        });
+        self.interlace_change = Some(on);
+    }
+
+    /// Takes the result of a waiting write of the Interlace row: the row
+    /// shows the value the file holds. The value applies to a board that
+    /// drives the screen.
+    fn poll_interlace(&mut self) {
+        let Some(on) = self.interlace_change else {
+            return;
+        };
+        let Some(result) = self.outbox.output_result() else {
+            return;
+        };
+        self.interlace_change = None;
+        match result {
+            VideoWritten::Done | VideoWritten::FileOnly(_) => {
+                self.log(format!(
+                    "interlace = {on} is written in [video] of neptron.toml"
+                ));
+                if let Some(video) = self.runtime.video.as_mut() {
+                    video.interlace = Some(on);
+                }
+                if let Some(menu) = self.video_menu.as_mut() {
+                    menu.interlace = Some(on);
+                }
+            }
+            VideoWritten::NotWritten(e) => {
+                self.log(format!("interlace was not changed: {e}"));
+                self.notice(
+                    NoticeKind::Warning,
+                    format!("The setting was not changed: {}.", e.trim_end_matches('.')),
+                );
+            }
+        }
+        self.reload_page();
+    }
+
     /// Takes the result of a waiting write. Written files end the run with
     /// the restart of the pick: a relaunch of NEPTRON with the output of
     /// this boot forgotten, so the next run chooses again, or a reboot. A
     /// file written with no include restarts nothing: the next start takes
     /// it. A write that failed changes nothing.
     pub(super) fn poll_video_output(&mut self) {
+        self.poll_interlace();
         let Some(kind) = self.video_change else {
             return;
         };
@@ -178,7 +244,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             return PowerOnFire::UsualBeeped;
         };
         let marker = BootPlatform::of_model(video.facts.model).marker();
-        if self.video_change.is_some() {
+        if self.video_change.is_some() || self.interlace_change.is_some() {
             self.log(
                 "the recovery hold at power-on: a change of the video output waits already"
                     .to_owned(),

@@ -199,16 +199,18 @@ pub fn plan(schema: &Schema, input: &MigrationInput<'_>) -> MigrationPlan {
             _ => old,
         };
         let edit = VideoEdit {
-            output: value.clone(),
+            output: Some(value.clone()),
             monitor: MonitorEdit::Keep,
             remove_old_output: true,
+            interlace: None,
         };
         (Some(edit), true, ThisStart::Value(value))
     } else if let Some(global) = input.global_output.filter(|g| *g != super::AUTO) {
         let edit = VideoEdit {
-            output: global.to_owned(),
+            output: Some(global.to_owned()),
             monitor: MonitorEdit::Keep,
             remove_old_output: false,
+            interlace: None,
         };
         (Some(edit), true, ThisStart::Value(global.to_owned()))
     } else {
@@ -285,7 +287,7 @@ pub fn execute(plan: MigrationPlan, io: &mut dyn MigrationIo) -> Migrated {
             Ok(_) => {
                 log.push(format!(
                     "{FILE_NAME}: [{SECTION}] {OUTPUT_KEY} = \"{}\" is written from the old place",
-                    edit.output
+                    edit.output.as_deref().unwrap_or_default()
                 ));
                 true
             }

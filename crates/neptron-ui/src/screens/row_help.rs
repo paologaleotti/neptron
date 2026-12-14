@@ -5,6 +5,12 @@
 
 /// Display panel: Video output.
 pub const VIDEO_OUTPUT: &str = "The connector that sends the picture.";
+/// Display panel: Interlace, the row of a GPIO video board.
+pub const INTERLACE: &str = "Lets a game with 480 or 576 lines use interlace.";
+/// Display panel: Interlace, the option On.
+pub const INTERLACE_ON: &str = "A game with 480 or 576 lines gets an interlaced mode.";
+/// Display panel: Interlace, the option Off.
+pub const INTERLACE_OFF: &str = "No interlace: every game gets a progressive mode.";
 /// Display panel: Screen type.
 pub const SCREEN_TYPE: &str = "What screen is connected. NEPTRON sends only modes it can show.";
 /// Display panel: TV standard.
@@ -134,8 +140,11 @@ pub const NETWORK_PANEL: &str = "Opens the address, the name and the share.";
 pub const MACHINE_PANEL: &str = "Opens BIOS files, restart, shut down.";
 
 /// Every help line above, for the check that each one fits the help box.
-pub const ALL: [&str; 60] = [
+pub const ALL: [&str; 63] = [
     VIDEO_OUTPUT,
+    INTERLACE,
+    INTERLACE_ON,
+    INTERLACE_OFF,
     SCREEN_TYPE,
     TV_STANDARD,
     SIXTY_HZ_GAMES,

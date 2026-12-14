@@ -7,11 +7,12 @@ use neptron_library::bios::{BiosEntry, BiosStatus, BiosSurvey, BoardBios};
 use neptron_library::disc::Region;
 use neptron_session::DiscState;
 use neptron_settings::{
-    AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
-    DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION, DISPLAY_SCANLINE_STRENGTH,
-    DISPLAY_SCANLINES, DISPLAY_SCANOUT, DISPLAY_SCREENSAVER, DISPLAY_SCREENSAVER_MINUTES,
-    DISPLAY_STYLE, DISPLAY_TV, DISPLAY_TV_60HZ_GAMES, DISPLAY_TV_WIDTH, DisplayClass, Entry,
-    INPUT_MENU_HOLD_START_SECONDS, INPUT_PAD_TYPE, Kind, Level, NETWORK_NAME, Source, Value,
+    AUDIO_OUTPUT, AUDIO_VOLUME, DISPLAY_FLICKER_FILTER, DISPLAY_INTERLACE, DISPLAY_MONITOR,
+    DISPLAY_ORIENTATION, DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY, DISPLAY_ROTATION,
+    DISPLAY_SCANLINE_STRENGTH, DISPLAY_SCANLINES, DISPLAY_SCANOUT, DISPLAY_SCREENSAVER,
+    DISPLAY_SCREENSAVER_MINUTES, DISPLAY_STYLE, DISPLAY_TV, DISPLAY_TV_60HZ_GAMES,
+    DISPLAY_TV_WIDTH, DisplayClass, Entry, INPUT_MENU_HOLD_START_SECONDS, INPUT_PAD_TYPE, Kind,
+    Level, NETWORK_NAME, Source, Value,
 };
 use neptron_types::{ScanlineMode, TvStandard};
 use neptron_ui::Value as UiValue;
@@ -162,6 +163,12 @@ pub const DIGITAL_PAD_HELP: &str =
 pub const SCREEN_BUFFER_HELP: &str =
     "Linear can fix a faulty picture. It applies at the next start.";
 
+/// The help line of the `on` option of the Interlace row.
+pub const INTERLACE_ON_HELP: &str = neptron_ui::screens::row_help::INTERLACE_ON;
+
+/// The help line of the `off` option of the Interlace row.
+pub const INTERLACE_OFF_HELP: &str = neptron_ui::screens::row_help::INTERLACE_OFF;
+
 /// The help line of the `off` option of the Flicker filter row.
 pub const FLICKER_FILTER_OFF_HELP: &str = "Thin lines on an interlaced picture can flicker.";
 
@@ -253,8 +260,9 @@ const ADDRESS_KEY_BASE: u32 = ACTION_KEY_BASE + 0x100;
 /// The rows of the display panel, written at the global level. The TV
 /// rows show only on a TV. The expert keys that the picture mode covers
 /// (vertical games, panel scale) have no row.
-pub const DISPLAY_KEYS: [&str; 13] = [
+pub const DISPLAY_KEYS: [&str; 14] = [
     DISPLAY_OUTPUT,
+    DISPLAY_INTERLACE,
     DISPLAY_MONITOR,
     DISPLAY_TV,
     DISPLAY_TV_60HZ_GAMES,
@@ -386,6 +394,10 @@ pub struct VideoMenu {
     /// Why a pick cannot write the file, such as `Fix neptron.toml first
     /// (line 7).`; `None` when it can.
     pub blocked: Option<String>,
+    /// The value of the Interlace row, which shows only while a board
+    /// that offers interlace on this model is the video output; `None`
+    /// hides the row.
+    pub interlace: Option<bool>,
 }
 
 /// The order of the picture modes in the menus. The schema list is
@@ -795,10 +807,17 @@ pub fn display_page(config: &Config, names: Names<'_>, in_game: bool) -> Setting
     let mut rows: Vec<MenuItem> = DISPLAY_KEYS
         .iter()
         .filter_map(|key| {
+            let interlace = names.video.and_then(|menu| menu.interlace);
+            if *key == DISPLAY_INTERLACE && interlace.is_none() {
+                return None;
+            }
             let row = row(config, names, key, View::Global)?;
-            Some(match names.video {
+            Some(match (names.video, interlace) {
                 _ if in_game && *key == DISPLAY_ORIENTATION => row.unavailable(ORIENTATION_IN_GAME),
-                Some(menu) if *key == DISPLAY_OUTPUT => video_output_row(row, menu, in_game),
+                (Some(menu), _) if *key == DISPLAY_OUTPUT => video_output_row(row, menu, in_game),
+                (Some(menu), Some(on)) if *key == DISPLAY_INTERLACE => {
+                    interlace_row(row, on, menu.blocked.as_deref())
+                }
                 _ => row,
             })
         })
@@ -858,6 +877,26 @@ pub fn video_output_row(mut row: MenuItem, menu: &VideoMenu, in_game: bool) -> M
         options,
     };
     row
+}
+
+/// The Interlace row of a board: the value of `[video]`, not of the
+/// settings, so it reads `on` while that file has no line. The file is the
+/// store, so the row writes the global level only, and a file that does
+/// not parse disables it with the reason of the Video output row.
+pub fn interlace_row(mut row: MenuItem, on: bool, blocked: Option<&str>) -> MenuItem {
+    if let SettingValue::Choice { index, .. } = &mut row.value {
+        *index = if on { 0 } else { 1 };
+    }
+    row.source = UiLevel::Global;
+    row.scopes = Scopes {
+        global: true,
+        ..Scopes::NONE
+    };
+    match blocked {
+        // The row ends a reason with its own full stop.
+        Some(reason) => row.unavailable(reason.trim_end_matches('.').to_owned()),
+        None => row,
+    }
 }
 
 /// Gives the `Auto` option of the Video output row of `page` the connector
@@ -1910,6 +1949,11 @@ fn choice_option(key: &str, choice: &str, names: Names<'_>) -> ChoiceOption {
             }
             None => ChoiceOption::new(choice),
         },
+        DISPLAY_INTERLACE => match choice {
+            "on" => ChoiceOption::new("On").with_help(INTERLACE_ON_HELP),
+            "off" => ChoiceOption::new("Off").with_help(INTERLACE_OFF_HELP),
+            _ => ChoiceOption::new(choice),
+        },
         DISPLAY_FLICKER_FILTER => match choice {
             "off" => ChoiceOption::new("Off").with_help(FLICKER_FILTER_OFF_HELP),
             "on" => ChoiceOption::new("On").with_help(FLICKER_FILTER_ON_HELP),
@@ -2490,8 +2534,8 @@ mod tests {
         assert!(page.is_for(DISPLAY_PAGE));
         assert_eq!(
             page.rows.len(),
-            DISPLAY_KEYS.len() - 3 + 2,
-            "no TV row on a CRT"
+            DISPLAY_KEYS.len() - 4 + 2,
+            "no TV row on a CRT, and no Interlace row with no board"
         );
         assert_eq!(page.rows[0].scopes, Scopes::NONE, "the output is read-only");
         assert!(page.rows[1].scopes.global);
@@ -2576,7 +2620,95 @@ mod tests {
             entries: menu_entries(&facts, &current, &[]),
             power,
             blocked: None,
+            interlace: None,
         }
+    }
+
+    /// The labels of the rows of the Display panel with `menu`.
+    fn display_labels(menu: Option<&VideoMenu>) -> Vec<String> {
+        let config = config();
+        let presets = Presets::default();
+        let detected = Detected::default();
+        let names = Names {
+            presets: &presets,
+            detected: &detected,
+            choices: None,
+            judging: false,
+            scope: Scope::EveryGame,
+            class: DisplayClass::Crt,
+            outputs: &[],
+            video: menu,
+        };
+        display_page(&config, names, false)
+            .rows
+            .into_iter()
+            .map(|r| r.label)
+            .collect()
+    }
+
+    fn interlace_of(menu: &VideoMenu) -> MenuItem {
+        let config = config();
+        let presets = Presets::default();
+        let detected = Detected::default();
+        let names = Names {
+            presets: &presets,
+            detected: &detected,
+            choices: None,
+            judging: false,
+            scope: Scope::EveryGame,
+            class: DisplayClass::Crt,
+            outputs: &[],
+            video: Some(menu),
+        };
+        display_page(&config, names, false)
+            .rows
+            .into_iter()
+            .find(|r| r.label == "Interlace")
+            .expect("the Interlace row")
+    }
+
+    #[test]
+    fn the_interlace_row_shows_under_the_video_output_only_with_a_board() {
+        let mut menu = pi4_menu("vga666", false, true);
+        assert!(!display_labels(Some(&menu)).contains(&"Interlace".to_owned()));
+        assert!(!display_labels(None).contains(&"Interlace".to_owned()));
+        menu.interlace = Some(true);
+        let labels = display_labels(Some(&menu));
+        assert_eq!(labels[..2], ["Video output", "Interlace"]);
+        for (on, index) in [(true, 0), (false, 1)] {
+            menu.interlace = Some(on);
+            let row = interlace_of(&menu);
+            let (chosen, options) = options_of(&row);
+            assert_eq!(chosen, index);
+            let shown: Vec<(&str, &str)> = options
+                .iter()
+                .map(|o| (o.label.as_str(), o.help.as_str()))
+                .collect();
+            assert_eq!(
+                shown,
+                [
+                    (
+                        "On",
+                        "A game with 480 or 576 lines gets an interlaced mode."
+                    ),
+                    ("Off", "No interlace: every game gets a progressive mode."),
+                ]
+            );
+            assert_eq!(row.unavailable, None);
+            assert_eq!(
+                row.scopes,
+                Scopes {
+                    global: true,
+                    ..Scopes::NONE
+                }
+            );
+            assert_eq!(row.source, UiLevel::Global);
+        }
+        menu.blocked = Some("Fix neptron.toml first (line 7).".to_owned());
+        assert_eq!(
+            interlace_of(&menu).unavailable.as_deref(),
+            Some("Fix neptron.toml first (line 7)")
+        );
     }
 
     fn options_of(row: &MenuItem) -> (usize, Vec<&ChoiceOption>) {
@@ -2714,6 +2846,7 @@ mod tests {
             entries: menu_entries(&facts, &VideoChoice::Auto, &displays),
             power: false,
             blocked: None,
+            interlace: None,
         };
         let row = output_row(Some(&menu), false);
         let (index, options) = options_of(&row);
