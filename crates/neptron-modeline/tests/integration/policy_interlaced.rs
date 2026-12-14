@@ -369,13 +369,16 @@ fn an_interlace_gpu_shows_480i_interlaced_and_240p_progressive_on_15khz() {
     }
 }
 
-/// The Pi 5 DPI, and the Pi 3 and 4 DPI with the stock kernel, send no
-/// interlace: 480i is shown progressive.
+/// The Pi 5 DPI sends no interlace, and the Pi 3 and 4 DPI send none
+/// with interlace turned off: 480i is shown progressive.
 #[test]
 fn a_dpi_with_no_interlace_shows_480i_progressive() {
+    assert!(!caps("pi5_rp1_dpi").interlace);
     for id in ["pi_vc4_dpi", "pi4_vc4_dpi", "pi5_rp1_dpi"] {
-        let gpu = caps(id);
-        assert!(!gpu.interlace, "{id}");
+        let gpu = GpuCaps {
+            interlace: false,
+            ..caps(id)
+        };
         let i = won(
             &interlaced(640, 480, PSX_480I_MHZ),
             &playstation(),

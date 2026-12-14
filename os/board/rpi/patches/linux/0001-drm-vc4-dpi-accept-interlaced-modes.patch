@@ -1,0 +1,35 @@
+Subject: [PATCH] drm/vc4: dpi: accept interlaced modes
+
+vc4_dpi_encoder_mode_valid refuses every mode with
+DRM_MODE_FLAG_INTERLACE. It is the only interlace check on the DPI
+path: the pixel valve already sends an interlaced mode on any encoder
+that is not the VEC. It delays the vertical sync of the odd field by
+half a line and gives the odd field one more back porch line.
+
+NEPTRON sends 480i and 576i to a 15 kHz CRT through the GPIO boards of
+the Pi 3 and 4. Its validator accepts an interlaced DPI mode only in the
+form that the pixel valve sends as a true 2:1 interlace: 525 or 625
+lines, an even htotal, an odd vtotal, and even vactive, vsync_start and
+vsync_end.
+
+Written for NEPTRON from the kernel source. Licence: GPL-2.0-only, the
+licence of vc4_dpi.c.
+
+Upstream: not sent. raspberrypi/linux pull request 4710, with the same
+change, was closed with no merge.
+---
+ drivers/gpu/drm/vc4/vc4_dpi.c | 3 ---
+ 1 file changed, 3 deletions(-)
+
+--- a/drivers/gpu/drm/vc4/vc4_dpi.c
++++ b/drivers/gpu/drm/vc4/vc4_dpi.c
+@@ -255,9 +255,6 @@
+ static enum drm_mode_status vc4_dpi_encoder_mode_valid(struct drm_encoder *encoder,
+ 						       const struct drm_display_mode *mode)
+ {
+-	if (mode->flags & DRM_MODE_FLAG_INTERLACE)
+-		return MODE_NO_INTERLACE;
+-
+ 	return MODE_OK;
+ }
+ 

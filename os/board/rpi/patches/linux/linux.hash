@@ -7,3 +7,8 @@ sha256  0fca89e479e24bd9af2c3ac1a758932f90b89401a5fbf0f5824f2fb172df303e  linux-
 sha256  fb5a425bd3b3cd6071a3a9aff9909a859e7c1158d54d32e07658398cd67eb6a0  COPYING
 sha256  8780e78a1a737e127f25a65f6d95269bffd36158dc261114de7859b490bfc5aa  LICENSES/preferred/GPL-2.0
 sha256  8e378ab93586eb55135d3bc119cce787f7324f48394777d00c34fa3d0be3303f  LICENSES/exceptions/Linux-syscall-note
+
+# The one NEPTRON patch of the Pi kernel: vc4 DPI accepts interlaced
+# modes. Written for NEPTRON from the kernel source, GPL-2.0-only.
+# board/rpi/check-kernel-patches.sh compares the file with this line.
+sha256  d65ea06bb680a17eebd280a3a8ad0ac042b715b6f7291aa49d7f570e900aedbd  0001-drm-vc4-dpi-accept-interlaced-modes.patch

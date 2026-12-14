@@ -140,9 +140,14 @@ The kernel is the Raspberry Pi fork of Linux (github.com/raspberrypi/linux,
 branch rpi-6.18.y, commit ea17ae02ca28483e508b05c7c44190c01a1ef8eb, Linux
 6.18.62), under the GNU General Public License 2.0 only. `Image`, the
 device trees (`bcm271*.dtb`) and the overlays (`overlays/*.dtbo`) on
-this partition are built from that source. The kernel has no patch: in
-particular, not the 15 kHz patch set of the PC image, which changes PC
-graphics drivers that this kernel does not use.
+this partition are built from that source. The kernel has one patch,
+`0001-drm-vc4-dpi-accept-interlaced-modes.patch` in
+`board/rpi/patches/linux` of the NEPTRON source. It lets the DPI output
+of the Pi 3 and 4 accept interlaced modes. NEPTRON wrote it from the
+kernel source, and it is under the GNU General Public License 2.0 only,
+the licence of the file it changes. The kernel does not have the 15 kHz
+patch set of the PC image, which changes PC graphics drivers that this
+kernel does not use.
 
 Libretro cores
 --------------
@@ -312,7 +317,8 @@ NEPTRON source at the commit named at the top of this file (with the
 board files, the package files and the build scripts), and the Rust
 crates that the build used. The kernel source is the archive of the
 Raspberry Pi fork at the commit named above, in the kernel folder of
-`legal-info/sources`. The kernel of this image applies no patch. The
+`legal-info/sources`. The kernel of this image applies one patch, which
+is in the patches of `legal-info/sources` and in the NEPTRON source. The
 written offer below applies in every case, also for an image that
 reached you without its source.
 

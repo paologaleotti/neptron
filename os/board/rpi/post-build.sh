@@ -3,10 +3,10 @@
 # target directory as $1 and BR2_CONFIG, BUILD_DIR, BASE_DIR and
 # BR2_EXTERNAL_NEPTRON_PATH in the environment.
 #
-# It checks the kernel (no mode of its own, no kernel patch), adds the
-# mount points of the read-only root, the licence texts of `make
-# legal-info`, and the SSH key of the development variant. It fails a
-# release build that holds a network login.
+# It checks the kernel (no mode of its own, only the DPI interlace
+# patch), adds the mount points of the read-only root, the licence texts
+# of `make legal-info`, and the SSH key of the development variant. It
+# fails a release build that holds a network login.
 
 set -eu
 

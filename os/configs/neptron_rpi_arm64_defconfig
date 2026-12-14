@@ -1,10 +1,10 @@
 BR2_aarch64=y
 BR2_cortex_a53=y
 BR2_CCACHE=y
-# The global patch directory of this board holds only the hashes of the
-# Raspberry Pi kernel. No file of the PC kernel setup (os/patches, the
-# 15 kHz patch set) is in its path; board/rpi/check-kernel-patches.sh fails
-# the build otherwise.
+# The global patch directory of this board holds the hashes of the
+# Raspberry Pi kernel and its one patch, the vc4 DPI interlace patch. No
+# file of the PC kernel setup (os/patches, the 15 kHz patch set) is in its
+# path; board/rpi/check-kernel-patches.sh fails the build otherwise.
 BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_NEPTRON_PATH)/board/rpi/patches"
 BR2_DOWNLOAD_FORCE_CHECK_HASHES=y
 BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
@@ -28,8 +28,9 @@ BR2_ROOTFS_POST_FAKEROOT_SCRIPT="$(BR2_EXTERNAL_NEPTRON_PATH)/board/common/post-
 BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_NEPTRON_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_NEPTRON_PATH)/board/rpi/post-build.sh"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_NEPTRON_PATH)/board/rpi/post-image.sh"
 # The Raspberry Pi fork of Linux, branch rpi-6.18.y, at a pinned commit
-# (Linux 6.18.62). Its hash is in board/rpi/patches/linux/linux.hash. No
-# kernel patch: BR2_LINUX_KERNEL_PATCH stays empty.
+# (Linux 6.18.62). Its hash is in board/rpi/patches/linux/linux.hash. The
+# one kernel patch comes from the global patch directory, so
+# BR2_LINUX_KERNEL_PATCH stays empty.
 BR2_LINUX_KERNEL=y
 BR2_LINUX_KERNEL_CUSTOM_TARBALL=y
 BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION="$(call github,raspberrypi,linux,ea17ae02ca28483e508b05c7c44190c01a1ef8eb)/linux-ea17ae02ca28483e508b05c7c44190c01a1ef8eb.tar.gz"

@@ -298,7 +298,7 @@ fn pi_entries_depend_on_the_connector() {
 }
 
 #[test]
-fn the_dpi_of_a_pi_3_and_4_has_the_crystal_grid_and_no_interlace_yet() {
+fn the_dpi_of_a_pi_3_and_4_has_the_crystal_grid_and_interlace() {
     let matrix = Matrix::builtin().unwrap();
     for (compatible, id, clocks) in [
         (
@@ -321,8 +321,8 @@ fn the_dpi_of_a_pi_3_and_4_has_the_crystal_grid_and_no_interlace_yet() {
             .unwrap();
         assert_eq!(entry.id, id);
         assert_eq!(entry.caps.pclock_grid.unwrap().clocks_khz(), clocks, "{id}");
-        assert!(!entry.caps.interlace, "{id}: the stock kernel has no patch");
-        assert!(entry.has(Quirk::InterlaceNeedsKernelPatch), "{id}");
+        assert!(entry.caps.interlace, "{id}: the Pi image carries the patch");
+        assert!(!entry.has(Quirk::InterlaceNeedsKernelPatch), "{id}");
         assert!(!entry.caps.flip_per_field, "{id}");
     }
     let pi3 = matrix

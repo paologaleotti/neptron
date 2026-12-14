@@ -749,9 +749,19 @@ fn the_kernel_check_refuses_a_mode_option_and_needs_the_watchdog() {
     }
 }
 
+/// The one patch of the Pi kernel, in the patch directory of the board.
+const PI_PATCH: &str = "linux/0001-drm-vc4-dpi-accept-interlaced-modes.patch";
+
 /// Runs the kernel patch check on `br2` (text of a Buildroot config) with
 /// a copy of the Pi patch directory, plus the files of `extra`.
 fn check_kernel_patches(name: &str, br2: &str, extra: &[&str]) -> Output {
+    let patch = read(&format!("board/rpi/patches/{PI_PATCH}"));
+    check_kernel_patches_with(name, br2, extra, Some(&patch))
+}
+
+/// Runs the kernel patch check as [`check_kernel_patches`] does, with
+/// `patch` as the text of the one patch (none for no patch file).
+fn check_kernel_patches_with(name: &str, br2: &str, extra: &[&str], patch: Option<&str>) -> Output {
     let dir = TempDir::create(&format!("patches-{name}"));
     let config = dir.0.join("br2.config");
     std::fs::write(&config, br2).unwrap();
@@ -761,6 +771,9 @@ fn check_kernel_patches(name: &str, br2: &str, extra: &[&str]) -> Output {
         let path = external.join(&rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::copy(os_dir().join(&rel), path).unwrap();
+    }
+    if let Some(text) = patch {
+        std::fs::write(external.join(format!("board/rpi/patches/{PI_PATCH}")), text).unwrap();
     }
     for rel in extra {
         let path = external.join(rel);
@@ -773,10 +786,11 @@ fn check_kernel_patches(name: &str, br2: &str, extra: &[&str]) -> Output {
     )
 }
 
-/// The Pi kernel takes no patch, so the 15 kHz patch set of the PC, which
-/// changes PC GPU drivers, can never reach it.
+/// The Pi kernel takes one patch, the vc4 DPI interlace patch, so the
+/// 15 kHz patch set of the PC, which changes PC GPU drivers, can never
+/// reach it.
 #[test]
-fn no_kernel_patch_reaches_the_pi_kernel() {
+fn only_the_dpi_interlace_patch_reaches_the_pi_kernel() {
     let pi = defconfig();
     assert!(!pi.contains_key("BR2_LINUX_KERNEL_PATCH"));
     assert!(!dev_fragment().contains_key("BR2_LINUX_KERNEL_PATCH"));
@@ -796,7 +810,11 @@ fn no_kernel_patch_reaches_the_pi_kernel() {
     files.sort();
     assert_eq!(
         files,
-        ["linux-headers/linux-headers.hash", "linux/linux.hash"]
+        [
+            "linux-headers/linux-headers.hash",
+            PI_PATCH,
+            "linux/linux.hash"
+        ]
     );
 
     // The check on the real defconfig and patch directory.
@@ -823,7 +841,7 @@ fn no_kernel_patch_reaches_the_pi_kernel() {
             "pcpatch",
             format!("{good}{pc_patch}\n"),
             &[][..],
-            "BR2_LINUX_KERNEL_PATCH is",
+            "the Pi kernel takes only linux/0001-drm-vc4-dpi-accept-interlaced-modes.patch",
         ),
         (
             "pcdir",
@@ -883,10 +901,101 @@ fn no_kernel_patch_reaches_the_pi_kernel() {
             &["board/rpi/patches/rpi-firmware/0001.patch"][..],
             "patches/rpi-firmware/0001.patch is in the patch directory",
         ),
+        (
+            "secondpatch",
+            good.to_owned(),
+            &["board/rpi/patches/linux/0002-drm-vc4-dpi-more.patch"][..],
+            "patches/linux/0002-drm-vc4-dpi-more.patch is in the patch directory",
+        ),
     ] {
         let out = check_kernel_patches(name, &br2, extra);
         assert!(!out.status.success(), "{name}");
         assert!(stderr(&out).contains(fault), "{name}: {}", stderr(&out));
+    }
+    let patch = read(&format!("board/rpi/patches/{PI_PATCH}"));
+    for (name, text, fault) in [
+        (
+            "nopatch",
+            None,
+            "0001-drm-vc4-dpi-accept-interlaced-modes.patch is missing",
+        ),
+        (
+            "changed",
+            Some(patch.replace("-\t\treturn MODE_NO_INTERLACE;\n", "")),
+            "not d65ea06bb680a17eebd280a3a8ad0ac042b715b6f7291aa49d7f570e900aedbd of linux.hash",
+        ),
+    ] {
+        let out = check_kernel_patches_with(name, good, &[], text.as_deref());
+        assert!(!out.status.success(), "{name}");
+        assert!(stderr(&out).contains(fault), "{name}: {}", stderr(&out));
+    }
+}
+
+/// The patch deletes the interlace refusal of the vc4 DPI encoder and
+/// nothing else, and names its licence. Its SHA-256 is in linux.hash.
+#[test]
+fn the_pi_kernel_patch_deletes_only_the_dpi_interlace_refusal() {
+    let patch = read(&format!("board/rpi/patches/{PI_PATCH}"));
+    let files: Vec<&str> = patch
+        .lines()
+        .filter(|l| l.starts_with("+++ ") || l.starts_with("--- a/"))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            "--- a/drivers/gpu/drm/vc4/vc4_dpi.c",
+            "+++ b/drivers/gpu/drm/vc4/vc4_dpi.c"
+        ]
+    );
+    let body = &patch[patch.find("\n@@ ").unwrap()..];
+    let added = body.lines().filter(|l| l.starts_with('+')).count();
+    let deleted: Vec<&str> = body.lines().filter(|l| l.starts_with('-')).collect();
+    assert_eq!(added, 0, "the patch adds no line");
+    assert_eq!(
+        deleted,
+        [
+            "-\tif (mode->flags & DRM_MODE_FLAG_INTERLACE)",
+            "-\t\treturn MODE_NO_INTERLACE;",
+            "-",
+        ]
+    );
+    assert!(body.contains(" static enum drm_mode_status vc4_dpi_encoder_mode_valid("));
+    let flat = patch.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("Licence: GPL-2.0-only, the licence of vc4_dpi.c."));
+    assert!(flat.contains("Written for NEPTRON from the kernel source."));
+    let hashes = read("board/rpi/patches/linux/linux.hash");
+    let name = PI_PATCH.trim_start_matches("linux/");
+    assert!(
+        hashes.lines().any(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            f.len() == 3 && f[0] == "sha256" && f[1].len() == 64 && f[2] == name
+        }),
+        "linux.hash has no sha256 for {name}"
+    );
+}
+
+/// The capability table says that the vc4 DPI takes an interlaced mode
+/// only in an image whose kernel has the patch.
+#[test]
+fn the_vc4_dpi_has_interlace_only_with_the_kernel_patch() {
+    let matrix = std::fs::read_to_string(os_dir().join("../data/hardware/matrix.toml")).unwrap();
+    let patch = os_dir().join(format!("board/rpi/patches/{PI_PATCH}"));
+    for id in ["pi_vc4_dpi", "pi4_vc4_dpi"] {
+        let start = matrix
+            .find(&format!("id = \"{id}\""))
+            .unwrap_or_else(|| panic!("no {id}"));
+        let entry = matrix[start..].split("[[gpu]]").next().unwrap();
+        let on = entry.lines().any(|l| l.trim() == "interlace = true");
+        assert_eq!(
+            on,
+            patch.is_file(),
+            "{id}: interlace and the patch go together"
+        );
+        assert_eq!(
+            entry.contains("interlace_needs_kernel_patch"),
+            !patch.is_file(),
+            "{id}: the quirk marks the image with no patch"
+        );
     }
 }
 
@@ -1463,7 +1572,9 @@ fn the_licence_notes_offer_the_source_for_three_years() {
         "Next to each image file, `NAME.img.xz`, is its source, `NAME-sources.tar`.",
         "the Buildroot release that built the image, the NEPTRON source at the commit named at the top of this file",
         "An issue needs a GitHub account; the project has no other contact today.",
-        "The kernel of this image applies no patch.",
+        "The kernel of this image applies one patch, which is in the patches of `legal-info/sources` and in the NEPTRON source.",
+        "`0001-drm-vc4-dpi-accept-interlaced-modes.patch` in `board/rpi/patches/linux` of the NEPTRON source.",
+        "it is under the GNU General Public License 2.0 only, the licence of the file it changes.",
         "the written offer does not cover them",
     ] {
         assert!(flat.contains(fact), "LICENCES.txt misses {fact:?}");

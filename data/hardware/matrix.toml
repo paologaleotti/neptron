@@ -138,9 +138,10 @@ quirks = ["interlace_unproven"]
 # crystal, which comes first in the mux (list A); on a Pi 3 the start adds
 # the whole dividers of plld_per when it reads 500 MHz (list B), so the top
 # of the Pi 3 range is 50 MHz. Interlace needs a vc4 DPI patch that the
-# stock kernel does not have, so it stays off here; with it, an interlaced
+# stock kernel does not have. The Pi image carries it
+# (os/board/rpi/patches/linux), so interlace is on here, and an interlaced
 # mode takes the form of the pixel valve (docs/spec/rgb-boards.md, sections
-# 5 and 8.5).
+# 5 and 8.5). Not checked on a board.
 [[gpu]]
 id = "pi_vc4_dpi"
 name = "Raspberry Pi 3, Zero 2 W, GPIO DPI"
@@ -152,11 +153,11 @@ pclock_min_hz = 1_280_000
 pclock_max_hz = 50_000_000
 pclock_grid_source_hz = 19_200_000
 pclock_grid_divider_max = 15
-interlace = false
+interlace = true
 flip_per_field = false
 max_width = 1920
 max_height = 1200
-quirks = ["interlace_needs_kernel_patch"]
+quirks = []
 
 [[gpu]]
 id = "pi4_vc4_dpi"
@@ -169,11 +170,11 @@ pclock_min_hz = 3_600_000
 pclock_max_hz = 54_000_000
 pclock_grid_source_hz = 54_000_000
 pclock_grid_divider_max = 15
-interlace = false
+interlace = true
 flip_per_field = false
 max_width = 1920
 max_height = 1200
-quirks = ["interlace_needs_kernel_patch"]
+quirks = []
 
 [[gpu]]
 id = "pi_vc4_composite"
