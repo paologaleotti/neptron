@@ -288,10 +288,17 @@ mod linux {
                 display.scanout_modifier()
             ),
         );
-        check.report(
-            "the driver is vkms",
-            expect_eq(display.driver_name(), "vkms"),
-        );
+        // CAPS hold on vkms only: on a real output, a DPI with a clock grid
+        // above all, they let modes through that its hardware does not make.
+        // So the check stops before its first commit on any other driver.
+        if display.driver_name() != "vkms" {
+            println!(
+                "FAIL the driver is vkms: it is {}, so the check commits no mode",
+                display.driver_name()
+            );
+            return check.failed + 1;
+        }
+        println!("PASS the driver is vkms");
         check.report(
             "the plane of vkms offers linear only in IN_FORMATS, so Auto accepts [linear]",
             expect_eq(

@@ -124,7 +124,13 @@ pub(super) fn select(card: &Card, name: Option<&str>) -> Result<Objects, KmsErro
         .resource_handles()
         .map_err(KmsError::io("read the DRM resources"))?;
     let (infos, list) = connectors(card, &res)?;
-    let index = output::choose(&list, name).map_err(KmsError::Choice)?;
+    // With no driver name the tool cannot tell a vc4 DPI behind a bridge
+    // from the VGA of a PC, so it stops.
+    let driver = card
+        .get_driver()
+        .map_err(KmsError::io("read the DRM driver name"))?;
+    let driver = driver.name().to_string_lossy();
+    let index = output::choose(&list, name, &driver).map_err(KmsError::Choice)?;
     let info = &infos[index];
     let chosen = &list[index];
     let (encoder, crtc) = pick_crtc(card, &res, info, &infos, &chosen.name)?;

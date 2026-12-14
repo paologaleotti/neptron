@@ -43,13 +43,62 @@ pub enum ChoiceError {
         /// The connected connector names.
         connected: Vec<String>,
     },
+    /// The chosen connector is a parallel RGB output. Its clock is exact
+    /// only on the grid of the board, which the tool does not know, so a
+    /// mode of the tool can reach the tube at another line rate.
+    Dpi {
+        /// The connector name.
+        name: String,
+    },
+    /// The chosen connector is on a `vc4` card and is neither its HDMI nor
+    /// its composite output: the DPI behind a bridge, such as the `VGA-1`
+    /// of `vc4-kms-vga666`, whose clock comes from the same divider.
+    Vc4Parallel {
+        /// The connector name.
+        name: String,
+    },
 }
 
-/// The index of the connector to use. A named connector wins, whatever its
-/// state, because a VGA monitor often reports nothing. With no name, the
-/// one connected connector is used; with none or several, the user must
-/// name one.
-pub fn choose(connectors: &[Connector], name: Option<&str>) -> Result<usize, ChoiceError> {
+/// The start of the name of a parallel RGB connector.
+const DPI_NAME_PREFIX: &str = "DPI-";
+
+/// The DRM driver name of the Raspberry Pi 3 and 4 display pipeline.
+pub const VC4_DRM_DRIVER_NAME: &str = "vc4";
+
+/// The starts of the names of the connectors of a `vc4` card whose clock
+/// does not come from the DPI divider.
+const VC4_DIGITAL_NAME_PREFIXES: [&str; 2] = ["HDMI-A-", "Composite-"];
+
+/// The index of the connector to use on a card of the DRM driver
+/// `driver`. A named connector wins, whatever its state, because a VGA
+/// monitor often reports nothing. With no name, the one connected
+/// connector is used; with none or several, the user must name one. A DPI
+/// connector is refused, and on a `vc4` card every connector but HDMI and
+/// composite.
+pub fn choose(
+    connectors: &[Connector],
+    name: Option<&str>,
+    driver: &str,
+) -> Result<usize, ChoiceError> {
+    let index = pick(connectors, name)?;
+    let chosen = &connectors[index].name;
+    if chosen.starts_with(DPI_NAME_PREFIX) {
+        return Err(ChoiceError::Dpi {
+            name: chosen.clone(),
+        });
+    }
+    let digital = VC4_DIGITAL_NAME_PREFIXES
+        .iter()
+        .any(|prefix| chosen.starts_with(prefix));
+    if driver == VC4_DRM_DRIVER_NAME && !digital {
+        return Err(ChoiceError::Vc4Parallel {
+            name: chosen.clone(),
+        });
+    }
+    Ok(index)
+}
+
+fn pick(connectors: &[Connector], name: Option<&str>) -> Result<usize, ChoiceError> {
     let names = || connectors.iter().map(|c| c.name.clone()).collect();
     if let Some(name) = name {
         return connectors
@@ -127,6 +176,17 @@ impl fmt::Display for ChoiceError {
                 "several connectors report a display ({}); name one with --connector",
                 connected.join(", ")
             ),
+            ChoiceError::Dpi { name } => write!(
+                f,
+                "{name} is a DPI output, whose clock is exact only on the grid of its board; \
+                 the tool does not know the grid, so it refuses the output"
+            ),
+            ChoiceError::Vc4Parallel { name } => write!(
+                f,
+                "{name} is on a vc4 card and is not its HDMI or composite output, so it is the \
+                 DPI behind a bridge, whose clock is exact only on the grid of its board; \
+                 the tool refuses the output"
+            ),
         }
     }
 }
@@ -147,15 +207,15 @@ mod tests {
     #[test]
     fn a_named_connector_wins_in_any_state() {
         let list = [c("VGA-1", State::Unknown), c("HDMI-A-1", State::Connected)];
-        assert_eq!(choose(&list, Some("VGA-1")), Ok(0));
-        assert_eq!(choose(&list, Some("HDMI-A-1")), Ok(1));
+        assert_eq!(choose(&list, Some("VGA-1"), "i915"), Ok(0));
+        assert_eq!(choose(&list, Some("HDMI-A-1"), "i915"), Ok(1));
     }
 
     #[test]
     fn an_unknown_name_lists_the_connectors() {
         let list = [c("VGA-1", State::Connected)];
         assert_eq!(
-            choose(&list, Some("vga-1")),
+            choose(&list, Some("vga-1"), "i915"),
             Err(ChoiceError::NotFound {
                 name: "vga-1".to_owned(),
                 available: vec!["VGA-1".to_owned()]
@@ -170,13 +230,13 @@ mod tests {
             c("VGA-1", State::Connected),
             c("HDMI-A-1", State::Unknown),
         ];
-        assert_eq!(choose(&list, None), Ok(1));
+        assert_eq!(choose(&list, None, "i915"), Ok(1));
     }
 
     #[test]
     fn the_tool_never_guesses_between_several() {
         let list = [c("DP-1", State::Connected), c("VGA-1", State::Connected)];
-        let err = choose(&list, None).unwrap_err();
+        let err = choose(&list, None, "i915").unwrap_err();
         assert_eq!(
             err,
             ChoiceError::Several {
@@ -190,13 +250,48 @@ mod tests {
     fn no_connected_connector_needs_a_name() {
         let list = [c("VGA-1", State::Unknown)];
         assert!(matches!(
-            choose(&list, None),
+            choose(&list, None, "i915"),
             Err(ChoiceError::NoneConnected { .. })
         ));
         assert!(matches!(
-            choose(&[], None),
+            choose(&[], None, "i915"),
             Err(ChoiceError::NoneConnected { .. })
         ));
+    }
+
+    #[test]
+    fn a_dpi_connector_is_refused_named_or_alone() {
+        let list = [
+            c("DPI-1", State::Connected),
+            c("HDMI-A-1", State::Disconnected),
+        ];
+        let dpi = ChoiceError::Dpi {
+            name: "DPI-1".to_owned(),
+        };
+        assert_eq!(choose(&list, Some("DPI-1"), "i915"), Err(dpi.clone()));
+        assert_eq!(choose(&list, None, "i915"), Err(dpi.clone()));
+        assert!(dpi.to_string().contains("grid"));
+        assert_eq!(choose(&list, Some("HDMI-A-1"), "i915"), Ok(1));
+    }
+
+    #[test]
+    fn a_vc4_card_gives_only_its_hdmi_and_composite() {
+        let list = [
+            c("VGA-1", State::Connected),
+            c("HDMI-A-1", State::Disconnected),
+            c("Composite-1", State::Unknown),
+        ];
+        let vga = ChoiceError::Vc4Parallel {
+            name: "VGA-1".to_owned(),
+        };
+        let vc4 = VC4_DRM_DRIVER_NAME;
+        assert_eq!(choose(&list, Some("VGA-1"), vc4), Err(vga.clone()));
+        assert_eq!(choose(&list, None, vc4), Err(vga.clone()));
+        assert!(vga.to_string().contains("grid"));
+        assert_eq!(choose(&list, Some("HDMI-A-1"), vc4), Ok(1));
+        assert_eq!(choose(&list, Some("Composite-1"), vc4), Ok(2));
+        // The VGA of a PC stays usable.
+        assert_eq!(choose(&list, Some("VGA-1"), "i915"), Ok(0));
     }
 
     #[test]
