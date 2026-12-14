@@ -338,6 +338,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                         found.warn_all(start_failure::fallback_line(
                             game.session.host().hw_refusal(),
                         ));
+                        // A core can log why it failed and still run its
+                        // own error screen as a game.
+                        game_log.extend(start_failure::core_log(game.session.start_errors()));
+                        game_log
+                            .extend(start_failure::lost_lines(game.session.start_dropped_logs()));
                         game_log.extend(game.session.disc_issues().iter().cloned());
                         game_log.extend(
                             game.session

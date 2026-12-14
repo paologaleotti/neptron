@@ -4,7 +4,8 @@
 //! does for Killer Instinct with no disk image), or ends a game that ran.
 //! Each case ends in the game list with a notice that says why, with the
 //! display mode and the audio of the list as before, and the frontend
-//! never ends.
+//! never ends. A core that logs an error at the load and then runs keeps
+//! its error lines in the log of the run.
 
 use neptron::relaunch::GameRef;
 use neptron::{NextRun, Outcome};
@@ -244,6 +245,28 @@ fn a_noisy_launch_keeps_its_error_line_and_says_what_it_lost() {
             Some(
                 "Test Game did not start: the core stopped it at the start. The core says: \"HDD: kinst.chd not found\". Check that the game has all its files."
             )
+        );
+        rig.finish();
+    });
+}
+
+/// A core that logs an error at the load and then runs its own error
+/// screen as a game (as FinalBurn Neo does for a set with a missing file):
+/// the log of the run keeps the error lines of the launch.
+#[test]
+#[ignore = "tier 2"]
+fn a_game_that_starts_after_an_error_line_keeps_it_in_the_log() {
+    let test = "a_game_that_starts_after_an_error_line_keeps_it_in_the_log";
+    let script = "neptron-testcore 2\nload_error ROM 089-v1.v1 is required\n";
+    in_child_with(&test_name(module_path!(), test), script, |dir| {
+        let mut rig = Rig::new(dir);
+        rig.boot(Some(game()));
+        rig.frames(30);
+        assert!(rig.shell().in_game(), "the game runs");
+        let log = rig.shell().log_lines(16);
+        assert!(
+            log.contains(&"the core logged at the launch: ROM 089-v1.v1 is required".to_owned()),
+            "{log:?}"
         );
         rig.finish();
     });
