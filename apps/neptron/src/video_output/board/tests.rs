@@ -259,3 +259,69 @@ fn interlace_is_offered_on_a_pi_3_and_a_pi_4_and_every_board_is_untested() {
         assert_eq!(preset.twelve_bit_models, twelve, "{:?}", preset.board);
     }
 }
+
+/// The 320x240 canvas of the menu, as the app draws it.
+static MENU_CANVAS: [u8; 320 * 240 * 2] = [0; 320 * 240 * 2];
+
+/// The source of the menu canvas, as the app plans it.
+const MENU_SOURCE: neptron_types::SourceGeometry = neptron_types::SourceGeometry {
+    width: 320,
+    height: 240,
+    refresh_mhz: 60_000,
+    aspect_milli: 1_333,
+    interlaced: false,
+    rotation: neptron_types::Rotation::R0,
+};
+
+/// The menu takes a progressive mode on each board and answer, on each
+/// model, with interlace on or off in the caps: a wrong interlaced
+/// picture can never hide the menu that turns interlace off.
+#[test]
+fn the_menu_mode_on_each_board_is_progressive() {
+    use neptron_testkit::{FakeDisplay, SimClock};
+    use neptron_types::{Frame, PixelFormat};
+    use neptron_video::{Content, Monitor, PolicySettings, VideoEngine};
+    let presets = shipped_presets();
+    let canvas = Frame {
+        data: &MENU_CANVAS,
+        width: 320,
+        height: 240,
+        pitch: 640,
+        format: PixelFormat::Rgb565,
+    };
+    for model in Model::PI {
+        for interlace in [false, true] {
+            for preset in &BOARDS {
+                for answer in preset.answers {
+                    let what = format!("{:?} {answer:?} {model:?} {interlace}", preset.board);
+                    let caps = GpuCaps {
+                        interlace,
+                        ..dpi_caps(model)
+                    };
+                    let profile = presets
+                        .get(answer.default_preset())
+                        .expect("the default preset is shipped")
+                        .clone();
+                    let fake = FakeDisplay::new(SimClock::new(), caps);
+                    let mut engine = VideoEngine::new(
+                        fake.clone(),
+                        Monitor::Profile(profile),
+                        PolicySettings::default(),
+                    );
+                    engine.set_content(Content::Menu);
+                    engine.begin_frame(MENU_SOURCE);
+                    engine
+                        .present(None, Some(canvas))
+                        .unwrap_or_else(|e| panic!("{what}: {e}"));
+                    engine.wait_flip().unwrap_or_else(|e| panic!("{what}: {e}"));
+                    let switches = fake.mode_switches();
+                    assert!(!switches.is_empty(), "{what}: the menu has a mode");
+                    for switch in switches {
+                        assert!(!switch.requested.interlace, "{what}: {switch:?}");
+                        assert!(!switch.active.interlace, "{what}: {switch:?}");
+                    }
+                }
+            }
+        }
+    }
+}
