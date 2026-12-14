@@ -296,4 +296,81 @@ fn the_pi_scenes_show_the_texts_of_the_app() {
         crate::video_output::RGB_DUAL_31_MESSAGE,
         pi_texts::RGB_DUAL_31_MESSAGE
     );
+    assert_eq!(
+        format!(
+            "Not for {}",
+            crate::video_output::MonitorAnswer::Khz15.screen()
+        ),
+        pi_texts::NOT_FOR_15_KHZ
+    );
+}
+
+/// The options of the board scene are those of the real Screen type row
+/// of a board run on a 15 kHz screen on the DPI of a Pi 4, with the caps
+/// of its table entry: the names, the short forms and the reasons of the
+/// grid rule and of the class rule.
+#[test]
+fn the_screen_types_of_the_board_scene_are_those_of_the_row() {
+    use neptron_ui::screens::pi_texts;
+    use neptron_ui::snapshot::SettingValue;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/monitors");
+    let (presets, refused) = crate::presets::Presets::load(&dir).expect("the presets");
+    assert!(refused.is_empty(), "{refused:?}");
+    let gpu = Gpu {
+        card: "card0".to_owned(),
+        driver: Some("vc4-drm".to_owned()),
+        pci_id: None,
+        of_compatible: vec!["brcm,bcm2711-vc5".to_owned()],
+    };
+    let caps = neptron_platform::Matrix::builtin()
+        .expect("the table")
+        .caps_for(&gpu, "DPI");
+    let detected = crate::display::Detected {
+        caps: Some(caps),
+        ..crate::display::Detected::default()
+    };
+    let menu = crate::pages::VideoMenu {
+        entries: Vec::new(),
+        power: true,
+        blocked: None,
+        interlace: Some(true),
+        board: Some(crate::video_output::MonitorAnswer::Khz15),
+    };
+    let names = crate::pages::Names {
+        presets: &presets,
+        detected: &detected,
+        choices: None,
+        judging: false,
+        scope: crate::pages::Scope::EveryGame,
+        class: neptron_settings::DisplayClass::Crt,
+        outputs: &[],
+        video: Some(&menu),
+    };
+    let config =
+        crate::config::Config::load(&neptron_settings::Storage::new("/nonexistent/config"), None).0;
+    let page = crate::pages::display_page(&config, names, false);
+    let row = page
+        .rows
+        .into_iter()
+        .find(|r| r.label == "Screen type")
+        .expect("the screen type row");
+    let SettingValue::Choice { options, .. } = row.value else {
+        panic!("a choice");
+    };
+    let real: Vec<(String, Option<String>, Option<String>)> = options
+        .iter()
+        .map(|o| (o.label.clone(), o.short.clone(), o.unavailable.clone()))
+        .collect();
+    let scene: Vec<(String, Option<String>, Option<String>)> = pi_texts::BOARD_15_SCREEN_TYPES
+        .iter()
+        .map(|(name, short, reason)| {
+            (
+                (*name).to_owned(),
+                short.map(str::to_owned),
+                reason.map(str::to_owned),
+            )
+        })
+        .collect();
+    assert_eq!(scene, real);
+    assert_eq!(crate::pages::NO_GRID_MODE, pi_texts::NO_GRID_MODE);
 }

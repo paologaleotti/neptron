@@ -108,6 +108,60 @@ pub mod pi_texts {
     pub const NO_BOARD_SOUND: &str = "No audio output on this board. Connect a USB audio adapter.";
     /// The reason of SECAM on the composite output of a Pi 5.
     pub const NOT_ON_BOARD: &str = "Not on this board";
+    /// The reason of a screen type outside the class of a board on a
+    /// 15 kHz screen.
+    pub const NOT_FOR_15_KHZ: &str = "Not for a 15 kHz screen";
+    /// The reason of a screen type that the clock grid of the output
+    /// cannot make.
+    pub const NO_GRID_MODE: &str = "Not possible on this video output";
+    /// The options of the Screen type row while a board on a 15 kHz
+    /// screen drives the DPI of a Pi 4, in the order of the row, each with
+    /// its short form and the reason that greys it: the grid reason first,
+    /// then the class. No flat panel is detected on the DPI.
+    pub const BOARD_15_SCREEN_TYPES: [(&str, Option<&str>, Option<&str>); 26] = [
+        ("Auto", None, None),
+        ("Arcade 15 kHz", None, None),
+        (
+            "Arcade 15/25 kHz",
+            Some("Arc 15/25 kHz"),
+            Some(NOT_FOR_15_KHZ),
+        ),
+        (
+            "Arcade 15/25/31 kHz",
+            Some("Arc 15/25/31"),
+            Some(NOT_FOR_15_KHZ),
+        ),
+        (
+            "Arcade 15/31 kHz",
+            Some("Arc 15/31 kHz"),
+            Some(NOT_FOR_15_KHZ),
+        ),
+        ("Arcade 15 kHz ext", Some("Arcade 15 ext"), None),
+        ("Arcade 25 kHz", None, Some(NOT_FOR_15_KHZ)),
+        ("Arcade 31 kHz", None, Some(NOT_FOR_15_KHZ)),
+        ("d9200", None, Some(NOT_FOR_15_KHZ)),
+        ("d9400", None, Some(NOT_FOR_15_KHZ)),
+        ("d9800", None, Some(NOT_FOR_15_KHZ)),
+        ("Generic 15 kHz", None, None),
+        ("h9110", None, None),
+        ("k7000", None, None),
+        ("k7131", None, None),
+        ("m2929", None, Some(NOT_FOR_15_KHZ)),
+        ("m3129", None, Some(NOT_FOR_15_KHZ)),
+        ("ms2930", None, Some(NOT_FOR_15_KHZ)),
+        ("ms929", None, Some(NOT_FOR_15_KHZ)),
+        ("15 kHz NTSC", None, Some(NO_GRID_MODE)),
+        ("15 kHz PAL", None, Some(NO_GRID_MODE)),
+        ("PC 31 kHz", None, Some(NOT_FOR_15_KHZ)),
+        (
+            "PC 31 to 70 kHz",
+            Some("PC 31-70 kHz"),
+            Some(NOT_FOR_15_KHZ),
+        ),
+        ("polo", None, None),
+        ("pstar", None, Some(NOT_FOR_15_KHZ)),
+        ("r666b", None, Some(NOT_FOR_15_KHZ)),
+    ];
 }
 
 use pi_texts as texts;
@@ -132,6 +186,9 @@ const RGB_DUAL_15_ENTRY: usize = 9;
 /// The index of `RGB-Dual 31 kHz (untested)` in the Output entries of a
 /// Pi 4.
 const RGB_DUAL_31_ENTRY: usize = 10;
+
+/// The index of `15 kHz PAL` in [`texts::BOARD_15_SCREEN_TYPES`].
+const BOARD_PAL_OPTION: usize = 20;
 
 /// The index of `HDMI-A-2` in the Output entries of a Pi 4.
 const HDMI2_ENTRY: usize = 2;
@@ -192,6 +249,41 @@ pub(super) fn display_pi4_board_interlace(frame: &mut UiFrame, theme: &Theme, fo
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_DISPLAY, frame);
     screens.update(&snap, &[UiAction::Down], frame);
+}
+
+/// The option list of the Screen type row of a Pi 4 whose video output
+/// is the VGA666 on a 15 kHz screen, with the focus on `15 kHz PAL`: the
+/// presets that the clock grid cannot make and those outside the class of
+/// the board are greyed, each with its reason.
+pub(super) fn display_pi4_board_screen_type(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let mut snap = with_display_pi4();
+    snap.display = Some(DisplayInfo::new("DPI-1", "320x240p 60.03 Hz").monitor("Generic 15 kHz"));
+    if let Some(at) = snap.settings.rows.iter().position(|r| r.key == OUTPUT) {
+        snap.settings.rows[at] = output_row(FIRST_BOARD_ENTRY);
+        snap.settings.rows.insert(at + 1, interlace_row());
+    }
+    if let Some(row) = snap.settings.rows.iter_mut().find(|r| r.key == MONITOR) {
+        let options = texts::BOARD_15_SCREEN_TYPES
+            .iter()
+            .map(|(name, short, reason)| {
+                let option = ChoiceOption::new(*name);
+                let option = match short {
+                    Some(short) => option.with_short(*short),
+                    None => option,
+                };
+                match reason {
+                    Some(reason) => option.unavailable(*reason),
+                    None => option,
+                }
+            })
+            .collect();
+        row.value = choice(0, options);
+    }
+    let mut screens = Screens::with_form(theme.clone(), form);
+    screens.update(&snap, &TO_DISPLAY, frame);
+    screens.update(&snap, &[UiAction::Down; 2], frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+    screens.update(&snap, &[UiAction::Down; BOARD_PAL_OPTION], frame);
 }
 
 /// The question of `HDMI-A-2` over the option list, in the HDMI state: a
@@ -571,12 +663,17 @@ mod tests {
     #[test]
     fn the_board_entries_and_their_confirm_fit_in_both_forms() {
         type Build = fn(&mut UiFrame, &Theme, Form);
-        let scenes: [(&str, Build); 4] = [
+        let scenes: [(&str, Build); 5] = [
             ("boards", output_pi4_boards),
             ("confirm", output_pi4_board_confirm),
             ("rgb-dual", output_pi4_rgb_dual_confirm),
             ("interlace", display_pi4_board_interlace),
+            ("screen-type", display_pi4_board_screen_type),
         ];
+        assert_eq!(
+            texts::BOARD_15_SCREEN_TYPES[BOARD_PAL_OPTION].0,
+            "15 kHz PAL"
+        );
         for form in [Form::Landscape, Form::Portrait] {
             for (name, build) in scenes {
                 let mut frame = UiFrame::new();
@@ -602,6 +699,7 @@ mod tests {
                         texts::RGB_DUAL_15_MESSAGE,
                         texts::BOARD_SHORTS[RGB_DUAL_15_ENTRY - FIRST_BOARD_ENTRY],
                     ],
+                    "screen-type" => &["15 kHz PAL", texts::NO_GRID_MODE],
                     _ => &["Interlace", super::super::row_help::INTERLACE],
                 };
                 for text in want {
