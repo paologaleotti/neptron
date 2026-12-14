@@ -598,6 +598,21 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: BOTH,
     },
     SceneDef {
+        name: "screens/output-pi4-boards",
+        build: pi_scenes::output_pi4_boards,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/output-pi4-board-confirm",
+        build: pi_scenes::output_pi4_board_confirm,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/output-pi4-rgb-dual-confirm",
+        build: pi_scenes::output_pi4_rgb_dual_confirm,
+        forms: BOTH,
+    },
+    SceneDef {
         name: "screens/notice-output-stays-hdmi",
         build: pi_scenes::notice_output_stays_hdmi,
         forms: BOTH,

@@ -278,7 +278,22 @@ fn the_pi_scenes_show_the_texts_of_the_app() {
             .into_iter()
             .map(|e| crate::pages::shown_name(&e.label).to_owned())
             .collect();
-    // The scene shows the connectors only. The board entries follow them
-    // in the app; the scene lives in neptron-ui.
-    assert_eq!(entries[..4], pi_texts::PI4_OUTPUTS);
+    assert_eq!(entries, pi_texts::PI4_OUTPUTS);
+    let menu =
+        crate::video_output::menu_entries(&facts, &crate::video_output::VideoChoice::Auto, &[]);
+    let shorts: Vec<&str> = menu.iter().filter_map(|e| e.short.as_deref()).collect();
+    assert_eq!(shorts, pi_texts::BOARD_SHORTS);
+    assert_eq!(crate::video_output::UNTESTED_HELP, pi_texts::UNTESTED_HELP);
+    assert_eq!(
+        crate::video_output::BOARD_RESTART_MESSAGE,
+        pi_texts::BOARD_RESTART_MESSAGE
+    );
+    assert_eq!(
+        crate::video_output::RGB_DUAL_15_MESSAGE,
+        pi_texts::RGB_DUAL_15_MESSAGE
+    );
+    assert_eq!(
+        crate::video_output::RGB_DUAL_31_MESSAGE,
+        pi_texts::RGB_DUAL_31_MESSAGE
+    );
 }

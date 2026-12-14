@@ -1,5 +1,6 @@
 //! The scenes of the video output: the option list of the Video output row of a
-//! Pi 4 and of a PC, its questions, the notices of the output and of the
+//! Pi 4, with the GPIO boards after the connectors, and of a PC, its questions,
+//! the notices of the output and of the
 //! sound, and the TV standards of the composite output of a Pi 5. The texts are those of the app; a test of the app keeps them
 //! equal.
 
@@ -21,8 +22,42 @@ use super::{DISPLAY_PAGE, GRID_PAGE, Screens};
 
 /// The texts of the video output of a Raspberry Pi, as the app gives them.
 pub mod pi_texts {
-    /// The options of the Video output row of a Pi 4, in both states.
-    pub const PI4_OUTPUTS: [&str; 4] = ["Auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
+    /// The options of the Video output row of a Pi 4, in both states: the
+    /// connectors, then one entry for each board and monitor answer.
+    pub const PI4_OUTPUTS: [&str; 11] = [
+        "Auto",
+        "HDMI-A-1",
+        "HDMI-A-2",
+        "Composite-1",
+        "VGA666 15 kHz (untested)",
+        "VGA666 15-31 kHz (untested)",
+        "VGA666 31 kHz (untested)",
+        "Pi2SCART (untested)",
+        "RGB-Pi (untested)",
+        "RGB-Dual 15 kHz (untested)",
+        "RGB-Dual 31 kHz (untested)",
+    ];
+    /// The short value of each board entry of [`PI4_OUTPUTS`], in its
+    /// order, for the value column of the row.
+    pub const BOARD_SHORTS: [&str; 7] = [
+        "VGA666 15k",
+        "VGA666 15-31k",
+        "VGA666 31k",
+        "Pi2SCART",
+        "RGB-Pi",
+        "RGB-Dual 15k",
+        "RGB-Dual 31k",
+    ];
+    /// The help line of a board entry.
+    pub const UNTESTED_HELP: &str =
+        "Untested on this Pi. No picture? Hold Select and Start while the Pi starts.";
+    /// The message of the confirm of a board entry: the Pi restarts.
+    pub const BOARD_RESTART_MESSAGE: &str = "The Pi restarts to change the video output. No picture? Hold Select and Start while the Pi starts.";
+    /// The message of the confirm of the RGB Dual at 15 kHz, with the
+    /// position of its 31 kHz switch.
+    pub const RGB_DUAL_15_MESSAGE: &str = "The Pi restarts to change the video output. Set the 31 kHz switch of the board to off. No picture? Hold Select and Start while the Pi starts.";
+    /// The message of the confirm of the RGB Dual at 31 kHz.
+    pub const RGB_DUAL_31_MESSAGE: &str = "The Pi restarts to change the video output. Set the 31 kHz switch of the board to on. No picture? Hold Select and Start while the Pi starts.";
     /// The question of the confirm of a change of the output.
     pub const CHANGE_QUESTION: &str = "Change the video output?";
     /// The message of the confirm of a change of the output that restarts
@@ -80,6 +115,21 @@ const SECAM_OPTION: usize = 8;
 /// The index of `Composite-1` in the Output entries of a Pi 4.
 const COMPOSITE_ENTRY: usize = 3;
 
+/// The index of the first board entry in the Output entries of a Pi 4.
+const FIRST_BOARD_ENTRY: usize = 4;
+
+/// The index of `VGA666 15-31 kHz (untested)`, the longest entry, in the
+/// Output entries of a Pi 4.
+const LONGEST_ENTRY: usize = 5;
+
+/// The index of `RGB-Dual 15 kHz (untested)` in the Output entries of a
+/// Pi 4: the entry with the longest confirm message.
+const RGB_DUAL_15_ENTRY: usize = 9;
+
+/// The index of `RGB-Dual 31 kHz (untested)` in the Output entries of a
+/// Pi 4.
+const RGB_DUAL_31_ENTRY: usize = 10;
+
 /// The index of `HDMI-A-2` in the Output entries of a Pi 4.
 const HDMI2_ENTRY: usize = 2;
 
@@ -102,6 +152,29 @@ pub(super) fn output_pi4_composite(frame: &mut UiFrame, theme: &Theme, form: For
 pub(super) fn output_pi4_confirm(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let (mut screens, snap) = open_output(frame, theme, form, Output::Hdmi);
     screens.update(&snap, &[UiAction::Down; COMPOSITE_ENTRY], frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+}
+
+/// The option list of the Video output row of a Pi 4 in the HDMI state,
+/// with the focus on the longest board entry.
+pub(super) fn output_pi4_boards(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let (mut screens, snap) = open_output(frame, theme, form, Output::Hdmi);
+    screens.update(&snap, &[UiAction::Down; LONGEST_ENTRY], frame);
+}
+
+/// The question of the longest board entry over the option list, in the
+/// HDMI state: the Pi restarts, with the way back in the message.
+pub(super) fn output_pi4_board_confirm(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let (mut screens, snap) = open_output(frame, theme, form, Output::Hdmi);
+    screens.update(&snap, &[UiAction::Down; LONGEST_ENTRY], frame);
+    screens.update(&snap, &[UiAction::Accept], frame);
+}
+
+/// The question of the RGB Dual at 15 kHz over the option list, in the
+/// HDMI state: the message names the position of the 31 kHz switch.
+pub(super) fn output_pi4_rgb_dual_confirm(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let (mut screens, snap) = open_output(frame, theme, form, Output::Hdmi);
+    screens.update(&snap, &[UiAction::Down; RGB_DUAL_15_ENTRY], frame);
     screens.update(&snap, &[UiAction::Accept], frame);
 }
 
@@ -321,9 +394,23 @@ fn output_row(in_use: usize) -> MenuItem {
                 (0, 0) => ChoiceOption::new(*name).with_detail("HDMI-A-1"),
                 _ => ChoiceOption::new(*name),
             };
+            let option = match texts::BOARD_SHORTS.get(i.wrapping_sub(FIRST_BOARD_ENTRY)) {
+                Some(short) if i >= FIRST_BOARD_ENTRY => {
+                    option.with_short(*short).with_help(texts::UNTESTED_HELP)
+                }
+                _ => option,
+            };
             // `auto` takes the include in use, so it never restarts the Pi.
             let machine = i != 0 && composite(i) != composite(in_use);
-            let message = if machine {
+            // A board changes the include, so a change to or from one
+            // restarts the Pi.
+            let message = if i == RGB_DUAL_15_ENTRY {
+                texts::RGB_DUAL_15_MESSAGE
+            } else if i == RGB_DUAL_31_ENTRY {
+                texts::RGB_DUAL_31_MESSAGE
+            } else if i >= FIRST_BOARD_ENTRY {
+                texts::BOARD_RESTART_MESSAGE
+            } else if machine || in_use >= FIRST_BOARD_ENTRY {
                 texts::CHANGE_MESSAGE
             } else {
                 texts::APP_RESTART_MESSAGE
@@ -436,4 +523,57 @@ fn with_display_pi4_composite() -> Snapshot {
     }
     snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", with_helps(rows));
     snap
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The longest board entry, its short value, its help line, the
+    /// confirm with its message and the confirm of the RGB Dual with the
+    /// position of its switch show whole on the 15 kHz menu canvas in
+    /// both forms.
+    #[test]
+    fn the_board_entries_and_their_confirm_fit_in_both_forms() {
+        type Build = fn(&mut UiFrame, &Theme, Form);
+        let scenes: [(&str, Build); 3] = [
+            ("boards", output_pi4_boards),
+            ("confirm", output_pi4_board_confirm),
+            ("rgb-dual", output_pi4_rgb_dual_confirm),
+        ];
+        for form in [Form::Landscape, Form::Portrait] {
+            for (name, build) in scenes {
+                let mut frame = UiFrame::new();
+                build(&mut frame, &Theme::default(), form);
+                let clipped: Vec<&str> = frame
+                    .tree
+                    .rows()
+                    .filter(|r| r.clipped)
+                    .map(|r| r.label)
+                    .collect();
+                assert!(clipped.is_empty(), "{form:?} {name}: {clipped:?}");
+                let labels: Vec<&str> = frame.tree.rows().map(|r| r.label).collect();
+                let shown = labels.join(" ");
+                let want: &[&str] = match name {
+                    "boards" => &[texts::PI4_OUTPUTS[LONGEST_ENTRY], texts::UNTESTED_HELP],
+                    "confirm" => &[
+                        texts::CHANGE_QUESTION,
+                        texts::BOARD_RESTART_MESSAGE,
+                        texts::BOARD_SHORTS[LONGEST_ENTRY - FIRST_BOARD_ENTRY],
+                    ],
+                    _ => &[
+                        texts::CHANGE_QUESTION,
+                        texts::RGB_DUAL_15_MESSAGE,
+                        texts::BOARD_SHORTS[RGB_DUAL_15_ENTRY - FIRST_BOARD_ENTRY],
+                    ],
+                };
+                for text in want {
+                    assert!(
+                        shown.contains(text),
+                        "{form:?} {name}: {text} in {labels:?}"
+                    );
+                }
+            }
+        }
+    }
 }

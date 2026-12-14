@@ -222,7 +222,11 @@ fn on_a_pi_4_the_output_entries_and_their_question_are_found_and_never_accepted(
                 _ => None,
             })
             .expect("the Video output row");
-        assert_eq!(entries.len(), 4, "the four entries of a Pi 4: {entries:?}");
+        assert_eq!(
+            entries.len(),
+            11,
+            "the four outputs and the seven board entries of a Pi 4: {entries:?}"
+        );
         for label in std::iter::once("Video output").chain(entries.iter().map(String::as_str)) {
             assert!(
                 found.labels.contains(label),

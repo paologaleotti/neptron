@@ -410,7 +410,8 @@ fn draw_question(
     let content = DialogContent {
         title: &confirmation.question,
         message: &confirmation.message,
-        buttons: &["Cancel", &option.label],
+        // A button has room for the short value of a long option only.
+        buttons: &["Cancel", option.short.as_deref().unwrap_or(&option.label)],
         tone: DialogTone::Normal,
     };
     draw_dialog(&asking.dialog, &content, &[], theme, metrics, frame);
