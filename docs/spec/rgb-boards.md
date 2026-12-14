@@ -544,6 +544,43 @@ The confirm and the first-run notice say how to get back: "No picture? Hold Sele
 
 The `[video]` comment lists the board values in the order of the menu, and a `monitor` example that says it goes only with `vga666` or `rgb-dual`, and as `15khz` with `pi2scart` and `rgb-pi`. A test holds the file byte for byte to the text of the spec of the work package that changes it.
 
+The text of the Pi with the boards (W5). It replaces the text of the Pi in `video-output.md` 2.7, which has no board:
+
+```toml
+# NEPTRON settings on the boot partition. This partition is FAT32: edit it
+# on any PC.
+#
+# [video] is the video output. NEPTRON reads it at every start, and the
+# Video output row of the Display page writes it. Use the same values as
+# the menu.
+#
+# No picture? Hold Select and Start on a controller (or Right Shift and
+# Enter on a keyboard) while you turn the machine on. Keep them held
+# until the green LED blinks fast, at most 20 s after the start. The
+# output is auto again. The machine starts again when that is necessary.
+
+[video]
+# output = "auto"
+#   auto        HDMI when a display answers, else composite (Pi)
+#   HDMI-A-1    HDMI0. HDMI-A-2 is HDMI1 (Pi 4 and Pi 5)
+#   Composite-1 the composite output
+#   vga666      a VGA666 board. It needs a monitor line
+#   pi2scart    a Pi2SCART board, 15 kHz
+#   rgb-pi      the RGB-Pi cable on the GPIO pins, 15 kHz
+#   rgb-dual    a Recalbox RGB Dual. It needs a monitor line
+# monitor = "15khz"
+#   15khz       a 15 kHz TV or arcade monitor
+#   15-31khz    a monitor for 15 and 31 kHz (vga666 only)
+#   31khz       a 31 kHz PC monitor (vga666 and rgb-dual)
+# A monitor line goes only with output = "vga666" or "rgb-dual", or as
+# "15khz" with "pi2scart" and "rgb-pi".
+
+[display]
+# tv       = "auto"     # auto (NTSC) | ntsc | ntsc_j | ntsc_443 | pal_60 | pal_m | pal | pal_n | secam | mono_60 | mono_50
+# tv_width = "aspect"   # aspect | integer | fill
+# orientation = "0"     # 0 | 90 | 180 | 270
+```
+
 ## 12. Tests and the hardware checklist
 
 ### 12.1 What runs with no hardware

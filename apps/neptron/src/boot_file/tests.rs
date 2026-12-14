@@ -5,11 +5,12 @@ use super::*;
 const PI_FILE: &str = include_str!("../../../../os/board/rpi/neptron.toml");
 const PC_FILE: &str = include_str!("../../../../os/board/pc/neptron.toml");
 const SPEC: &str = include_str!("../../../../docs/spec/video-output.md");
+const BOARDS_SPEC: &str = include_str!("../../../../docs/spec/rgb-boards.md");
 
-/// The TOML block of the spec after the line `heading`.
-fn spec_block(heading: &str) -> &'static str {
-    let at = SPEC.find(heading).expect("the spec has the heading");
-    let rest = &SPEC[at..];
+/// The TOML block of `spec` after the line `heading`.
+fn spec_block(spec: &'static str, heading: &str) -> &'static str {
+    let at = spec.find(heading).expect("the spec has the heading");
+    let rest = &spec[at..];
     let start = rest.find("```toml\n").expect("a TOML block") + "```toml\n".len();
     let end = rest[start..].find("```\n").expect("the end of the block");
     &rest[start..start + end]
@@ -319,8 +320,11 @@ fn the_inbox_ignores_the_video_section() {
 /// user.
 #[test]
 fn the_shipped_files_are_the_text_of_the_spec() {
-    assert_eq!(PI_FILE, spec_block("The text of the Pi:"));
-    assert_eq!(PC_FILE, spec_block("The text of the PC:"));
+    assert_eq!(
+        PI_FILE,
+        spec_block(BOARDS_SPEC, "The text of the Pi with the boards")
+    );
+    assert_eq!(PC_FILE, spec_block(SPEC, "The text of the PC:"));
 }
 
 #[test]
@@ -396,12 +400,14 @@ fn video_examples(file: &str) -> Vec<(String, String)> {
     out
 }
 
-/// Each example of `[video]`, set alone, is a value that this version
-/// takes on the machine of the file: the template offers nothing that the
-/// start refuses.
+/// Each example of `[video]` is a value that this version takes on the
+/// machine of the file: the template offers nothing that the start
+/// refuses. A board that asks for its monitor takes its first answer, and
+/// a monitor answer goes with the VGA666, which takes every answer.
 #[test]
-fn each_example_of_the_shipped_files_is_taken_alone() {
-    use crate::video_output::{Card, MachineFacts, Model, choose};
+fn each_example_of_the_shipped_files_is_taken() {
+    use crate::video_output::{Board, Card, MachineFacts, Model, choose};
+    use neptron_ui::snapshot::NoticeKind;
     for (name, file, facts) in [
         (
             "rpi",
@@ -420,10 +426,18 @@ fn each_example_of_the_shipped_files_is_taken_alone() {
         let examples = video_examples(file);
         assert!(examples.len() > 2, "{name}: {examples:?}");
         for (key, value) in examples {
-            let text = format!("[video]\n{key} = \"{value}\"\n");
+            let mut text = format!("[video]\n{key} = \"{value}\"\n");
+            if key == "monitor" {
+                text.push_str("output = \"vga666\"\n");
+            } else if let Some(board) = Board::parse(&value)
+                && board.preset().needs_monitor
+            {
+                let answer = board.preset().answers[0].value();
+                text.push_str(&format!("monitor = \"{answer}\"\n"));
+            }
             let start = choose(&read(&text), &facts);
             assert!(
-                start.notices.is_empty(),
+                start.notices.iter().all(|n| n.kind == NoticeKind::Info),
                 "{name}: {key} = {value}: {:?}",
                 start.notices
             );
