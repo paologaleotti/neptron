@@ -319,8 +319,6 @@ pub const VIDEO_KEYS: [&str; 7] = [
     DISPLAY_FLICKER_FILTER,
 ];
 
-/// The detail of the `auto` option of the audio output.
-const AUTO_OUTPUT_DETAIL: &str = "Automatic";
 /// The detail of a stored output that the backend did not list.
 const MISSING_OUTPUT_DETAIL: &str = "Not connected";
 
@@ -801,7 +799,7 @@ pub fn video_output_row(mut row: MenuItem, menu: &VideoMenu, in_game: bool) -> M
         .entries
         .iter()
         .map(|entry| {
-            let mut option = ChoiceOption::new(entry.label.clone());
+            let mut option = ChoiceOption::new(shown_name(&entry.label));
             if let Some(help) = entry.help {
                 option = option.with_detail(help);
             }
@@ -836,6 +834,37 @@ pub fn video_output_row(mut row: MenuItem, menu: &VideoMenu, in_game: bool) -> M
         options,
     };
     row
+}
+
+/// Gives the `Auto` option of the Video output row of `page` the connector
+/// in use, `in_use`, as its detail, while the row has `Auto` chosen: it is
+/// the connector that the info box shows. With a named connector chosen
+/// the run does not know what `Auto` would give, so the option has no
+/// detail. An option with a detail of its own keeps it.
+pub fn name_auto_output(config: &Config, page: &mut SettingsPage, in_use: &str) {
+    if in_use.is_empty() || in_use == AUTO {
+        return;
+    }
+    let Some(key) = config
+        .schema()
+        .entries()
+        .iter()
+        .position(|e| e.key == DISPLAY_OUTPUT)
+        .and_then(|p| u32::try_from(p).ok())
+    else {
+        return;
+    };
+    for row in page.rows.iter_mut().filter(|r| r.key == SettingKey(key)) {
+        let SettingValue::Choice { index, options } = &mut row.value else {
+            continue;
+        };
+        if let Some(auto) = options
+            .get_mut(*index)
+            .filter(|o| o.label == AUTO_LABEL && o.detail.is_empty())
+        {
+            auto.detail = in_use.to_owned();
+        }
+    }
 }
 
 /// The rows that end safe mode, at the end of the Display panel: `Keep
@@ -1210,17 +1239,25 @@ pub const NAME_WARNING_LABEL: &str = "Warning";
 /// The text of the row of the collision warning.
 pub const NAME_CONFLICT_TEXT: &str = "Another machine has this name";
 
-/// The text of the `auto` option in the value column of the name row,
-/// which holds 14 characters: the `Host name` row shows the name.
-pub const AUTOMATIC_SHORT: &str = "Automatic";
+/// The label of the `auto` option of a row that names a thing: the video
+/// output, the screen type, the TV standard, the audio output and the
+/// machine name. The value column of the name row shows it alone, as the
+/// `Host name` row shows the name.
+pub const AUTO_LABEL: &str = "Auto";
 
-/// The label of the `auto` option of the name row: `Automatic` and the
+/// The label of the `auto` option of the name row: `Auto` and the
 /// automatic name of the machine, when the boot gave one.
 pub fn automatic_name_label(name: &NameInfo) -> String {
     match &name.record {
-        Some(record) => format!("Automatic ({})", record.automatic),
-        None => "Automatic".to_owned(),
+        Some(record) => format!("{AUTO_LABEL} ({})", record.automatic),
+        None => AUTO_LABEL.to_owned(),
     }
+}
+
+/// The label of the option `value` of a row that names a thing: `Auto` for
+/// `auto`, which the files keep in lower case, else the value.
+pub fn shown_name(value: &str) -> &str {
+    if value == AUTO { AUTO_LABEL } else { value }
 }
 
 /// The `Name` row of the setting, the name that the setting gives at the
@@ -1233,7 +1270,7 @@ fn name_rows(config: &Config, names: Names<'_>, name: &NameInfo) -> Vec<MenuItem
             && let Some(auto) = options.first_mut()
         {
             auto.label = automatic_name_label(name);
-            auto.short = Some(AUTOMATIC_SHORT.to_owned());
+            auto.short = Some(AUTO_LABEL.to_owned());
         }
         rows.push(row);
     }
@@ -1703,7 +1740,7 @@ fn name_option(key: &str, name: String, names: Names<'_>) -> ChoiceOption {
     };
     let option = match key {
         DISPLAY_MONITOR => screen_type_option(name),
-        _ => ChoiceOption::new(name),
+        _ => ChoiceOption::new(shown_name(&name)),
     };
     match detail {
         Some(detail) => option.with_detail(detail),
@@ -1711,11 +1748,14 @@ fn name_option(key: &str, name: String, names: Names<'_>) -> ChoiceOption {
     }
 }
 
-/// The option of the screen type `id`: `Flat panel` for `flat`, the name
-/// of a generic preset with its short form, or the id of any other preset.
+/// The option of the screen type `id`: `Auto`, `Flat panel` for `flat`,
+/// the name of a generic preset with its short form, or the id of any
+/// other preset.
 fn screen_type_option(id: String) -> ChoiceOption {
-    if id == FLAT {
-        return ChoiceOption::new(FLAT_PANEL_LABEL);
+    match id.as_str() {
+        AUTO => return ChoiceOption::new(AUTO_LABEL),
+        FLAT => return ChoiceOption::new(FLAT_PANEL_LABEL),
+        _ => {}
     }
     match crate::presets::screen_type_name(&id) {
         Some((name, Some(short))) => ChoiceOption::new(name).with_short(short),
@@ -1729,7 +1769,7 @@ fn screen_type_option(id: String) -> ChoiceOption {
 /// name. A listed device shows the head of its label in the row.
 fn output_option(name: String, outputs: &[OutputDevice]) -> ChoiceOption {
     if name == AUTO {
-        return ChoiceOption::new(name).with_detail(AUTO_OUTPUT_DETAIL);
+        return ChoiceOption::new(AUTO_LABEL);
     }
     let Some(device) = outputs.iter().find(|o| o.name == name) else {
         return ChoiceOption::new(name).with_detail(MISSING_OUTPUT_DETAIL);
@@ -1907,7 +1947,7 @@ fn tv_option(choice: &str, detected: &Detected) -> ChoiceOption {
             standard,
         ),
         None => (
-            ChoiceOption::new(choice).with_detail(crate::tv::label(TV_AUTO_STANDARD)),
+            ChoiceOption::new(shown_name(choice)).with_detail(crate::tv::label(TV_AUTO_STANDARD)),
             TV_AUTO_STANDARD,
         ),
     };
@@ -2281,13 +2321,13 @@ mod tests {
         assert_eq!(
             shown,
             [
-                ("auto", "Automatic"),
+                ("Auto", ""),
                 ("Analog (HDA Intel PCH)", "ALC221 Analog"),
                 ("DELL U2724D (HDMI/DP)", "Monitor connected"),
             ]
         );
         let shorts: Vec<_> = options.iter().map(|o| o.value_text()).collect();
-        assert_eq!(shorts, ["auto", "Analog", "DELL U2724D"]);
+        assert_eq!(shorts, ["Auto", "Analog", "DELL U2724D"]);
         assert!(!page.rows[1].live);
         let output = config.schema().get(AUDIO_OUTPUT).expect("output");
         assert_eq!(
@@ -2391,6 +2431,39 @@ mod tests {
             .expect("the Video output row")
     }
 
+    #[test]
+    fn auto_on_the_video_output_row_names_the_connector_in_use() {
+        let config = config();
+        let mut page = SettingsPage::new(DISPLAY_PAGE, "Display", vec![output_row(None, false)]);
+        name_auto_output(&config, &mut page, "VGA-1");
+        let SettingValue::Choice { index, options } = &page.rows[0].value else {
+            panic!("{:?}", page.rows[0]);
+        };
+        assert_eq!(options[*index].label, AUTO_LABEL);
+        assert_eq!(options[*index].detail, "VGA-1");
+        assert!(
+            options.iter().skip(1).all(|o| o.detail.is_empty()),
+            "only Auto: {options:?}"
+        );
+
+        // A connector chosen by name: Auto has no detail.
+        let mut named = SettingsPage::new(DISPLAY_PAGE, "Display", vec![output_row(None, false)]);
+        if let SettingValue::Choice { index, .. } = &mut named.rows[0].value {
+            *index = 1;
+        }
+        name_auto_output(&config, &mut named, "VGA-1");
+        let SettingValue::Choice { options, .. } = &named.rows[0].value else {
+            panic!("a choice");
+        };
+        assert!(options.iter().all(|o| o.detail.is_empty()), "{options:?}");
+
+        // No connector known: nothing changes.
+        let mut unknown = SettingsPage::new(DISPLAY_PAGE, "Display", vec![output_row(None, false)]);
+        let before = unknown.clone();
+        name_auto_output(&config, &mut unknown, "");
+        assert_eq!(unknown, before);
+    }
+
     fn pi4_menu(current: &str, composite: bool, power: bool) -> VideoMenu {
         use crate::video_output::{Card, MachineFacts, Model, VideoChoice, menu_entries};
         let cards = if composite {
@@ -2467,7 +2540,7 @@ mod tests {
             let (index, options) = options_of(&row);
             assert_eq!(index, in_use, "{output}");
             let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
-            assert_eq!(labels, ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"]);
+            assert_eq!(labels, ["Auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"]);
             for (option, kind) in options.iter().zip(kinds) {
                 assert_eq!(option.unavailable, None, "{output}");
                 let message = option.confirm.as_ref().map(|c| {
@@ -2536,7 +2609,7 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            [("auto", ""), ("VGA-1", ""), ("DP-1", NO_DISPLAY_HELP)]
+            [("Auto", ""), ("VGA-1", ""), ("DP-1", NO_DISPLAY_HELP)]
         );
         assert!(options[1..].iter().all(|o| {
             o.confirm
@@ -2551,7 +2624,7 @@ mod tests {
         assert_eq!(row.scopes, Scopes::NONE);
         let (_, options) = options_of(&row);
         let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(labels, ["auto", "VGA-1"]);
+        assert_eq!(labels, ["Auto", "VGA-1"]);
         assert!(options.iter().all(|o| o.confirm.is_none()));
     }
 
@@ -3474,7 +3547,7 @@ mod tests {
             panic!("a choice");
         };
         assert_eq!(*index, 0);
-        assert_eq!(options[0].label, AUTO);
+        assert_eq!(options[0].label, AUTO_LABEL);
         assert_eq!(options[0].detail, "NPT FHD 24  1920x1080 60 Hz");
         assert_eq!(options[1].label, FLAT_PANEL_LABEL);
         assert_eq!(options.len(), 2, "no preset in this test");
@@ -3912,7 +3985,7 @@ mod tests {
             .iter()
             .map(|o| (o.label.as_str(), o.detail.as_str()))
             .collect();
-        assert_eq!(shown[0], ("auto", "NTSC (60 Hz)"));
+        assert_eq!(shown[0], ("Auto", "NTSC (60 Hz)"));
         assert_eq!(shown[1], ("NTSC (60 Hz)", ""));
         assert_eq!(shown[4], ("PAL 60 (60 Hz)", ""));
         assert_eq!(
@@ -3967,7 +4040,7 @@ mod tests {
             .filter(|o| o.is_enabled())
             .map(|o| o.label.as_str())
             .collect();
-        assert_eq!(enabled, ["auto", "NTSC (60 Hz)", "PAL (50 Hz)"]);
+        assert_eq!(enabled, ["Auto", "NTSC (60 Hz)", "PAL (50 Hz)"]);
         let reasons: Vec<_> = options
             .iter()
             .filter_map(|o| o.unavailable.as_deref())
@@ -4356,7 +4429,7 @@ mod tests {
     }
 
     #[test]
-    fn the_name_row_offers_automatic_with_the_name_and_the_pick_list() {
+    fn the_name_row_offers_auto_with_the_name_and_the_pick_list() {
         let page = named_page(&record("neptron-7f3a", "neptron-7f3a"), "");
         assert_eq!(page.rows[0].label, "Address eth0");
         let row = &page.rows[1];
@@ -4365,9 +4438,9 @@ mod tests {
             panic!("{:?}", row.value)
         };
         assert_eq!(*index, 0);
-        assert_eq!(options[0].value_text(), AUTOMATIC_SHORT);
+        assert_eq!(options[0].value_text(), AUTO_LABEL);
         let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
-        let mut expected = vec!["Automatic (neptron-7f3a)"];
+        let mut expected = vec!["Auto (neptron-7f3a)"];
         expected.extend(neptron_platform::PICK_LIST);
         assert_eq!(labels, expected);
         for option in options {
@@ -4391,7 +4464,7 @@ mod tests {
         let SettingValue::Choice { options, .. } = &desktop.rows[1].value else {
             panic!("{:?}", desktop.rows[1].value)
         };
-        assert_eq!(options[0].label, "Automatic", "no name file on a desktop");
+        assert_eq!(options[0].label, AUTO_LABEL, "no name file on a desktop");
     }
 
     #[test]

@@ -28,7 +28,7 @@ const FRAMES_TO_THE_END: u32 = 1_000;
 const HOLD_FRAMES: u32 = (BLIND_RECOVERY_HOLD_NS / 16_000_000) as u32 + 30;
 
 /// The entries of the Video output row of a Pi 4, in both states.
-const PI4_ENTRIES: [&str; 4] = ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
+const PI4_ENTRIES: [&str; 4] = ["Auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
 
 /// Makes the boot partition of the rig, with its `config.txt`.
 fn boot_partition(rig: &Rig) {

@@ -201,24 +201,35 @@ fn on_a_pi_4_the_output_entries_and_their_question_are_found_and_never_accepted(
         };
         // The frames of the crawl panic when the run ends.
         crawl(&mut rig, &mut found, 0);
-        for label in [
-            "Video output",
-            "auto",
-            "HDMI-A-1",
-            "HDMI-A-2",
-            "Composite-1",
-        ] {
+        assert_eq!(rig.screen(), "home", "the crawl ends at home");
+        rig.focus("Settings");
+        rig.tap(&[Control::A]);
+        rig.focus("Display");
+        rig.tap(&[Control::A]);
+        // The entries come from the row that the app built, so a renamed
+        // entry is checked as it shows.
+        let entries: Vec<String> = rig
+            .shell()
+            .snapshot()
+            .settings
+            .rows
+            .iter()
+            .find(|r| r.label == "Video output")
+            .and_then(|r| match &r.value {
+                neptron_ui::snapshot::SettingValue::Choice { options, .. } => {
+                    Some(options.iter().map(|o| o.label.clone()).collect())
+                }
+                _ => None,
+            })
+            .expect("the Video output row");
+        assert_eq!(entries.len(), 4, "the four entries of a Pi 4: {entries:?}");
+        for label in std::iter::once("Video output").chain(entries.iter().map(String::as_str)) {
             assert!(
                 found.labels.contains(label),
                 "the row {label} is on no screen: {:?}",
                 found.labels
             );
         }
-        assert_eq!(rig.screen(), "home", "the crawl ends at home");
-        rig.focus("Settings");
-        rig.tap(&[Control::A]);
-        rig.focus("Display");
-        rig.tap(&[Control::A]);
         rig.focus("Video output");
         rig.tap(&[Control::A]);
         assert_eq!(rig.screen(), "options");

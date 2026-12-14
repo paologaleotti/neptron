@@ -1518,7 +1518,7 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
         ..Scopes::NONE
     };
     let names = |names: &[&str]| names.iter().map(|n| ChoiceOption::new(*n)).collect();
-    let mut standards = vec![ChoiceOption::new("auto").with_detail("NTSC (60 Hz)")];
+    let mut standards = vec![ChoiceOption::new("Auto").with_detail("NTSC (60 Hz)")];
     standards.extend(
         [
             ("NTSC (60 Hz)", "NTSC"),
@@ -1538,7 +1538,7 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
         setting(
             OUTPUT,
             "Video output",
-            choice(0, names(&["auto", "HDMI-A-1", "Composite-1"])),
+            choice(0, names(&["Auto", "HDMI-A-1", "Composite-1"])),
             Level::Default,
             Scopes::NONE,
         ),
@@ -1547,7 +1547,7 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
             "Screen type",
             choice(
                 0,
-                names(&["auto", "Generic 15 kHz", "15 kHz NTSC", "15 kHz PAL"]),
+                names(&["Auto", "Generic 15 kHz", "15 kHz NTSC", "15 kHz PAL"]),
             ),
             Level::Default,
             global,
@@ -2299,11 +2299,10 @@ fn input_empty(frame: &mut UiFrame, theme: &Theme, form: Form) {
 /// The automatic name of the machine of the Network scenes.
 const MACHINE_NAME: &str = "neptron-7f3a";
 
-/// The `Name` row of the Network panel as the app gives it: `Automatic`
+/// The `Name` row of the Network panel as the app gives it: `Auto`
 /// with the automatic name, then the pick list, at `index`.
 fn name_row(index: usize) -> MenuItem {
-    let mut options =
-        vec![ChoiceOption::new(format!("Automatic ({MACHINE_NAME})")).with_short("Automatic")];
+    let mut options = vec![ChoiceOption::new(format!("Auto ({MACHINE_NAME})")).with_short("Auto")];
     options.extend(
         [
             "neptron",
@@ -3040,7 +3039,7 @@ pub(super) fn audio_rows() -> Vec<MenuItem> {
         choice(
             2,
             vec![
-                ChoiceOption::new("auto").with_detail("Automatic"),
+                ChoiceOption::new("Auto"),
                 ChoiceOption::new("Analog (HDA Intel PCH)")
                     .with_detail("ALC221 Analog")
                     .with_short("Analog"),

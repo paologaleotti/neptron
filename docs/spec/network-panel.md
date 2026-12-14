@@ -23,7 +23,7 @@ The panel lists rows in this order. Every row is an information row (see "The in
 | Address | `Address` | `None (no cable or no network)` | the file is valid and has no `[[address]]` table |
 | Address | `Address` | `Not known` | the file is missing, cannot be read, does not parse, or has another version |
 | Address | `Address` | `Reading...` | the reader thread runs and no read has ended since the start of the run |
-| Name | `Name` | the setting `network.name`: `Automatic (<automatic name>)` or a name (a choice row, not an information row) | always |
+| Name | `Name` | the setting `network.name`: `Auto (<automatic name>)` or a name (a choice row, not an information row) | always |
 | At next start | `At next start` | the name that the setting gives at the next start | the boot wrote `/run/neptron/name.toml` and the setting gives another name than the one in use |
 | Warning | `Warning` | `Another machine has this name` | the boot wrote the name file and `/run/neptron/name-conflict` is there |
 | Host name | `Host name` | `host_name` of the file | the file is valid and its host name is valid |
@@ -52,7 +52,7 @@ One port with a lease, share on:
 
 ```
 Address eth0                       192.168.0.112
-Name                    Automatic (neptron-7f3a)
+Name                    Auto (neptron-7f3a)
 Host name                           neptron-7f3a
 Network name                  neptron-7f3a.local
 Share                                         On
@@ -66,7 +66,7 @@ No lease (no cable, or no DHCP answer):
 
 ```
 Address            None (no cable or no network)
-Name                    Automatic (neptron-7f3a)
+Name                    Auto (neptron-7f3a)
 Host name                           neptron-7f3a
 Network name                  neptron-7f3a.local
 Share                                         On

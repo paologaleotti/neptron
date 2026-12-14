@@ -21,8 +21,8 @@ use super::{DISPLAY_PAGE, GRID_PAGE, Screens};
 
 /// The texts of the video output of a Raspberry Pi, as the app gives them.
 pub mod pi_texts {
-    /// The entries of the Video output row of a Pi 4, in both states.
-    pub const PI4_OUTPUTS: [&str; 4] = ["auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
+    /// The options of the Video output row of a Pi 4, in both states.
+    pub const PI4_OUTPUTS: [&str; 4] = ["Auto", "HDMI-A-1", "HDMI-A-2", "Composite-1"];
     /// The question of the confirm of a change of the output.
     pub const CHANGE_QUESTION: &str = "Change the video output?";
     /// The message of the confirm of a change of the output that restarts
@@ -42,7 +42,7 @@ pub mod pi_texts {
         "The video output did not take effect after a restart. This start uses HDMI. See the log.";
     /// The entries of the Video output row of a PC with two cards that both have
     /// `HDMI-A-1`.
-    pub const PC_OUTPUTS: [&str; 5] = ["auto", "card0/HDMI-A-1", "DP-1", "card1/HDMI-A-1", "VGA-1"];
+    pub const PC_OUTPUTS: [&str; 5] = ["Auto", "card0/HDMI-A-1", "DP-1", "card1/HDMI-A-1", "VGA-1"];
     /// The text on the confirm while the Pi restarts.
     pub const RESTARTING: &str = "Restarting...";
     /// The notice of a named composite output that a Pi 4 in the HDMI

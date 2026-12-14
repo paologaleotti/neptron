@@ -2246,11 +2246,11 @@ fn the_audio_output_applies_from_its_option_list_with_auto_first() {
     run.step(&snap, &[Accept]);
     assert_eq!(run.screen(), "options");
     let labels = run.labels();
-    let auto = labels.iter().position(|l| *l == "auto").expect("auto");
+    let auto = labels.iter().position(|l| *l == "Auto").expect("Auto");
     assert_eq!(
         labels[auto..auto + 3],
         [
-            "auto",
+            "Auto",
             "Analog (HDA Intel PCH)",
             "HDMI/DP 1 (HDA Intel PCH)"
         ]
@@ -2665,7 +2665,7 @@ fn the_network_panel_shows_information_rows_and_takes_no_change() {
         rows,
         [
             ("Address eth0", Some("192.168.0.112"), info, false),
-            ("Name", Some("Automatic"), Some(crate::RowKind::Page), false),
+            ("Name", Some("Auto"), Some(crate::RowKind::Page), false),
             ("Host name", Some("neptron-7f3a"), info, false),
             ("Network name", Some("neptron-7f3a.local"), info, false),
             ("Share", Some("On"), info, false),

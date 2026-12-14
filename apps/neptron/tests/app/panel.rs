@@ -110,7 +110,7 @@ fn a_1080p_panel_shows_the_menu_and_a_game_at_a_whole_scale() {
             let Some(SettingValue::Choice { options, index }) = monitor else {
                 panic!("the monitor row: {monitor:?}");
             };
-            assert_eq!(options[index].label, "auto");
+            assert_eq!(options[index].label, "Auto");
             assert_eq!(options[index].detail, "NPT FHD 24  1920x1080 60 Hz");
             // The picture mode applies to a panel, so its row opens the
             // options. The panel ignores the refresh policy, so its row is

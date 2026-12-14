@@ -172,7 +172,7 @@ An S/PDIF output is not an analog output: neither `auto` nor the fallback to the
 
 The HDMI card of a Raspberry Pi (card id `vc4hdmi`, driver `vc4-hdmi`) names its PCM `MAI PCM i2s-hifi-0`, with no HDMI word, so it is HDMI by its card: the list labels it `HDMI/DP 1 (vc4-hdmi)`. It has no ELD file in `/proc`, so `auto` does not take it (OP-102 point 2).
 
-The menu shows `auto` first (detail `Automatic`), then the list. A stored value that is not in the list stays an option, labelled with its raw value and the detail `Not connected`.
+The menu shows `Auto` first (the value `auto`, with no detail), then the list. A stored value that is not in the list stays an option, labelled with its raw value and the detail `Not connected`.
 
 For another driver (the desktop window on macOS), the list is SDL's, one entry per device, labelled with its name, and the `monitor` is `NotDigital`. SDL's ALSA default entry `ALSA default playback device` is never listed: `auto` stands for it.
 
@@ -245,7 +245,7 @@ The line goes to the log of the run before the frame loop starts, so `cargo xtas
 - The audio panel is a panel of the Settings page (`docs/spec/ui-navigation.md`): home, also with no games, has one `Settings` row, and `Settings > Audio` opens it.
 - `Audio` opens the Audio panel (`screens::AUDIO_PAGE`, screen id `audio`): a framed page with the rows `Volume` and `Audio output`, written at the global level.
 - `Volume` is a number row: left and right step it by 5, and it shows `< 75 % >`. This is the slider control of the settings pages, the same as the scanline strength. The standalone `Slider` template draws a track over two rows and no settings page uses it; putting it in a settings row would change every number row and its goldens, so the settings rows do not use it.
-- `Audio output` is a choice row: accept opens the list of its options with `auto` first, each with its detail, as in "The list the user sees".
+- `Audio output` is a choice row: accept opens the list of its options with `Auto` first, each with its detail, as in "The list the user sees".
 - The first page of the quick menu has a `Volume` row after `Resume`. It writes the game level with effect at once, and the keep prompt offers this game, the system or all games.
 - The UI crawler finds both keys through their labels, and the screen `audio`.
 

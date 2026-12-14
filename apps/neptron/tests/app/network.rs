@@ -120,7 +120,7 @@ fn the_panel_shows_the_address_the_names_and_the_share() {
         rows(&mut rig),
         [
             ("Address eth0".to_owned(), some("192.168.0.112")),
-            (NAME_LABEL.to_owned(), some("Automatic")),
+            (NAME_LABEL.to_owned(), some("Auto")),
             ("Host name".to_owned(), some("neptron")),
             ("Network name".to_owned(), some("neptron.local")),
             ("Share".to_owned(), some("On")),
@@ -333,12 +333,12 @@ fn a_pick_of_the_name_row_writes_the_setting_and_shows_the_next_name() {
     write_name(&rig.paths.run, NAME_IN_USE);
     on_the_network_panel(&mut rig);
     until_row(&mut rig, "Host name", "neptron");
-    assert_eq!(value(&mut rig, NAME_LABEL).as_deref(), Some("Automatic"));
+    assert_eq!(value(&mut rig, NAME_LABEL).as_deref(), Some("Auto"));
     assert_eq!(value(&mut rig, NEXT_NAME_LABEL), None);
     rig.focus(NAME_LABEL);
     rig.tap(&[Control::A]);
     assert_eq!(rig.screen(), "options");
-    rig.focus("Automatic (neptron-7f3a)");
+    rig.focus("Auto (neptron-7f3a)");
     rig.focus("neptron-office");
     rig.tap(&[Control::A]);
     rig.frames(2);

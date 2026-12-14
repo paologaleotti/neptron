@@ -172,6 +172,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             DISPLAY_PAGE => {
                 let mut page = pages::display_page(&self.config, names, self.in_game());
                 page.rows.extend(pages::safe_mode_rows(self.guard.phase()));
+                if let Some(display) = &self.snap.display {
+                    pages::name_auto_output(&self.config, &mut page, &display.output);
+                }
                 page
             }
             LIBRARY_PAGE => pages::library_page(self.library.scanning(), self.in_game()),

@@ -276,7 +276,7 @@ fn the_pi_scenes_show_the_texts_of_the_app() {
     let entries: Vec<String> =
         crate::video_output::menu_entries(&facts, &crate::video_output::VideoChoice::Auto, &[])
             .into_iter()
-            .map(|e| e.label)
+            .map(|e| crate::pages::shown_name(&e.label).to_owned())
             .collect();
     assert_eq!(entries, pi_texts::PI4_OUTPUTS);
 }
