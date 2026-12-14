@@ -47,6 +47,7 @@ class = "shown"
 label = "BIOS"
 help = "The BIOS of the board."
 apply = "restart"
+some_games = true
 values = [
   { value = "set", label = "Set" },
   { value = "aes", label = "Home", help = "The home console." },
@@ -608,8 +609,63 @@ fn a_launch_names_the_values_it_does_not_use() {
     assert_eq!(
         lines,
         [
-            "core option arc-skip = 1 at the game level is ignored: the option is not on the Game options page",
-            "core option not used: the core has no option arc-bios",
-        ]
+            "core option arc-skip = 1 at the game level is ignored: the option is not on the Game options page"
+        ],
+        "an option for some games at its default gives no line when the game does not declare it"
+    );
+    std::fs::write(
+        dir.join("games/neogeo/Game.toml"),
+        "[core.arc]\narc-bios = \"aes\"\n",
+    )
+    .expect("the file");
+    let chosen = config_in(&dir, Some("neogeo"));
+    let lines = launch_lines(core, "neogeo", MachineClass::Pc, &chosen, &refused);
+    assert_eq!(
+        lines,
+        ["core option not used: the core has no option arc-bios"],
+        "a value that the player chose keeps its line"
+    );
+    let unknown_value = [OptionError::UnknownValue {
+        key: "arc-bios".to_owned(),
+        value: "set".to_owned(),
+    }];
+    std::fs::remove_file(dir.join("games/neogeo/Game.toml")).expect("the file");
+    let plain = config_in(&dir, Some("neogeo"));
+    let lines = launch_lines(core, "neogeo", MachineClass::Pc, &plain, &unknown_value);
+    assert_eq!(
+        lines,
+        ["core option not used: option arc-bios has no value set"],
+        "a value that the core does not list keeps its line"
+    );
+    let every_game = ARCADE.replace("some_games = true\n", "");
+    let systems: Vec<DataSource<'_>> = SYSTEMS
+        .iter()
+        .map(|(name, text)| DataSource { name, text })
+        .collect();
+    let cores = [
+        DataSource {
+            name: "plain",
+            text: PLAIN,
+        },
+        DataSource {
+            name: "arc",
+            text: &every_game,
+        },
+        DataSource {
+            name: "con",
+            text: CONSOLE,
+        },
+        DataSource {
+            name: "tri",
+            text: THREE_D,
+        },
+    ];
+    let catalog = Catalog::from_sources(&systems, &cores).expect("the catalog");
+    let core = catalog.core_for("neogeo").expect("the core");
+    let lines = launch_lines(core, "neogeo", MachineClass::Pc, &plain, &refused);
+    assert_eq!(
+        lines,
+        ["core option not used: the core has no option arc-bios"],
+        "an option that the core declares for every game keeps its line"
     );
 }

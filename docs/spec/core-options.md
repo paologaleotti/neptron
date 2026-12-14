@@ -104,7 +104,7 @@ None of these stops a launch. Each gives one line in the log at the launch.
 - A key that the core does not declare by the end of the load (a new core version removed it): the host reports it, as for any held value. The page shows the row disabled with `Not used by this game`.
 - A core file value that the core does not declare fails the data test against `tests/traces` at build time, as before.
 
-The lines, as built (`core_pages::launch_lines`): `core option <key> = <value> at the game level is ignored: NEPTRON sets this option` (or `the option is not on the Game options page`, or `the page does not offer this value`), and `core option not used: the core has no option <key>`.
+The lines, as built (`core_pages::launch_lines`): `core option <key> = <value> at the game level is ignored: NEPTRON sets this option` (or `the option is not on the Game options page`, or `the page does not offer this value`), and `core option not used: the core has no option <key>`. A shown option with `some_games = true` gives no `core option not used` line when the core does not declare its key for the game and the player chose no value for it: the core then runs the game with its own default. A value that the player chose keeps the line, and so does every other option.
 
 ## 4. The core data format
 
@@ -122,6 +122,7 @@ The lines, as built (`core_pages::launch_lines`): `core option <key> = <value> a
 | `option.help` | string, `shown` only | The help text, 88 characters at most. |
 | `option.apply` | `"live"` or `"restart"`, `shown` only | Section 3.3. |
 | `option.systems` | list of strings, `shown` only, optional | The systems of the core that show it. Empty or missing: every system of the core. |
+| `option.some_games` | boolean, `shown` only, optional | `true`: the core declares the key only for some games. Default `false`. |
 | `option.values` | list of tables, `shown` only | `{ value, label, help }` in menu order; `help` is optional. The label has 14 characters at most, the help 88. Only these values are offered. |
 
 The machine classes are `pc`, `pi3`, `pi4` and `pi5`. `neptron-platform` detects the GPU; the app reads the class from it:

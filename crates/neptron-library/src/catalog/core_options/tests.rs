@@ -40,6 +40,7 @@ label = "BIOS"
 help = "The BIOS of the console."
 apply = "restart"
 systems = ["neogeo"]
+some_games = true
 values = [
   { value = "set", label = "Set" },
   { value = "aes", label = "Home (AES)", help = "The home console." },
@@ -87,6 +88,9 @@ fn the_classes_and_the_machine_tables_are_read() {
     assert_eq!(keys, ["c-dither"], "the BIOS shows on neogeo only");
     let (_, bios) = core.shown_options("neogeo").next().expect("the BIOS");
     assert_eq!(bios.apply, Apply::Restart);
+    assert!(bios.some_games);
+    let (_, dither) = core.shown_options("neogeo").nth(1).expect("the dither");
+    assert!(!dither.some_games, "the default is false");
     assert_eq!(
         bios.value("aes").map(|v| v.help.as_str()),
         Some("The home console.")
@@ -210,6 +214,10 @@ fn every_refused_form_names_its_fault() {
         ),
         (
             "[options]\nk = \"a\"\n[[option]]\nkey = \"k\"\nclass = \"owned\"\nrule = \"fixed\"\nlabel = \"L\"\n",
+            "owned option",
+        ),
+        (
+            "[options]\nk = \"a\"\n[[option]]\nkey = \"k\"\nclass = \"owned\"\nrule = \"fixed\"\nsome_games = true\n",
             "owned option",
         ),
         (

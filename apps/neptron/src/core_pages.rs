@@ -593,6 +593,12 @@ pub fn picked(
 /// The lines that a launch logs about its option values: the user values
 /// it ignored, and the values that the core did not take (a key that the
 /// core no longer declares, or a value it does not list).
+///
+/// A shown option that the core file marks as declared for some games
+/// (`some_games`) gives no line when the core does not declare its key
+/// and the player chose no value for it: the core then runs the game
+/// with its own default, which is the default of the file. A value that
+/// the player chose keeps its line.
 pub fn launch_lines(
     core: &CoreDef,
     system: &str,
@@ -600,14 +606,33 @@ pub fn launch_lines(
     config: &Config,
     refused: &[OptionError],
 ) -> Vec<String> {
-    let resolved = core.resolve_options(
-        system,
-        machine,
-        &config.core_values(Level::Game, &core.id),
-        &config.core_values(Level::System, &core.id),
-    );
+    let game = config.core_values(Level::Game, &core.id);
+    let system_values = config.core_values(Level::System, &core.id);
+    let resolved = core.resolve_options(system, machine, &game, &system_values);
+    let chosen = |key: &str| {
+        game.iter().chain(&system_values).any(|(k, v)| {
+            k == key
+                && !resolved
+                    .ignored
+                    .iter()
+                    .any(|i| i.key == key && i.value == *v)
+        })
+    };
+    let quiet = |e: &OptionError| match e {
+        OptionError::UnknownKey { key } => {
+            core.shown_options(system)
+                .any(|(k, shown)| k == key && shown.some_games)
+                && !chosen(key)
+        }
+        OptionError::UnknownValue { .. } => false,
+    };
     let mut lines: Vec<String> = resolved.ignored.iter().map(ToString::to_string).collect();
-    lines.extend(refused.iter().map(|e| format!("core option not used: {e}")));
+    lines.extend(
+        refused
+            .iter()
+            .filter(|e| !quiet(e))
+            .map(|e| format!("core option not used: {e}")),
+    );
     lines
 }
 

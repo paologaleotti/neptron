@@ -95,6 +95,9 @@ pub struct ShownOption {
     pub systems: Vec<String>,
     /// The values that the page offers, in menu order. Two or more.
     pub values: Vec<ShownValue>,
+    /// The core declares the key only for some games (`some_games = true`),
+    /// so a game that the core does not declare it for is no fault.
+    pub some_games: bool,
 }
 
 /// One value of a shown option.
@@ -367,6 +370,8 @@ pub(super) struct OptionFile {
     systems: Vec<String>,
     #[serde(default)]
     values: ValuesFile,
+    #[serde(default)]
+    some_games: bool,
 }
 
 /// `values` of an `[[option]]` entry: a list for a shown option, a table
@@ -484,12 +489,13 @@ fn parse_owned(
     let shown_keys = file.label.is_some()
         || file.help.is_some()
         || file.apply.is_some()
-        || !file.systems.is_empty();
+        || !file.systems.is_empty()
+        || file.some_games;
     if shown_keys {
         return Err(bad_name(
             source,
             &file.key,
-            "owned option (it has no label, help, apply or systems)",
+            "owned option (it has no label, help, apply, systems or some_games)",
         ));
     }
     let rule = file.rule.as_deref().unwrap_or("");
@@ -571,6 +577,7 @@ struct ShownFile<'a> {
     apply: Option<&'a str>,
     systems: &'a [String],
     values: &'a [ValueFile],
+    some_games: bool,
 }
 
 fn file_shown(file: &OptionFile) -> ShownFile<'_> {
@@ -585,6 +592,7 @@ fn file_shown(file: &OptionFile) -> ShownFile<'_> {
             ValuesFile::List(list) => list,
             ValuesFile::Table(_) => &[],
         },
+        some_games: file.some_games,
     }
 }
 
@@ -654,6 +662,7 @@ fn parse_shown(
         apply,
         systems: file.systems.to_vec(),
         values,
+        some_games: file.some_games,
     })
 }
 
