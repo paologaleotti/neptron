@@ -16,6 +16,7 @@ mod pipeline;
 mod rates;
 #[cfg(feature = "sdl3")]
 mod sdl;
+mod speaker;
 
 pub use alsa::{
     ALSA_NAME_PREFIX, AlsaCard, AlsaPcm, AlsaText, Eld, alsa_name, alsa_outputs, is_digital,
@@ -45,4 +46,8 @@ pub use rates::{
 #[cfg(feature = "sdl3")]
 pub use sdl::{
     DEVICE_BUFFER_FRAMES, DEVICE_PERIOD_FRAMES, SINK_CAPACITY_MS, Sdl3Outputs, Sdl3Sink, SinkError,
+};
+pub use speaker::{
+    EV_SND, INPUT_EVENT_BYTES, PcSpeaker, SND_TONE, has_tone, open_tone_devices,
+    silence_tone_devices, tone_devices, tone_event,
 };
