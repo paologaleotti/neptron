@@ -216,6 +216,11 @@ pub const TV_AUTO_STANDARD: TvStandard = crate::display::TV_SAFE_STANDARD;
 /// chosen.
 pub const NOT_OFFERED: &str = "Not offered by this video output";
 
+/// The reason that a screen type cannot be chosen on a video output whose
+/// pixel clock has a grid: no clock and total of the grid give a line rate
+/// and a field rate of the preset (`grid_has_mode`).
+pub const NO_GRID_MODE: &str = "Not possible on this video output";
+
 /// The reason that SECAM cannot be chosen on the composite output of a
 /// Raspberry Pi 5: its RP1 encoder has no SECAM (OP-134, Q9).
 pub const NOT_ON_BOARD: &str = "Not on this board";
@@ -1788,13 +1793,19 @@ fn name_option(key: &str, name: String, names: Names<'_>) -> ChoiceOption {
         (DISPLAY_MONITOR, FLAT) => names.detected.flat_text(),
         _ => None,
     };
+    let refused = key == DISPLAY_MONITOR && !preset_has_grid_mode(&name, names);
     let option = match key {
         DISPLAY_MONITOR => screen_type_option(name),
         _ => ChoiceOption::new(shown_name(&name)),
     };
-    match detail {
+    let option = match detail {
         Some(detail) => option.with_detail(detail),
         None => option,
+    };
+    if refused {
+        option.unavailable(NO_GRID_MODE)
+    } else {
+        option
     }
 }
 
@@ -1812,6 +1823,18 @@ fn screen_type_option(id: String) -> ChoiceOption {
         Some((name, None)) => ChoiceOption::new(name),
         None => ChoiceOption::new(id),
     }
+}
+
+/// The preset `id` has a mode on the clock grid of the detected output,
+/// or is no preset, or the output has no grid.
+fn preset_has_grid_mode(id: &str, names: Names<'_>) -> bool {
+    let Some(caps) = &names.detected.caps else {
+        return true;
+    };
+    names
+        .presets
+        .get(id)
+        .is_none_or(|profile| neptron_video::grid_has_mode(profile, caps))
 }
 
 /// The option of an audio output: `auto`, a listed device with its label
@@ -3628,6 +3651,75 @@ mod tests {
             Some(Value::Text(FLAT.to_owned())),
             "the value on disk stays flat"
         );
+    }
+
+    #[test]
+    fn the_screen_type_row_refuses_a_preset_that_the_clock_grid_cannot_make() {
+        let config = config();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/monitors");
+        let (presets, refused) = Presets::load(&dir).expect("the presets");
+        assert!(refused.is_empty(), "{refused:?}");
+        let grid =
+            neptron_types::PclockGrid::of_whole_dividers(19_200_000, 15, 1_280_000, 50_000_000)
+                .expect("the grid of a Pi 3");
+        let pi3 = Detected {
+            caps: Some(neptron_types::GpuCaps {
+                pclock_min_hz: 1_280_000,
+                pclock_max_hz: 50_000_000,
+                interlace: false,
+                flip_per_field: false,
+                pclock_grid: Some(grid),
+                max_width: 1920,
+                max_height: 1200,
+            }),
+            ..Detected::default()
+        };
+        let options = |detected: &Detected| {
+            let names = Names {
+                presets: &presets,
+                detected,
+                choices: None,
+                judging: false,
+                scope: Scope::ThisGame,
+                class: DisplayClass::Crt,
+                outputs: &[],
+                video: None,
+            };
+            let page = display_page(&config, names, false);
+            let screen_type = page
+                .rows
+                .into_iter()
+                .find(|r| r.label == "Screen type")
+                .expect("the screen type row");
+            let SettingValue::Choice { options, .. } = screen_type.value else {
+                panic!("a choice");
+            };
+            options
+        };
+        // The row shows the name of a preset, not its id.
+        let reason = |options: &[ChoiceOption], name: &str| {
+            options
+                .iter()
+                .find(|o| o.label == name)
+                .unwrap_or_else(|| panic!("no option {name}"))
+                .unavailable
+                .clone()
+        };
+        let on_grid = options(&pi3);
+        for name in ["15 kHz NTSC", "15 kHz PAL"] {
+            assert_eq!(
+                reason(&on_grid, name).as_deref(),
+                Some(NO_GRID_MODE),
+                "{name}"
+            );
+        }
+        for name in [AUTO_LABEL, "Generic 15 kHz", "Arcade 15 kHz", "PC 31 kHz"] {
+            assert_eq!(reason(&on_grid, name), None, "{name}");
+        }
+        let free = options(&Detected::default());
+        for name in ["15 kHz NTSC", "15 kHz PAL"] {
+            assert_eq!(reason(&free, name), None, "{name}");
+        }
     }
 
     #[test]
