@@ -148,6 +148,7 @@ mod tests {
         pclock_max_hz: 400_000_000,
         interlace: true,
         flip_per_field: false,
+        pclock_grid: None,
         max_width: 4096,
         max_height: 4096,
     };
@@ -499,6 +500,7 @@ mod tests {
         pclock_max_hz: 340_000_000,
         interlace: false,
         flip_per_field: false,
+        pclock_grid: None,
         max_width: 1_920,
         max_height: 1_080,
     };
@@ -663,6 +665,7 @@ mod tests {
         pclock_max_hz: 13_500_000,
         interlace: true,
         flip_per_field: false,
+        pclock_grid: None,
         max_width: 720,
         max_height: 576,
     };

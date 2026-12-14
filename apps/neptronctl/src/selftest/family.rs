@@ -492,6 +492,7 @@ mod tests {
         pclock_max_hz: neptron_types::TV_PCLOCK_HZ,
         interlace: true,
         flip_per_field: false,
+        pclock_grid: None,
         max_width: 720,
         max_height: 576,
     };

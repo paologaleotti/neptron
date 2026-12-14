@@ -25,6 +25,7 @@ const CAPS_4K: GpuCaps = GpuCaps {
     pclock_max_hz: 600_000_000,
     interlace: false,
     flip_per_field: false,
+    pclock_grid: None,
     max_width: 4_096,
     max_height: 4_096,
 };
@@ -234,6 +235,7 @@ const CAPS_PI4_HDMI: GpuCaps = GpuCaps {
     pclock_max_hz: 340_000_000,
     interlace: false,
     flip_per_field: false,
+    pclock_grid: None,
     max_width: 1_920,
     max_height: 1_080,
 };

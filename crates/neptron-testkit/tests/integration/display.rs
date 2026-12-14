@@ -1081,6 +1081,7 @@ const VEC_CAPS: GpuCaps = GpuCaps {
     pclock_max_hz: 13_500_000,
     interlace: true,
     flip_per_field: false,
+    pclock_grid: None,
     max_width: 720,
     max_height: 576,
 };

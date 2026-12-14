@@ -25,7 +25,10 @@ mod tv;
 
 pub use event::{Control, FlipEvent, InputEvent};
 pub use form::Form;
-pub use gpu::GpuCaps;
+pub use gpu::{
+    GpuCaps, PCLOCK_GRID_DIVIDER_MAX, PCLOCK_GRID_LEN_MAX, PIXEL_VALVE_INTERLACED_FRAMES_LINES,
+    PclockGrid, PclockGridError,
+};
 pub use in_place::{InPlacePattern, InPlacePatternError};
 pub use modeline::Modeline;
 pub use monitor::{CrtRange, MonitorKind, MonitorProfile};

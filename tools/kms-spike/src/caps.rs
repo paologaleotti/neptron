@@ -15,6 +15,7 @@ pub const CONSERVATIVE_CAPS: GpuCaps = GpuCaps {
     pclock_max_hz: 165_000_000,
     interlace: false,
     flip_per_field: false,
+    pclock_grid: None,
     max_width: 1920,
     max_height: 1200,
 };

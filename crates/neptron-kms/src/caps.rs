@@ -20,6 +20,7 @@ mod tests {
         pclock_max_hz: 533_250_000,
         interlace: false,
         flip_per_field: false,
+        pclock_grid: None,
         max_width: 3840,
         max_height: 2160,
     };

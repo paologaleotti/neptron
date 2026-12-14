@@ -35,6 +35,7 @@ pub fn open_caps() -> GpuCaps {
         pclock_max_hz: u32::MAX,
         interlace: true,
         flip_per_field: false,
+        pclock_grid: None,
         max_width: u16::MAX,
         max_height: u16::MAX,
     }
@@ -142,6 +143,7 @@ impl GpuEntry {
             pclock_max_hz: self.pclock_max_hz,
             interlace: self.interlace,
             flip_per_field: self.flip_per_field,
+            pclock_grid: None,
             max_width: self.max_width,
             max_height: self.max_height,
         }
@@ -171,6 +173,7 @@ pub fn unknown_gpu() -> GpuCaps {
         pclock_max_hz: 165_000_000,
         interlace: false,
         flip_per_field: false,
+        pclock_grid: None,
         max_width: 1_920,
         max_height: 1_200,
     }

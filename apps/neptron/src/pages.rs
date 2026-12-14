@@ -2949,6 +2949,7 @@ mod tests {
             pclock_max_hz: u32::MAX,
             interlace: true,
             flip_per_field: false,
+            pclock_grid: None,
             max_width: u16::MAX,
             max_height: u16::MAX,
         }

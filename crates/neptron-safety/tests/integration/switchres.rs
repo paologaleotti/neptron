@@ -325,6 +325,7 @@ const CAPS: GpuCaps = GpuCaps {
     pclock_max_hz: 1_000_000_000,
     interlace: true,
     flip_per_field: false,
+    pclock_grid: None,
     max_width: 8192,
     max_height: 8192,
 };

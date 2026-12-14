@@ -19,6 +19,7 @@ pub const UNKNOWN_GPU_CAPS: GpuCaps = GpuCaps {
     pclock_max_hz: 165_000_000,
     interlace: false,
     flip_per_field: false,
+    pclock_grid: None,
     max_width: 1920,
     max_height: 1200,
 };
@@ -362,6 +363,7 @@ impl TryFrom<EntryFile> for GpuEntry {
                 pclock_max_hz: file.pclock_max_hz,
                 interlace: file.interlace,
                 flip_per_field: file.flip_per_field,
+                pclock_grid: None,
                 max_width: file.max_width,
                 max_height: file.max_height,
             },

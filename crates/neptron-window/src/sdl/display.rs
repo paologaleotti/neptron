@@ -26,6 +26,7 @@ pub const WINDOW_CAPS: GpuCaps = GpuCaps {
     pclock_max_hz: u32::MAX,
     interlace: true,
     flip_per_field: true,
+    pclock_grid: None,
     max_width: WINDOW_MAX_SIDE_PX,
     max_height: WINDOW_MAX_SIDE_PX,
 };

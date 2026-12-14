@@ -16,6 +16,7 @@ pub const CAPS_LOW_CLOCK: GpuCaps = GpuCaps {
     pclock_max_hz: 400_000_000,
     interlace: true,
     flip_per_field: false,
+    pclock_grid: None,
     max_width: 4096,
     max_height: 4096,
 };

@@ -74,6 +74,7 @@ fn limit_caps_lowers_only_the_highest_pixel_clock() {
         pclock_max_hz: 165_000_000,
         interlace: false,
         flip_per_field: false,
+        pclock_grid: None,
         max_width: 1920,
         max_height: 1200,
     };

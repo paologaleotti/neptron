@@ -86,6 +86,7 @@ fn the_filter_does_nothing_on_a_flat_panel() {
         pclock_max_hz: 600_000_000,
         interlace: false,
         flip_per_field: false,
+        pclock_grid: None,
         max_width: 4_096,
         max_height: 4_096,
     };
