@@ -37,7 +37,7 @@ use crate::network::{NameInfo, NetworkInfo};
 use crate::pi_output::RESTARTING;
 use crate::presets::Presets;
 use crate::storage::FormatOffer;
-use crate::video_output::{CHANGE_QUESTION, MenuEntry, RestartKind};
+use crate::video_output::{CHANGE_QUESTION, MenuEntry, MonitorAnswer, RestartKind};
 
 /// The first setting key of an action row. Keys below it are positions in
 /// the schema.
@@ -398,6 +398,10 @@ pub struct VideoMenu {
     /// that offers interlace on this model is the video output; `None`
     /// hides the row.
     pub interlace: Option<bool>,
+    /// The monitor answer of the board that drives the screen in this
+    /// run: the Screen type row greys the presets outside its class.
+    /// `None` when no board drives the screen.
+    pub board: Option<MonitorAnswer>,
 }
 
 /// The order of the picture modes in the menus. The schema list is
@@ -1834,6 +1838,9 @@ fn name_option(key: &str, name: String, names: Names<'_>) -> ChoiceOption {
         (DISPLAY_MONITOR, FLAT) => names.detected.flat_text(),
         _ => None,
     };
+    let outside = (key == DISPLAY_MONITOR)
+        .then(|| outside_board_class(&name, names))
+        .flatten();
     let refused = key == DISPLAY_MONITOR && !preset_has_grid_mode(&name, names);
     let option = match key {
         DISPLAY_MONITOR => screen_type_option(name),
@@ -1843,11 +1850,31 @@ fn name_option(key: &str, name: String, names: Names<'_>) -> ChoiceOption {
         Some(detail) => option.with_detail(detail),
         None => option,
     };
+    // The grid reason comes first: no setting makes the mode, so the
+    // class of the board does not matter for it.
     if refused {
         option.unavailable(NO_GRID_MODE)
+    } else if let Some(reason) = outside {
+        option.unavailable(reason)
     } else {
         option
     }
+}
+
+/// The reason that the screen type `id` cannot be chosen while a board
+/// drives the screen: a preset outside the class of its answer, and the
+/// flat panel. `Auto` takes the preset of the answer, so it stays.
+fn outside_board_class(id: &str, names: Names<'_>) -> Option<String> {
+    let answer = names.video.and_then(|menu| menu.board)?;
+    let inside = match id {
+        AUTO => true,
+        FLAT => false,
+        _ => names
+            .presets
+            .get(id)
+            .is_some_and(|profile| answer.admits(profile)),
+    };
+    (!inside).then(|| format!("Not for {}", answer.screen()))
 }
 
 /// The option of the screen type `id`: `Auto`, `Flat panel` for `flat`,
@@ -2621,6 +2648,7 @@ mod tests {
             power,
             blocked: None,
             interlace: None,
+            board: None,
         }
     }
 
@@ -2847,6 +2875,7 @@ mod tests {
             power: false,
             blocked: None,
             interlace: None,
+            board: None,
         };
         let row = output_row(Some(&menu), false);
         let (index, options) = options_of(&row);
@@ -3892,6 +3921,171 @@ mod tests {
         for name in ["15 kHz NTSC", "15 kHz PAL"] {
             assert_eq!(reason(&free, name), None, "{name}");
         }
+    }
+
+    #[test]
+    fn the_screen_type_row_of_a_board_greys_the_presets_outside_its_class() {
+        let config = config();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/monitors");
+        let (presets, refused) = Presets::load(&dir).expect("the presets");
+        assert!(refused.is_empty(), "{refused:?}");
+        let detected = Detected::default();
+        let options = |board: Option<MonitorAnswer>| {
+            let menu = VideoMenu {
+                entries: Vec::new(),
+                power: true,
+                blocked: None,
+                interlace: Some(true),
+                board,
+            };
+            let names = Names {
+                presets: &presets,
+                detected: &detected,
+                choices: None,
+                judging: false,
+                scope: Scope::EveryGame,
+                class: DisplayClass::Crt,
+                outputs: &[],
+                video: Some(&menu),
+            };
+            let page = display_page(&config, names, false);
+            let screen_type = page
+                .rows
+                .into_iter()
+                .find(|r| r.label == "Screen type")
+                .expect("the screen type row");
+            let SettingValue::Choice { options, .. } = screen_type.value else {
+                panic!("a choice");
+            };
+            options
+        };
+        let reason = |options: &[ChoiceOption], name: &str| {
+            options
+                .iter()
+                .find(|o| o.label == name)
+                .unwrap_or_else(|| panic!("no option {name}"))
+                .unavailable
+                .clone()
+        };
+        let free = options(None);
+        assert!(free.iter().all(|o| o.unavailable.is_none()), "{free:?}");
+        for answer in [
+            MonitorAnswer::Khz15,
+            MonitorAnswer::Khz15And31,
+            MonitorAnswer::Khz31,
+        ] {
+            let options = options(Some(answer));
+            let not_for = format!("Not for {}", answer.screen());
+            assert_eq!(reason(&options, AUTO_LABEL), None, "{answer:?}");
+            let menu = VideoMenu {
+                entries: Vec::new(),
+                power: true,
+                blocked: None,
+                interlace: None,
+                board: Some(answer),
+            };
+            let names = Names {
+                presets: &presets,
+                detected: &detected,
+                choices: None,
+                judging: false,
+                scope: Scope::EveryGame,
+                class: DisplayClass::Crt,
+                outputs: &[],
+                video: Some(&menu),
+            };
+            assert_eq!(outside_board_class(FLAT, names), Some(not_for.clone()));
+            assert_eq!(outside_board_class(AUTO, names), None);
+            for profile in presets.profiles() {
+                let label = crate::presets::screen_type_name(&profile.id)
+                    .map_or(profile.id.as_str(), |(name, _)| name);
+                let expected = (!answer.admits(profile)).then(|| not_for.clone());
+                assert_eq!(reason(&options, label), expected, "{answer:?} {label}");
+            }
+            assert!(
+                options
+                    .iter()
+                    .any(|o| o.label != AUTO_LABEL && o.unavailable.is_none()),
+                "{answer:?}: a preset stays"
+            );
+        }
+        let khz15 = options(Some(MonitorAnswer::Khz15));
+        assert_eq!(reason(&khz15, "Generic 15 kHz"), None);
+        assert_eq!(
+            reason(&khz15, "PC 31 kHz").as_deref(),
+            Some("Not for a 15 kHz screen")
+        );
+        let khz31 = options(Some(MonitorAnswer::Khz31));
+        assert_eq!(reason(&khz31, "PC 31 kHz"), None);
+        assert_eq!(
+            reason(&khz31, "Generic 15 kHz").as_deref(),
+            Some("Not for a 31 kHz screen")
+        );
+    }
+
+    /// The Screen type row of a board run on the DPI of a Pi 4, with the
+    /// caps of its table entry: a preset with no mode on the clock grid
+    /// gives the grid reason, also outside the class; a preset that the
+    /// grid makes but the class does not take gives the class reason.
+    #[test]
+    fn the_screen_type_row_of_a_board_run_gives_the_grid_reason_first() {
+        let config = config();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/monitors");
+        let (presets, refused) = Presets::load(&dir).expect("the presets");
+        assert!(refused.is_empty(), "{refused:?}");
+        let caps = pi4_dpi_caps();
+        assert!(caps.pclock_grid.is_some(), "the DPI of a Pi 4 has a grid");
+        let detected = Detected {
+            caps: Some(caps),
+            ..Detected::default()
+        };
+        for answer in [
+            MonitorAnswer::Khz15,
+            MonitorAnswer::Khz15And31,
+            MonitorAnswer::Khz31,
+        ] {
+            let options = board_screen_types(&config, &presets, &detected, answer);
+            let not_for = format!("Not for {}", answer.screen());
+            let reason = |name: &str| {
+                options
+                    .iter()
+                    .find(|o| o.label == name)
+                    .unwrap_or_else(|| panic!("no option {name}"))
+                    .unavailable
+                    .clone()
+            };
+            assert_eq!(reason(AUTO_LABEL), None, "{answer:?}");
+            for profile in presets.profiles() {
+                let label = crate::presets::screen_type_name(&profile.id)
+                    .map_or(profile.id.as_str(), |(name, _)| name);
+                let expected = if !neptron_video::grid_has_progressive_mode(profile, &caps) {
+                    Some(NO_GRID_MODE.to_owned())
+                } else if !answer.admits(profile) {
+                    Some(not_for.clone())
+                } else {
+                    None
+                };
+                assert_eq!(reason(label), expected, "{answer:?} {label}");
+            }
+        }
+        let khz15 = board_screen_types(&config, &presets, &detected, MonitorAnswer::Khz15);
+        for name in ["15 kHz PAL", "15 kHz NTSC"] {
+            let option = khz15.iter().find(|o| o.label == name).expect(name);
+            assert_eq!(option.unavailable.as_deref(), Some(NO_GRID_MODE), "{name}");
+        }
+        let not_for = "Not for a 15 kHz screen";
+        assert!(
+            khz15
+                .iter()
+                .any(|o| o.unavailable.as_deref() == Some(not_for)),
+            "{khz15:?}"
+        );
+        assert!(
+            khz15
+                .iter()
+                .any(|o| o.label != AUTO_LABEL && o.unavailable.is_none()),
+            "{khz15:?}"
+        );
     }
 
     #[test]
@@ -5385,5 +5579,56 @@ mod tests {
             page.rows[0].help,
             "Put it in roms/naomi, next to the games."
         );
+    }
+
+    /// The caps of the DPI of a Pi 4, from the built-in table: the caps
+    /// that the display and the start checks of a board run take.
+    fn pi4_dpi_caps() -> neptron_types::GpuCaps {
+        let gpu = neptron_platform::Gpu {
+            card: "card0".to_owned(),
+            driver: Some("vc4-drm".to_owned()),
+            pci_id: None,
+            of_compatible: vec!["brcm,bcm2711-vc5".to_owned()],
+        };
+        neptron_platform::Matrix::builtin()
+            .expect("the table")
+            .caps_for(&gpu, "DPI")
+    }
+
+    /// The options of the Screen type row while a board with `answer`
+    /// drives the screen.
+    fn board_screen_types(
+        config: &Config,
+        presets: &Presets,
+        detected: &Detected,
+        answer: MonitorAnswer,
+    ) -> Vec<ChoiceOption> {
+        let menu = VideoMenu {
+            entries: Vec::new(),
+            power: true,
+            blocked: None,
+            interlace: Some(true),
+            board: Some(answer),
+        };
+        let names = Names {
+            presets,
+            detected,
+            choices: None,
+            judging: false,
+            scope: Scope::EveryGame,
+            class: DisplayClass::Crt,
+            outputs: &[],
+            video: Some(&menu),
+        };
+        let page = display_page(config, names, false);
+        let screen_type = page
+            .rows
+            .into_iter()
+            .find(|r| r.label == "Screen type")
+            .expect("the screen type row");
+        let SettingValue::Choice { options, .. } = screen_type.value else {
+            panic!("a choice");
+        };
+        options
     }
 }

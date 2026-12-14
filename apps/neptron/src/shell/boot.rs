@@ -522,6 +522,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             power: runtime.power,
             blocked: video.blocked.clone(),
             interlace: video.interlace,
+            board: video.board,
         });
         let screensaver =
             super::screensaver::Screensaver::new(now_ns, config.screensaver_timeout_ns());

@@ -115,6 +115,7 @@ fn real_pages() -> Vec<SettingsPage> {
             power: true,
             blocked: None,
             interlace: Some(true),
+            board: None,
         };
         pages.push(display_page(
             &config,
