@@ -27,6 +27,8 @@ The kernel is the `x86_64` defconfig of the kernel plus the fragments in `board/
 
 The kernel has the USB, SATA, NVMe and virtio disk drivers, EROFS, ext4, exFAT and FAT built in. There is no initramfs. `CONFIG_ACPI` is required by `check-kernel-config.sh`, for the power-off.
 
+**The PC speaker.** `input.config` builds in `pcspkr` (`CONFIG_INPUT_MISC`, `CONFIG_INPUT_PCSPKR`) and turns off its ALSA driver (`CONFIG_SND_PCSP`), which takes the same platform device and adds a sound card. The frontend plays the beep of the recovery hold on it through the `EV_SND`/`SND_TONE` event of its event device (`docs/spec/recovery-beep.md`). `check-kernel-config.sh` requires both. The Raspberry Pi kernels have no PC speaker.
+
 **`rootfs.ext4`.** The build also makes `rootfs.ext4` (`BR2_TARGET_ROOTFS_EXT2_SIZE`, 512 MiB) from the same target tree. It is not in the disk image, and its size changes no partition. `cargo xtask qemu --arch x86_64` without `--disk` boots the kernel with it as a virtio disk, as the aarch64 test image does. With FinalBurn Neo the target tree is 443.7 MB (2026-11-16, development variant), and the 512 MiB filesystem keeps 65 MiB free; at 384 MiB, `mkfs.ext4` failed with "Could not allocate block". Check the free space again when a large package comes in.
 
 ### Boot

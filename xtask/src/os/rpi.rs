@@ -499,6 +499,10 @@ fn the_kernel_check_refuses_a_mode_option_and_needs_the_watchdog() {
     );
     let ok = check_kernel_config("ok", true, Some(good));
     assert!(ok.status.success(), "{ok:?}");
+    // A Pi has no PC speaker: its check does not ask for one, and a good
+    // configuration without it passes.
+    assert!(!good.contains("PCSPKR"), "{good}");
+    assert!(!read("board/rpi/check-kernel-config.sh").contains("PCSPKR"));
     let missing = check_kernel_config("missing", true, None);
     assert!(!missing.status.success());
     assert!(stderr(&missing).contains("is missing"));

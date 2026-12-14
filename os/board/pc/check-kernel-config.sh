@@ -4,7 +4,9 @@
 # network share must be built in, with no SMB1, no RDMA transport and no
 # Kerberos, ACPI must be built in (the power-off of a PC goes through
 # it), the default CPU governor must be performance, the packet filter of
-# the network share must be built in, and IPv6 must be off. The fragments
+# the network share must be built in, the PC speaker must be built in and
+# its ALSA driver off (the beep of the recovery hold), and IPv6 must be
+# off. The fragments
 # set these options, but another option can select one again. Exits with
 # 0 when all hold, else with 1 and one line for each fault. A missing or
 # unreadable file is a fault.
@@ -26,6 +28,9 @@ POWER_ON="ACPI"
 GOVERNOR_ON="CPU_FREQ_DEFAULT_GOV_PERFORMANCE"
 # The packet filter that limits the network share to the local network.
 FILTER_ON="NETFILTER NETFILTER_XTABLES NETFILTER_XTABLES_LEGACY IP_NF_IPTABLES IP_NF_IPTABLES_LEGACY IP_NF_FILTER"
+# The beep of the recovery hold on a PC with no picture and no sound card.
+BEEP_ON="INPUT_PCSPKR"
+BEEP_OFF="SND_PCSP"
 
 br2_config=$1
 build_dir=$2
@@ -95,6 +100,18 @@ done
 for option in $FILTER_ON; do
 	if ! has "$option" y; then
 		echo "check-kernel-config: CONFIG_$option is not built in in $config; the packet filter of the network share needs it" >&2
+		status=1
+	fi
+done
+for option in $BEEP_ON; do
+	if ! has "$option" y; then
+		echo "check-kernel-config: CONFIG_$option is not built in in $config; the beep of the recovery hold needs it" >&2
+		status=1
+	fi
+done
+for option in $BEEP_OFF; do
+	if has "$option" '[ym]'; then
+		echo "check-kernel-config: CONFIG_$option is on in $config; it takes the PC speaker from the beep of the recovery hold" >&2
 		status=1
 	fi
 done

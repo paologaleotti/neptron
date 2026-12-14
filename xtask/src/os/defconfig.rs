@@ -716,8 +716,8 @@ mod tests {
     /// IPv6 off.
     #[test]
     fn the_kernel_check_refuses_ipv6_unless_it_is_off() {
-        let base =
-            "CONFIG_SMB_SERVER=y\nCONFIG_ACPI=y\nCONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y\n";
+        let base = "CONFIG_SMB_SERVER=y\nCONFIG_ACPI=y\nCONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y\n\
+            CONFIG_INPUT_PCSPKR=y\n";
         let run = |name: &str, ipv6: &str, cmdline: Option<&str>| {
             let text = format!("{base}{FILTER_CONFIG}{ipv6}");
             check_kernel_config_with(name, Some("6.18.63"), &[("6.18.63", Some(&text))], cmdline)
@@ -772,7 +772,7 @@ mod tests {
     #[test]
     fn the_kernel_check_reads_the_configured_kernel_and_every_mode_option() {
         let off = &format!(
-            "# CONFIG_VT is not set\n# CONFIG_FB is not set\nCONFIG_DRM_I915=y\nCONFIG_SMB_SERVER=y\nCONFIG_ACPI=y\nCONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y\n{FILTER_CONFIG}"
+            "# CONFIG_VT is not set\n# CONFIG_FB is not set\nCONFIG_DRM_I915=y\nCONFIG_SMB_SERVER=y\nCONFIG_ACPI=y\nCONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y\nCONFIG_INPUT_PCSPKR=y\n# CONFIG_SND_PCSP is not set\n{FILTER_CONFIG}"
         );
         let ok = check_kernel_config("off", Some("6.18.63"), &[("6.18.63", Some(off))]);
         assert!(ok.status.success(), "{ok:?}");
@@ -870,6 +870,49 @@ mod tests {
             assert!(!out.status.success(), "{name}");
             let text = String::from_utf8_lossy(&out.stderr).into_owned();
             assert!(text.contains(fault), "{name}: {text}");
+        }
+        // The PC speaker plays the beep of the recovery hold: it must be
+        // built in, and the ALSA driver that takes its device must be off.
+        // Each case is the good configuration with one change, so the
+        // fault is the only line.
+        let speaker = |option: &str| off.replace("CONFIG_INPUT_PCSPKR=y\n", option);
+        for (name, text, fault) in [
+            (
+                "nospeaker",
+                speaker(""),
+                "CONFIG_INPUT_PCSPKR is not built in",
+            ),
+            (
+                "speakeroff",
+                speaker("# CONFIG_INPUT_PCSPKR is not set\n"),
+                "CONFIG_INPUT_PCSPKR is not built in",
+            ),
+            (
+                "speakermodule",
+                speaker("CONFIG_INPUT_PCSPKR=m\n"),
+                "CONFIG_INPUT_PCSPKR is not built in",
+            ),
+            (
+                "pcspbuiltin",
+                off.replace("# CONFIG_SND_PCSP is not set\n", "CONFIG_SND_PCSP=y\n"),
+                "CONFIG_SND_PCSP is on",
+            ),
+            (
+                "pcspmodule",
+                off.replace("# CONFIG_SND_PCSP is not set\n", "CONFIG_SND_PCSP=m\n"),
+                "CONFIG_SND_PCSP is on",
+            ),
+        ] {
+            let out =
+                check_kernel_config(name, Some("6.18.63"), &[("6.18.63", Some(text.as_str()))]);
+            assert!(!out.status.success(), "{name}");
+            let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert_eq!(stderr.lines().count(), 1, "{name}: {stderr}");
+            assert!(stderr.contains(fault), "{name}: {stderr}");
+            assert!(
+                stderr.contains("the beep of the recovery hold"),
+                "{name}: {stderr}"
+            );
         }
     }
 
