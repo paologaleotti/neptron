@@ -10,8 +10,8 @@ mod cases;
 mod stage;
 mod verdict;
 
-pub use cases::{GameCase, Need, Planned};
-pub use stage::{RELAUNCH_FILE, Stage};
+pub use cases::{GameCase, Need, Planned, find_file};
+pub use stage::{RELAUNCH_FILE, Stage, is_inside, remove_left_folders};
 pub use verdict::{Counts, Expected, GuestOutput, Verdict};
 
 use std::path::{Path, PathBuf};
@@ -340,7 +340,8 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
     (y, m, d)
 }
 
-fn process_alive(pid: u32) -> bool {
+/// True when the process `pid` runs, or when it cannot be asked.
+pub fn process_alive(pid: u32) -> bool {
     // A process that cannot be asked counts as alive, so its stage stays.
     Command::new("kill")
         .args(["-0", &pid.to_string()])

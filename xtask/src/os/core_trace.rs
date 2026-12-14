@@ -4,6 +4,9 @@
 //! `core_trace` of `neptron-libretro` for the guest, runs every case in the
 //! QEMU guest, and compares each trace with the committed one in
 //! `tests/traces`. `--bless` writes the traces of this run instead.
+//! `--sets DIR` runs the cases of the owner's sets instead ([`owner`]).
+
+mod owner;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -35,11 +38,14 @@ pub struct TraceArgs {
     pub allow_missing_roms: bool,
     /// Also run the cases at an internal resolution ([`SCALE_CASES`]).
     pub scale: bool,
+    /// Run only the cases of the owner's sets ([`owner::OWNER_CASES`]),
+    /// with the sets read from this folder.
+    pub sets: Option<PathBuf>,
 }
 
 impl TraceArgs {
     /// Parses `[--arch A] [--timeout SECS] [--bless] [--dump FRAME[,FRAME...]]
-    /// [--allow-missing-roms] [--scale]`.
+    /// [--allow-missing-roms] [--scale] [--sets DIR]`.
     pub fn parse(args: &[&str], default_arch: Arch) -> Result<Self, OsError> {
         let mut out = Self {
             arch: default_arch,
@@ -48,6 +54,7 @@ impl TraceArgs {
             dumps: Vec::new(),
             allow_missing_roms: false,
             scale: false,
+            sets: None,
         };
         let mut timeout_given = false;
         let mut it = args.iter();
@@ -70,6 +77,7 @@ impl TraceArgs {
                 "--bless" => out.bless = true,
                 "--allow-missing-roms" => out.allow_missing_roms = true,
                 "--scale" => out.scale = true,
+                "--sets" => out.sets = Some(PathBuf::from(value()?)),
                 "--dump" => {
                     for frame in value()?.split(',') {
                         match frame.parse::<u32>() {
@@ -118,6 +126,9 @@ pub fn run(args: &[&str]) -> Result<ExitCode, OsError> {
         "install Docker (macOS: Docker Desktop) to build for the guest",
     )?;
     super::check_docker_daemon()?;
+    if let Some(sets) = &args.sets {
+        return owner::run(&args, &repo, &cache, sets);
+    }
     let work = repo.root.join("target").join("core-trace");
     let share = work.join("share");
     recreate(&share)?;
@@ -718,6 +729,9 @@ mod tests {
         assert_eq!(a.timeout, Duration::from_secs(90));
         assert!(a.allow_missing_roms);
         assert!(a.scale);
+        assert_eq!(a.sets, None);
+        let a = TraceArgs::parse(&["--sets", "/owner/sets"], Arch::Aarch64).unwrap();
+        assert_eq!(a.sets.as_deref(), Some(Path::new("/owner/sets")));
         let a = TraceArgs::parse(&["--scale"], Arch::Aarch64).unwrap();
         assert_eq!(a.timeout, Duration::from_secs(SCALE_TIMEOUT_SECS));
         for bad in [
@@ -725,6 +739,7 @@ mod tests {
             &["--dump", "x"],
             &["--timeout", "0"],
             &["--arch"],
+            &["--sets"],
             &["--images", "x"],
         ] {
             assert!(TraceArgs::parse(bad, Arch::Aarch64).is_err(), "{bad:?}");

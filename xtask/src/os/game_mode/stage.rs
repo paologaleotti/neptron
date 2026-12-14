@@ -122,6 +122,12 @@ pub fn is_inside(path: &Path, root: &Path) -> bool {
 /// left, when that process no longer runs: a run that was killed before
 /// it removed its stage.
 pub fn remove_left_stages(parent: &Path, alive: impl Fn(u32) -> bool) {
+    remove_left_folders(parent, STAGE_PREFIX, alive);
+}
+
+/// Removes the folders in `parent` named `<prefix><pid>` or
+/// `<prefix><pid>-<rest>` whose process no longer runs.
+pub fn remove_left_folders(parent: &Path, prefix: &str, alive: impl Fn(u32) -> bool) {
     let Ok(entries) = std::fs::read_dir(parent) else {
         return;
     };
@@ -129,7 +135,7 @@ pub fn remove_left_stages(parent: &Path, alive: impl Fn(u32) -> bool) {
         let name = entry.file_name();
         let Some(pid) = name
             .to_str()
-            .and_then(|n| n.strip_prefix(STAGE_PREFIX))
+            .and_then(|n| n.strip_prefix(prefix))
             .and_then(|rest| rest.split('-').next())
             .and_then(|pid| pid.parse::<u32>().ok())
         else {
@@ -139,10 +145,7 @@ pub fn remove_left_stages(parent: &Path, alive: impl Fn(u32) -> bool) {
             && !alive(pid)
             && let Err(e) = remove(&entry.path())
         {
-            eprintln!(
-                "xtask: game-mode-check: remove {} by hand: {e}",
-                entry.path().display()
-            );
+            eprintln!("xtask: remove {} by hand: {e}", entry.path().display());
         }
     }
 }
