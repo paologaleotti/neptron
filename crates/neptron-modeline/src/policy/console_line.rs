@@ -349,6 +349,40 @@ mod tests {
         assert!(m.field_rate_mhz().abs_diff(before.field_rate_mhz()) <= 1);
     }
 
+    /// A Neo Geo set 320 pixels wide needs 53.33 µs at 6 MHz. The floors
+    /// of the porches and the sync leave 50.05 µs of the line, so the
+    /// picture is about 6 % narrower than on the console: a limit of the
+    /// range, not of the step.
+    #[test]
+    fn a_320_neo_geo_stops_at_the_floors_of_the_porches() {
+        let before = Modeline {
+            pclock_hz: 26_094_000,
+            hactive: 1_280,
+            hsync_start: 1_332,
+            hsync_end: 1_455,
+            htotal: 1_664,
+            ..neogeo_1520()
+        };
+        let got = console_line(before, &generic_15(), (6_000_000 * 1_280, 320), 5, 0).unwrap();
+        let m = got.mode;
+        assert!(got.clamped);
+        assert_eq!(got.target_ps, 53_333_333);
+        // About 50 µs: the longest time that the porch floors and the sync
+        // leave of the line, at a whole-kHz clock whose pixel is 39 ns.
+        assert!(
+            (49_900_000..=50_100_000).contains(&got.active_ps),
+            "{got:?}"
+        );
+        // About 6 % short: the screen gate measures -5.9 % on the glass.
+        let short_permille = (got.target_ps - got.active_ps) * 1_000 / got.target_ps;
+        assert!((60..=62).contains(&short_permille), "{got:?}");
+        let ns = |px: u16| u64::from(px) * 1_000_000_000 / u64::from(m.pclock_hz);
+        assert!(ns(m.hsync_start - m.hactive) >= 1_800);
+        assert!(ns(m.htotal - m.hsync_end) >= 7_200);
+        assert_eq!(m.hactive, 1_280);
+        assert!(m.field_rate_mhz().abs_diff(before.field_rate_mhz()) <= 1);
+    }
+
     #[test]
     fn a_shorter_time_widens_both_porches() {
         let before = md_1280();

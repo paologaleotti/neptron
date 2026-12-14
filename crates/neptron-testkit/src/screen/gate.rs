@@ -67,8 +67,10 @@ pub const SPEED_MATCH_PPM: i64 = 1_000;
 /// Flycast on each display class (`docs/spec/dreamcast.md`, section 4.5):
 /// 480i at 1:1 where the GPU sends interlace, 480p at 1:1 on a VGA tube,
 /// 240 lines at 1:1 and at 2x, the TV rules, a panel, and a turned Naomi
-/// set on a horizontal and on a turned tube.
-pub const GATE_CASES: [GoldenCase; 59] = [
+/// set on a horizontal and on a turned tube; and two arcade frames of
+/// FinalBurn Neo on a 15 kHz CRT: a Neo Geo game 320 pixels wide, and
+/// Killer Instinct, a board with a disk image and no console timing.
+pub const GATE_CASES: [GoldenCase; 61] = [
     ("snes_256-arcade_25", "arcade_25", None, "snes_256", &[]),
     ("ps1_320-arcade_25", "arcade_25", None, "ps1_320", &[]),
     ("ps1_480i-arcade_25", "arcade_25", None, "ps1_480i", &[]),
@@ -276,6 +278,14 @@ pub const GATE_CASES: [GoldenCase; 59] = [
         "naomi_480p_r270",
         &["orientation=90"],
     ),
+    (
+        "neogeo_320-generic_15",
+        "generic_15",
+        None,
+        "neogeo_320",
+        &[],
+    ),
+    ("kinst-generic_15", "generic_15", None, "kinst", &[]),
 ];
 
 /// The stored cases on a PC or multisync CRT that the user has set up for
@@ -362,6 +372,7 @@ const TV_CLAMP: &str =
     "NTSC TV, Auto: a 384-pixel board is clamped to 704 samples and 16 of its 256 lines are cut";
 const PLAYER_WIDTH: &str =
     "the player made the picture 5 width steps wider by the timing of the line (OP-123)";
+const PORCH_FLOOR: &str = "the floors of the porches (1.8 + 7.2 us) and the 4.7 us sync leave 50.05 us of the 63.76 us line; 320 pixels at 6 MHz need 53.33 us";
 const CORE_ASPECT: &str = "on a CRT of 25 kHz or more and on a panel the policy gives the 4:3 of the core, not the width of the real console";
 
 /// An accepted value with no open point.
@@ -421,6 +432,7 @@ pub const ACCEPTED: &[Accepted] = &[
     open("ps1_320-panel_1440-3x", 94, CORE_ASPECT),
     open("ps1_320-panel_2160-1x", 94, CORE_ASPECT),
     open("ps1_320-panel_2160-3x", 94, CORE_ASPECT),
+    limit("neogeo_320-generic_15", -59, PORCH_FLOOR),
 ];
 
 /// A stored case.
@@ -1446,6 +1458,22 @@ pub const PINNED: &[Pinned] = &[
         (500, 500),
         2908,
         true,
+    ),
+    pin(
+        "neogeo_320-generic_15",
+        [0, 0, 0, 0],
+        (1000, 928),
+        (500, 505),
+        0,
+        false,
+    ),
+    pin(
+        "kinst-generic_15",
+        [0, 0, 0, 0],
+        (999, 992),
+        (500, 505),
+        0,
+        false,
     ),
 ];
 

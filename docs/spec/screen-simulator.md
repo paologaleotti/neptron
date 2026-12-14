@@ -203,6 +203,7 @@ An accepted value names what the product or the model gives today and does not s
 | On a CRT of 25 kHz or more and on a panel the policy gives the 4:3 of the core, not the width of the real console | OP-122 | 10 cases, +2.1 % to +9.5 % |
 | NTSC TV, Auto: a 384-pixel board is clamped to 704 samples and 16 of its 256 lines are cut | OP-122 | `rtype-ntsc-auto`, -6.3 % |
 | The player made the picture 5 width steps wider by the timing of the line | OP-123 | `snes_256-generic_15-wider5`, +1.7 % |
+| The floors of the porches (1.8 + 7.2 us) and the 4.7 us sync leave 50.05 us of the 63.76 us line; 320 pixels at 6 MHz need 53.33 us | none | `neogeo_320-generic_15`, -5.9 %. A Neo Geo set 320 pixels wide is a limit of the range, not a tolerance: the policy does not make the porches shorter than their floors (`PORCH_MIN_PERCENT`). The policy test `a_320_neo_geo_stops_at_the_floors_of_the_porches` proves the time. |
 
 ### Known limit
 

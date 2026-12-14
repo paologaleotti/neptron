@@ -162,7 +162,15 @@ pub const DREAMCAST_240_MHZ: u32 = 59_830;
 /// kHz case takes `naomi_480i` by the cable rule; on 31 kHz and on a panel
 /// it takes `naomi_480p`. `naomi_480p_r270` is a ROT270 set, which the
 /// core turns by asking for a turn of 90 degrees.
-pub const ARCADE_SYSTEM_SOURCES: [(&str, SourceGeometry); 3] = [
+///
+/// Two frames of FinalBurn Neo follow. `neogeo_320` is a Neo Geo game 320
+/// pixels wide at the board rate: the core reports 320 columns for a set
+/// whose driver has 320, and for any set with its `Overscan` switch on
+/// (`neo_run.cpp`). It has the timing key of the Neo Geo. `kinst` is
+/// Killer Instinct, a Midway board with a disk image, 320x240
+/// (`d_kinst.cpp`). It has no timing key, like every board with no console
+/// timing.
+pub const ARCADE_SYSTEM_SOURCES: [(&str, SourceGeometry); 5] = [
     (
         "naomi_480i",
         system_source(640, 480, DREAMCAST_480_MHZ, true),
@@ -178,7 +186,18 @@ pub const ARCADE_SYSTEM_SOURCES: [(&str, SourceGeometry); 3] = [
             ..system_source(640, 480, DREAMCAST_480_MHZ, false)
         },
     ),
+    ("neogeo_320", system_source(320, 224, NEO_GEO_MHZ, false)),
+    ("kinst", system_source(320, 240, KILLER_INSTINCT_MHZ, false)),
 ];
+
+/// The rate of a Neo Geo board as FinalBurn Neo reports it, in millihertz,
+/// as the `neogeo` reference source: 15625 / 264 Hz, which the core keeps
+/// in hundredths of a hertz, cut down (`BurnSetRefreshRate`).
+const NEO_GEO_MHZ: u32 = 59_180;
+
+/// The rate of Killer Instinct as FinalBurn Neo reports it, in
+/// millihertz: 6250000 / (406 x 261) Hz, in hundredths, cut down.
+const KILLER_INSTINCT_MHZ: u32 = 58_980;
 
 /// The rate that PCSX ReARMed reports for an NTSC game, in millihertz,
 /// with `pcsx_rearmed_fractional_framerate = "enabled"` of
