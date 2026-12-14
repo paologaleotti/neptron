@@ -50,3 +50,4 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0032](0032-video-output-choice-in-neptron-toml.md) | The video output is one choice in neptron.toml, validated against the machine, with a generated boot include | accepted | T123, T117 |
 | [0033](0033-pc-kernel-starts-with-mitigations-off.md) | The PC kernel starts with mitigations=off | accepted | T140 |
 | [0034](0034-display-gives-the-gpu-time-of-a-frame.md) | A display gives the GPU time of a frame | accepted | T146 |
+| [0035](0035-exact-pixel-clock-grid-and-pixel-valve-interlace.md) | An output can carry a closed list of exact pixel clocks, and interlace on that output takes the form of the pixel valve | accepted | T117 |
