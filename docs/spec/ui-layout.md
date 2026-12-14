@@ -256,17 +256,17 @@ Change: `game_title_lines` from `Metrics`; the list rect from `Metrics`; the tit
   +----------------------------------+
   +----------------------------------+
   | Output                           |
-  |   global               HDMI-A-1 >|
+  |   All                  HDMI-A-1 >|
   | ~Monitor                         |
   |          ~Not used on a flat panel
   |[Screen orientation              ]|
-  |[  global            Turned left >]|
+  |[  All               Turned left >]|
   | Picture style                    |
-  |   default                  Auto >|
+  |   Default                  Auto >|
   | ~Refresh rate                    |
   |          ~Not used on a flat panel
   | Panel scale                      |
-  |   default                  Auto >|
+  |   Default                  Auto >|
   |   ... 2 more rows ...            |
   +----------------------------------+
   Accept: open            Back: return
@@ -322,7 +322,7 @@ Change: `help_lines` from `Metrics`; the list rows of the option list stay one l
  |                                    |
  |       [ Revert ]  [  Keep  ]       |
  +------------------------------------+
-  |   default                  Auto >|
+  |   Default                  Auto >|
   | Grid pattern                    >|
   +----------------------------------+
   Accept: revert
@@ -367,9 +367,9 @@ The rule "no break between a number and its unit" moves "50.000 Hz" whole to the
   +----------------------------------+
   +----------------------------------+
   |[Picture style                   ]|
-  |[  system                  Auto >]|
+  |[  System                  Auto >]|
   | Refresh rate                     |
-  |   default                  Auto >|
+  |   Default                  Auto >|
   +----------------------------------+
   Accept: open            Back: return
 ```

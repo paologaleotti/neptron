@@ -61,13 +61,14 @@ pub struct SettingsList {
     labels: LabelRule,
 }
 
-/// The short name of a level, as the source column shows it.
+/// The short name of a level, as the source column shows it. The global
+/// level is `All`, as the keep prompt says "All games".
 pub fn source_label(level: Level) -> &'static str {
     match level {
-        Level::Default => "default",
-        Level::Global => "global",
-        Level::System => "system",
-        Level::Game => "game",
+        Level::Default => "Default",
+        Level::Global => "All",
+        Level::System => "System",
+        Level::Game => "Game",
     }
 }
 
@@ -1174,7 +1175,7 @@ mod tests {
                 })
                 .collect();
             assert!(!texts.contains(&"<"), "no arrows on a disabled row");
-            for source in ["default", "game", "system"] {
+            for source in ["Default", "Game", "System"] {
                 assert!(!texts.contains(&source), "no source on a disabled row");
             }
         }
@@ -1367,7 +1368,7 @@ mod tests {
                 .expect("the text")
         };
         let edge = 16 + 288 - 4 - ARROW_COLUMN_PX as i32;
-        for source in ["default", "game", "system"] {
+        for source in ["Default", "Game", "System"] {
             assert_eq!(right_end(source), edge, "{source}");
         }
     }
@@ -1587,7 +1588,7 @@ mod tests {
                 .map(|&(x, y, _)| (x, y))
         };
         assert_eq!(line("Setting 1"), Some((16, 0)));
-        assert_eq!(line("default"), Some((16 + 12, 12)), "the source, indented");
+        assert_eq!(line("Default"), Some((16 + 12, 12)), "the source, indented");
         let (x, y) = line("Off").expect("the value");
         assert_eq!(y, 12);
         assert_eq!(

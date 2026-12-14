@@ -243,7 +243,7 @@ Buttons: the menus use the RetroPad. `nav.rs` maps D-pad to Up, Down, Left, Righ
 
 ## The rows of each screen
 
-A settings row shows: the label on the left, the value in the middle (with `<` and `>` around it on a focused number row), the source (`default`, `global`, `system` or `game`), and at the right edge an arrow when Accept opens something. The source is dim for `default` and in the accent colour for the others. A long choice shows its short form in the row (`HDMI/DP 1`) and its full label in the option list (`HDMI/DP 1 (HDA Intel PCH)`).
+A settings row shows: the label on the left, the value in the middle (with `<` and `>` around it on a focused number row), the source (`Default`, `All` for the global level, `System` or `Game`), and at the right edge an arrow when Accept opens something. The source is dim for `default` and in the accent colour for the others. A long choice shows its short form in the row (`HDMI/DP 1`) and its full label in the option list (`HDMI/DP 1 (HDA Intel PCH)`).
 
 One rule for the rows of every list (`docs/spec/ui-navigation.md`): a row that opens a page, an option list or the grid pattern has the arrow; a row that changes in place keeps `< value >`; an action row (`Resume`, `Quit game`) has neither. The footer hint follows the focused row: `Accept: open`, `Accept: change` (a switch), `Left/Right: change` (a number), `Accept: choose` (an action), none for a disabled row.
 
@@ -338,7 +338,7 @@ Notices show oldest first, one at a time. Only Accept or Back dismisses one, so 
 | --- | --- | --- |
 | global | `global.toml` | The Settings panels, the keep prompt (`All games`), the revert of a boot prompt |
 | system | `systems/<system>.toml` | The keep prompt (`System`), only in a game run |
-| game | `games/<system>/<game>.toml` | The quick menu, its video page and their option lists, only in a game run |
+| game | `games/<system>/<game>.toml` | The quick menu, its Picture page and their option lists, only in a game run |
 
 A value resolves game, then system, then global, then the built-in default. The source column shows where it comes from. For the folders see [on disk](08-on-disk.md).
 
@@ -360,7 +360,7 @@ All writes go to the writer thread (`outbox.rs`): temp file, fsync, rename. A fa
 | No answer in time | At 0 s only `Revert` shows; then `Display change undone: not kept in time.` | Make the change again and keep it. |
 | A picture mode or refresh rate the display cannot give | The option is dim, with the reason in the row (or `Not available` when the reason is longer than half the row) and `Not available. {reason}.` under the list. Accept does nothing. The control protocol refuses the value with the same reason. | Choose another option, or change the monitor profile. |
 | A game the monitor cannot show exactly | The video block result is `[!] filtered` or `[!] speed (X to Y Hz)` in the warning colour, or `cropped N lines` or `small picture N%`. A Warning notice waits for the quick menu. | Try another picture mode or refresh rate in the quick menu. See [the policy](05-policy.md). |
-| A change on the in-game display panel (`Settings > Display`) has no visible effect | The row changes to `global`, no confirm dialog. | The game or its system has its own value, which wins over global. Change it on the video page of the quick menu, or reset the game row with Menu (X). |
+| A change on the in-game display panel (`Settings > Display`) has no visible effect | The row changes to `All`, no confirm dialog. | The game or its system has its own value, which wins over global. Change it on the video page of the quick menu, or reset the game row with Menu (X). |
 | Output must change | The `Video output` option list does not apply a choice. | Edit `display.output` in `global.toml`. A new connector at the next start opens the boot prompt. |
 | A two-button pad | Reset to inherited and favourites need the Menu button (X). | Use a pad with X, or edit the settings file. |
 | Favourites and Recent games | Both lists are always empty: `No favourites yet.`, `No games played yet.` | None. |
