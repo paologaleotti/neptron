@@ -1440,8 +1440,7 @@ name = "No empty folders after the saves move to the share: the move leaves the 
 owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
-status = "in_progress"
-priority = 8
+status = "merged"
 
 [[task]]
 id = "T132"
@@ -1488,12 +1487,12 @@ status = "pending"
 id = "T137"
 wave = 17
 release = "0.2"
-name = "Choose the Neo Geo BIOS in the game options: the player picks the BIOS of a Neo Geo game (MVS, AES, UniBIOS) in the game options, after a trace of a Neo Geo set confirms the values of the core (from S05 and T105, OP-126). With it, the game mode check gets a case for a Neo Geo picture of 320 pixels (shocktro) and for a set with a disk image (kinst), which have no stored simulator case today; a failed case prints the raw reply of the guest (one run of 2026-12-09 said only that the session is null); a relaunch file that the app refuses leaves a line in the log (a bad path gave none on 2026-12-09)"
-owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/spec"]
+name = "Choose the Neo Geo BIOS in the game options: the player picks the BIOS of a Neo Geo game (MVS, AES, UniBIOS) in the game options, after a trace of a Neo Geo set confirms the values of the core (from S05 and T105, OP-126). With it, the game mode check gets a case for a Neo Geo picture of 320 pixels (shocktro) and for a set with a disk image (kinst), which have no stored simulator case today; a failed case prints the raw reply of the guest (one run of 2026-12-09 said only that the session is null); a relaunch file that the app refuses leaves a line in the log (a bad path gave none on 2026-12-09). The owner decided on 2026-12-14: the row lists only the BIOS kinds whose file is in the neogeo.zip of the player; it shows for the Neo Geo folder and for the arcade folder; the names are Game default, MVS Europe, MVS USA, MVS Japan, AES Europe, AES Japan and UniBIOS; shocktro is 304 pixels wide in the core, so the 320 case runs with garou, samsho, lastblad or pulstar, and the owner adds one of them"
+owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "crates/neptron-library", "tests/traces", "xtask", "docs/spec"]
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
 status = "in_progress"
-priority = 9
+priority = 8
 
 [[task]]
 id = "T138"
@@ -1605,4 +1604,14 @@ owns = ["crates/neptron-gfx", "crates/neptron-libretro", "crates/neptron-session
 needs = ["T146"]
 gate = "T2; core-trace; the speed of a first run on the bench PC"
 status = "pending"
-priority = 10
+priority = 9
+
+[[task]]
+id = "T149"
+wave = 17
+release = "later"
+name = "The move of the saves to the share is checked and reported in full: the guest check of the share also proves that no empty folder stays in the internal saves folder; a read-only internal partition is reported as such and not as a full share (the move reads the error kind only, not the path); the move refuses to run when a share folder and an internal folder are the same file (a bind mount), where it would remove the only copy; a file whose folder sync fails after its removal is not reported as still inside; from T131"
+owns = ["crates/neptron-session", "apps/neptron", "xtask", "docs/spec"]
+needs = ["T131"]
+gate = "T2; the share check in the guest; a second review"
+status = "pending"
