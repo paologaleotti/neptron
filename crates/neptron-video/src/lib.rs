@@ -71,6 +71,12 @@ pub use neptron_modeline::policy::{
     TvWidth, VerticalMode, WholeReason, cable_signal, for_every_game, grid_has_progressive_mode,
     press_stops, standard_for_game,
 };
+/// The line-rate bounds of the classes of the hard rails, for a choice
+/// that the app bounds to a class before any mode exists: the monitor
+/// answer of a GPIO board.
+pub use neptron_safety::{
+    CLASS_25_KHZ_MIN_LINE_RATE_MHZ, CLASS_31_KHZ_MIN_LINE_RATE_MHZ, EDID_MIN_LINE_RATE_MHZ,
+};
 /// The validator and the replay of the DPI clock choice, for a mode that
 /// the app writes to a boot file and never commits: the panel timing of a
 /// GPIO board. A `ValidatedMode` still comes only from the validator.
