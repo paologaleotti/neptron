@@ -26,13 +26,12 @@ pub enum Model {
 /// list gives the model. Whole strings only: `raspberrypi,3-model-b` must
 /// not match `raspberrypi,3-model-b-plus`, and `brcm,bcm2837` is no model,
 /// because the Zero 2 W has it too.
-const MODEL_TABLE: [(&str, Model); 6] = [
+const MODEL_TABLE: [(&str, Model); 5] = [
     ("raspberrypi,3-model-b", Model::Pi3),
     ("raspberrypi,3-model-b-plus", Model::Pi3),
     ("raspberrypi,model-zero-2-w", Model::OtherArm),
     ("raspberrypi,4-model-b", Model::Pi4),
     ("raspberrypi,5-model-b", Model::Pi5),
-    ("raspberrypi,5-model-b-d0", Model::Pi5),
 ];
 
 /// The file of the root `compatible` property in a device tree folder.
