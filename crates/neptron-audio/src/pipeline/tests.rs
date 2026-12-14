@@ -647,6 +647,58 @@ fn a_cue_plays_at_its_level_at_volume_zero() {
     assert_eq!(pipeline.stats().cue_frames, 1_000);
 }
 
+/// The beep of the recovery hold in a game at volume 0: every sample of
+/// the beep reaches the device, in order, at its fixed level.
+#[test]
+fn the_recovery_beep_plays_whole_at_volume_zero() {
+    let clock = SimClock::new();
+    let (pipeline, audio) = pipeline(&clock);
+    let mut pipeline = pipeline.with_volume_percent(0);
+    let beep = crate::beep_samples(48_000);
+    let before = audio.samples().len();
+    assert_eq!(pipeline.write_cue(&beep), crate::beep_frames(48_000));
+    for _ in 0..12 {
+        pipeline.push_samples(&[8_000; 533 * 2]);
+        pipeline.end_frame();
+        clock.advance(16_639_000);
+    }
+    let heard: Vec<i16> = audio.samples()[before..]
+        .iter()
+        .copied()
+        .filter(|s| *s != 0)
+        .collect();
+    assert_eq!(heard, beep, "the game is silent and the beep is whole");
+    assert_eq!(pipeline.stats().overrun_frames, 0);
+}
+
+/// The beep under the quick menu: the game is muted and its frames are
+/// idle, and the whole beep still reaches the device, in order.
+#[test]
+fn the_recovery_beep_plays_whole_through_the_mute() {
+    let clock = SimClock::new();
+    let (mut pipeline, audio) = pipeline(&clock);
+    for _ in 0..10 {
+        pipeline.push_samples(&[0; 533 * 2]);
+        pipeline.end_frame();
+        clock.advance(16_639_000);
+    }
+    pipeline.mute();
+    let beep = crate::beep_samples(48_000);
+    let before = audio.samples().len();
+    assert_eq!(pipeline.write_cue(&beep), crate::beep_frames(48_000));
+    for _ in 0..20 {
+        pipeline.idle_frame();
+        clock.advance(16_639_000);
+    }
+    let heard: Vec<i16> = audio.samples()[before..]
+        .iter()
+        .copied()
+        .filter(|s| *s != 0)
+        .collect();
+    assert_eq!(heard, beep, "the whole beep through the mute");
+    assert_eq!(pipeline.stats().overrun_frames, 0);
+}
+
 #[test]
 fn a_queue_that_ran_dry_while_playing_is_an_underrun() {
     let clock = SimClock::new();
