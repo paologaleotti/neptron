@@ -70,7 +70,7 @@ For each file `f` in the internal folder (a walk that follows no link; an entry 
 6. For a save RAM file moved to `t` (not a kept copy): write the last good copy, then clear the write-intent note (section 6), so the last good copy follows the share.
 7. Remove `f`, and `fsync` the internal folder of `f`.
 
-A failed step leaves `f` in the internal folder and goes to the next file. A full share (`ENOSPC`) or a share that went read-only (`EROFS`) stops the move: the files left stay inside. The internal folders are not removed; an empty folder costs nothing.
+A failed step leaves `f` in the internal folder and goes to the next file. A full share (`ENOSPC`) or a share that went read-only (`EROFS`) stops the move: the files left stay inside. After the entries of each folder, the move removes that folder when it is empty (section 4.7).
 
 The crash points (a power cut or a stop of the process at any step):
 
@@ -83,6 +83,7 @@ The crash points (a power cut or a stop of the process at any step):
 | 2.3, inside the write over `t` | `f` inside; `t` old, or `t` new, or (exFAT, section 9) `t` missing with `t.tmp`. | `t` old: step 2.3 again. `t` new: step 2.2. `t` missing: step 2.1 writes it again. |
 | 4, 5 or 6 | `f` inside, the destination equal. | Step 2 finds it equal and goes on. |
 | 7 | `f` gone or not yet gone (ext4 journal), the destination on the share. | Nothing to do, or step 2 finds it equal. |
+| The removal of an empty folder (section 4.7) | Every file of that folder moved or stayed. Files in folders later in the walk can still be inside. The folder is gone, or it is still there and empty. | The walk finds the empty folder and removes it. |
 
 At no point is `f` removed before its copy was read back equal and synced. A file of the share is replaced only in step 2.3, after a copy of it is under a kept name; every other rename has no replace.
 
@@ -94,6 +95,21 @@ A save went inside because the share did not work (section 7, or a start with a 
 - the write-intent note is set and `t` has its length and CRC-32: `t` is the whole write that the share lost before the note cleared.
 
 Then the internal save is newer (it was written after `t`), and it wins (step 2.3). With no `L` and no note, or with other bytes (a save copied in from a computer), `t` is not proven, and the rule of OP-132, point 2, stays: `t` stays and the internal file is kept beside it.
+
+### 4.7 The empty folders
+
+The owner decided on 2026-12-09: the move removes a folder only when it is empty.
+
+- The walk handles a folder after every entry in it, so the deepest folders go first: `nes/Zelda.states/` goes before `nes/`.
+- The removal is one call, `rmdir` (`std::fs::remove_dir`). The kernel refuses a folder that holds any entry, in the same call. There is no recursive removal and no check of the content before the removal, so an entry that appears after the walk is never removed with its folder.
+- A folder that holds any entry stays: a `.tmp` file, a hidden file, a link, an entry that is not a file or a folder, a file that did not move. That is no error and gives no log line.
+- `/state/saves` itself stays. Only the folders below it can go.
+- A link is never followed. The walk does not go into a link (section 4.2), so a system folder that is a link stays as a link, the folder that it points to is not touched, and the link is logged as an entry that stays (section 4.4). The folder that holds the link is not empty, so it stays too. `rmdir` on a link fails (`ENOTDIR`); it never removes the folder that the link points to.
+- A removal that fails for another reason (an I/O error, a mount point) leaves the folder. The move is not failed, no save is lost, and the folder does not count as a save inside (section 4.5). The log names the folder and the error.
+- A full or read-only share stops the move (section 4.2). After a stop, the move removes no other folder. The folders that ended before the stop can be gone already. The next start that moves the rest removes the others.
+- The removal is not synced. A power cut that undoes it leaves an empty folder, and the next start removes it. A second run finds nothing to remove: the move is idempotent.
+- The launch and the writer make each folder again when they need it (the folders of the internal save when the share fails during play, section 7).
+- There is no move from the share back to the internal folder.
 
 ### 4.3 The name of a kept copy
 
@@ -114,7 +130,7 @@ Then the internal save is newer (it was written after `t`), and it wins (step 2.
 - "Saves moved to the share." (Info) when the move of this start moved at least one file.
 - "Saves are kept inside the machine until the share works." (Warning) when the share does not work at this start, or when files stayed inside after the move (4.4, not counting `.tmp` files). Once per power cycle at a start (the marker `/run/neptron/saves-inside-told`), default.
 
-The log of the frontend names each file that stayed and why.
+The log of the frontend names each file that stayed and why, the count of the empty folders that the move removed, and each folder whose removal failed, with the error.
 
 ## 5. The launch of a game
 
@@ -247,6 +263,7 @@ Pure code is tested on a fake file system (`saves::fake`, test only) that can st
 | The move stopped at every step and run again | `the_move_stopped_at_every_step_and_run_again_loses_nothing` | `neptron-session`, `src/saves/moving.rs` |
 | A name clash | `a_name_clash_keeps_both_files`, `a_case_clash_is_a_name_clash`; `a_kept_name_never_replaces_a_file`, `a_rename_with_no_replace_never_takes_a_place` | `src/saves/moving.rs`; `src/saves/kept.rs` |
 | The move on a full share | `a_full_share_stops_the_move_and_keeps_the_rest_inside` | `src/saves/moving.rs` |
+| The empty folders (section 4.7) | `the_empty_folders_go_after_the_move`, `nested_empty_folders_go_and_the_internal_folder_stays`, `a_folder_with_any_entry_stays`, `a_failed_folder_removal_fails_no_move_and_the_next_run_removes_it`, `a_full_share_keeps_the_folders_after_the_stop`, `the_end_of_a_folder_removal_is_read_from_its_error`, and on a real disk `on_a_disk_only_empty_folders_go_and_no_link_is_followed`; the stop at each step of `the_move_stopped_at_every_step_and_run_again_loses_nothing` includes each removal; `the_disk_writes_reads_and_never_replaces_with_no_replace` (a folder with a hidden file and a link are not removed); `the_saves_move_once_with_one_notice` (the folder of the system goes, the internal folder stays), `the_log_names_a_folder_that_was_not_removed` | `src/saves/moving.rs`, `src/saves/fs.rs`, `apps/neptron/src/share_saves.rs` |
 | The move on a read-only share | `a_read_only_share_moves_nothing` | `src/saves/moving.rs` |
 | What stays | `temp_files_stay_inside`, `a_refused_name_stays_inside`, `the_states_folders_move_with_the_saves` | `src/saves/moving.rs` |
 | The probe | `the_probe_passes_on_a_share_that_works`, `the_probe_fails_on_a_read_only_share`, `the_probe_fails_on_a_full_share`, `a_ram_share_or_a_read_only_mount_does_not_work` | `src/saves/probe.rs` |
