@@ -1298,7 +1298,7 @@ name = "A CRT on the RGB pins of a Raspberry Pi: the GPIO boards VGA666, RGB-Pi 
 owns = ["os", "crates/neptron-kms", "apps/neptron", "data/monitors", "data/hardware", "crates/neptron-types", "crates/neptron-safety", "crates/neptron-testkit", "xtask", "docs/spec", "docs/adr", "docs/hardware-checklist.md"]
 needs = ["S09"]
 gate = "T2; image builds; boot checks; the lines of the hardware checklist"
-status = "pending"
+status = "in_progress"
 priority = 2
 
 [[task]]
@@ -1369,7 +1369,7 @@ name = "Clear names in the settings: one pass over the name of each row and each
 owns = ["crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "docs/spec", "docs/flows"]
 needs = ["S09"]
 gate = "T2"
-status = "pending"
+status = "in_progress"
 priority = 7
 
 [[task]]
@@ -1440,7 +1440,7 @@ name = "No empty folders after the saves move to the share: the move leaves the 
 owns = ["crates/neptron-session", "apps/neptron", "docs/spec"]
 needs = []
 gate = "T2; a second review"
-status = "pending"
+status = "in_progress"
 priority = 8
 
 [[task]]
@@ -1492,7 +1492,7 @@ name = "Choose the Neo Geo BIOS in the game options: the player picks the BIOS o
 owns = ["apps/neptron", "data/cores", "crates/neptron-testkit", "xtask", "docs/spec"]
 needs = ["T105"]
 gate = "T2; core-trace; the game mode check"
-status = "pending"
+status = "in_progress"
 priority = 9
 
 [[task]]
