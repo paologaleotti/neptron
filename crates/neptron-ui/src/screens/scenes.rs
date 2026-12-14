@@ -1505,7 +1505,7 @@ fn display_style(frame: &mut UiFrame, theme: &Theme, form: Form) {
 }
 
 /// The rows of the display page on the composite output of a Raspberry
-/// Pi: the TV standard and the TV picture width show, and the monitor
+/// Pi: the TV standard and the Picture shape show, and the monitor
 /// profile has no effect. `standard` is the index of the standard in use
 /// in the option list; the row of 60 Hz games is disabled on every
 /// standard but PAL.
@@ -1557,8 +1557,8 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
         sixty_hz_row(standard == PAL_OPTION),
         setting(
             TV_WIDTH,
-            "TV picture width",
-            choice(0, names(&["aspect", "integer", "fill"])),
+            "Picture shape",
+            choice(0, names(&["Console shape", "Whole steps", "Full width"])),
             Level::Default,
             global,
         ),
@@ -1583,7 +1583,7 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
 
 /// The key of the TV standard row of the TV scenes.
 pub(super) const TV_STANDARD: SettingKey = SettingKey(30);
-/// The key of the TV picture width row of the TV scenes.
+/// The key of the Picture shape row of the TV scenes.
 const TV_WIDTH: SettingKey = SettingKey(31);
 /// The key of the row of 60 Hz games on a PAL TV in the TV scenes.
 const TV_60HZ_GAMES: SettingKey = SettingKey(32);

@@ -405,7 +405,7 @@ static BUILTIN: [Entry; 27] = [
     },
     Entry {
         key: DISPLAY_TV_WIDTH,
-        label: "TV picture width",
+        label: "Picture shape",
         kind: Kind::Choice {
             choices: TV_WIDTHS,
             default: "aspect",

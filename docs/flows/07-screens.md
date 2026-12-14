@@ -258,7 +258,7 @@ The title band shows a breadcrumb: `Settings > Audio > Audio output`, or `<game>
 | `Video output` | `auto`, then the connectors the run found, then the value in the file when the run did not find it | Read-only. The option list opens, but a choice sends nothing (`Scopes::NONE`), and the app also refuses `display.output`. Change it in the settings file. |
 | `Screen type` | `auto`, `flat` (only when a panel was detected), the preset ids, then the value in the file when it is not among them | The detail of `auto` names what it drives: the EDID name and native mode, for example `NPT FHD 24  1920x1080 60 Hz`, `<name>  EDID ranges`, or `generic_15` when there is no EDID. `flat` shows the same for the panel profile. A change opens the confirm dialog. Disabled with `Not used on a TV` on a TV. |
 | `TV standard` | `auto`, `ntsc`, `ntsc_j`, `ntsc_443`, `pal_60`, `pal_m`, `pal`, `pal_n`, `secam`, `mono_60`, `mono_50` | Only on a TV. A standard the output does not offer is dim with `Not offered by this video output`. A change opens the confirm dialog. |
-| `TV picture width` | `aspect`, `integer`, `fill` | Only on a TV. A change opens the confirm dialog. |
+| `Picture shape` | `Console shape` (`aspect`), `Whole steps` (`integer`), `Full width` (`fill`), each with a help line | Only on a TV. A change opens the confirm dialog. |
 | `Picture style` | Auto, Sharp lines, Game speed, Fit, Native, 2x, 3x, 4x | Each option has a help line with its compromises. The page writes for every game, so it judges each option for the running game and the reference sources (`REFERENCE_SOURCES`) and shows no rate: an option no game can have is dim with the reason, for example `Not possible with this screen and video output`; an option that some games cannot have shows the tag `Not all games`, and the notice after the pick says why; an option that needs the refresh rate at Auto shows the tag `Rate to Auto too`. The options show `...` while the frame makes their answers; after a pick the declined options keep their reasons, and the offered options show `...` in place of their rates or tags and take no pick until the new answers are there. |
 | `Refresh rate` | Auto, Double rate, 50 Hz, 60 Hz | The same rules. Disabled with `Not used on a flat panel` on a panel and `Not used on a TV` on a TV. |
 | `Scanlines` | `auto`, `off`, `on` | Written at once, applied live. |
@@ -294,7 +294,7 @@ The display panel judges the picture options for every game (the running game an
 
 | Row | What it does |
 | --- | --- |
-| `TV picture width` | Only on a TV, at the game level. A change opens the confirm dialog. |
+| `Picture shape` | Only on a TV, at the game level. A change opens the confirm dialog. |
 | `Picture style`, `Refresh rate` | As on the display panel, at the game level, judged for the running game: an option the game cannot have is dim with the reason. |
 | `Scanlines` | At the game level. Written at once. |
 | `Scanline strength` | At the game level. Written at once. |
@@ -345,7 +345,7 @@ A value resolves game, then system, then global, then the built-in default. The 
 | Setting | When it reaches its file |
 | --- | --- |
 | `Scanlines`, `Scanline strength`, `Screensaver`, `Screensaver time`, `Hold Start for menu`, `Volume`, `Audio output` (safety none) | At once, on the writer thread. Applied live. |
-| `Picture style`, `Refresh rate`, `TV picture width` (safety validated), `Screen type`, `TV standard` (confirm or revert) | Only on `Confirmed` (Keep). Taken back in memory on a revert or safe mode. Written at once, with no dialog, when the new display configuration equals the active one and no prompt is open. |
+| `Picture style`, `Refresh rate`, `Picture shape` (safety validated), `Screen type`, `TV standard` (confirm or revert) | Only on `Confirmed` (Keep). Taken back in memory on a revert or safe mode. Written at once, with no dialog, when the new display configuration equals the active one and no prompt is open. |
 | `Video output` | Never from the menu. |
 
 All writes go to the writer thread (`outbox.rs`): temp file, fsync, rename. A failed write comes back as an Error notice.

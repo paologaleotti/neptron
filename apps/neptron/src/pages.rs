@@ -175,6 +175,26 @@ pub const TV_60HZ_GAMES_60_HELP: &str =
 pub const TV_60HZ_GAMES_50_HELP: &str =
     "Every game uses 50 Hz. A 60 Hz game runs slower, with black bars.";
 
+/// The options of the Picture shape row, the width of the game on a TV:
+/// the choice, the label and the help line.
+pub const PICTURE_SHAPE_OPTIONS: [(&str, &str, &str); 3] = [
+    (
+        "aspect",
+        "Console shape",
+        "The width of the console on a TV, as the game was made to look.",
+    ),
+    (
+        "integer",
+        "Whole steps",
+        "Each pixel has the same width. The picture can be narrower.",
+    ),
+    (
+        "fill",
+        "Full width",
+        "The full 4:3 width. The edges can be outside the picture of the TV.",
+    ),
+];
+
 /// The reason of the row of 60 Hz games on a TV whose standard is not
 /// PAL: the row has an effect on PAL only.
 pub const ONLY_WITH_PAL: &str = "Only with PAL";
@@ -1771,6 +1791,10 @@ fn choice_option(key: &str, choice: &str, names: Names<'_>) -> ChoiceOption {
             "auto" => ChoiceOption::new("Auto").with_help(SCREEN_BUFFER_HELP),
             "linear" => ChoiceOption::new("Linear").with_help(SCREEN_BUFFER_HELP),
             _ => ChoiceOption::new(choice),
+        },
+        DISPLAY_TV_WIDTH => match PICTURE_SHAPE_OPTIONS.iter().find(|o| o.0 == choice) {
+            Some((_, label, help)) => ChoiceOption::new(*label).with_help(*help),
+            None => ChoiceOption::new(choice),
         },
         DISPLAY_TV => tv_option(choice, names.detected),
         DISPLAY_SCREENSAVER_MINUTES => {
@@ -3830,7 +3854,7 @@ mod tests {
                 "TV standard",
                 "60 Hz games on a PAL TV",
                 "Screen orientation",
-                "TV picture width",
+                "Picture shape",
                 "Picture style",
                 "Refresh rate",
                 "Scanlines",
@@ -3876,9 +3900,25 @@ mod tests {
             panic!("a choice");
         };
         let widths: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(widths, ["aspect", "integer", "fill"]);
+        assert_eq!(widths, ["Console shape", "Whole steps", "Full width"]);
+        let helps: Vec<_> = options.iter().map(|o| o.help.as_str()).collect();
+        assert_eq!(
+            helps,
+            PICTURE_SHAPE_OPTIONS.map(|(_, _, help)| help),
+            "each width has a help line"
+        );
+        assert_eq!(
+            value_of(
+                config.schema().get(DISPLAY_TV_WIDTH).expect("width"),
+                UiValue::Choice(2),
+                names,
+                &config
+            ),
+            Some(Value::Text("fill".to_owned())),
+            "the value on disk stays the key"
+        );
         let video = video_page(&config, names);
-        assert_eq!(video.rows[1].label, "TV picture width");
+        assert_eq!(video.rows[1].label, "Picture shape");
         assert!(video.rows[1].scopes.game, "the width of one game");
 
         let detected = Detected::default().with_tv(Some(vec![TvStandard::Ntsc, TvStandard::Pal]));

@@ -1,6 +1,6 @@
 # 3. The guard
 
-The guard (`Guard` in `neptron-video`) is the confirm-or-revert machine of the display. It owns the display configuration that the [ODREN](04-odren.md) engine gets: the monitor profile (a TV standard is a monitor) and the policy settings (picture mode, refresh rate, TV picture width). It puts a display change on the screen at once, reverts it when the user does not keep it in time or when it gives no picture, keeps the last known good monitor across boots, counts failed boots, and runs safe mode and the blind recovery. It does no I/O: it changes the display only through the engine inputs (`retry`, `set_monitor`, `set_settings`), and the app writes its record. This page also covers the app side (`apps/neptron/src/shell/guard_events.rs`, `intents.rs`): the setting writes, the notices, the trust of a display by its class, and the record per place. `docs/spec/display-guard.md` holds the rules, and ADR 0013 the changes to the safety model.
+The guard (`Guard` in `neptron-video`) is the confirm-or-revert machine of the display. It owns the display configuration that the [ODREN](04-odren.md) engine gets: the monitor profile (a TV standard is a monitor) and the policy settings (picture mode, refresh rate, picture shape). It puts a display change on the screen at once, reverts it when the user does not keep it in time or when it gives no picture, keeps the last known good monitor across boots, counts failed boots, and runs safe mode and the blind recovery. It does no I/O: it changes the display only through the engine inputs (`retry`, `set_monitor`, `set_settings`), and the app writes its record. This page also covers the app side (`apps/neptron/src/shell/guard_events.rs`, `intents.rs`): the setting writes, the notices, the trust of a display by its class, and the record per place. `docs/spec/display-guard.md` holds the rules, and ADR 0013 the changes to the safety model.
 
 ## Diagrams
 
@@ -241,7 +241,7 @@ Last known good changes only when the user keeps a configuration. A long stable 
 
 | Event | What the app does |
 | --- | --- |
-| A picture mode, refresh rate or TV picture width changes (schema safety `Validated`) while the guard is `Confirmed` | Written at once. The app calls `follow_settings` with the policy of the settings: no prompt. |
+| A picture mode, refresh rate or picture shape changes (schema safety `Validated`) while the guard is `Confirmed` | Written at once. The app calls `follow_settings` with the policy of the settings: no prompt. |
 | A display setting changes (monitor, TV standard: `ConfirmOrRevert`; or a `Validated` setting in `Pending` or `Safe`) | The value changes in memory and goes on the list of waiting changes. The app builds the display config and calls `propose`. When the guard is `Confirmed` and the config equals the active one, the waiting changes are written at once and no prompt opens. In safe mode the config on screen opens a prompt, so it can be kept. |
 | A setting with no effect on the signal (scanlines, scanline strength, Start hold) | Written at once and applied live. No guard. |
 | `display.output` | Not changed from the menu or the protocol. |
