@@ -15,7 +15,7 @@ pub const NULL_SINK_RATE_HZ: u32 = 48_000;
 /// The notice of a Raspberry Pi 5 on composite with no sound device but
 /// HDMI: the board has no analog audio.
 pub const NO_BOARD_SOUND_NOTICE: &str =
-    "No sound output on this board. Connect a USB audio adapter.";
+    "No audio output on this board. Connect a USB audio adapter.";
 
 /// The sound card of the HDMI port that `output` names on a Raspberry Pi
 /// 4 or 5: `vc4-hdmi-0` for `HDMI-A-1` (the port HDMI0), `vc4-hdmi-1` for

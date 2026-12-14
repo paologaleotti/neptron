@@ -67,7 +67,7 @@ pub mod pi_texts {
     /// reboot now.
     pub const NEXT_START: &str = "The video output changes at the next start.";
     /// The notice of a Pi 5 on composite with no sound device for it.
-    pub const NO_BOARD_SOUND: &str = "No sound output on this board. Connect a USB audio adapter.";
+    pub const NO_BOARD_SOUND: &str = "No audio output on this board. Connect a USB audio adapter.";
     /// The reason of SECAM on the composite output of a Pi 5.
     pub const NOT_ON_BOARD: &str = "Not on this board";
 }

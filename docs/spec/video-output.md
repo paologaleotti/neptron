@@ -761,7 +761,7 @@ No board makes sound by itself. The analog sound of a Pi 3 and 4 is the PWM of t
 | Custom | `audio` (2.3) | `none` |
 
 - `audio.output = "auto"` takes the `snd_bcm2835` card on a Pi 3 and 4 with every board, as today; the include routes its PWM. Whether the jack still plays when `audremap` moves the PWM to the header is UNVERIFIED (checklist).
-- On a Pi 5 with a board, `auto` takes a USB audio device when one exists. With none, the run shows the notice of S09 Q6, "No sound output on this board. Connect a USB audio adapter.", and `auto` takes nothing. It never takes a `vc4-hdmi` card on a board: HDMI is not the output, and there is no EDID to tell that a display listens.
+- On a Pi 5 with a board, `auto` takes a USB audio device when one exists. With none, the run shows the notice of S09 Q6, "No audio output on this board. Connect a USB audio adapter.", and `auto` takes nothing. It never takes a `vc4-hdmi` card on a board: HDMI is not the output, and there is no EDID to tell that a display listens.
 - A named `audio.output` keeps its meaning: the named device, or the default device with a notice when it is absent (`docs/spec/audio-settings.md`).
 
 ## 7. Tests

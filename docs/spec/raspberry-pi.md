@@ -993,7 +993,7 @@ Owner, 2026-12-03 (OP-134): option (a) for each of the ten questions of the desi
 3. **Q3. A Pi 4 on composite, back to HDMI.** The Video output row of the Display panel on a Pi 4 (`auto`, `HDMI-A-1`, `HDMI-A-2`, `Composite-1`), with a confirm and a reboot. The recovery combination held from power-on sets Auto again. (Not taken: the row only; `neptron.toml` only.)
 4. **Q4. The Pi 5 output rule.** As on the Pi 3: HDMI when a display answers, else composite, no reboot. (Not taken: composite only when named.)
 5. **Q5. The sound of a Pi 4 on HDMI.** The TV on HDMI plays it: `auto` takes the HDMI port in use. The Pi 5 gets the same. (Not taken: the jack.)
-6. **Q6. A Pi 5 on composite with no sound output on the board.** A notice when no sound device exists: "No sound output on this board. Connect a USB audio adapter." (Not taken: GPIO PWM audio; nothing.)
+6. **Q6. A Pi 5 on composite with no sound output on the board.** A notice when no sound device exists: "No audio output on this board. Connect a USB audio adapter." (Not taken: GPIO PWM audio; nothing.)
 7. **Q7. A 4K panel.** At most 1920x1080 at 60 Hz on both boards until the bench measures 4K; the TV scales it. (Not taken: 4K at 60 Hz on the Pi 5 now; the preferred mode of the panel.)
 8. **Q8. The Pi 5 power button.** A press shuts down cleanly (the game's save RAM is written), and a press starts the board again. (Not taken: the power dialog; nothing.)
 9. **Q9. SECAM on the Pi 5 composite.** Shown disabled with the reason "Not on this board". (Not taken: hidden.)
