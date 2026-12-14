@@ -94,13 +94,16 @@ const DEFAULT_BACKEND: Option<Backend> = if cfg!(feature = "kms") {
 };
 
 /// Takes the relaunch file of the run before. A file that cannot be taken
-/// makes this start a new boot.
+/// makes this start a new boot, and the run logs why.
 #[cfg_attr(not(any(feature = "kms", feature = "window")), allow(dead_code))]
-fn take_next(paths: &Paths) -> Option<NextRun> {
-    relaunch::take(&paths.relaunch())
-        .inspect_err(|e| say!("neptron: {e}; this start is a new boot"))
-        .ok()
-        .flatten()
+fn take_next(paths: &Paths) -> relaunch::Taken {
+    let taken = relaunch::take_at_start(&paths.relaunch());
+    // Standard error reaches the journal of the launcher even when the run
+    // stops before its log is open.
+    if let Some(line) = &taken.refused {
+        say!("neptron: {line}");
+    }
+    taken
 }
 
 /// Ends a run: what the boot gave, or the outcome of the frame loop, with

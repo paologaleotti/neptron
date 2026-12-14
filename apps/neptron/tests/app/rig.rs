@@ -161,6 +161,10 @@ pub struct Rig {
     /// The tone devices of the beep of the recovery hold, for each run.
     /// `None` beeps on the fake sound card only.
     pub tones: Option<neptron::beep::ToneSource>,
+    /// The lines for the log of the next run from before it, as the
+    /// binary gives them: why it refused the relaunch file. The next boot
+    /// takes them.
+    pub start_log: Vec<String>,
 }
 
 /// Runs `body` in a child process of the test binary with the test core's
@@ -333,6 +337,7 @@ impl Rig {
             catalog: None,
             machine: None,
             tones: None,
+            start_log: Vec::new(),
         }
     }
 
@@ -398,6 +403,7 @@ impl Rig {
             tv_standards: self.tv_standards.clone(),
             notices: self.notices.clone(),
             boot_file: prestart.imported,
+            start_log: std::mem::take(&mut self.start_log),
             audio_outputs: audio_outputs(),
             power: self.power,
             pulse: self.pulse.clone(),

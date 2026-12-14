@@ -73,6 +73,38 @@ fn every_mode_on_the_wire_is_in_the_log() {
     );
 }
 
+/// A relaunch file with a game path outside the ROM folder starts the game
+/// list, and the log of that run says why, as `neptronctl log tail` reads
+/// it.
+#[test]
+fn a_refused_relaunch_file_leaves_a_line_in_the_log() {
+    let dir = std::env::temp_dir().join(format!("neptron-app-relaunch-{}", std::process::id()));
+    // A leftover of an earlier run with the same process id; absence is fine.
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the folder");
+    let mut rig = Rig::new(&dir);
+    let file = rig.paths.relaunch();
+    std::fs::create_dir_all(file.parent().expect("the run folder")).expect("the run folder");
+    std::fs::write(
+        &file,
+        "version = 1\n\n[game]\nsystem = \"nes\"\npath = \"/nes/Test Game.nes\"\n",
+    )
+    .expect("the relaunch file");
+    let taken = neptron::relaunch::take_at_start(&file);
+    assert_eq!(taken.next, None);
+    rig.start_log = taken.refused.into_iter().collect();
+    rig.boot(None);
+    let lines = rig.shell().log_lines(usize::MAX);
+    assert!(
+        lines.iter().any(
+            |l| l.starts_with("relaunch: the relaunch file is not valid: ")
+                && l.contains("\"/nes/Test Game.nes\"")
+                && l.ends_with("; this start is a new boot")
+        ),
+        "{lines:?}"
+    );
+}
+
 #[test]
 fn a_missing_device_is_a_notice_and_the_run_goes_on() {
     let dir = std::env::temp_dir().join(format!("neptron-app-devices-{}", std::process::id()));

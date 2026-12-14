@@ -100,6 +100,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     ) -> Result<Booted<D, S, I, C>, BootError> {
         let mut found = Found { issues: Vec::new() };
         let imported = std::mem::take(&mut runtime.boot_file);
+        let start_log = std::mem::take(&mut runtime.start_log);
         found.warn_all(runtime.notices.iter().cloned());
         // The guard boots and its record is written before every step
         // that can fail for a reason other than the display, so a start
@@ -562,6 +563,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         };
         shell.first_snapshot();
         shell.sync_form();
+        for line in start_log {
+            shell.log(line);
+        }
         for line in imported.log {
             shell.log(line);
         }

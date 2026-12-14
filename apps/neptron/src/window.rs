@@ -9,7 +9,8 @@ use std::time::Duration;
 use neptron::devices::{audio_output_setting, open_audio};
 use neptron::logbook::LogLines;
 use neptron::options::Options;
-use neptron::{Devices, NextRun, Runtime, Shell};
+use neptron::relaunch::Taken;
+use neptron::{Devices, Runtime, Shell};
 use neptron_audio::{Resampling, Sdl3Outputs};
 use neptron_backend::{Clock, InputSource};
 use neptron_session::RunRateSource;
@@ -43,12 +44,8 @@ impl neptron_input::PadRoster for WindowInput {
 }
 
 /// Runs the frontend in a desktop window.
-pub fn run(
-    options: &Options,
-    next: Option<NextRun>,
-    quit: Arc<AtomicBool>,
-    log: LogLines,
-) -> ExitCode {
+pub fn run(options: &Options, taken: Taken, quit: Arc<AtomicBool>, log: LogLines) -> ExitCode {
+    let Taken { next, refused } = taken;
     let (display, pad) = match neptron_window::open("NEPTRON") {
         Ok(window) => window,
         Err(e) => {
@@ -96,6 +93,7 @@ pub fn run(
         tv_standards: None,
         notices,
         boot_file: prestart.imported,
+        start_log: refused.into_iter().collect(),
         audio_outputs: opened.outputs,
         // A desktop run never turns off the computer it runs on.
         power: false,

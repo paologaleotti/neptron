@@ -204,6 +204,31 @@ pub fn take(path: &Path) -> Result<Option<NextRun>, RelaunchError> {
     Ok(Some(file.next))
 }
 
+/// What the start of a run takes from the relaunch file.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Taken {
+    /// What the run does; `None` for a new boot.
+    pub next: Option<NextRun>,
+    /// Why the run did not use the file, as a line for the log of the run.
+    pub refused: Option<String>,
+}
+
+/// Takes the relaunch file at the start of a run ([`take`]). A file that
+/// cannot be taken makes the start a new boot, and the reason becomes a
+/// line for the log of the run, which `neptronctl log tail` reads.
+pub fn take_at_start(path: &Path) -> Taken {
+    match take(path) {
+        Ok(next) => Taken {
+            next,
+            refused: None,
+        },
+        Err(e) => Taken {
+            next: None,
+            refused: Some(format!("relaunch: {e}; this start is a new boot")),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,5 +366,44 @@ mod tests {
         atomic::write(&path, b"version = 9\n").expect("write");
         assert!(matches!(take(&path), Err(RelaunchError::Parse(_))));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_refused_file_gives_a_new_boot_and_a_line_with_the_reason() {
+        let path = temp("refused.toml");
+        atomic::write(
+            &path,
+            b"version = 1\n\n[game]\nsystem = \"neogeo\"\npath = \"../mslugx.zip\"\n",
+        )
+        .expect("write");
+        let taken = take_at_start(&path);
+        assert_eq!(taken.next, None);
+        let line = taken.refused.expect("a line");
+        assert!(
+            line.starts_with("relaunch: the relaunch file is not valid: "),
+            "{line}"
+        );
+        assert!(line.contains("\"../mslugx.zip\""), "{line}");
+        assert!(line.ends_with("; this start is a new boot"), "{line}");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_good_file_and_no_file_give_no_line() {
+        let path = temp("taken.toml");
+        assert_eq!(take_at_start(&path), Taken::default());
+        let next = NextRun {
+            pads: Vec::new(),
+            game: None,
+            notice: None,
+        };
+        write(&path, &next).expect("write");
+        assert_eq!(
+            take_at_start(&path),
+            Taken {
+                next: Some(next),
+                refused: None
+            }
+        );
     }
 }

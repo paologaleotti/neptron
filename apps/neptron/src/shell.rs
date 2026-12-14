@@ -125,6 +125,9 @@ pub struct Runtime {
     /// What the import of `neptron.toml` found before the backend opened
     /// ([`crate::prestart::prepare`]): its problems and log lines.
     pub boot_file: crate::boot_file::Imported,
+    /// Lines for the log of the run from before the run: why the relaunch
+    /// file was refused ([`crate::relaunch::Taken::refused`]).
+    pub start_log: Vec<String>,
     /// The playback devices the audio backend listed at start, as the
     /// options of the audio output row after `auto`.
     pub audio_outputs: Vec<neptron_audio::OutputDevice>,

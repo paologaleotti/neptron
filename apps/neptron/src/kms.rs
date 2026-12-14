@@ -26,6 +26,7 @@ use neptron::power_on::{
 };
 use neptron::presets::Presets;
 use neptron::prestart::Prestart;
+use neptron::relaunch::Taken;
 use neptron::video_output::{DEVICE_TREE, MachineFacts, Model, VideoChoice};
 use neptron::video_restart::{
     Hold, IncludeStep, NoInputYet, RuleOutput, counter_after_ready, counter_value, include_step,
@@ -138,12 +139,8 @@ impl neptron_input::PadRoster for Inputs {
 }
 
 /// Runs the frontend on the DRM device that the launcher holds.
-pub fn run(
-    options: &Options,
-    next: Option<NextRun>,
-    stop: Arc<AtomicBool>,
-    log: LogLines,
-) -> ExitCode {
+pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines) -> ExitCode {
+    let Taken { next, refused } = taken;
     let paths = &options.paths;
     let clock = Monotonic {
         start: Instant::now(),
@@ -601,6 +598,7 @@ pub fn run(
         tv_standards,
         notices,
         boot_file: imported,
+        start_log: refused.into_iter().collect(),
         audio_outputs: opened.outputs,
         power: neptron::power::control_from(std::env::var_os(neptron::power::POWER_ENV).as_deref()),
         pulse,
