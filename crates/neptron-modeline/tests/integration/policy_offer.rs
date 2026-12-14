@@ -19,7 +19,7 @@ use std::path::Path;
 use neptron_modeline::policy::{
     DeclineReason, Declined, Offer, Offered, PictureChoices, PictureStyle, Plan, PolicyError,
     PolicySettings, RefreshKind, RefreshPolicy, RowAnswer, Rung, ScanlineChoice, choose, decide,
-    offer, panel_scanlines, picture_choices, walk_ladder,
+    grid_has_mode, offer, panel_scanlines, picture_choices, walk_ladder,
 };
 use neptron_safety::validate;
 use neptron_types::{
@@ -90,7 +90,22 @@ fn composite() -> GpuCaps {
 }
 
 fn presets_on(caps: GpuCaps) -> Vec<Screen> {
-    all_presets()
+    let (offered, hidden): (Vec<_>, Vec<_>) = all_presets()
+        .into_iter()
+        .partition(|profile| grid_has_mode(profile, &caps));
+    // The Screen type row does not offer a preset whose rates the clock grid
+    // cannot make, and only a one-rate preset is such a preset.
+    for profile in &hidden {
+        let MonitorKind::Crt { ranges } = &profile.kind else {
+            panic!("{}: hidden, and not a CRT", profile.id);
+        };
+        assert!(
+            ranges.iter().all(|r| r.h_min_mhz == r.h_max_mhz),
+            "{}: hidden, with a band of line rates",
+            profile.id
+        );
+    }
+    offered
         .into_iter()
         .map(|profile| Screen { profile, caps })
         .collect()
@@ -178,6 +193,74 @@ fn speed_changes(plan: &Plan, index: usize) -> bool {
     u128::from(shown.abs_diff(game)) * 1_000 > u128::from(shown) * 5
 }
 
+/// How far the field rate of an option that asks for a rate may lie from
+/// it: 50 mHz, or on an output with a clock grid half a step of the total
+/// more than the policy's own 5 mHz, when that is more. One pixel of total
+/// (two for an interlaced mode) moves the rate of a grid mode by up to
+/// 150 mHz, and no total lies nearer than half of that. Where the total
+/// nearest the rate puts the line rate outside the band of the range of
+/// the mode, the nearest total inside the band can miss by one full step.
+fn asked_rate_reach_mhz(
+    mode: &Modeline,
+    caps: &GpuCaps,
+    profile: &MonitorProfile,
+    rate: u64,
+) -> u64 {
+    const ASKED_RATE_MHZ: u64 = 50;
+    const POLICY_MATCH_MHZ: u64 = 5;
+    if caps.pclock_grid.is_none() || mode.htotal == 0 {
+        return ASKED_RATE_MHZ;
+    }
+    let step = if mode.interlace { 2 } else { 1 };
+    let full_step = mode.field_rate_mhz() * step / u64::from(mode.htotal);
+    let reach = if nearest_total_leaves_band(mode, profile, rate) {
+        full_step
+    } else {
+        full_step / 2
+    };
+    ASKED_RATE_MHZ.max(POLICY_MATCH_MHZ + reach)
+}
+
+/// The band of line rates of a range as the policy and the validator take
+/// it at `field_mhz`: from the least line rate, or one field rate under the
+/// greatest when that is lower, to the greatest.
+fn line_band(range: &CrtRange, field_mhz: u64) -> (u64, u64) {
+    let high = range.h_max_mhz;
+    (range.h_min_mhz.min(high.saturating_sub(field_mhz)), high)
+}
+
+/// The total nearest `rate` at the clock and lines of `mode` (an even one
+/// for interlace) puts the line rate outside the band of the range of
+/// `profile` that holds `mode`.
+fn nearest_total_leaves_band(mode: &Modeline, profile: &MonitorProfile, rate: u64) -> bool {
+    let MonitorKind::Crt { ranges } = &profile.kind else {
+        return false;
+    };
+    // One total step is two pixels on an interlaced mode, whose total is
+    // even; the two fields of a frame also double the field rate.
+    let step = if mode.interlace { 2 } else { 1 };
+    let fields_per_frame = if mode.interlace { 2 } else { 1 };
+    let num = u64::from(mode.pclock_hz) * 1_000 * fields_per_frame;
+    let lines = u64::from(mode.vtotal);
+    if lines == 0 || rate == 0 {
+        return false;
+    }
+    let field = |h: u64| num / (h * lines);
+    let below = num / (lines * rate) / step * step;
+    let Some(nearest) = [below, below + step]
+        .into_iter()
+        .filter(|&h| h > 0)
+        .min_by_key(|&h| field(h).abs_diff(rate))
+    else {
+        return false;
+    };
+    let nearest_line = u64::from(mode.pclock_hz) * 1_000 / nearest;
+    ranges.iter().any(|r| {
+        let (low, high) = line_band(r, rate);
+        (low..=high).contains(&mode.line_rate_mhz()) && !(low..=high).contains(&nearest_line)
+    })
+}
+
 /// The promise of an offered option, recomputed from the plan.
 fn promise_holds(
     offered: &Offered,
@@ -225,7 +308,10 @@ fn promise_holds(
     ) {
         let p = considered.outcome.as_ref().expect("a proposal");
         let shown = p.timing.field_rate_mhz;
-        if considered.target.kind != kind || shown.abs_diff(rate) > 50 {
+        if considered.target.kind != kind
+            || shown.abs_diff(rate)
+                > asked_rate_reach_mhz(&mode, &screen.caps, &screen.profile, rate)
+        {
             return Err(format!(
                 "offered {} away from {rate} mHz: {considered}",
                 settings.refresh
@@ -965,7 +1051,7 @@ fn offer_on_the_tv_standards_of_the_composite_output() {
 /// them all (`every_gpu_of_the_matrix_has_its_run` holds the groups). Each
 /// run has three parts, which run side by side. `pi_vc4_composite` and
 /// `pi5_rp1_composite` drive only a TV: the TV test takes them.
-const GPU_GROUPS: [(&str, &[&str]); 3] = [
+const GPU_GROUPS: [(&str, &[&str]); 4] = [
     (
         "intel_gen9",
         &[
@@ -981,6 +1067,7 @@ const GPU_GROUPS: [(&str, &[&str]); 3] = [
         ],
     ),
     ("pi_vc4_dpi", &["pi_vc4_dpi"]),
+    ("pi4_vc4_dpi", &["pi4_vc4_dpi"]),
     ("pi5_rp1_dpi", &["pi5_rp1_dpi"]),
 ];
 
@@ -1002,6 +1089,9 @@ every_gpu_group! {
     pi_vc4_dpi_part_1: "pi_vc4_dpi", 0;
     pi_vc4_dpi_part_2: "pi_vc4_dpi", 1;
     pi_vc4_dpi_part_3: "pi_vc4_dpi", 2;
+    pi4_vc4_dpi_part_1: "pi4_vc4_dpi", 0;
+    pi4_vc4_dpi_part_2: "pi4_vc4_dpi", 1;
+    pi4_vc4_dpi_part_3: "pi4_vc4_dpi", 2;
     pi5_rp1_dpi_part_1: "pi5_rp1_dpi", 0;
     pi5_rp1_dpi_part_2: "pi5_rp1_dpi", 1;
     pi5_rp1_dpi_part_3: "pi5_rp1_dpi", 2;

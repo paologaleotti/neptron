@@ -39,8 +39,10 @@ timing 55000 48000
 ";
 
 /// The GPU entry whose limits are those of the rig's display for these
-/// modes: no clock floor that the modes reach, widths to 1920.
-const SIMULATOR_GPU: &str = "pi_vc4_dpi";
+/// modes: no clock floor that the modes reach, widths to 1920, and no
+/// clock grid, as the fake display has none. A Pi 3 or 4 DPI has a grid
+/// and gets other modes.
+const SIMULATOR_GPU: &str = "pi5_rp1_dpi";
 
 fn launch(system: &str, path: &str) -> NextRun {
     NextRun {

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use neptron_types::{
-    CrtRange, GpuCaps, Modeline, MonitorKind, MonitorProfile, Rotation, SourceGeometry,
+    CrtRange, GpuCaps, Modeline, MonitorKind, MonitorProfile, PclockGrid, Rotation, SourceGeometry,
 };
 use serde::Deserialize;
 
@@ -129,6 +129,8 @@ pub struct GpuEntry {
     pub flip_per_field: bool,
     pub max_width: u16,
     pub max_height: u16,
+    pub pclock_grid_source_hz: Option<u32>,
+    pub pclock_grid_divider_max: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -143,10 +145,23 @@ impl GpuEntry {
             pclock_max_hz: self.pclock_max_hz,
             interlace: self.interlace,
             flip_per_field: self.flip_per_field,
-            pclock_grid: None,
+            pclock_grid: self.grid(),
             max_width: self.max_width,
             max_height: self.max_height,
         }
+    }
+
+    /// The grid that neptron-platform gives the entry: the whole-kHz
+    /// whole dividers of the source inside the clock limits.
+    fn grid(&self) -> Option<PclockGrid> {
+        let (source, divider_max) = (self.pclock_grid_source_hz?, self.pclock_grid_divider_max?);
+        let grid = PclockGrid::of_whole_dividers(
+            source,
+            divider_max,
+            self.pclock_min_hz,
+            self.pclock_max_hz,
+        );
+        Some(grid.unwrap_or_else(|e| panic!("{}: {e}", self.id)))
     }
 }
 

@@ -19,8 +19,9 @@ use neptron_video::{Phase, PictureStyle, RefreshPolicy};
 use crate::panel::{PANEL_1080P, sysfs_with_panel};
 use crate::rig::{Rig, in_child, in_children, test_name};
 
-/// The limits of the GPIO DPI output of a Raspberry Pi, as the shipped
-/// hardware matrix gives them (`pi_vc4_dpi`): the data path a Pi uses.
+/// The limits of the GPIO DPI output of a Raspberry Pi 3, as the shipped
+/// hardware matrix gives them (`pi_vc4_dpi`): the data path a Pi uses,
+/// with the clock grid of its crystal and no interlace.
 fn pi_dpi_caps() -> GpuCaps {
     let matrix = neptron_platform::Matrix::builtin().expect("the shipped matrix");
     matrix

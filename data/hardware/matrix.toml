@@ -133,15 +133,42 @@ max_width = 1920
 max_height = 1200
 quirks = ["interlace_unproven"]
 
+# The DPI clock of the Pi 3 and 4 is exact only at a whole divider of a
+# parent whose rate is known. The grid fields give the whole dividers of the
+# crystal, which comes first in the mux (list A); on a Pi 3 the start adds
+# the whole dividers of plld_per when it reads 500 MHz (list B), so the top
+# of the Pi 3 range is 50 MHz. Interlace needs a vc4 DPI patch that the
+# stock kernel does not have, so it stays off here; with it, an interlaced
+# mode takes the form of the pixel valve (docs/spec/rgb-boards.md, sections
+# 5 and 8.5).
 [[gpu]]
 id = "pi_vc4_dpi"
-name = "Raspberry Pi 3, 4, Zero 2 W, GPIO DPI"
+name = "Raspberry Pi 3, Zero 2 W, GPIO DPI"
 tier = 1
 driver = "vc4-drm"
-of_compatible = ["brcm,bcm2835-vc4", "brcm,bcm2711-vc5"]
+of_compatible = ["brcm,bcm2835-vc4"]
 connectors = ["DPI"]
-pclock_min_hz = 0
-pclock_max_hz = 165_000_000
+pclock_min_hz = 1_280_000
+pclock_max_hz = 50_000_000
+pclock_grid_source_hz = 19_200_000
+pclock_grid_divider_max = 15
+interlace = false
+flip_per_field = false
+max_width = 1920
+max_height = 1200
+quirks = ["interlace_needs_kernel_patch"]
+
+[[gpu]]
+id = "pi4_vc4_dpi"
+name = "Raspberry Pi 4, GPIO DPI"
+tier = 1
+driver = "vc4-drm"
+of_compatible = ["brcm,bcm2711-vc5"]
+connectors = ["DPI"]
+pclock_min_hz = 3_600_000
+pclock_max_hz = 54_000_000
+pclock_grid_source_hz = 54_000_000
+pclock_grid_divider_max = 15
 interlace = false
 flip_per_field = false
 max_width = 1920
@@ -174,13 +201,13 @@ name = "Raspberry Pi 5, GPIO DPI"
 tier = 1
 driver = "drm-rp1-dpi"
 of_compatible = ["raspberrypi,rp1dpi"]
-pclock_min_hz = 0
+pclock_min_hz = 1_000_000
 pclock_max_hz = 165_000_000
-interlace = true
+interlace = false
 flip_per_field = false
 max_width = 1920
 max_height = 1200
-quirks = ["interlace_uses_pio"]
+quirks = ["interlace_uses_pio", "interlace_unproven"]
 
 # HDMI of the Raspberry Pi 4. The analog values are the unknown-GPU
 # values, for an HDMI-to-VGA adapter. A flat panel gets at most 1920x1080

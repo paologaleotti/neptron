@@ -179,9 +179,66 @@ fn pi_entries_depend_on_the_connector() {
     }
     assert_eq!(matrix.caps_for(&vc4, "HDMI-A"), UNKNOWN_GPU_CAPS);
     let pi4 = of_gpu("vc4-drm", "brcm,bcm2711-vc5");
-    assert_eq!(matrix.lookup(&pi4, "DPI").unwrap().id, "pi_vc4_dpi");
-    let dpi = matrix.lookup(&vc4, "DPI").unwrap();
-    assert!(!dpi.caps.interlace);
+    assert_eq!(matrix.lookup(&pi4, "DPI").unwrap().id, "pi4_vc4_dpi");
+}
+
+#[test]
+fn the_dpi_of_a_pi_3_and_4_has_the_crystal_grid_and_no_interlace_yet() {
+    let matrix = Matrix::builtin().unwrap();
+    for (compatible, id, clocks) in [
+        (
+            "brcm,bcm2835-vc4",
+            "pi_vc4_dpi",
+            &[
+                1_280, 1_600, 1_920, 2_400, 3_200, 3_840, 4_800, 6_400, 9_600, 19_200,
+            ][..],
+        ),
+        (
+            "brcm,bcm2711-vc5",
+            "pi4_vc4_dpi",
+            &[
+                3_600, 4_500, 5_400, 6_000, 6_750, 9_000, 10_800, 13_500, 18_000, 27_000, 54_000,
+            ][..],
+        ),
+    ] {
+        let entry = matrix
+            .lookup(&of_gpu("vc4-drm", compatible), "DPI")
+            .unwrap();
+        assert_eq!(entry.id, id);
+        assert_eq!(entry.caps.pclock_grid.unwrap().clocks_khz(), clocks, "{id}");
+        assert!(!entry.caps.interlace, "{id}: the stock kernel has no patch");
+        assert!(entry.has(Quirk::InterlaceNeedsKernelPatch), "{id}");
+        assert!(!entry.caps.flip_per_field, "{id}");
+    }
+    let pi3 = matrix
+        .lookup(&of_gpu("vc4-drm", "brcm,bcm2835-vc4"), "DPI")
+        .unwrap();
+    assert_eq!(pi3.caps.pclock_max_hz, 50_000_000, "room for list B");
+}
+
+#[test]
+fn the_dpi_of_a_pi_5_has_no_grid_and_no_interlace() {
+    let matrix = Matrix::builtin().unwrap();
+    let entry = matrix
+        .lookup(&of_gpu("drm-rp1-dpi", "raspberrypi,rp1dpi"), "DPI")
+        .unwrap();
+    assert_eq!(entry.id, "pi5_rp1_dpi");
+    assert_eq!(entry.caps.pclock_grid, None);
+    assert_eq!(entry.caps.pclock_min_hz, 1_000_000);
+    assert!(!entry.caps.interlace);
+    assert!(entry.has(Quirk::InterlaceUnproven));
+}
+
+#[test]
+fn only_the_vc4_dpi_entries_have_a_grid() {
+    let matrix = Matrix::builtin().unwrap();
+    let with_grid: Vec<&str> = matrix
+        .entries()
+        .iter()
+        .filter(|e| e.caps.pclock_grid.is_some())
+        .map(|e| e.id.as_str())
+        .collect();
+    assert_eq!(with_grid, ["pi_vc4_dpi", "pi4_vc4_dpi"]);
 }
 
 #[test]

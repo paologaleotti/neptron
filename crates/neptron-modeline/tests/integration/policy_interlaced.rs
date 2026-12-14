@@ -26,6 +26,15 @@ fn caps(id: &str) -> GpuCaps {
         .unwrap()
 }
 
+/// The caps of `id` with interlace on: the Pi 3 and 4 DPI with the kernel
+/// patch.
+fn with_interlace(id: &str) -> GpuCaps {
+    GpuCaps {
+        interlace: true,
+        ..caps(id)
+    }
+}
+
 fn playstation() -> PolicySettings {
     PolicySettings {
         horizontal: Some(HorizontalStrategy::Wide {
@@ -86,7 +95,7 @@ fn won(
 fn every_playstation_width_shares_one_wide_mode_on_a_crt() {
     for id in ["generic_15", "arcade_15", "pc_31_120", "arcade_31", "d9800"] {
         let profile = preset(id);
-        for gpu in ["intel_gen9", "pi_vc4_dpi", "pi5_rp1_dpi", "unknown"] {
+        for gpu in ["intel_gen9", "pi5_rp1_dpi", "unknown"] {
             let caps = caps(gpu);
             let modes: Vec<(u16, Proposal)> = PLAYSTATION_WIDTHS
                 .iter()
@@ -112,6 +121,38 @@ fn every_playstation_width_shares_one_wide_mode_on_a_crt() {
                 );
             }
             assert_eq!(first.hactive, 1_280, "{id} {gpu}");
+        }
+    }
+}
+
+/// On a clock grid every PlayStation width shares one mode too, with the
+/// width of the grid: the game is scaled across into it, by a factor that
+/// need not be whole.
+#[test]
+fn every_playstation_width_shares_one_grid_mode_on_a_crt() {
+    for id in ["generic_15", "arcade_15", "pc_31_120", "arcade_31"] {
+        let profile = preset(id);
+        for gpu in ["pi_vc4_dpi", "pi4_vc4_dpi"] {
+            let caps = caps(gpu);
+            let grid = caps.pclock_grid.unwrap();
+            let modes: Vec<(u16, Proposal)> = PLAYSTATION_WIDTHS
+                .iter()
+                .map(|&w| {
+                    let game = source(w, 240, PSX_240P_MHZ);
+                    (w, won(&game, &playstation(), &profile, &caps).proposal)
+                })
+                .collect();
+            let first = modes[0].1.mode;
+            assert!(grid.contains_hz(first.pclock_hz), "{id} {gpu}");
+            for (width, proposal) in &modes {
+                assert_eq!(proposal.mode, first, "{id} {gpu} width {width}");
+                assert_eq!(
+                    proposal.horizontal,
+                    Some(HorizontalScale::Fixed(first.hactive)),
+                    "{id} {gpu} width {width}"
+                );
+                assert_eq!(proposal.placement.dest.w, u32::from(first.hactive));
+            }
         }
     }
 }
@@ -288,29 +329,61 @@ fn the_reason_of_the_intel_limit_needs_a_profile_with_interlaced_lines() {
     assert_eq!(w.soft, Some(SoftReason::InterlaceNotSent { lines: 480 }));
 }
 
+/// The Pi 3 and the Pi 4 DPI with the kernel patch send interlace in the
+/// form of their pixel valve (`docs/spec/rgb-boards.md`, section 8.5): 525 lines, an even
+/// total, the sync on even lines, a clock of the grid.
 #[test]
 fn an_interlace_gpu_shows_480i_interlaced_and_240p_progressive_on_15khz() {
-    let gpu = caps("pi5_rp1_dpi");
     let profile = preset("generic_15");
-    let i = won(
-        &interlaced(640, 480, PSX_480I_MHZ),
-        &playstation(),
-        &profile,
-        &gpu,
-    );
-    assert!(i.proposal.mode.interlace);
-    assert_eq!(i.proposal.mode.vactive, 480);
-    assert_eq!(i.proposal.placement.scale.y, Some(1));
-    assert_eq!(i.soft, None);
-    let p = won(
-        &source(320, 240, PSX_240P_MHZ),
-        &playstation(),
-        &profile,
-        &gpu,
-    );
-    assert!(!p.proposal.mode.interlace);
-    assert_eq!(p.proposal.mode.vactive, 240);
-    assert_ne!(i.proposal.mode, p.proposal.mode, "a modeset at each change");
+    for (id, clock_hz, htotal) in [
+        ("pi_vc4_dpi", 19_200_000, 1_220),
+        ("pi4_vc4_dpi", 27_000_000, 1_716),
+    ] {
+        let gpu = with_interlace(id);
+        let i = won(
+            &interlaced(640, 480, PSX_480I_MHZ),
+            &playstation(),
+            &profile,
+            &gpu,
+        );
+        let mode = i.proposal.mode;
+        assert!(mode.interlace, "{id}");
+        assert_eq!(mode.vactive, 480, "{id}");
+        assert_eq!(
+            (mode.pclock_hz, mode.htotal, mode.vtotal),
+            (clock_hz, htotal, 525),
+            "{id}"
+        );
+        assert_eq!((mode.vsync_start % 2, mode.vsync_end % 2), (0, 0), "{id}");
+        assert_eq!(i.proposal.placement.scale.y, Some(1), "{id}");
+        assert_eq!(i.soft, None, "{id}");
+        let p = won(
+            &source(320, 240, PSX_240P_MHZ),
+            &playstation(),
+            &profile,
+            &gpu,
+        );
+        assert!(!p.proposal.mode.interlace, "{id}");
+        assert_eq!(p.proposal.mode.vactive, 240, "{id}");
+        assert_ne!(mode, p.proposal.mode, "{id}: a modeset at each change");
+    }
+}
+
+/// The Pi 5 DPI, and the Pi 3 and 4 DPI with the stock kernel, send no
+/// interlace: 480i is shown progressive.
+#[test]
+fn a_dpi_with_no_interlace_shows_480i_progressive() {
+    for id in ["pi_vc4_dpi", "pi4_vc4_dpi", "pi5_rp1_dpi"] {
+        let gpu = caps(id);
+        assert!(!gpu.interlace, "{id}");
+        let i = won(
+            &interlaced(640, 480, PSX_480I_MHZ),
+            &playstation(),
+            &preset("generic_15"),
+            &gpu,
+        );
+        assert!(!i.proposal.mode.interlace, "{id}");
+    }
 }
 
 #[test]
@@ -420,13 +493,9 @@ fn winner(
 /// today.
 #[test]
 fn every_width_of_a_system_is_a_whole_factor_of_one_mode_or_the_mode_of_today() {
-    let gpus = [
-        "intel_gen9",
-        "amd_amdgpu",
-        "pi_vc4_dpi",
-        "pi5_rp1_dpi",
-        "unknown",
-    ];
+    // The Pi 3 and 4 DPI scale into one grid mode instead
+    // (`every_playstation_width_shares_one_grid_mode_on_a_crt`).
+    let gpus = ["intel_gen9", "amd_amdgpu", "pi5_rp1_dpi", "unknown"];
     for (system, widths, lines, rate) in WIDTH_SYSTEMS {
         let settings = PolicySettings {
             horizontal: Some(HorizontalStrategy::Wide {
@@ -483,5 +552,29 @@ fn every_width_of_a_system_is_a_whole_factor_of_one_mode_or_the_mode_of_today() 
                 println!("today's mode: {system} on {} with {gpu}", profile.id);
             }
         }
+    }
+}
+
+/// A PAL PlayStation game in 512i at 49.761 Hz on a Pi 3 and a Pi 4 with
+/// interlace: the 625-line frame of the pixel valve cannot go under
+/// 50.000 Hz on `generic_15`, so the interlaced mode takes the rate it
+/// reaches, and the speed alert tells the change.
+#[test]
+fn a_pal_512i_game_keeps_interlace_at_the_rate_the_frame_reaches() {
+    let profile = preset("generic_15");
+    for (id, field_mhz) in [("pi_vc4_dpi", 50_033), ("pi4_vc4_dpi", 50_000)] {
+        let gpu = with_interlace(id);
+        let w = won(
+            &interlaced(640, 512, 49_761),
+            &playstation(),
+            &profile,
+            &gpu,
+        );
+        let mode = w.proposal.mode;
+        assert!(mode.interlace, "{id}: {mode:?}");
+        assert_eq!((mode.vactive, mode.vtotal), (512, 625), "{id}");
+        assert_eq!(mode.field_rate_mhz(), field_mhz, "{id}");
+        assert_eq!(w.proposal.placement.scale.y, Some(1), "{id}");
+        assert!(w.proposal.timing.changes_speed(), "{id}");
     }
 }

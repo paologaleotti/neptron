@@ -194,7 +194,7 @@ fn every_corrected_mode_keeps_the_rules_of_the_mode_it_replaces() {
     let mut clamped = 0;
     let mut centred = 0;
     for profile in all_presets().iter().filter(|p| fifteen_khz(p)) {
-        for gpu in ["intel_gen9", "pi_vc4_dpi"] {
+        for gpu in ["intel_gen9", "pi5_rp1_dpi"] {
             let caps = caps(gpu);
             for (id, widths, game) in games() {
                 let settings = with(timing(id), widths);
@@ -557,7 +557,7 @@ fn a_dreamcast_on_a_31_khz_monitor_gets_the_line_of_its_vga_output() {
 fn the_31_khz_rows_never_leave_the_mode_of_the_range() {
     let mut vga = 0;
     for profile in all_presets() {
-        for gpu in ["intel_gen9", "pi_vc4_dpi"] {
+        for gpu in ["intel_gen9", "pi5_rp1_dpi"] {
             let caps = caps(gpu);
             for game in dreamcast_games() {
                 let got = proposals(&game, &dreamcast(), &profile, &caps);
