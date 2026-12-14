@@ -754,7 +754,7 @@ pub(super) const TO_SYSTEM: [UiAction; 13] = [
     UiAction::Accept,
 ];
 
-/// The action of the fixture `Reboot` row.
+/// The action of the fixture `Restart` row.
 pub(super) const REBOOT: crate::snapshot::ActionId = crate::snapshot::ActionId(2);
 /// The action of the fixture `Shut down` row.
 pub(super) const SHUT_DOWN: crate::snapshot::ActionId = crate::snapshot::ActionId(3);
@@ -771,9 +771,9 @@ pub(super) fn system_rows(reason: Option<&str>) -> Vec<MenuItem> {
     let rows = [
         (
             10,
-            "Reboot",
+            "Restart",
             REBOOT,
-            "Reboot NEPTRON?",
+            "Restart NEPTRON?",
             "Settings and saves are written first. Then the machine starts again.",
             "Restarting...",
         ),

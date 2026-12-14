@@ -257,7 +257,7 @@ The quick menu gets a row "Disc" after "Video" when the game has a disc control 
 
 ### 10.2 The BIOS files page
 
-Settings > Machine gets a row "BIOS files", before "Reboot". It opens the page "BIOS files". The row is enabled in a game too, because the page changes nothing.
+Settings > Machine gets a row "BIOS files", before "Restart". It opens the page "BIOS files". The row is enabled in a game too, because the page changes nothing.
 
 - One row for each region of each system that has entries, in catalog order, then the order of the first entry of each region; an entry with no region has a row of its own. A region with several versions (task S10) shows the version that a game gets, the first found in file order (`Found: <file>`); with none found, the first file of a wrong copy (`Wrong file: <file>`); else its preferred file, the first entry of the region (`Missing: <file>`).
 - The label is the system name, with the region in brackets for an entry with a region: "PlayStation (USA)". `ntsc-j` is "Japan", `ntsc-u` "USA", `pal` "Europe".

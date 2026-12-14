@@ -2772,7 +2772,7 @@ fn the_system_panel_is_the_last_page_of_the_settings_page() {
         rows,
         [
             ("BIOS files", Some(crate::RowKind::Page)),
-            ("Reboot", action),
+            ("Restart", action),
             ("Shut down", action),
             ("Advanced", Some(crate::RowKind::Page))
         ]
@@ -2863,9 +2863,9 @@ fn only_right_then_accept_sends_the_action_of_the_row_once() {
     run.step(&snap, &TO_SYSTEM);
     run.step(&snap, &[Down, Accept]);
     assert_eq!(run.screen(), "confirm-action");
-    assert_eq!(run.labels().first().copied(), Some("Reboot NEPTRON?"));
+    assert_eq!(run.labels().first().copied(), Some("Restart NEPTRON?"));
     run.step(&snap, &[Right]);
-    assert_eq!(run.focused(), Some("Reboot"));
+    assert_eq!(run.focused(), Some("Restart"));
     assert_eq!(run.intents(), []);
     run.step(&snap, &[Accept, Accept]);
     assert_eq!(
@@ -2874,7 +2874,7 @@ fn only_right_then_accept_sends_the_action_of_the_row_once() {
         "the second accept reaches the box after the confirm, which takes only back"
     );
     assert_eq!(run.screen(), "confirm-action/working");
-    assert_eq!(run.labels()[..2], ["Reboot", "Restarting..."]);
+    assert_eq!(run.labels()[..2], ["Restart", "Restarting..."]);
     run.step(&snap, &[Accept]);
     assert_eq!(run.intents(), []);
     assert_eq!(run.screen(), "confirm-action/working");

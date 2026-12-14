@@ -33,7 +33,7 @@ const LEAVES: [&str; 4] = ["games", "options", "pattern/grid", "quick-menu/keep"
 
 /// Rows the crawler never accepts: they end the menu or the run, or, for
 /// the rescan row, open a notice when the scan ends, which takes the next
-/// press of the crawl. `rescan.rs` presses that row. `Reboot` and `Shut
+/// press of the crawl. `rescan.rs` presses that row. `Restart` and `Shut
 /// down` open a confirm question that is no screen of the stack, and a
 /// confirm ends the run; `system.rs` presses them, and the row that asks
 /// for the format of the share partition.

@@ -59,7 +59,7 @@ pub const SCANNING_REASON: &str = "Scanning...";
 /// no games, and the return to the list checks the folders.
 pub const RESCAN_IN_GAME: &str = "Not during a game";
 
-/// The action of the `Reboot` row of the Machine panel.
+/// The action of the `Restart` row of the Machine panel.
 pub const REBOOT: ActionId = ActionId(2);
 
 /// The action of the `Shut down` row of the Machine panel.
@@ -115,7 +115,7 @@ pub const FORMAT_NOT_SAVED_NOTICE: &str =
     "The format request was not saved, so nothing is formatted.";
 
 /// The label of the row that reboots the machine.
-pub const REBOOT_LABEL: &str = "Reboot";
+pub const REBOOT_LABEL: &str = "Restart";
 
 /// The label of the row that turns the machine off.
 pub const SHUT_DOWN_LABEL: &str = "Shut down";
@@ -1112,7 +1112,7 @@ pub fn system_page(
     let bios_row = page_row(10, BIOS_FILES_LABEL, BIOS_PAGE);
     let rows = [
         action(6, REBOOT_LABEL, REBOOT).with_confirm(
-            "Reboot NEPTRON?",
+            "Restart NEPTRON?",
             "Settings and saves are written first. Then the machine starts again.",
             "Restarting...",
         ),
@@ -2125,7 +2125,7 @@ mod tests {
             questions,
             [
                 None,
-                Some("Reboot NEPTRON?"),
+                Some("Restart NEPTRON?"),
                 Some("Shut down NEPTRON?"),
                 None
             ]
