@@ -21,8 +21,8 @@ use super::source::div_round;
 use super::{
     Considered, ConsoleWidth, Dropped, FORCE_50_MHZ, FORCE_60_MHZ,
     OVERSCAN_CROP_MAX_LINES_PER_EDGE, OrientedSource, OverscanCrop, PictureStyle, Placement, Plan,
-    Proposal, RefreshKind, RefreshPolicy, RefreshTarget, Rung, ScaleClaim, SkippedTarget,
-    SwitchresReason, Timing, TvWidth, walk_ladder,
+    Proposal, REFRESH_MATCH_MHZ, RefreshKind, RefreshPolicy, RefreshTarget, Rung, ScaleClaim,
+    SkippedTarget, SwitchresReason, Timing, TvWidth, walk_ladder,
 };
 
 /// The largest difference between the game's rate and the field rate of a
@@ -329,6 +329,7 @@ impl Tv<'_> {
                     target,
                     line_rate_mhz: mode.line_rate_mhz(),
                     field_rate_mhz: mode.field_rate_mhz(),
+                    speed_match_mhz: REFRESH_MATCH_MHZ,
                 },
                 bordered: matches!(fit, Fit::Exact { .. }) && self.shown_lines(crop) < mode.vactive,
                 strategy_replaced: None,

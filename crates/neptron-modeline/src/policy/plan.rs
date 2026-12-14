@@ -6,8 +6,8 @@ use super::picture::PictureOutcome;
 use super::units::{Hz, KHz};
 use super::{
     Dropped, HorizontalScale, HorizontalStrategy, OrientedSource, OverscanCrop, Padding,
-    PictureStyle, Placement, REFRESH_MATCH_MHZ, RefreshKind, RefreshPolicy, RefreshTarget, Rung,
-    SkippedTarget, TV_SPEED_SILENT_PPM,
+    PictureStyle, Placement, RefreshKind, RefreshPolicy, RefreshTarget, Rung, SkippedTarget,
+    TV_SPEED_SILENT_PPM,
 };
 
 /// Everything the policy decided for one source: the candidates in the
@@ -130,6 +130,9 @@ pub enum ConsoleWidth {
         active_ps: u64,
     },
     /// The mode of Switchres: the porches of the preset decide the width.
+    /// On an output with a clock grid (`GpuCaps::pclock_grid`) the mode
+    /// has the nominal picture time of the range: the line less the
+    /// nominal porches and sync.
     Switchres(SwitchresReason),
 }
 
@@ -171,6 +174,13 @@ pub struct Timing {
     pub line_rate_mhz: u64,
     /// Field rate of the mode, in millihertz.
     pub field_rate_mhz: u64,
+    /// The difference of the field rate from the game's rate, in
+    /// millihertz, from which the game runs at another rate
+    /// ([`Timing::changes_speed`]):
+    /// [`REFRESH_MATCH_MHZ`](super::REFRESH_MATCH_MHZ), or on an output
+    /// with a clock grid that plus half a step of the total, the nearest
+    /// the grid comes to a rate.
+    pub speed_match_mhz: u64,
 }
 
 impl Plan {
@@ -207,7 +217,7 @@ impl Timing {
     }
 
     /// The game runs at a rate other than its own: the field rate per game
-    /// frame differs from the game's rate by [`REFRESH_MATCH_MHZ`] or more.
+    /// frame differs from the game's rate by `speed_match_mhz` or more.
     /// The speed changes by `field_rate_mhz / (repeat * game_mhz)`.
     ///
     /// On a TV ([`RefreshKind::Tv`]) the bound is [`TV_SPEED_SILENT_PPM`]
@@ -224,7 +234,7 @@ impl Timing {
                 TV_SPEED_SILENT_PPM,
             )
         } else {
-            off >= REFRESH_MATCH_MHZ
+            off >= self.speed_match_mhz
         }
     }
 }

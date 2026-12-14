@@ -5,7 +5,7 @@ use super::placement::{panel_placement, scale_milli};
 use super::settings::Effective;
 use super::{
     Considered, ConsoleWidth, HeldWhole, OrientedSource, PanelScale, PictureStyle, Plan, Proposal,
-    RefreshKind, RefreshTarget, Rung, SwitchresReason, Timing, WholeReason,
+    REFRESH_MATCH_MHZ, RefreshKind, RefreshTarget, Rung, SwitchresReason, Timing, WholeReason,
 };
 
 /// One, in thousandths.
@@ -136,6 +136,7 @@ pub(crate) fn panel_plan(
                     target,
                     line_rate_mhz: mode.line_rate_mhz(),
                     field_rate_mhz: field,
+                    speed_match_mhz: REFRESH_MATCH_MHZ,
                 },
                 bordered: false,
                 strategy_replaced: None,

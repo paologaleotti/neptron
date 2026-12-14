@@ -226,7 +226,7 @@ pub(super) fn inside(mode: &Modeline, range: &CrtRange) -> bool {
 }
 
 /// The line rates the validator takes from `range` at `field_mhz`.
-fn line_band(range: &CrtRange, field_mhz: u64) -> (u64, u64) {
+pub(super) fn line_band(range: &CrtRange, field_mhz: u64) -> (u64, u64) {
     let high = range.h_max_mhz;
     (range.h_min_mhz.min(high.saturating_sub(field_mhz)), high)
 }

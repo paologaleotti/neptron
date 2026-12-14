@@ -32,6 +32,7 @@ mod clock;
 mod console_line;
 mod crt;
 mod fit;
+mod grid;
 mod ladder;
 mod offer;
 mod padding;
@@ -56,6 +57,7 @@ pub use choose::{
     SoftReason, Switch, Winner, choose, notice, speed_alert, switch_for,
 };
 pub use fit::FIT_EXACT_MARGIN_PERMILLE;
+pub use grid::grid_has_mode;
 pub use ladder::{Rung, walk_ladder};
 pub use offer::{
     ChoicesWork, DeclineReason, Declined, Offer, Offered, PictureChoices, REFERENCE_SOURCES,

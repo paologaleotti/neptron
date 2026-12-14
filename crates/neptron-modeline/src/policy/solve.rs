@@ -1,14 +1,15 @@
 use neptron_types::{
     ActiveTime, CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ, ConsoleTiming, CrtRange, GpuCaps, Modeline,
-    MonitorKind, MonitorProfile, Rotation, SourceGeometry,
+    MonitorKind, MonitorProfile, PclockGrid, Rotation, SourceGeometry,
 };
 
 use super::cable::VGA_LINE_RATE_MHZ;
 use super::clock::{onto_line_band, whole_khz};
 use super::console_line::console_line;
 use super::crt::Crt;
+use super::grid::{edge_match_mhz, frame_cannot_reach, nominal_picture_ps, onto_grid};
 use super::padding::padding;
-use super::picture::{PictureOutcome, adjusted};
+use super::picture::{PictureOutcome, adjusted, grid_adjusted};
 use super::placement::{Vertical, crt_placement};
 use super::settings::Effective;
 use super::shape::Shape;
@@ -73,15 +74,15 @@ pub(crate) fn solve(
         console: console_time(shape, &crt.source, crt.settings.console, strategy),
         console_31khz: console_time(shape, &crt.source, crt.settings.console_31khz, strategy),
     };
-    let picked = match strategy {
-        _ if shape.base_width > caps.max_width => ask.at_floor(ask.fixed(caps.max_width)?),
-        HorizontalStrategy::Native => ask.onto_one_field_rate(ask.at_floor(ask.multiple(1)?))?,
-        HorizontalStrategy::DynamicSuperWidth => ask.onto_one_field_rate(ask.dynamic()?)?,
-        HorizontalStrategy::FixedSuperWidth { width } => ask.at_floor(ask.fixed(width)?),
-        HorizontalStrategy::Wide { widths } => ask.wide(widths.as_slice())?,
+    let picked = match caps.pclock_grid {
+        Some(grid) => ask.on_grid(&grid, strategy)?,
+        None if shape.base_width > caps.max_width => ask.at_floor(ask.fixed(caps.max_width)?),
+        None => ask.by_strategy(strategy)?,
     };
+    let grid = caps.pclock_grid.is_some();
     Ok(picked.map(|found| {
         proposal(
+            grid,
             shape,
             crt.settings.solver.monitor_aspect,
             target,
@@ -138,6 +139,104 @@ type Line = (ConsoleWidth, PictureOutcome);
 type Picked = Result<(Candidate, HorizontalScale, Line), Dropped>;
 
 impl Ask<'_> {
+    /// The mode of each horizontal strategy, on an output with no clock
+    /// grid.
+    fn by_strategy(&self, strategy: HorizontalStrategy) -> Result<Picked, ModelineError> {
+        Ok(match strategy {
+            HorizontalStrategy::Native => {
+                self.onto_one_field_rate(self.at_floor(self.multiple(1)?))?
+            }
+            HorizontalStrategy::DynamicSuperWidth => self.onto_one_field_rate(self.dynamic()?)?,
+            HorizontalStrategy::FixedSuperWidth { width } => self.at_floor(self.fixed(width)?),
+            HorizontalStrategy::Wide { widths } => self.wide(widths.as_slice())?,
+        })
+    }
+
+    /// The mode of every horizontal strategy on an output with a clock
+    /// grid: the line and the vertical timing of Switchres for the width of
+    /// the game, or the first width of a wide mode so that every width of
+    /// the system asks the same mode (at most the widest mode of the GPU),
+    /// with a clock, a total
+    /// and active pixels of the grid ([`onto_grid`]). The active time is the
+    /// console's, or the nominal picture time of the range, and the game is
+    /// scaled across into it ([`HorizontalScale::Fixed`], the path of a
+    /// super width), so the strategies of the settings, which pick a width
+    /// for a free clock, give the same mode here. The picture settings then
+    /// move whole pixels inside that mode ([`grid_adjusted`]).
+    fn on_grid(
+        &self,
+        grid: &PclockGrid,
+        strategy: HorizontalStrategy,
+    ) -> Result<Picked, ModelineError> {
+        let width = match strategy {
+            HorizontalStrategy::Wide { widths } => widths.as_slice().first().copied(),
+            HorizontalStrategy::Native
+            | HorizontalStrategy::DynamicSuperWidth
+            | HorizontalStrategy::FixedSuperWidth { .. } => None,
+        };
+        let width = width
+            .unwrap_or(self.shape.base_width)
+            .min(self.caps.max_width);
+        let list = match self.switchres(width)? {
+            Ok(list) => list,
+            Err(dropped) => return Ok(Err(dropped)),
+        };
+        let ranges = self.ranges();
+        let mut first = None;
+        for candidate in list {
+            let Some(range) = ranges.get(candidate.range_index) else {
+                continue;
+            };
+            let onto = onto_line_band(candidate.modeline, range);
+            let Some((modeline, line)) = self.grid_line(onto, range, grid) else {
+                continue;
+            };
+            let found = Candidate {
+                modeline,
+                ..candidate
+            };
+            match self.check(&found, modeline.hactive) {
+                Ok(()) => {
+                    return Ok(Ok((found, HorizontalScale::Fixed(modeline.hactive), line)));
+                }
+                Err(dropped) => {
+                    first.get_or_insert(dropped);
+                }
+            }
+        }
+        Ok(Err(first.unwrap_or(Dropped::NoMode)))
+    }
+
+    /// The grid mode of the Switchres mode `onto`, with the picture
+    /// settings, and what decides its width.
+    fn grid_line(
+        &self,
+        onto: Modeline,
+        range: &CrtRange,
+        grid: &PclockGrid,
+    ) -> Option<(Modeline, Line)> {
+        let console = self.console_for(onto.line_rate_mhz(), range);
+        let target_ps = match console {
+            Ok((time, frame_width)) => time.picture_ps(frame_width),
+            Err(_) => nominal_picture_ps(&onto, range),
+        };
+        let found = onto_grid(onto, grid, range, target_ps, self.caps.max_width)?;
+        let console_width = match console {
+            Ok(_) if found.clamped => ConsoleWidth::Clamped {
+                target_ps: found.target_ps,
+                active_ps: found.active_ps,
+            },
+            Ok(_) => ConsoleWidth::Console {
+                target_ps: found.target_ps,
+                active_ps: found.active_ps,
+            },
+            Err(reason) => ConsoleWidth::Switchres(reason),
+        };
+        let (mode, picture) =
+            grid_adjusted(&found, range, self.settings.picture, self.caps.max_width);
+        Some((mode, (console_width, picture)))
+    }
+
     fn multiple(&self, k: u16) -> Result<Picked, ModelineError> {
         let width = u32::from(self.shape.base_width) * u32::from(k);
         let width = u16::try_from(width).unwrap_or(u16::MAX);
@@ -304,34 +403,11 @@ impl Ask<'_> {
     }
 
     fn call(&self, width: u16) -> Result<Result<(Candidate, Line), Dropped>, ModelineError> {
-        let request = SourceGeometry {
-            width,
-            height: self.shape.lines,
-            refresh_mhz: self.target.rate_mhz,
-            aspect_milli: REQUEST_ASPECT_MILLI,
-            interlaced: self.shape.interlace,
-            rotation: Rotation::R0,
-        };
-        let caps = GpuCaps {
-            pclock_min_hz: 0,
-            ..*self.caps
-        };
-        // A timing outside its contract field comes from the request, not
-        // from the profile, so it drops this candidate and the walk goes on.
-        // Every other solver error is an error of the profile or the
-        // settings and stops the plan.
-        let mut list = match modelines_with(&request, self.profile, &caps, &self.settings.solver) {
+        let mut list = match self.switchres(width)? {
             Ok(list) => list,
-            Err(ModelineError::Convert {
-                error: ConvertError::Timing { field, value, max },
-                ..
-            }) => return Ok(Err(Dropped::TimingOutOfRange { field, value, max })),
-            Err(error) => return Err(error),
+            Err(dropped) => return Ok(Err(dropped)),
         };
-        let ranges = match &self.profile.kind {
-            MonitorKind::Crt { ranges } => ranges.as_slice(),
-            MonitorKind::FlatPanel { .. } | MonitorKind::Tv { .. } => &[],
-        };
+        let ranges = self.ranges();
         let mut widths = Vec::with_capacity(list.len());
         for candidate in &mut list {
             let range = ranges.get(candidate.range_index);
@@ -361,6 +437,68 @@ impl Ask<'_> {
             .map(|index| (list[index], widths[index])))
     }
 
+    /// The modes of Switchres for the shape at `width`, with no pixel clock
+    /// floor: the policy computes the width.
+    fn switchres(&self, width: u16) -> Result<Result<Vec<Candidate>, Dropped>, ModelineError> {
+        let request = SourceGeometry {
+            width,
+            height: self.shape.lines,
+            refresh_mhz: self.target.rate_mhz,
+            aspect_milli: REQUEST_ASPECT_MILLI,
+            interlaced: self.shape.interlace,
+            rotation: Rotation::R0,
+        };
+        let caps = GpuCaps {
+            pclock_min_hz: 0,
+            ..*self.caps
+        };
+        // A timing outside its contract field comes from the request, not
+        // from the profile, so it drops this candidate and the walk goes on.
+        // Every other solver error is an error of the profile or the
+        // settings and stops the plan.
+        match modelines_with(&request, self.profile, &caps, &self.settings.solver) {
+            Ok(list) => Ok(Ok(list)),
+            Err(ModelineError::Convert {
+                error: ConvertError::Timing { field, value, max },
+                ..
+            }) => Ok(Err(Dropped::TimingOutOfRange { field, value, max })),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The ranges of the profile: none on a flat panel and a TV.
+    fn ranges(&self) -> &[CrtRange] {
+        match &self.profile.kind {
+            MonitorKind::Crt { ranges } => ranges.as_slice(),
+            MonitorKind::FlatPanel { .. } | MonitorKind::Tv { .. } => &[],
+        }
+    }
+
+    /// The active time of the console for a mode at `line_mhz` on `range`
+    /// and the frame width it spans: the 15 kHz rows below the 20 kHz
+    /// class, the 31 kHz rows at the VGA line of a range that holds it, or
+    /// the reason the mode has none.
+    fn console_for(
+        &self,
+        line_mhz: u64,
+        range: &CrtRange,
+    ) -> Result<(ActiveTime, u16), SwitchresReason> {
+        if line_mhz < CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ {
+            return self.console;
+        }
+        match self.console_31khz {
+            Ok(found)
+                if VGA_LINE_BAND_MHZ.contains(&line_mhz)
+                    && (range.h_min_mhz..=range.h_max_mhz).contains(&VGA_LINE_RATE_MHZ) =>
+            {
+                Ok(found)
+            }
+            // A console with no 31 kHz rows, or a mode off the VGA line:
+            // the reason of the 15 kHz rows, else `NotFifteenKhz`.
+            _ => self.console.and(Err(SwitchresReason::NotFifteenKhz)),
+        }
+    }
+
     /// The mode of Switchres with the active time of the console on a
     /// 15 kHz range, or of its 31 kHz output at its VGA line, else in whole
     /// kHz as it is, with the reason.
@@ -369,23 +507,7 @@ impl Ask<'_> {
         // sync and the centre it keeps are those of the mode it replaces.
         let today = whole_khz(onto, Some(range));
         let switchres = |reason| (today, ConsoleWidth::Switchres(reason));
-        let line_mhz = today.line_rate_mhz();
-        let console = if line_mhz < CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ {
-            self.console
-        } else {
-            match self.console_31khz {
-                Ok(found)
-                    if VGA_LINE_BAND_MHZ.contains(&line_mhz)
-                        && (range.h_min_mhz..=range.h_max_mhz).contains(&VGA_LINE_RATE_MHZ) =>
-                {
-                    Ok(found)
-                }
-                // A console with no 31 kHz rows, or a mode off the VGA line:
-                // the reason of the 15 kHz rows, else `NotFifteenKhz`.
-                _ => self.console.and(Err(SwitchresReason::NotFifteenKhz)),
-            }
-        };
-        let (time, frame_width) = match console {
+        let (time, frame_width) = match self.console_for(today.line_rate_mhz(), range) {
             Ok(found) => found,
             Err(reason) => return switchres(reason),
         };
@@ -451,13 +573,55 @@ impl Ask<'_> {
         }
         let field = mode.field_rate_mhz();
         let target = u64::from(self.target.rate_mhz);
-        if self.enforce_refresh && field.abs_diff(target) >= REFRESH_MATCH_MHZ {
+        let range = self.ranges().get(candidate.range_index);
+        if self.enforce_refresh
+            && field.abs_diff(target) >= self.refresh_match_mhz(mode, range)
+            && !self.frame_takes_its_rate(mode, range)
+        {
             return Err(Dropped::RefreshMissed {
                 target_mhz: self.target.rate_mhz,
                 got_mhz: field,
             });
         }
         Ok(())
+    }
+}
+
+impl Ask<'_> {
+    /// How near the field rate must come to the target:
+    /// [`REFRESH_MATCH_MHZ`], or on an output with a clock grid
+    /// [`edge_match_mhz`], which adds half a step of the total, or a full
+    /// step at the edge of the line band of `range`.
+    fn refresh_match_mhz(&self, mode: &Modeline, range: Option<&CrtRange>) -> u64 {
+        speed_match_mhz(
+            self.caps.pclock_grid.is_some(),
+            mode,
+            range,
+            u64::from(self.target.rate_mhz),
+        )
+    }
+
+    /// On an output with a clock grid, an interlaced mode whose frame of
+    /// the pixel valve cannot reach the target at any line rate of `range`
+    /// keeps the rate it reaches: interlace beats a picture of half the
+    /// lines, and the speed alert tells the change.
+    fn frame_takes_its_rate(&self, mode: &Modeline, range: Option<&CrtRange>) -> bool {
+        self.caps.pclock_grid.is_some()
+            && self.shape.interlace
+            && range.is_some_and(|r| frame_cannot_reach(mode, r, u64::from(self.target.rate_mhz)))
+    }
+}
+
+/// The difference of field rate from which the game runs at a rate other
+/// than its own ([`Timing::speed_match_mhz`]): [`REFRESH_MATCH_MHZ`], or on
+/// an output with a clock grid ([`edge_match_mhz`]) half a step of the
+/// total more, the nearest the grid comes, or a full step when the band
+/// of `range` cuts off the nearest total.
+fn speed_match_mhz(grid: bool, mode: &Modeline, range: Option<&CrtRange>, target_mhz: u64) -> u64 {
+    match (grid, range) {
+        (false, _) => REFRESH_MATCH_MHZ,
+        (true, Some(range)) => edge_match_mhz(mode, range, target_mhz),
+        (true, None) => super::grid::match_mhz(mode),
     }
 }
 
@@ -468,6 +632,7 @@ fn multiple_width(base: u16, k: u32) -> Option<u32> {
 }
 
 fn proposal(
+    grid: bool,
     shape: &Shape,
     monitor_aspect: Aspect,
     target: RefreshTarget,
@@ -508,6 +673,12 @@ fn proposal(
             target,
             line_rate_mhz: mode.line_rate_mhz(),
             field_rate_mhz: mode.field_rate_mhz(),
+            speed_match_mhz: speed_match_mhz(
+                grid,
+                &mode,
+                ranges.get(candidate.range_index),
+                u64::from(target.rate_mhz),
+            ),
         },
         bordered: shape.bordered,
         strategy_replaced: None,

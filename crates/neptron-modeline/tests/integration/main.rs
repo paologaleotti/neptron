@@ -9,6 +9,7 @@ mod golden;
 mod policy_console;
 mod policy_cost;
 mod policy_golden;
+mod policy_grid;
 mod policy_interlaced;
 mod policy_modes;
 mod policy_offer;

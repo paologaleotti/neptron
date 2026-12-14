@@ -169,11 +169,60 @@ pub(crate) fn active_ps(mode: &Modeline) -> u64 {
     u64::try_from(ps).unwrap_or(u64::MAX)
 }
 
+/// The pixels of a line at a pixel clock that are not picture: the
+/// shortest front and back porch, and the sync pulse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BlankPx {
+    /// The shortest front porch: 90 % of the nominal time, rounded up.
+    pub(crate) front_min: u128,
+    /// The sync pulse.
+    pub(crate) sync: u128,
+    /// The shortest back porch: 90 % of the nominal time, rounded up.
+    pub(crate) back_min: u128,
+}
+
+impl BlankPx {
+    /// The pixels of the three, saturating.
+    pub(crate) fn sum(&self) -> u128 {
+        self.front_min
+            .saturating_add(self.sync)
+            .saturating_add(self.back_min)
+    }
+}
+
+/// The blank of a line of `range` at `pclock_hz` with a sync pulse of
+/// `sync_ps`: the sync at the nearest whole pixel, or one less when that
+/// one is longer than the bound of `whole_khz` (110 % of the nominal time,
+/// or `sync_ps` when that is longer), and never shorter than the floor of
+/// the nominal time (90 %, as for a porch), at least 1 pixel.
+pub(crate) fn blank_px(range: &CrtRange, pclock_hz: u32, sync_ps: u128) -> BlankPx {
+    let clock = u128::from(pclock_hz);
+    let floor = |ns: u32| {
+        let ps = u128::from(min_ns(ns)) * u128::from(PS_PER_NS);
+        (ps * clock).div_ceil(PS_PER_S)
+    };
+    let sync_max_ps =
+        (u128::from(range.h_sync_ns) * SYNC_MAX_PERCENT / 100 * u128::from(PS_PER_NS)).max(sync_ps);
+    let mut sync = ((sync_ps * clock + PS_PER_S / 2) / PS_PER_S).max(1);
+    if sync > 1 && sync * PS_PER_S > sync_max_ps * clock {
+        sync -= 1;
+    }
+    // The sync of Switchres can lie under the validator's floor once
+    // rounded to the pixel of a fast clock: 17 pixels of 54 MHz are
+    // 314.8 ns, under the 315 ns floor of a 350 ns sync.
+    let sync = sync.max(floor(range.h_sync_ns));
+    BlankPx {
+        front_min: floor(range.h_front_porch_ns),
+        sync,
+        back_min: floor(range.h_back_porch_ns),
+    }
+}
+
 /// The mode at `htotal` and `pclock_hz` with the sync of `sync_ps` and
 /// the picture centre at `centre2_ps / 2` after the sync edge, moved to
 /// keep each porch at its floor. `None` when the blank cannot hold both
 /// floors and the sync.
-fn placed(
+pub(crate) fn placed(
     mode: Modeline,
     range: &CrtRange,
     htotal: u16,
@@ -183,22 +232,13 @@ fn placed(
 ) -> Option<Modeline> {
     let clock = u128::from(pclock_hz);
     let pixels = |ps: u128| (ps * clock + PS_PER_S / 2) / PS_PER_S;
-    let floor = |ns: u32| {
-        let ps = u128::from(min_ns(ns)) * u128::from(PS_PER_NS);
-        (ps * clock).div_ceil(PS_PER_S)
-    };
     let total = u128::from(htotal);
     let active = u128::from(mode.hactive);
-    // The nearest whole pixel, or one less when that one is longer than
-    // the bound of `whole_khz`: 110 % of the nominal time, or the pulse of
-    // Switchres when that is longer.
-    let sync_max_ps =
-        (u128::from(range.h_sync_ns) * SYNC_MAX_PERCENT / 100 * u128::from(PS_PER_NS)).max(sync_ps);
-    let mut sync = pixels(sync_ps).max(1);
-    if sync > 1 && sync * PS_PER_S > sync_max_ps * clock {
-        sync -= 1;
-    }
-    let (front_min, back_min) = (floor(range.h_front_porch_ns), floor(range.h_back_porch_ns));
+    let BlankPx {
+        front_min,
+        sync,
+        back_min,
+    } = blank_px(range, pclock_hz, sync_ps);
     if active + front_min + sync + back_min > total {
         return None;
     }
@@ -439,5 +479,22 @@ mod tests {
             got.active_ps.abs_diff(got.target_ps) * 500 < got.target_ps,
             "{got:?}"
         );
+    }
+
+    /// The 31 kHz range of `pstar` with a 350 ns sync: a Switchres sync of
+    /// 320 ns is 17 pixels of 54 MHz, 314.8 ns, under the validator's
+    /// 315 ns floor, so the blank takes 18.
+    #[test]
+    fn the_sync_never_lies_under_the_floor_of_the_validator() {
+        let range = CrtRange {
+            h_front_porch_ns: 170,
+            h_sync_ns: 350,
+            h_back_porch_ns: 5_500,
+            ..generic_15()
+        };
+        let blank = blank_px(&range, 54_000_000, 320_000);
+        assert_eq!(blank.sync, 18);
+        assert!(blank.sync * PS_PER_S >= 315_000 * 54_000_000);
+        assert_eq!(blank_px(&generic_15(), 54_000_000, 4_700_000).sync, 254);
     }
 }

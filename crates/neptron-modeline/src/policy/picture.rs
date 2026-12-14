@@ -2,6 +2,7 @@ use neptron_types::{CrtRange, Modeline, Rect};
 
 use super::REFRESH_MATCH_MHZ;
 use super::console_line::{active_ps, console_line};
+use super::grid::{GridMode, layout};
 use super::placement::Placement;
 
 /// The most steps on each axis, for each level and for the sum of the
@@ -190,6 +191,55 @@ pub(crate) fn adjusted(
     (mode, PictureOutcome { asked, got })
 }
 
+/// The grid mode `base` with the picture position and width of `asked`.
+///
+/// The clock, the total, the line rate and the field rate stay: they are
+/// the grid's. The width step changes the active pixels to the time of
+/// `base` plus `width` steps, to the nearest pixel, and the horizontal
+/// step moves whole pixels between the front and the back porch to put the
+/// centre of the picture `h` steps later after the sync edge. Each porch
+/// keeps 90 % of its nominal time at least, and the active time stops at
+/// the longest the floors allow, the limits of [`adjusted`]. The vertical
+/// step is that of [`adjusted`]. The game is scaled across into the active
+/// pixels, so no game pixel needs a whole number of mode pixels here. The
+/// active pixels never pass `max_width`.
+pub(crate) fn grid_adjusted(
+    base: &GridMode,
+    range: &CrtRange,
+    asked: PictureAdjust,
+    max_width: u16,
+) -> (Modeline, PictureOutcome) {
+    let asked = asked.held();
+    let mut mode = base.mode;
+    let mut got = PictureAdjust::ZERO;
+    if asked.h != 0 || asked.width != 0 {
+        let step = i128::from(h_step_ps(range));
+        let before = i128::from(base.active_ps);
+        let target = before + i128::from(asked.width) * step;
+        let shift = i64::try_from(i128::from(asked.h) * step).unwrap_or(0);
+        let found = u64::try_from(target).ok().filter(|t| *t > 0).and_then(|t| {
+            layout(
+                base.mode,
+                range,
+                base.shape,
+                base.mode.pclock_hz,
+                base.mode.htotal,
+                t,
+                shift,
+                max_width,
+            )
+        });
+        if let Some(found) = found {
+            mode = found.mode;
+            got.width = steps(i128::from(found.active_ps) - before, step);
+            got.h = steps(centre_ps(&mode) - centre_ps(&base.mode), step);
+        }
+    }
+    let (mode, v) = shift_v(mode, range, asked.v);
+    got.v = v;
+    (mode, PictureOutcome { asked, got })
+}
+
 /// The TV placement with the picture position of `asked`: the picture
 /// moves by [`TV_POSITION_STEP_SAMPLES`] per horizontal step and by one
 /// line per vertical step, and stops at the edges of the active area. A TV
@@ -316,7 +366,7 @@ fn shift_v(mode: Modeline, range: &CrtRange, lines: i16) -> (Modeline, i16) {
 /// The shortest vertical porch the validator takes, in nanoseconds: 90 %
 /// of the nominal time rounded up, or the nominal time less one line when
 /// that is shorter, at least 1.
-fn v_min_ns(nominal_ns: u64, line_ns: u64) -> u64 {
+pub(crate) fn v_min_ns(nominal_ns: u64, line_ns: u64) -> u64 {
     let share = (nominal_ns * PORCH_MIN_PERCENT).div_ceil(PERCENT);
     share.min(nominal_ns.saturating_sub(line_ns)).max(1)
 }
