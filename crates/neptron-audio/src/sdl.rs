@@ -14,6 +14,20 @@ use crate::{
 /// span. SDL's stream has no limit of its own.
 pub const SINK_CAPACITY_MS: u32 = 128;
 
+// The beep of the recovery hold goes to a sink in one write, at any rate.
+const _: () = assert!(crate::BEEP_LENGTH_NS < SINK_CAPACITY_MS as u64 * 1_000_000);
+
+/// The lowest device rate at which the device buffer fits in
+/// [`crate::BEEP_DEVICE_TAIL_NS`], in hertz.
+const BEEP_TAIL_RATE_HZ: u64 = 44_100;
+
+// SDL's ALSA backend makes a buffer of two device periods; the wait for
+// the end of a beep before the run covers it.
+const _: () = assert!(
+    2 * DEVICE_PERIOD_FRAMES as u64 * 1_000_000_000 / BEEP_TAIL_RATE_HZ
+        <= crate::BEEP_DEVICE_TAIL_NS
+);
+
 /// The device period SDL is asked for (`SDL_AUDIO_DEVICE_SAMPLE_FRAMES`),
 /// in stereo frames: 21.3 ms at 48 kHz, 23.2 ms at 44.1 kHz, and SDL's own
 /// default at those rates. SDL's ALSA backend makes a buffer of two such

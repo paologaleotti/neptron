@@ -1,10 +1,12 @@
-//! Audio out: rubato resampler, dynamic rate control and the SDL3 sink.
+//! Audio out: rubato resampler, dynamic rate control, the SDL3 sink, and
+//! the beep of the recovery hold.
 //!
 //! `docs/spec/pacing-audio.md` is the specification.
 
 #![forbid(unsafe_code)]
 
 mod alsa;
+mod beep;
 mod control;
 mod error;
 mod gain;
@@ -18,6 +20,11 @@ mod sdl;
 pub use alsa::{
     ALSA_NAME_PREFIX, AlsaCard, AlsaPcm, AlsaText, Eld, alsa_name, alsa_outputs, is_digital,
     is_hdmi_card, is_spdif, open_name, parse_cards, parse_eld, parse_pcms,
+};
+pub use beep::{
+    BEEP_DEVICE_TAIL_NS, BEEP_LENGTH_NS, BEEP_PEAK_SAMPLE, BEEP_TONES, BeepError, BeepGate,
+    TONE_STEPS, Tone, ToneDevice, ToneGuard, ToneStep, beep_frames, beep_samples, play_tones,
+    tone_steps,
 };
 pub use control::{CONTROL_SPAN_MS, MAX_RATE_DEVIATION_PPM, RateControl};
 pub use error::AudioError;
