@@ -42,7 +42,7 @@ The decisions of the review of this spec (2026-12-09):
 3. On a Pi the applied form gives the text of `neptron-output.txt`, a small file that `config.txt` includes in every model section. A change of that text restarts the machine. Any other change restarts NEPTRON only. On a PC there is no boot file.
 4. Every board uses the kernel overlay `vc4-kms-dpi-generic` with a timing of the monitor answer, and a small NEPTRON overlay that keeps GPIO 0 and 1 (the HAT EEPROM pins) free. `config.txt` stops the firmware from loading the overlay of a HAT EEPROM, so the row alone decides.
 5. Any error in `[video]` gives `auto` for that start and a notice that names the line, the key and the allowed values. `auto` never drives a board, so an error never puts a signal on the GPIO pins.
-6. Recovery: hold Select and Start (or Right Shift and Enter) from power-on. After 5 s NEPTRON writes `output = "auto"`, blinks a LED, and restarts. This release plays no tone: the sound comes with the boot splash of T136.
+6. Recovery: hold Select and Start (or Right Shift and Enter) from power-on. After 5 s NEPTRON writes `output = "auto"`, beeps, blinks a LED, and restarts. The beep is in `docs/spec/recovery-beep.md` (T139).
 
 ## 1. The model
 
@@ -692,7 +692,7 @@ The blind recovery combination of `neptron-input`, unchanged: Select and Start o
 
 So on a PC with a keyboard the window can open at the Caps Lock light, before the first picture: the light comes at the first poll, and the picture after the display wait. A hold that is down at the first poll fires 5 s after it, before the display wait.
 
-This release plays no tone at the fire of a hold with no picture (the owner's decision): the feedback is the light (5.4). On a Pi the hold from power-on stays valid, with or without a cue. T136 adds a boot splash screen with a startup sound; that sound then becomes the cue, and T136 decides on a sound at the fire.
+The fire of a hold beeps on the sound card and the PC speaker (T139, `docs/spec/recovery-beep.md`). The light stays the feedback of a write (5.4). On a Pi the hold from power-on stays valid, with or without a cue. T136 adds a boot splash screen with a startup sound; that sound then becomes the cue.
 
 The user instruction on a Pi: hold the buttons while you turn the machine on, and keep them held until the green LED blinks fast, at most 20 s after the start.
 
@@ -710,7 +710,7 @@ The user instruction on a Pi: hold the buttons while you turn the machine on, an
 
 At the fire (5 s into the hold), after the writes of 5.5:
 
-1. No tone in this release (the owner's decision). The sound belongs to the boot splash task T136. A run with a picture still plays the cue of the blind recovery of the run.
+1. The beep of `docs/spec/recovery-beep.md` (T139): two short tones on the sound card and the PC speaker, at a fixed level, also at volume 0. It comes at every fire of the hold, in every state, also with no display card.
 2. A light, only when the recovery wrote a file: on a Pi the activity LED blinks fast (the `timer` trigger of `/sys/class/leds/ACT`, 100 ms on and off); on a PC every keyboard blinks its Caps Lock LED three times. On a Pi, when no machine restart follows, the LED blinks for 1 s and then gets the trigger back that NEPTRON read before. A recovery from the menus of a run on a PC blinks no Caps Lock light in this release: the writer thread does not own the keyboards, and the frame side has no call to set a light. The LED names are UNVERIFIED per model (OP-141, checklist); with no LED of the expected name, NEPTRON skips the light and logs it.
 3. The restart. On a Pi a machine restart is seen and heard: the LED pattern of the boot, a TV that loses and finds the sync.
 
@@ -729,7 +729,7 @@ When the choice is `auto` already and the include has an `auto` form, the hold i
 
 A recovery that finds nothing to change (the file, the old place and the include give `auto` already) restarts nothing and shows no light (5.4): the start goes on with `auto`. A light or a restart comes only after a write that changed one of the three.
 
-Each write uses temp file, `fsync`, rename, folder sync. The order is the order of 3.6, so a cut never brings the board back. A write that fails is logged, the run shows the notice of a failed write (3.6), and the run goes on with no restart and no change; the user can try again. This release plays no tone for it: the feedback with no picture (a tone, a light) belongs to the step of the recovery feedback (7c).
+Each write uses temp file, `fsync`, rename, folder sync. The order is the order of 3.6, so a cut never brings the board back. A write that fails is logged, the run shows the notice of a failed write (3.6), and the run goes on with no restart and no change; the user can try again. The beep of the fire still sounds (`docs/spec/recovery-beep.md`, question Q1); the light does not show.
 
 So the hold works:
 
@@ -939,7 +939,7 @@ The ids are reserved for `docs/open-points.md`; the orchestrator writes the entr
 - The development image turns the serial console off with a board (3.5).
 - On a Pi 5 a board gives no sound; `auto` never takes HDMI audio for a board (section 6).
 - The Zero 2 W and unknown ARM boards get no board.
-- The recovery feedback is a LED; with none, the restart (5.4). No tone in this release (T136).
+- The recovery feedback is a LED and the beep of T139; with neither, the restart (5.4).
 - One `prestart` machine restart in a row at most (3.7).
 - The Output row on a PC lists every connector of the cards, with "no display found" as the help of one with no display.
 
