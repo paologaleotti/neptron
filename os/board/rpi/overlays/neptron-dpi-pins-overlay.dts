@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * The DPI pin group of a NEPTRON GPIO board. vc4-kms-dpi-generic drives
+ * GPIO 0 (the pixel clock) and GPIO 1 (data enable) with every format.
+ * No board needs them, and they are the pins of the HAT EEPROM. This
+ * overlay comes after vc4-kms-dpi-generic and sets pinctrl-0 of the dpi
+ * node to a group that starts at GPIO 2. The sync pins are GPIO 2 and 3
+ * in every group.
+ *
+ * The labels are those of bcm270x.dtsi on the Pi 3 and 4; the Pi 5 tree
+ * maps the same labels to the RP1 groups. With no parameter the group is
+ * rgb666-gpio2.
+ */
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2835";
+
+	fragment@0 {
+		target = <&dpi>;
+		dpi_pins: __overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&dpi_18bit_gpio2>;
+		};
+	};
+
+	__overrides__ {
+		rgb666-gpio2 = <&dpi_pins>, "pinctrl-0:0=", <&dpi_18bit_gpio2>;
+		rgb666-padhi-gpio2 = <&dpi_pins>, "pinctrl-0:0=", <&dpi_18bit_cpadhi_gpio2>;
+		rgb565-gpio2 = <&dpi_pins>, "pinctrl-0:0=", <&dpi_16bit_gpio2>;
+		rgb565-padhi-gpio2 = <&dpi_pins>, "pinctrl-0:0=", <&dpi_16bit_cpadhi_gpio2>;
+	};
+};

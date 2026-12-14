@@ -1,8 +1,9 @@
 #!/bin/sh
 # Checks the SD card image of the Raspberry Pi without a Pi: the
 # partition table that os/board/rpi/genimage.cfg describes, the signature
-# of the variant, the files of the boot partition for the Pi 3, 4 and 5,
-# config.txt (os/board/rpi/check-config-txt.sh), the empty video output
+# of the variant, the files of the boot partition for the Pi 3, 4 and 5
+# with the overlays of the GPIO boards, config.txt
+# (os/board/rpi/check-config-txt.sh, dtoverlay= first), the empty video output
 # include, the shipped neptron.toml, and the command line of the variant.
 # Needs sfdisk (util-linux) and mtools.
 #
@@ -51,6 +52,7 @@ for file in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat config.txt \
 	bcm2710-rpi-3-b.dtb bcm2710-rpi-3-b-plus.dtb bcm2710-rpi-zero-2-w.dtb \
 	bcm2711-rpi-4-b.dtb bcm2712-rpi-5-b.dtb bcm2712d0-rpi-5-b.dtb bcm2712-d-rpi-5-b.dtb \
 	overlays/vc4-kms-v3d.dtbo overlays/vc4-kms-v3d-pi4.dtbo overlays/vc4-kms-v3d-pi5.dtbo \
+	overlays/vc4-kms-dpi-generic.dtbo overlays/audremap.dtbo overlays/neptron-dpi-pins.dtbo \
 	LICENCES.txt legal/manifest.csv legal/LICENCE.broadcom \
 	legal/neptron-rust/neptron.txt legal/neptron-rust/neptron-launch.txt \
 	legal/neptron-rust/neptronctl.txt neptron.toml; do
@@ -80,6 +82,9 @@ sh "$repo/os/board/rpi/check-config-txt.sh" "$work/config.txt" "$variant" ||
 
 # Each overlay that config.txt names is on the partition.
 keys=$(tr -d '\r' < "$work/config.txt" | awk '/^[ \t]*(#|$)/ { next } { print }')
+# An empty dtoverlay first stops the overlay of a HAT EEPROM.
+[ "$(echo "$keys" | head -n 1)" = "dtoverlay=" ] ||
+	fail "the first directive line of config.txt is not dtoverlay="
 for overlay in $(echo "$keys" | sed -n 's/^dtoverlay=\([^,]*\).*/\1/p' | sort -u); do
 	mdir -i "$boot" "::overlays/$overlay.dtbo" > /dev/null 2>&1 ||
 		fail "config.txt names the overlay $overlay, which is not on the partition"

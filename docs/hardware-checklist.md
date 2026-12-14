@@ -7,7 +7,7 @@ Sections 1 to 7 group the checks by machine and setup: the PC with the VGA CRT, 
 Two limits of the images decide where a check can run:
 
 - Every PC GPU in `data/hardware/matrix.toml` has `interlace = false` (the bench PC is `intel_gen9`). The validator refuses an interlaced mode on the PC, so a check of an interlaced mode (480i, 576i, 448i, 768i) runs on the Pi 3 composite output, never on the PC. Only `kms-spike` with `--allow-interlace` commits an interlaced mode on the PC.
-- The Pi image ships only the display overlays `vc4-kms-v3d`, `vc4-kms-v3d-pi4` and `vc4-kms-v3d-pi5` (and `disable-bt` in the development variant, `os/board/rpi/post-image.sh`), with no DPI overlay. A check on "a Pi 3 on DPI" is marked "Not possible in this image".
+- The Pi image ships the display overlays `vc4-kms-v3d`, `vc4-kms-v3d-pi4` and `vc4-kms-v3d-pi5`, the DPI overlays of the GPIO video boards `vc4-kms-dpi-generic`, `neptron-dpi-pins` and `audremap`, and `disable-bt` in the development variant (`os/board/rpi/post-image.sh`). A check marked "Not possible in this image (no DPI overlay)" was written for an older image.
 
 ## How to record a result
 

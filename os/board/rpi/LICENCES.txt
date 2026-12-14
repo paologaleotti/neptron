@@ -149,6 +149,12 @@ the licence of the file it changes. The kernel does not have the 15 kHz
 patch set of the PC image, which changes PC graphics drivers that this
 kernel does not use.
 
+`overlays/neptron-dpi-pins.dtbo` on this partition is a device tree
+overlay that NEPTRON wrote. It sets the pins of the DPI output for the
+GPIO video boards. It is under the GNU General Public License 2.0 only,
+the licence of the device trees whose labels it uses. Its source is
+`board/rpi/overlays/neptron-dpi-pins-overlay.dts` in the NEPTRON source.
+
 The build checks the device trees with `dtmerge` of the Raspberry Pi
 utilities (github.com/raspberrypi/utils, commit
 5e9e2da862917107d5819be4a8903d9560595b9e), under the BSD 3-Clause

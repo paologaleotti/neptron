@@ -1,6 +1,8 @@
 #!/bin/sh
 # Checks the config.txt of a boot partition of a build variant:
 #
+# - the first directive line is "dtoverlay=" with no value, so the
+#   firmware loads no overlay from a HAT EEPROM;
 # - in [pi3], [pi4] and [pi5], the last directive line is
 #   "include neptron-output.txt", and the directive line before it starts
 #   with dtoverlay=vc4-kms-v3d. A dtparam of the include then sets a
@@ -17,7 +19,7 @@
 #
 # Usage: check-config-txt.sh CONFIG_TXT release|dev
 
-set -u
+set -eu
 
 if [ $# -ne 2 ]; then
 	echo "usage: check-config-txt.sh CONFIG_TXT release|dev" >&2
@@ -66,8 +68,12 @@ for section in pi3 pi4 pi5; do
 	esac
 done
 
+first=$(echo "$lines" | head -n 1)
+[ "$first" = "dtoverlay=" ] ||
+	fail "the first directive line is \"$first\", not \"dtoverlay=\"; the firmware would load the overlay of a HAT EEPROM"
+
 want=$(
-	for line in arm_64bit=1 kernel=Image disable_splash=1 disable_fw_kms_setup=1 $uart \
+	for line in dtoverlay= arm_64bit=1 kernel=Image disable_splash=1 disable_fw_kms_setup=1 $uart \
 		'[pi3]' core_freq_fixed=1 dtparam=audio=on $bt dtoverlay=vc4-kms-v3d,composite \
 		'include neptron-output.txt' \
 		'[pi02]' core_freq_fixed=1 $bt dtoverlay=vc4-kms-v3d,composite enable_tvout=1 \
@@ -79,9 +85,12 @@ want=$(
 )
 if [ "$lines" != "$want" ]; then
 	fail "the directive lines are not those of the $variant variant in their order"
-	echo "$lines" > "${TMPDIR:-/tmp}/check-config-txt.$$.got"
-	echo "$want" | diff - "${TMPDIR:-/tmp}/check-config-txt.$$.got" >&2
-	rm -f "${TMPDIR:-/tmp}/check-config-txt.$$.got"
+	got=$(mktemp) || exit 1
+	trap 'rm -f "$got"' EXIT
+	echo "$lines" > "$got"
+	# diff exits with 1 when the lines differ, which they do here; under
+	# set -e that would stop the script before its own exit status.
+	echo "$want" | diff - "$got" >&2 || true
 fi
 
 [ "$status" -eq 0 ] && echo "check-config-txt: $config is the config.txt of the $variant variant"

@@ -31,9 +31,13 @@ for dtb in bcm2710-rpi-3-b bcm2710-rpi-3-b-plus bcm2710-rpi-zero-2-w \
 	bcm2711-rpi-4-b bcm2712-rpi-5-b bcm2712d0-rpi-5-b bcm2712-d-rpi-5-b; do
 	cp "$images/$dtb.dtb" "$part/$dtb.dtb"
 done
-for overlay in vc4-kms-v3d vc4-kms-v3d-pi4 vc4-kms-v3d-pi5; do
+# vc4-kms-dpi-generic, audremap and neptron-dpi-pins are the overlays of
+# the GPIO boards: the include of a board names them.
+for overlay in vc4-kms-v3d vc4-kms-v3d-pi4 vc4-kms-v3d-pi5 vc4-kms-dpi-generic audremap; do
 	cp "$images/$overlay.dtbo" "$part/overlays/$overlay.dtbo"
 done
+"$HOST_DIR/bin/dtc" -@ -q -I dts -O dtb -o "$part/overlays/neptron-dpi-pins.dtbo" \
+	"$board/overlays/neptron-dpi-pins-overlay.dts"
 variant=release
 [ "$dev" = yes ] && variant=dev
 "$board/config-txt.sh" "$board/config.txt" "$variant" > "$part/config.txt"
@@ -46,6 +50,9 @@ if [ "$dev" = yes ]; then
 	cp "$images/disable-bt.dtbo" "$part/overlays/disable-bt.dtbo"
 fi
 "$board/check-device-trees.sh" "$part" "$HOST_DIR/bin" || exit 1
+# The merged trees of each board form stay in the images directory for
+# the boot checks of the board on the bench.
+"$board/check-board-forms.sh" "$part" "$HOST_DIR/bin" "$images" "$images/merged-trees" || exit 1
 "$board/cmdline.sh" "$board/cmdline.txt" "$signature" "$variant" > "$part/cmdline.txt"
 
 cp "$board/neptron.toml" "$part/neptron.toml"

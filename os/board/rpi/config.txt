@@ -3,6 +3,13 @@
 # The firmware reads this file before Linux starts. Each key has the
 # reason for it on the line above.
 
+# No overlay from a HAT EEPROM. Before any other dtoverlay or dtparam
+# line, an empty dtoverlay stops the firmware from loading the overlay
+# that the EEPROM names. The RGB Dual names an overlay for a driver that
+# the image does not have: vc4 then waits for its DPI part and HDMI goes
+# too. It must stay the first directive line.
+dtoverlay=
+
 # Start the ARM cores in 64-bit mode: the image is 64-bit only.
 arm_64bit=1
 # The kernel of the image, uncompressed, at the root of this partition.

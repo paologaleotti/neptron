@@ -10,6 +10,8 @@ use std::process::{Command, Output};
 use super::Board;
 use super::defconfig::parse;
 
+mod board_forms;
+
 fn os_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../os")
 }
@@ -256,7 +258,7 @@ fn the_device_trees_and_overlays_come_from_the_kernel_not_the_firmware() {
     assert_eq!(
         pi["BR2_LINUX_KERNEL_INTREE_DTSO_NAMES"],
         "overlays/vc4-kms-v3d overlays/vc4-kms-v3d-pi4 overlays/vc4-kms-v3d-pi5 \
-         overlays/disable-bt"
+         overlays/disable-bt overlays/vc4-kms-dpi-generic overlays/audremap"
     );
     assert_eq!(pi["BR2_PACKAGE_RPI_FIRMWARE"], "y");
     assert_eq!(pi["BR2_PACKAGE_RPI_FIRMWARE_BOOTCODE_BIN"], "y");
@@ -282,7 +284,9 @@ fn the_device_trees_and_overlays_come_from_the_kernel_not_the_firmware() {
             "genimage.cfg misses {file}"
         );
     }
-    assert!(post_image.contains("for overlay in vc4-kms-v3d vc4-kms-v3d-pi4 vc4-kms-v3d-pi5; do"));
+    assert!(post_image.contains(
+        "for overlay in vc4-kms-v3d vc4-kms-v3d-pi4 vc4-kms-v3d-pi5 vc4-kms-dpi-generic audremap; do"
+    ));
     assert!(post_image.contains("\"$part/overlays/$overlay.dtbo\""));
     assert!(post_image.contains("\"$part/overlays/disable-bt.dtbo\""));
     assert_eq!(pi["BR2_PACKAGE_HOST_DTC"], "y", "fdtoverlay and fdtget");
@@ -302,6 +306,36 @@ fn the_device_trees_and_overlays_come_from_the_kernel_not_the_firmware() {
             "check-device-trees.sh misses {tree} {overlay}"
         );
     }
+}
+
+/// The pin overlay of the boards is NEPTRON source, built on the host with
+/// its symbols, and the device tree check applies every board form of the
+/// include fixtures of the frontend with dtmerge, in both orders.
+#[test]
+fn the_board_overlays_reach_the_boot_partition_and_each_board_form_is_checked() {
+    let source = read("board/rpi/overlays/neptron-dpi-pins-overlay.dts");
+    assert!(source.starts_with("// SPDX-License-Identifier: GPL-2.0-only\n"));
+    for group in [
+        "rgb666-gpio2 = <&dpi_pins>, \"pinctrl-0:0=\", <&dpi_18bit_gpio2>;",
+        "rgb666-padhi-gpio2 = <&dpi_pins>, \"pinctrl-0:0=\", <&dpi_18bit_cpadhi_gpio2>;",
+    ] {
+        assert!(source.contains(group), "the overlay misses {group}");
+    }
+    assert!(!source.contains("gpio0>"), "no group drives GPIO 0 or 1");
+    let post_image = read("board/rpi/post-image.sh");
+    assert!(post_image.contains(
+        "\"$HOST_DIR/bin/dtc\" -@ -q -I dts -O dtb -o \"$part/overlays/neptron-dpi-pins.dtbo\" \\\n\
+         \t\"$board/overlays/neptron-dpi-pins-overlay.dts\""
+    ));
+    assert!(post_image.contains(
+        "\"$board/check-board-forms.sh\" \"$part\" \"$HOST_DIR/bin\" \"$images\" \
+         \"$images/merged-trees\" || exit 1"
+    ));
+    let check = read("board/rpi/check-board-forms.sh");
+    assert!(
+        check.contains("fixtures=${5:-$board/../../../apps/neptron/tests/fixtures}"),
+        "the check reads the include fixtures of the frontend"
+    );
 }
 
 /// dtmerge builds on the host from a pinned commit with a hash, and the
@@ -1049,6 +1083,7 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
     assert_eq!(
         entries(&text),
         [
+            "dtoverlay=",
             "arm_64bit=1",
             "kernel=Image",
             "disable_splash=1",
@@ -1079,6 +1114,7 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
     let keys = entries(&text);
     let sections = keys
         .split(|l| l.starts_with('['))
+        .skip(1)
         .filter(|s| s.iter().any(|l| l.starts_with("dtoverlay=")));
     assert_eq!(sections.clone().count(), 4, "one overlay for each model");
     for section in sections {
@@ -1091,7 +1127,10 @@ fn config_txt_holds_the_keys_of_the_spec_each_with_its_reason() {
         let overlay = section.iter().position(|l| l.starts_with("dtoverlay="));
         assert!(audio < overlay, "dtparam=audio=on is after an overlay");
     }
-    let before_models = keys.iter().take_while(|l| !l.starts_with('['));
+    // An empty dtoverlay before any other overlay or parameter stops the
+    // overlay of a HAT EEPROM.
+    assert_eq!(keys[0], "dtoverlay=");
+    let before_models = keys[1..].iter().take_while(|l| !l.starts_with('['));
     for line in before_models {
         assert!(
             !line.starts_with("dtoverlay=") && !line.starts_with("dtparam="),
@@ -1181,6 +1220,7 @@ fn the_development_config_txt_keeps_the_include_last_in_each_section() {
     assert_eq!(
         entries(&dev),
         [
+            "dtoverlay=",
             "arm_64bit=1",
             "kernel=Image",
             "disable_splash=1",
@@ -1274,6 +1314,12 @@ fn the_config_txt_check_finds_an_include_that_is_not_last_or_not_after_vc4() {
             "the line before the include of [pi4] is \"dtoverlay=disable-bt\"",
         ),
         (
+            "no-empty-overlay",
+            release.replacen("dtoverlay=\n", "", 1),
+            "release",
+            "the first directive line is \"arm_64bit=1\", not \"dtoverlay=\"",
+        ),
+        (
             "dev-as-release",
             dev.clone(),
             "release",
@@ -1293,6 +1339,31 @@ fn the_config_txt_check_finds_an_include_that_is_not_last_or_not_after_vc4() {
     let crlf = release.replace('\n', "\r\n");
     let out = check_config_txt("crlf", &crlf, "release");
     assert!(out.status.success(), "{}", stderr(&out));
+}
+
+/// A config.txt with the lines of the other variant fails with the diff
+/// of the lines, and the check leaves no temporary file.
+#[test]
+fn a_failed_config_txt_check_shows_the_diff_and_leaves_no_file() {
+    let dev = String::from_utf8(config_txt("dev").stdout).unwrap();
+    let dir = TempDir::create("config-tmp");
+    let path = dir.0.join("config.txt");
+    std::fs::write(&path, &dev).unwrap();
+    let tmp = dir.0.join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let out = Command::new("sh")
+        .arg(os_dir().join("board/rpi/check-config-txt.sh"))
+        .arg(&path)
+        .arg("release")
+        .env("TMPDIR", &tmp)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    let err = stderr(&out);
+    assert!(err.contains("not those of the release variant"), "{err}");
+    assert!(err.contains("> enable_uart=1"), "the diff: {err}");
+    let left: Vec<_> = std::fs::read_dir(&tmp).unwrap().collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 /// Runs `cmdline.sh` on the real template.
@@ -1612,6 +1683,9 @@ fn the_licence_notes_offer_the_source_for_three_years() {
         "`0001-drm-vc4-dpi-accept-interlaced-modes.patch` in `board/rpi/patches/linux` of the NEPTRON source.",
         "it is under the GNU General Public License 2.0 only, the licence of the file it changes.",
         "the written offer does not cover them",
+        "`overlays/neptron-dpi-pins.dtbo` on this partition is a device tree overlay that NEPTRON wrote.",
+        "It is under the GNU General Public License 2.0 only, the licence of the device trees whose labels it uses.",
+        "Its source is `board/rpi/overlays/neptron-dpi-pins-overlay.dts` in the NEPTRON source.",
     ] {
         assert!(flat.contains(fact), "LICENCES.txt misses {fact:?}");
     }
@@ -1646,6 +1720,7 @@ fn every_external_path_of_the_pi_image_exists() {
         "check-kernel-config.sh",
         "check-kernel-patches.sh",
         "check-device-trees.sh",
+        "check-board-forms.sh",
         "cmdline.sh",
         "config-txt.sh",
         "check-config-txt.sh",
