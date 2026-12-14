@@ -109,7 +109,7 @@ A connector name is matched exactly, with its case: DRM names are case-sensitive
 | `bcm2711-rpi-4-b` | `raspberrypi,4-model-b`, `brcm,bcm2711` | `Pi4` |
 | `bcm2712-rpi-5-b` | `raspberrypi,5-model-b`, `brcm,bcm2712` | `Pi5` |
 | `bcm2712d0-rpi-5-b` | `raspberrypi,5-model-b`, `brcm,bcm2712` (it includes `bcm2712-rpi-5-b.dts` and sets no root `compatible`) | `Pi5` |
-| `bcm2712-d-rpi-5-b` | `raspberrypi,5-model-b-d0`, `brcm,bcm2712-d0` | `Pi5` |
+| `bcm2712-d-rpi-5-b` | `raspberrypi,5-model-b`, `brcm,bcm2712` (it includes `bcm2712-rpi-5-b.dts` and sets no root `compatible`) | `Pi5` |
 
 The table matches whole strings, never a prefix: `raspberrypi,3-model-b` does not match `raspberrypi,3-model-b-plus`, so each has its own row. `brcm,bcm2837` alone is not a model: the Zero 2 W has it too. A machine with no `/proc/device-tree` is a `Pc`. Any other list is `OtherArm`.
 
