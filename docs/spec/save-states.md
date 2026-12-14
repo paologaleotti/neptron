@@ -247,8 +247,11 @@ The clock is known when the time of the machine is at or after `CLOCK_KNOWN_AFTE
 
 | When | Text |
 | --- | --- |
-| A save failed for a full disk | "The state was not saved. The disk is full." |
-| Any other failed save | "The state was not saved: <reason>." |
+| A save failed for a full disk, or a full share or drive (system error 28 or 122) | "The state was not saved. The disk is full." |
+| A save failed on a read-only share or drive (system error 30) | "The state was not saved. The drive is read-only." |
+| A save failed on a share or drive that is gone (system error 2, 6 or 19) | "The state was not saved. The drive is not there." |
+| Any other failed save | "The state was not saved." The log keeps the error. |
+| A save that the game refuses | "The state was not saved." and the reason in the words of the player: "This game cannot save states.", "The disc tray is open.", "Another save or load is not finished yet. Try again.", "Slot <n> does not exist.", "The emulator could not make the state." or "The game has ended." The log keeps the error. |
 | Free space below 64 MiB after a save | "Space for saves is low: <n> MB free." |
 | A load: section 7 | the texts of section 7 |
 | The first load of a session with save RAM | "Loading a state can replace in-game saves. The save from before is kept as a backup." |

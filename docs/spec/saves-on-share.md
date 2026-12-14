@@ -208,7 +208,7 @@ When step 1, 3 or 4 of section 6 fails on the share (any error: `EROFS`, `ENOSPC
 
 The game goes on with no stop. A write to `F` that fails is a failed save as before (`SaveStats::last_error`).
 
-Save states keep the place of the launch for the session: a state write that fails on the share gives the notice of `docs/spec/save-states.md`, section 9.4 ("The state was not saved: <reason>."), and the next start plays from the internal folder only when the save RAM went there (default).
+Save states keep the place of the launch for the session: a state write that fails on the share gives the notice of `docs/spec/save-states.md`, section 9.4 (for example "The state was not saved. The drive is not there."), and the next start plays from the internal folder only when the save RAM went there (default).
 
 ## 8. A save changed from a computer during play
 

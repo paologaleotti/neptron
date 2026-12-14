@@ -8,7 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use neptron_session::states::{STATE_SLOTS, StateFault, StateFile, StatePicture};
 use neptron_session::{
-    LoadFault, ResumeOutcome, SlotView, StateBusy, StateEvent, StateSlots, StatesOff,
+    LoadFault, ResumeOutcome, SlotView, StateBusy, StateEvent, StateRequestError, StateSlots,
+    StatesOff,
 };
 use neptron_settings::GAME_RESUME_ON_START;
 use neptron_ui::snapshot::{
@@ -77,6 +78,13 @@ pub const OTHER_GAME_NOTICE: &str = "This state is from another game and cannot 
 pub const REFUSED_NOTICE: &str = "This state cannot load. The game goes on from where it was.";
 /// The notice of a save onto a full disk.
 pub const FULL_NOTICE: &str = "The state was not saved. The disk is full.";
+/// The first sentence of the notice of a save that the session refused,
+/// and the whole notice of a save that failed for a cause with no words.
+pub const NOT_SAVED: &str = "The state was not saved.";
+/// The notice of a save onto a read-only share or drive.
+pub const READ_ONLY_NOTICE: &str = "The state was not saved. The drive is read-only.";
+/// The notice of a save onto a share or a drive that is gone.
+pub const GONE_NOTICE: &str = "The state was not saved. The drive is not there.";
 /// The notice of a start that could not continue from the resume state.
 pub const RESUME_FAILED_NOTICE: &str =
     "The game could not continue from where you left it. It starts from its beginning.";
@@ -140,18 +148,29 @@ pub fn ended_action(event: &StateEvent) -> Option<ActionId> {
 }
 
 /// The notice of a state request that the session refused: a save says
-/// that the state was not saved, with `reason`, as a save that failed
-/// does. A load that is refused has no notice.
-pub fn refused_notice(action: StateAction, reason: &str) -> Option<(NoticeKind, String)> {
+/// that the state was not saved and why, in the words of the player. The
+/// log keeps the error itself. A load that is refused has no notice.
+pub fn refused_notice(
+    action: StateAction,
+    error: &StateRequestError,
+) -> Option<(NoticeKind, String)> {
     let StateAction::Save(slot) = action else {
         return None;
     };
-    let failed = StateEvent::SaveFailed {
-        slot,
-        full: false,
-        reason: reason.to_owned(),
+    let why = match error {
+        StateRequestError::Off(StatesOff::NotForThisGame) => {
+            "This game cannot save states.".to_owned()
+        }
+        StateRequestError::Off(StatesOff::TrayOpen) => "The disc tray is open.".to_owned(),
+        StateRequestError::Busy => {
+            "Another save or load is not finished yet. Try again.".to_owned()
+        }
+        StateRequestError::NoSlot(_) => format!("Slot {slot} does not exist."),
+        StateRequestError::Core(_) => "The emulator could not make the state.".to_owned(),
+        StateRequestError::Ended => "The game has ended.".to_owned(),
+        StateRequestError::NoUndo => "Try again.".to_owned(),
     };
-    event_notice(&failed, true)
+    Some((NoticeKind::Error, format!("{NOT_SAVED} {why}")))
 }
 
 /// The state action of `id`, if it is one.
@@ -421,10 +440,9 @@ pub fn event_notice(event: &StateEvent, low_space_said: bool) -> Option<(NoticeK
         StateEvent::SaveFailed { full: true, .. } => {
             Some((NoticeKind::Error, FULL_NOTICE.to_owned()))
         }
-        StateEvent::SaveFailed { reason, .. } => Some((
-            NoticeKind::Error,
-            format!("The state was not saved: {reason}."),
-        )),
+        StateEvent::SaveFailed { reason, .. } => {
+            Some((NoticeKind::Error, save_failed_notice(reason).to_owned()))
+        }
         StateEvent::Loaded {
             first_with_save_ram: true,
             ..
@@ -433,6 +451,38 @@ pub fn event_notice(event: &StateEvent, low_space_said: bool) -> Option<(NoticeK
         StateEvent::LoadFailed { fault, .. } => Some((NoticeKind::Warning, load_notice(fault))),
     }
 }
+
+/// The notice of a save that failed in the worker, from the text of its
+/// error: a full share or drive, a read-only one, or one that is gone, in
+/// the words of the player, and [`NOT_SAVED`] alone for any other cause.
+/// The session gives the error as text only, so the known causes are found
+/// by the number of the system error in it. The log keeps the whole error.
+pub fn save_failed_notice(reason: &str) -> &'static str {
+    let errno = |codes: &[u32]| {
+        codes
+            .iter()
+            .any(|code| reason.contains(&format!("(os error {code})")))
+    };
+    if errno(&[ENOSPC, EDQUOT]) {
+        FULL_NOTICE
+    } else if errno(&[EROFS]) {
+        READ_ONLY_NOTICE
+    } else if errno(&[ENOENT, ENXIO, ENODEV]) {
+        GONE_NOTICE
+    } else {
+        NOT_SAVED
+    }
+}
+
+/// The Linux error numbers of the causes that [`save_failed_notice`]
+/// names: no such file, no such device or address, no such device, no
+/// space, a read-only file system, and a quota that is used up.
+const ENOENT: u32 = 2;
+const ENXIO: u32 = 6;
+const ENODEV: u32 = 19;
+const ENOSPC: u32 = 28;
+const EROFS: u32 = 30;
+const EDQUOT: u32 = 122;
 
 /// The text of a load that failed.
 pub fn load_notice(fault: &LoadFault) -> String {
@@ -548,16 +598,113 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_save_says_it_was_not_saved() {
-        assert_eq!(
-            refused_notice(StateAction::Save(3), "another state job is in flight"),
-            Some((
-                NoticeKind::Error,
-                "The state was not saved: another state job is in flight.".to_owned()
-            ))
-        );
-        assert_eq!(refused_notice(StateAction::Load(3), "busy"), None);
-        assert_eq!(refused_notice(StateAction::Undo, "busy"), None);
+    fn a_refused_save_says_why_in_the_words_of_the_player() {
+        let cases = [
+            (
+                StateRequestError::Busy,
+                "The state was not saved. Another save or load is not finished yet. Try again.",
+            ),
+            (
+                StateRequestError::Off(StatesOff::NotForThisGame),
+                "The state was not saved. This game cannot save states.",
+            ),
+            (
+                StateRequestError::Off(StatesOff::TrayOpen),
+                "The state was not saved. The disc tray is open.",
+            ),
+            (
+                StateRequestError::NoSlot(3),
+                "The state was not saved. Slot 3 does not exist.",
+            ),
+            (
+                StateRequestError::Core(neptron_session::StateError::Refused),
+                "The state was not saved. The emulator could not make the state.",
+            ),
+            (
+                StateRequestError::Ended,
+                "The state was not saved. The game has ended.",
+            ),
+            (
+                StateRequestError::NoUndo,
+                "The state was not saved. Try again.",
+            ),
+        ];
+        for (error, text) in cases {
+            assert_eq!(
+                refused_notice(StateAction::Save(3), &error),
+                Some((NoticeKind::Error, text.to_owned())),
+                "{error:?}"
+            );
+            let internal = error.to_string();
+            assert!(!text.contains(&internal), "{internal}");
+        }
+        let busy = StateRequestError::Busy;
+        assert_eq!(refused_notice(StateAction::Load(3), &busy), None);
+        assert_eq!(refused_notice(StateAction::Undo, &busy), None);
+    }
+
+    #[test]
+    fn a_save_that_failed_in_the_worker_says_why_in_plain_words() {
+        let failed = |full: bool, reason: &str| StateEvent::SaveFailed {
+            slot: 3,
+            full,
+            reason: reason.to_owned(),
+        };
+        let path = "cannot write /share/saves/states/nes/Game/3.state (Data)";
+        let cases = [
+            (
+                failed(true, "the disk is full: x needs 9 bytes and 1 are free"),
+                FULL_NOTICE,
+            ),
+            (
+                failed(
+                    false,
+                    &format!("{path}: No space left on device (os error 28)"),
+                ),
+                FULL_NOTICE,
+            ),
+            (
+                failed(
+                    false,
+                    &format!("{path}: Disk quota exceeded (os error 122)"),
+                ),
+                FULL_NOTICE,
+            ),
+            (
+                failed(
+                    false,
+                    &format!("{path}: Read-only file system (os error 30)"),
+                ),
+                READ_ONLY_NOTICE,
+            ),
+            (
+                failed(
+                    false,
+                    &format!("{path}: No such file or directory (os error 2)"),
+                ),
+                GONE_NOTICE,
+            ),
+            (
+                failed(false, &format!("{path}: No such device (os error 19)")),
+                GONE_NOTICE,
+            ),
+            (
+                failed(false, &format!("{path}: Input/output error (os error 5)")),
+                NOT_SAVED,
+            ),
+            (
+                failed(false, &format!("{path}: Read-only (os error 300)")),
+                NOT_SAVED,
+            ),
+            (failed(false, "something else"), NOT_SAVED),
+        ];
+        for (event, text) in cases {
+            assert_eq!(
+                event_notice(&event, false),
+                Some((NoticeKind::Error, text.to_owned())),
+                "{event:?}"
+            );
+        }
     }
 
     fn slots(views: Vec<SlotView>, busy: Option<StateBusy>, undo: bool) -> StateSlots {

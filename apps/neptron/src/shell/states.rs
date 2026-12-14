@@ -28,7 +28,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.log(format!(
                 "the state action {action:?} was not taken: {reason}"
             ));
-            if let Some((kind, text)) = state_pages::refused_notice(action, &reason) {
+            if let Some((kind, text)) = state_pages::refused_notice(action, &e) {
                 self.notice(kind, text);
             }
             self.answer_action(action.id());
