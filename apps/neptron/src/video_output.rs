@@ -29,7 +29,7 @@ mod write;
 
 pub use board::{
     BOARDS, Board, BoardPreset, BoardSound, BusFormat, MonitorAnswer, PANEL_15_KHZ, PANEL_31_KHZ,
-    PanelTiming,
+    PanelTiming, screen_type_for,
 };
 pub use choice::{AUTO, CARD_PREFIX, CHOICES, CUSTOM, ChoiceRow, ChoiceValue, VideoChoice};
 pub use edit::{EditError, MonitorEdit, VideoEdit, edit};

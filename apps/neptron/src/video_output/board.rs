@@ -3,7 +3,9 @@ use neptron_video::{
     CLASS_25_KHZ_MIN_LINE_RATE_MHZ, CLASS_31_KHZ_MIN_LINE_RATE_MHZ, EDID_MIN_LINE_RATE_MHZ,
 };
 
+use super::choice::AUTO;
 use super::facts::Model;
+use crate::presets::{Presets, screen_type_name};
 
 /// A GPIO board on the DPI pins of a Raspberry Pi 3, 4 or 5.
 ///
@@ -287,6 +289,34 @@ impl MonitorAnswer {
     }
 }
 
+/// The screen type that a board with `answer` uses for the setting
+/// `display.monitor`, and the notice when the setting is not used. A
+/// setting that names a preset inside the class of the answer is used.
+/// `auto` gives the default preset of the answer with no notice. Any
+/// other setting (a preset of another class, a flat panel, a name that is
+/// not a preset) gives the default preset and a notice that names both.
+/// The setting stays in the file.
+pub fn screen_type_for(
+    answer: MonitorAnswer,
+    setting: &str,
+    presets: &Presets,
+) -> (String, Option<String>) {
+    let default = answer.default_preset();
+    if setting == AUTO {
+        return (default.to_owned(), None);
+    }
+    if presets.get(setting).is_some_and(|p| answer.admits(p)) {
+        return (setting.to_owned(), None);
+    }
+    let notice = format!(
+        "The screen type {} is not for {}. This start uses {}.",
+        shown_screen_type(setting),
+        answer.screen(),
+        shown_screen_type(default)
+    );
+    (default.to_owned(), Some(notice))
+}
+
 impl PanelTiming {
     /// The timing as a progressive mode with negative syncs, the
     /// polarity of every SCART board.
@@ -353,6 +383,12 @@ impl BusFormat {
             Self::Rgb666Padhi => "rgb666-padhi-gpio2",
         }
     }
+}
+
+/// The name of a screen type as the Screen type row shows it, or the id
+/// when the row has no name for it.
+fn shown_screen_type(id: &str) -> &str {
+    screen_type_name(id).map_or(id, |(name, _)| name)
 }
 
 #[cfg(test)]

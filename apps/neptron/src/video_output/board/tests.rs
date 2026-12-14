@@ -325,3 +325,50 @@ fn the_menu_mode_on_each_board_is_progressive() {
         }
     }
 }
+
+#[test]
+fn a_screen_type_inside_the_class_of_the_answer_is_used() {
+    let presets = shipped_presets();
+    assert_eq!(
+        screen_type_for(MonitorAnswer::Khz15, "auto", &presets),
+        ("generic_15".to_owned(), None)
+    );
+    assert_eq!(
+        screen_type_for(MonitorAnswer::Khz15, "pal", &presets),
+        ("pal".to_owned(), None)
+    );
+    assert_eq!(
+        screen_type_for(MonitorAnswer::Khz15And31, "pc_31_120", &presets),
+        ("pc_31_120".to_owned(), None)
+    );
+    assert_eq!(
+        screen_type_for(MonitorAnswer::Khz31, "auto", &presets),
+        ("pc_31_120".to_owned(), None)
+    );
+}
+
+#[test]
+fn a_screen_type_outside_the_class_gives_the_default_with_a_notice() {
+    let presets = shipped_presets();
+    assert_eq!(
+        screen_type_for(MonitorAnswer::Khz15, "pc_31_120", &presets),
+        (
+            "generic_15".to_owned(),
+            Some(
+                "The screen type PC 31 kHz is not for a 15 kHz screen. This start uses Generic 15 kHz."
+                    .to_owned()
+            )
+        )
+    );
+    let (id, notice) = screen_type_for(MonitorAnswer::Khz31, "flat", &presets);
+    assert_eq!(id, "pc_31_120");
+    assert!(notice.is_some());
+    let (id, notice) = screen_type_for(MonitorAnswer::Khz15And31, "no_such_preset", &presets);
+    assert_eq!(id, "arcade_15_31");
+    assert_eq!(
+        notice.as_deref(),
+        Some(
+            "The screen type no_such_preset is not for a 15-31 kHz screen. This start uses Arcade 15/31 kHz."
+        )
+    );
+}
