@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 mod check;
 mod format;
+mod neo_geo_bios;
 
 pub use check::{
     DISK_EXTENSIONS, DiskPath, FoundZip, FoundZips, NAMED_ROM_CHARS_MAX, NAMED_ROMS_MAX, Problem,
@@ -18,6 +19,10 @@ pub use check::{
     wanted_version,
 };
 pub use format::{decode, encode};
+pub use neo_geo_bios::{
+    BiosFile, NEO_GEO_BIOS_ARCHIVE, NEO_GEO_BIOS_FILES, NEO_GEO_BIOS_OPTION, NEO_GEO_GAME_DEFAULT,
+    neo_geo_bios_values,
+};
 
 /// The first field of the first line of an index file.
 pub const MAGIC: &str = "neptron-arcade-index";
@@ -363,6 +368,24 @@ pub fn read(path: &Path) -> Result<ArcadeIndex, IndexError> {
 /// [`IndexError::Io`] when the file cannot be read, [`IndexError::TooLarge`]
 /// above [`MAX_INDEX_BYTES`] and [`IndexError::NotText`].
 pub fn board_of(path: &Path, stem: &str) -> Result<Option<String>, IndexError> {
+    let text = read_text(path)?;
+    Ok(format::board_in(&text, stem).map(str::to_owned))
+}
+
+/// The parent set (`cloneof`) of the set `stem` in the index file at
+/// `path`, read as [`board_of`] reads the board. `None` when no set has
+/// that name or the set has no parent.
+///
+/// # Errors
+///
+/// As [`board_of`].
+pub fn parent_of(path: &Path, stem: &str) -> Result<Option<String>, IndexError> {
+    let text = read_text(path)?;
+    Ok(format::parent_in(&text, stem).map(str::to_owned))
+}
+
+/// The text of the index file at `path`, at most [`MAX_INDEX_BYTES`].
+fn read_text(path: &Path) -> Result<String, IndexError> {
     let io_error = |source| IndexError::Io {
         path: path.to_path_buf(),
         source,
@@ -379,10 +402,9 @@ pub fn board_of(path: &Path, stem: &str) -> Result<Option<String>, IndexError> {
             limit: MAX_INDEX_BYTES,
         });
     }
-    let text = std::str::from_utf8(&bytes).map_err(|e| IndexError::NotText {
-        offset: e.valid_up_to(),
-    })?;
-    Ok(format::board_in(text, stem).map(str::to_owned))
+    String::from_utf8(bytes).map_err(|e| IndexError::NotText {
+        offset: e.utf8_error().valid_up_to(),
+    })
 }
 
 /// The title and the details of a DAT description: the title is the

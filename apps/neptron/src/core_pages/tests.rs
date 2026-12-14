@@ -274,7 +274,15 @@ fn the_page_of_a_system_shows_its_controller_and_its_options_at_the_system_level
         .iter()
         .position(|s| s.folder == "neogeo")
         .expect("neogeo");
-    let page = system_page(&config, &catalog, neogeo, MachineClass::Pc, None).expect("a page");
+    let page = system_page(
+        &config,
+        &catalog,
+        neogeo,
+        MachineClass::Pc,
+        None,
+        &Offers::default(),
+    )
+    .expect("a page");
     assert_eq!(page.title, "Neo Geo");
     let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
     assert_eq!(labels, ["Controller type", "BIOS"]);
@@ -305,7 +313,15 @@ fn the_page_of_a_system_shows_its_controller_and_its_options_at_the_system_level
         })
     );
     assert!(
-        system_page(&config, &catalog, 0, MachineClass::Pc, None).is_none(),
+        system_page(
+            &config,
+            &catalog,
+            0,
+            MachineClass::Pc,
+            None,
+            &Offers::default()
+        )
+        .is_none(),
         "the NES"
     );
     let psx = catalog
@@ -313,7 +329,15 @@ fn the_page_of_a_system_shows_its_controller_and_its_options_at_the_system_level
         .iter()
         .position(|s| s.folder == "psx")
         .expect("psx");
-    let page = system_page(&config, &catalog, psx, MachineClass::Pc, None).expect("a page");
+    let page = system_page(
+        &config,
+        &catalog,
+        psx,
+        MachineClass::Pc,
+        None,
+        &Offers::default(),
+    )
+    .expect("a page");
     let SettingValue::Choice { options, .. } = &page.rows[0].value else {
         panic!("a choice")
     };
@@ -356,8 +380,15 @@ fn the_system_page_shows_the_internal_resolution_with_its_lines_and_the_value_of
     let config = config_in(&dir, None);
     let catalog = catalog();
     let dc = place(&catalog, "dc");
-    let page =
-        system_page(&config, &catalog, dc, MachineClass::Pc, Some(&panel(2_160))).expect("a page");
+    let page = system_page(
+        &config,
+        &catalog,
+        dc,
+        MachineClass::Pc,
+        Some(&panel(2_160)),
+        &Offers::default(),
+    )
+    .expect("a page");
     let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
     assert_eq!(labels, ["Controller type", RESOLUTION_LABEL]);
     let row = &page.rows[1];
@@ -382,7 +413,15 @@ fn the_system_page_shows_the_internal_resolution_with_its_lines_and_the_value_of
     let helps: Vec<_> = options.iter().map(|o| o.help.as_str()).collect();
     assert_eq!(helps, RESOLUTION_VALUE_HELPS);
     assert!(
-        system_page(&config, &catalog, dc, MachineClass::Pi4, None).is_none(),
+        system_page(
+            &config,
+            &catalog,
+            dc,
+            MachineClass::Pi4,
+            None,
+            &Offers::default()
+        )
+        .is_none(),
         "no row and no page on a Pi 4"
     );
 }
@@ -398,9 +437,16 @@ fn a_value_the_screen_cannot_show_is_greyed_with_its_reason() {
         standard: neptron_types::TvStandard::Pal,
     };
     let row = |config: &Config, monitor: &MonitorKind| {
-        system_page(config, &catalog, dc, MachineClass::Pc, Some(monitor))
-            .expect("a page")
-            .rows[1]
+        system_page(
+            config,
+            &catalog,
+            dc,
+            MachineClass::Pc,
+            Some(monitor),
+            &Offers::default(),
+        )
+        .expect("a page")
+        .rows[1]
             .clone()
     };
     for tube in [&crt, &tv] {
@@ -453,7 +499,15 @@ fn the_game_options_page_starts_with_the_internal_resolution_of_the_game() {
     let core = catalog.core_for("dc").expect("the core");
     let config = config_in(&dir, Some("dc"));
     let monitor = panel(2_160);
-    let page = game_options_page(&config, core, "dc", MachineClass::Pc, &[], Some(&monitor));
+    let page = game_options_page(
+        &config,
+        core,
+        "dc",
+        MachineClass::Pc,
+        &[],
+        Some(&monitor),
+        &Offers::default(),
+    );
     let row = &page.rows[0];
     assert_eq!(row.label, RESOLUTION_LABEL);
     assert_eq!(core_row(row.key), Some(CoreRow::GameResolution));
@@ -468,7 +522,15 @@ fn the_game_options_page_starts_with_the_internal_resolution_of_the_game() {
     )
     .expect("the file");
     let config = config_in(&dir, Some("dc"));
-    let page = game_options_page(&config, core, "dc", MachineClass::Pc, &[], Some(&monitor));
+    let page = game_options_page(
+        &config,
+        core,
+        "dc",
+        MachineClass::Pc,
+        &[],
+        Some(&monitor),
+        &Offers::default(),
+    );
     assert_eq!(page.rows[0].source, UiLevel::Game);
     assert!(matches!(
         page.rows[0].value,
@@ -476,7 +538,15 @@ fn the_game_options_page_starts_with_the_internal_resolution_of_the_game() {
     ));
     assert!(game_options_shown(core, "dc", MachineClass::Pc));
     assert!(!game_options_shown(core, "dc", MachineClass::Pi4));
-    let page = game_options_page(&config, core, "dc", MachineClass::Pi4, &[], None);
+    let page = game_options_page(
+        &config,
+        core,
+        "dc",
+        MachineClass::Pi4,
+        &[],
+        None,
+        &Offers::default(),
+    );
     assert!(page.rows.is_empty(), "no row on a class with limit 1");
 }
 
@@ -496,6 +566,7 @@ fn a_wanted_scale_that_the_core_does_not_offer_shows_the_largest_below_it() {
         place(&catalog, "psx"),
         MachineClass::Pc,
         None,
+        &Offers::default(),
     )
     .expect("a page");
     let row = &page.rows[1];
@@ -516,7 +587,15 @@ fn the_game_options_page_takes_the_game_then_the_system_then_the_machine_default
     let catalog = catalog();
     let core = catalog.core_for("neogeo").expect("the core");
     let config = config_in(&dir, Some("neogeo"));
-    let page = game_options_page(&config, core, "neogeo", MachineClass::Pi3, &[], None);
+    let page = game_options_page(
+        &config,
+        core,
+        "neogeo",
+        MachineClass::Pi3,
+        &[],
+        None,
+        &Offers::default(),
+    );
     let row = &page.rows[0];
     assert_eq!(row.source, UiLevel::Default);
     assert!(
@@ -541,7 +620,15 @@ fn the_game_options_page_takes_the_game_then_the_system_then_the_machine_default
     )
     .expect("the file");
     let config = config_in(&dir, Some("neogeo"));
-    let page = game_options_page(&config, core, "neogeo", MachineClass::Pc, &[], None);
+    let page = game_options_page(
+        &config,
+        core,
+        "neogeo",
+        MachineClass::Pc,
+        &[],
+        None,
+        &Offers::default(),
+    );
     assert_eq!(page.rows[0].source, UiLevel::Game);
     assert!(matches!(
         page.rows[0].value,
@@ -554,7 +641,15 @@ fn the_game_options_page_takes_the_game_then_the_system_then_the_machine_default
     )
     .expect("the file");
     let config = config_in(&dir, Some("neogeo"));
-    let page = game_options_page(&config, core, "neogeo", MachineClass::Pc, &[], None);
+    let page = game_options_page(
+        &config,
+        core,
+        "neogeo",
+        MachineClass::Pc,
+        &[],
+        None,
+        &Offers::default(),
+    );
     assert_eq!(
         page.rows[0].source,
         UiLevel::System,
@@ -605,7 +700,14 @@ fn a_launch_names_the_values_it_does_not_use() {
     let refused = [OptionError::UnknownKey {
         key: "arc-bios".to_owned(),
     }];
-    let lines = launch_lines(core, "neogeo", MachineClass::Pc, &config, &refused);
+    let lines = launch_lines(
+        core,
+        "neogeo",
+        MachineClass::Pc,
+        &config,
+        &refused,
+        &Offers::default(),
+    );
     assert_eq!(
         lines,
         [
@@ -619,7 +721,14 @@ fn a_launch_names_the_values_it_does_not_use() {
     )
     .expect("the file");
     let chosen = config_in(&dir, Some("neogeo"));
-    let lines = launch_lines(core, "neogeo", MachineClass::Pc, &chosen, &refused);
+    let lines = launch_lines(
+        core,
+        "neogeo",
+        MachineClass::Pc,
+        &chosen,
+        &refused,
+        &Offers::default(),
+    );
     assert_eq!(
         lines,
         ["core option not used: the core has no option arc-bios"],
@@ -631,7 +740,14 @@ fn a_launch_names_the_values_it_does_not_use() {
     }];
     std::fs::remove_file(dir.join("games/neogeo/Game.toml")).expect("the file");
     let plain = config_in(&dir, Some("neogeo"));
-    let lines = launch_lines(core, "neogeo", MachineClass::Pc, &plain, &unknown_value);
+    let lines = launch_lines(
+        core,
+        "neogeo",
+        MachineClass::Pc,
+        &plain,
+        &unknown_value,
+        &Offers::default(),
+    );
     assert_eq!(
         lines,
         ["core option not used: option arc-bios has no value set"],
@@ -662,10 +778,94 @@ fn a_launch_names_the_values_it_does_not_use() {
     ];
     let catalog = Catalog::from_sources(&systems, &cores).expect("the catalog");
     let core = catalog.core_for("neogeo").expect("the core");
-    let lines = launch_lines(core, "neogeo", MachineClass::Pc, &plain, &refused);
+    let lines = launch_lines(
+        core,
+        "neogeo",
+        MachineClass::Pc,
+        &plain,
+        &refused,
+        &Offers::default(),
+    );
     assert_eq!(
         lines,
         ["core option not used: the core has no option arc-bios"],
         "an option that the core declares for every game keeps its line"
     );
+}
+
+/// A stored value that the files of the player no longer offer: the row
+/// lists only the offered values and shows the default, a pick takes the
+/// value at its place in the shorter list, and the launch logs once that
+/// the default runs.
+#[test]
+fn a_value_that_the_files_do_not_offer_is_hidden_and_the_default_runs() {
+    let dir = temp("offers");
+    std::fs::write(
+        dir.join("games/neogeo/Game.toml"),
+        "[core.arc]\narc-bios = \"aes\"\n",
+    )
+    .expect("the file");
+    let config = config_in(&dir, Some("neogeo"));
+    let catalog = catalog();
+    let core = catalog.core_for("neogeo").expect("the core");
+    let mut offers = Offers::default();
+    offers.limit("neogeo", "arc-bios", vec!["set".to_owned()]);
+    let page = game_options_page(
+        &config,
+        core,
+        "neogeo",
+        MachineClass::Pc,
+        &[],
+        None,
+        &offers,
+    );
+    let row = &page.rows[0];
+    let SettingValue::Choice { index, options } = &row.value else {
+        panic!("{:?}", row.value);
+    };
+    let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Set"]);
+    assert_eq!((*index, row.source), (0, UiLevel::Default));
+    assert_eq!(
+        picked(core, "neogeo", 0, 0, &offers),
+        Some(("arc-bios".to_owned(), "set".to_owned()))
+    );
+    assert_eq!(picked(core, "neogeo", 0, 1, &offers), None);
+    let lines = launch_lines(core, "neogeo", MachineClass::Pc, &config, &[], &offers);
+    assert_eq!(
+        lines,
+        ["core option arc-bios = aes at the game level is ignored: \
+          the files of the player do not offer this value, so the default runs"]
+    );
+    let neogeo = place(&catalog, "neogeo");
+    let page =
+        system_page(&config, &catalog, neogeo, MachineClass::Pc, None, &offers).expect("a page");
+    let bios = page
+        .rows
+        .iter()
+        .find(|r| r.label == "BIOS")
+        .expect("the row");
+    let SettingValue::Choice { options, .. } = &bios.value else {
+        panic!("{:?}", bios.value);
+    };
+    assert_eq!(options.len(), 1, "the system page lists the offered values");
+    // The stored value stays: it runs again when its file is back.
+    assert_eq!(
+        std::fs::read_to_string(dir.join("games/neogeo/Game.toml")).expect("the file"),
+        "[core.arc]\narc-bios = \"aes\"\n"
+    );
+    assert!(
+        config
+            .core_values(Level::Game, "arc")
+            .iter()
+            .any(|(k, v)| k == "arc-bios" && v == "aes")
+    );
+    let mut all = Offers::default();
+    all.limit(
+        "neogeo",
+        "arc-bios",
+        vec!["set".to_owned(), "aes".to_owned()],
+    );
+    let lines = launch_lines(core, "neogeo", MachineClass::Pc, &config, &[], &all);
+    assert!(lines.is_empty(), "{lines:?}");
 }

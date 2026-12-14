@@ -3,7 +3,9 @@
 //! system, and what a launch logs about the values. The texts of a row come
 //! from the core file; the values from the settings and the defaults.
 
-use neptron_library::{Catalog, CoreDef, InternalResolution, MachineClass, ShownOption, SystemDef};
+use neptron_library::{
+    Catalog, CoreDef, InternalResolution, MachineClass, Offers, ShownOption, ShownValue, SystemDef,
+};
 use neptron_session::{CoreOption, OptionError};
 use neptron_settings::{
     DISPLAY_INTERNAL_RESOLUTION, DISPLAY_SCANLINES, INPUT_PAD_TYPE, INTERNAL_RESOLUTIONS, Level,
@@ -290,14 +292,15 @@ pub fn systems_page(catalog: &Catalog, machine: MachineClass) -> SettingsPage {
 /// The page of the system at place `index` of the catalog: its Controller,
 /// its Internal resolution, and the shown options of its core, at the
 /// system level. The values of the Internal resolution are greyed for
-/// `monitor` with the scanlines of the system. `None` for a place with no
-/// page.
+/// `monitor` with the scanlines of the system. A shown option lists the
+/// values that `offers` allows. `None` for a place with no page.
 pub fn system_page(
     config: &Config,
     catalog: &Catalog,
     index: usize,
     machine: MachineClass,
     monitor: Option<&MonitorKind>,
+    offers: &Offers,
 ) -> Option<SettingsPage> {
     let (_, system, core) = settable_systems(catalog, machine)
         .into_iter()
@@ -332,8 +335,13 @@ pub fn system_page(
             layer.and_then(|l| l.core_value(&core.id, key)),
             UiLevel::System,
         )];
+        let listed = Listed {
+            system: &system.folder,
+            key,
+            offers,
+        };
         let default = core.default_option(key, machine);
-        let mut item = option_row(SettingKey(row), shown, &user, default);
+        let mut item = option_row(SettingKey(row), shown, listed, &user, default);
         item.scopes = Scopes {
             system: true,
             ..Scopes::NONE
@@ -393,7 +401,8 @@ fn controller_row(
 /// values of the game and the system files. `declared` is what the core
 /// declared: a key it does not declare, or hides, gives a disabled row.
 /// The values of the Internal resolution are greyed for `monitor` with the
-/// scanlines of the game.
+/// scanlines of the game. A shown option lists the values that `offers`
+/// allows.
 pub fn game_options_page(
     config: &Config,
     core: &CoreDef,
@@ -401,6 +410,7 @@ pub fn game_options_page(
     machine: MachineClass,
     declared: &[CoreOption],
     monitor: Option<&MonitorKind>,
+    offers: &Offers,
 ) -> SettingsPage {
     let game = config.core_values(Level::Game, &core.id);
     let system_values = config.core_values(Level::System, &core.id);
@@ -436,9 +446,15 @@ pub fn game_options_page(
             (game_value.as_deref(), UiLevel::Game),
             (system_value.as_deref(), UiLevel::System),
         ];
+        let listed = Listed {
+            system,
+            key,
+            offers,
+        };
         let mut item = option_row(
             SettingKey(row),
             shown,
+            listed,
             &user,
             core.default_option(key, machine),
         );
@@ -545,22 +561,36 @@ fn systems_where(
         .collect()
 }
 
+/// Which values of a shown option a row lists: those of the option `key`
+/// on `system` that `offers` allows.
+#[derive(Debug, Clone, Copy)]
+struct Listed<'a> {
+    system: &'a str,
+    key: &'a str,
+    offers: &'a Offers,
+}
+
 /// The row of one shown option: the first user value of `user` that the
-/// page offers, with its level, or the default of the core file.
+/// row lists, with its level, or the default of the core file. A stored
+/// value that the row no longer lists shows as the default, as the launch
+/// runs it.
 fn option_row(
     key: SettingKey,
     shown: &ShownOption,
+    listed: Listed<'_>,
     user: &[(Option<&str>, UiLevel)],
     default: Option<&str>,
 ) -> MenuItem {
+    let values: Vec<&ShownValue> = shown
+        .offered(listed.system, listed.key, listed.offers)
+        .collect();
     let offered =
-        |value: Option<&str>| value.and_then(|v| shown.values.iter().position(|o| o.value == v));
+        |value: Option<&str>| value.and_then(|v| values.iter().position(|o| o.value == v));
     let (index, source) = user
         .iter()
         .find_map(|(value, level)| offered(*value).map(|i| (i, *level)))
         .unwrap_or((offered(default).unwrap_or(0), UiLevel::Default));
-    let options = shown
-        .values
+    let options = values
         .iter()
         .map(|v| {
             let help = if v.help.is_empty() {
@@ -578,21 +608,24 @@ fn option_row(
 }
 
 /// The value of the shown option at `place` of `system` for a menu pick:
-/// its key and the value of the core at `index` of its list.
+/// its key and the value of the core at `index` of the list of the row,
+/// which holds the values that `offers` allows.
 pub fn picked(
     core: &CoreDef,
     system: &str,
     place: usize,
     index: usize,
+    offers: &Offers,
 ) -> Option<(String, String)> {
     let (key, shown) = core.shown_options(system).nth(place)?;
-    let value = shown.values.get(index)?;
+    let value = shown.offered(system, key, offers).nth(index)?;
     Some((key.to_owned(), value.value.clone()))
 }
 
 /// The lines that a launch logs about its option values: the user values
-/// it ignored, and the values that the core did not take (a key that the
-/// core no longer declares, or a value it does not list).
+/// it ignored (one that `offers` does not allow among them), and the
+/// values that the core did not take (a key that the core no longer
+/// declares, or a value it does not list).
 ///
 /// A shown option that the core file marks as declared for some games
 /// (`some_games`) gives no line when the core does not declare its key
@@ -605,10 +638,11 @@ pub fn launch_lines(
     machine: MachineClass,
     config: &Config,
     refused: &[OptionError],
+    offers: &Offers,
 ) -> Vec<String> {
     let game = config.core_values(Level::Game, &core.id);
     let system_values = config.core_values(Level::System, &core.id);
-    let resolved = core.resolve_options(system, machine, &game, &system_values);
+    let resolved = core.resolve_options(system, machine, &game, &system_values, offers);
     let chosen = |key: &str| {
         game.iter().chain(&system_values).any(|(k, v)| {
             k == key

@@ -40,6 +40,23 @@ pub(super) fn board_in<'a>(text: &'a str, stem: &str) -> Option<&'a str> {
         })
 }
 
+/// The parent field of the set `stem` in the index text, as
+/// [`board_in`] finds the set. `None` when no set has that name or its
+/// parent is "none".
+pub(super) fn parent_in<'a>(text: &'a str, stem: &str) -> Option<&'a str> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix("set\t"))
+        .map(|rest| rest.split('\t'))
+        .find_map(|mut fields| {
+            let name = fields.next()?;
+            if !name.eq_ignore_ascii_case(stem) {
+                return None;
+            }
+            fields.next()
+        })
+        .filter(|parent| *parent != NONE)
+}
+
 /// The field that stands for "none".
 const NONE: &str = "-";
 

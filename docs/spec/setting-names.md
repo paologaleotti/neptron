@@ -139,7 +139,7 @@ The rows of the options of a core take their label, their values and their help 
 
 | Row | Pages | Values | Help line |
 | --- | --- | --- | --- |
-| BIOS | The page of `neogeo` and of `arcade` (FinalBurn Neo), and the Game options page, where it is disabled with `Not used by this game` for a set that is not a Neo Geo set | `Game default`, `MVS Europe`, `MVS USA`, `MVS Japan`, `AES Europe`, `AES Japan`, `UniBIOS` (`docs/spec/core-options.md`, section 6.4) | Which Neo Geo system software the game starts with. |
+| BIOS | The page of `neogeo` and of `arcade` (FinalBurn Neo), and the Game options page, where it is disabled with `Not used by this game` for a set that is not a Neo Geo set | `Game default`, `MVS Europe`, `MVS USA`, `MVS Japan`, `AES Europe`, `AES Japan`, `UniBIOS`; only `Game default` and the kinds whose file the player has (`docs/spec/core-options.md`, section 6.4) | Which Neo Geo system software the game starts with. |
 
 ### Library, Network, Machine
 

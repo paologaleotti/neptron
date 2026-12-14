@@ -250,6 +250,19 @@ The file names come from the table `neogeo_bioses` (lines 12 to 46). The core ma
 - The core sets the BIOS at load and at reset (`set_neo_system_bios`, called from `retro_load_game` and `retro_reset` of `libretro.cpp`), so the option applies at a restart.
 - With no BIOS of the chosen kind in `neogeo.zip`, the core logs "No bios found for requested mode, falling back to DIPSWITCH" (line 906) and runs the BIOS of the switch.
 
+So the row lists only the kinds that the core finds, and Game default always. The app decides as the core does: by the CRC-32 of the entries, not by their names (`set_neogeo_bios_availability`, lines 863 to 873). The core takes a BIOS from any archive of the set: the set, its parent and `neogeo` (`open_archive` and `locate_archive` of `libretro.cpp`), each in the folder of the game, `bios/fbneo` and `bios`. At the boot of each run the app reads the central directory (names and CRC-32, no data) of the archives that it can know:
+
+- `neogeo.zip` in each of the three places, for each system that shows the row. Outside a game run the folder of the game is the ROM folder of the system.
+- In a game run, also the archive of the set and, when the arcade index gives one, the archive of its parent, in the same places.
+
+`neptron_library::arcade::neo_geo_bios_values` decides the kinds from the CRC-32 with the table `neogeo_bioses`. No archive gives Game default alone and no line. An archive that is there and cannot be read gives Game default alone (if no other archive offers more) and a line in the log of the run with its path. A stored value that the row no longer lists runs as Game default: the row shows Game default, the stored value stays in its file, and the launch logs once that the value is ignored (`IgnoreReason::NotOffered`).
+
+The gaps, each with Game default as the result, which the core always runs:
+
+- The core also opens `neogeo.7z` (and a `.7z` set). The app reads only zip files, so a BIOS in a 7z archive is not offered.
+- With patched romsets on, the core also opens `bios/fbneo/patched/neogeo.zip` and matches there by name, not by CRC. The app does not read that folder, so such a BIOS is not offered.
+- Outside a game run the app reads the main ROM folder of the system, not its alias folders (`aliases` in `data/systems`, for example `roms/fbneo` for `arcade`). A BIOS that is only in an alias folder is offered in a game run from that folder, and not on the page of the system in Settings.
+
 `tests/traces/fbneo-neogeo.options` holds the option line of the key as the trace program prints it, from the source of the pinned core: the key, the default, the seven values and the description of the English string table (`retro_string.cpp`, entry 57). `cargo xtask core-trace --sets DIR` compares it byte for byte with a run of an owner's Neo Geo set (`--bless` writes it). The data test reads it for FinalBurn Neo beside the robby trace, which does not declare the key.
 
 The overscan keys of FCEUmm, Snes9x and Genesis Plus GX in their `[options]` become owned: they crop the picture that the policy crops itself.

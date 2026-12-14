@@ -12,7 +12,7 @@ mod core_options;
 
 pub use core_options::{
     Apply, IgnoreReason, IgnoredValue, MACHINE_CLASSES, MachineClass, MachineTables,
-    OPTION_HELP_MAX_CHARS, OPTION_LABEL_MAX_CHARS, OptionClass, OptionRule, OptionSpec,
+    OPTION_HELP_MAX_CHARS, OPTION_LABEL_MAX_CHARS, Offers, OptionClass, OptionRule, OptionSpec,
     ResolvedOptions, ShownOption, ShownValue, UserLevel, UserValues, VALUE_LABEL_MAX_CHARS,
 };
 use core_options::{OptionFile, parse_machines, parse_specs};

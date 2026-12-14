@@ -31,8 +31,9 @@ rule = "fixed"
 # switch has the default 0 (retro_common.cpp, evaluate_neogeo_bios_mode).
 # For any other set the row is disabled with "Not used by this game". The
 # core reads the value at load and at reset. When neogeo.zip holds no BIOS
-# of the chosen kind, the core logs "No bios found for requested mode" and
-# runs the BIOS of the switch (retro_common.cpp, line 906).
+# of the chosen kind, the core runs the BIOS of the switch and says only
+# a log line (retro_common.cpp, line 906), so the row lists only the kinds
+# whose file is in the player's neogeo.zip (neptron-library, arcade).
 [[option]]
 key = "fbneo-neogeo-mode"
 class = "shown"
@@ -43,10 +44,10 @@ systems = ["neogeo", "arcade"]
 some_games = true
 values = [
   { value = "DIPSWITCH", label = "Game default", help = "The BIOS that the switch of the set selects." },
-  { value = "MVS_EUR", label = "MVS Europe", help = "Arcade, English. Without its file in neogeo.zip the game default runs." },
-  { value = "MVS_USA", label = "MVS USA", help = "Arcade, English, with the cuts of US games. Else the game default runs." },
-  { value = "MVS_JAP", label = "MVS Japan", help = "Arcade, Japanese. Without its file in neogeo.zip the game default runs." },
-  { value = "AES_EUR", label = "AES Europe", help = "Home console, English. Needs neo-epo.bin in neogeo.zip, else the game default." },
-  { value = "AES_JAP", label = "AES Japan", help = "Home console, Japanese. Needs neo-po.bin in neogeo.zip, else the game default." },
-  { value = "UNIBIOS", label = "UniBIOS", help = "A fan BIOS with extra menus. Needs a uni-bios file in neogeo.zip, else the game default." },
+  { value = "MVS_EUR", label = "MVS Europe", help = "Arcade, English." },
+  { value = "MVS_USA", label = "MVS USA", help = "Arcade, English, with the cuts of US games." },
+  { value = "MVS_JAP", label = "MVS Japan", help = "Arcade, Japanese." },
+  { value = "AES_EUR", label = "AES Europe", help = "Home console, English." },
+  { value = "AES_JAP", label = "AES Japan", help = "Home console, Japanese." },
+  { value = "UNIBIOS", label = "UniBIOS", help = "A fan BIOS with extra menus." },
 ]

@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
 
@@ -11,7 +11,7 @@ use neptron_backend::{AudioSink, Clock, ContextOffer, Display, InputSource};
 use neptron_input::PadRoster;
 use neptron_input::{Hotkeys, PortStates};
 use neptron_library::disc::{self, Region};
-use neptron_library::{Catalog, CoreDef, MachineClass, OptionRule, TallFrameScan};
+use neptron_library::{Catalog, CoreDef, MachineClass, Offers, OptionRule, TallFrameScan};
 use neptron_session::saves::{KeptFiles, SaveRoots};
 use neptron_session::{
     Devices as SessionDevices, GameLaunch, InternalScale, PadSetup, RuleOption, Session,
@@ -27,6 +27,7 @@ use neptron_video::{
 };
 
 use super::{ControlInput, Devices, GameStage, ListStage, Runtime, Shell, Stage};
+use crate::bios_offers::{BiosOffers, GameSets};
 use crate::config::{Config, GameContext};
 use crate::display::{Detected, MonitorError};
 use crate::display_watch::DisplayWatch;
@@ -156,6 +157,16 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 console,
             )
         });
+        // Read before the stage, which takes the catalog: the files that
+        // the player has now give the values that the pages list and that
+        // a launch holds.
+        let game_sets = game.as_ref().zip(files.as_ref()).map(|(g, f)| {
+            bios_game_sets(&catalog, &paths, &g.system, paths.game(&g.path), &f.stem)
+        });
+        let BiosOffers {
+            offers,
+            issues: bios_issues,
+        } = crate::bios_offers::read(&catalog, &paths.roms(), &paths.bios(), game_sets.as_ref());
         let (mut config, issues) = Config::load(&storage, context);
         found.warn_all(issues);
         found.warn_all(config.load_systems(&storage, &crate::core_pages::settable_ids(&catalog)));
@@ -309,7 +320,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 let launched = launch(
                     &paths,
                     &library,
-                    &config,
+                    (&config, &offers),
                     reference,
                     &files,
                     &wanted,
@@ -341,6 +352,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                                 machine,
                                 &config,
                                 &game.session.host().held_option_report(),
+                                &offers,
                             ));
                         }
                         runtime.pulse.enter_game();
@@ -531,6 +543,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             next_notice: 1,
             unchecked_launch: None,
             restart_notice: None,
+            offers,
             bios_seen: 0,
             frame,
             control_queue: queue,
@@ -564,6 +577,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         shell.first_snapshot();
         shell.sync_form();
         for line in start_log {
+            shell.log(line);
+        }
+        for line in bios_issues {
             shell.log(line);
         }
         for line in imported.log {
@@ -676,6 +692,33 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             .collect();
         self.snap.display = Some(DisplayInfo::new(self.runtime.output.clone(), String::new()));
         self.refresh_profile();
+    }
+}
+
+/// The game of a game run for the BIOS row: the archive of the set and,
+/// for a system of arcade boards, the archive of its parent from the
+/// arcade index. An index that cannot be read gives no parent: the board
+/// lookup of the same launch reports that file.
+fn bios_game_sets(
+    catalog: &Catalog,
+    paths: &Paths,
+    system: &str,
+    file: PathBuf,
+    stem: &str,
+) -> GameSets {
+    let mut archives = vec![format!("{stem}.zip")];
+    if runs_arcade_boards(catalog, system)
+        && let Some(core) = catalog.core_for(system)
+    {
+        let index = crate::library::index_file(&paths.arcade_folder(), &core.id);
+        if let Ok(Some(parent)) = neptron_library::arcade::parent_of(&index, stem) {
+            archives.push(format!("{parent}.zip"));
+        }
+    }
+    GameSets {
+        system: system.to_owned(),
+        file,
+        archives,
     }
 }
 
@@ -802,7 +845,7 @@ type Failure = (String, Vec<String>);
 fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone>(
     paths: &Paths,
     library: &Library,
-    config: &Config,
+    (config, offers): (&Config, &Offers),
     reference: &GameRef,
     files: &GameFiles,
     wanted: &DisplayConfig,
@@ -825,6 +868,7 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         machine,
         &config.core_values(Level::Game, &core.id),
         &config.core_values(Level::System, &core.id),
+        offers,
     );
     let core_path = paths.core(&core.library);
     let content = paths.game(&reference.path);

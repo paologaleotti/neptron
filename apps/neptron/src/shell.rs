@@ -257,6 +257,9 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     /// The notice that asks whether to restart the game after a change of
     /// a core option that needs a restart.
     restart_notice: Option<neptron_ui::snapshot::NoticeId>,
+    /// The values of shown options that the files of the player offer,
+    /// read at the boot ([`crate::bios_offers::read`]).
+    offers: neptron_library::Offers,
     /// The [`Library::bios_changes`] of the BIOS files page on show: a new
     /// survey loads the page again.
     bios_seen: u64,

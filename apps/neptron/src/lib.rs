@@ -10,6 +10,7 @@
 
 pub mod atomic;
 pub mod beep;
+pub mod bios_offers;
 pub mod boot_file;
 pub mod boot_output;
 pub mod boot_write;

@@ -158,6 +158,27 @@ pub enum IgnoreReason {
     NotShown,
     /// The value is not one of the values of the shown option.
     UnknownValue,
+    /// The value is one of the values of the shown option, but the files
+    /// of the player do not offer it ([`Offers`]).
+    NotOffered,
+}
+
+/// The values of shown options that the files of the player offer, by
+/// system and key: for example the BIOS kinds whose file is in the
+/// player's `neogeo.zip`. A key with no limit offers every value of the
+/// core file. The backend finds the files; this type only holds the
+/// answer, so the pages and the launch decide in pure code.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Offers {
+    limits: Vec<OfferLimit>,
+}
+
+/// The values that one shown option offers on one system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OfferLimit {
+    system: String,
+    key: String,
+    values: Vec<String>,
 }
 
 /// The values of a launch: what the session holds, and the user values
@@ -197,12 +218,38 @@ impl fmt::Display for IgnoredValue {
             IgnoreReason::Owned => "NEPTRON sets this option",
             IgnoreReason::NotShown => "the option is not on the Game options page",
             IgnoreReason::UnknownValue => "the page does not offer this value",
+            IgnoreReason::NotOffered => {
+                "the files of the player do not offer this value, so the default runs"
+            }
         };
         write!(
             f,
             "core option {} = {} at the {level} level is ignored: {why}",
             self.key, self.value
         )
+    }
+}
+
+impl Offers {
+    /// Offers only `values` for `key` on `system`, in place of an earlier
+    /// limit of the same key and system.
+    pub fn limit(&mut self, system: &str, key: &str, values: Vec<String>) {
+        self.limits
+            .retain(|l| !(l.system == system && l.key == key));
+        self.limits.push(OfferLimit {
+            system: system.to_owned(),
+            key: key.to_owned(),
+            values,
+        });
+    }
+
+    /// True when the files offer `value` of `key` on `system`: the key has
+    /// no limit there, or its limit lists the value.
+    pub fn allows(&self, system: &str, key: &str, value: &str) -> bool {
+        self.limits
+            .iter()
+            .find(|l| l.system == system && l.key == key)
+            .is_none_or(|l| l.values.iter().any(|v| v == value))
     }
 }
 
@@ -232,6 +279,19 @@ impl ShownOption {
     /// True when the page of `system` shows the option.
     pub fn on_system(&self, system: &str) -> bool {
         self.systems.is_empty() || self.systems.iter().any(|s| s == system)
+    }
+
+    /// The values of the option `key` that the page of `system` lists, in
+    /// menu order: the values of the core file that `offers` allows.
+    pub fn offered<'a>(
+        &'a self,
+        system: &'a str,
+        key: &'a str,
+        offers: &'a Offers,
+    ) -> impl Iterator<Item = &'a ShownValue> + 'a {
+        self.values
+            .iter()
+            .filter(move |v| offers.allows(system, key, &v.value))
     }
 }
 
@@ -287,13 +347,15 @@ impl CoreDef {
     /// user values of the game and of the system: the owned value, then the
     /// game value, then the system value, then the default of the machine,
     /// then the default of every machine. A key with none of these is not
-    /// in the list, so the core keeps its own default.
+    /// in the list, so the core keeps its own default. A user value that
+    /// `offers` does not allow is ignored, so the default runs.
     pub fn resolve_options(
         &self,
         system: &str,
         machine: MachineClass,
         game: UserValues<'_>,
         system_values: UserValues<'_>,
+        offers: &Offers,
     ) -> ResolvedOptions {
         let mut values: BTreeMap<&str, &str> = BTreeMap::new();
         for (key, value) in &self.options {
@@ -308,7 +370,7 @@ impl CoreDef {
         let mut user: BTreeMap<&str, &str> = BTreeMap::new();
         for (level, list) in [(UserLevel::System, system_values), (UserLevel::Game, game)] {
             for (key, value) in list {
-                match self.user_check(system, key, value) {
+                match self.user_check(system, key, value, offers) {
                     Ok(()) => {
                         user.insert(key, value);
                     }
@@ -341,7 +403,13 @@ impl CoreDef {
         }
     }
 
-    fn user_check(&self, system: &str, key: &str, value: &str) -> Result<(), IgnoreReason> {
+    fn user_check(
+        &self,
+        system: &str,
+        key: &str,
+        value: &str,
+        offers: &Offers,
+    ) -> Result<(), IgnoreReason> {
         if self.owns(key) {
             return Err(IgnoreReason::Owned);
         }
@@ -349,10 +417,12 @@ impl CoreDef {
             .shown_options(system)
             .find(|(k, _)| *k == key)
             .ok_or(IgnoreReason::NotShown)?;
-        shown
-            .value(value)
-            .map(|_| ())
-            .ok_or(IgnoreReason::UnknownValue)
+        shown.value(value).ok_or(IgnoreReason::UnknownValue)?;
+        if offers.allows(system, key, value) {
+            Ok(())
+        } else {
+            Err(IgnoreReason::NotOffered)
+        }
     }
 }
 

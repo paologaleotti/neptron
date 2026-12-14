@@ -1093,6 +1093,7 @@ fn the_picture_options_of_the_cores_of_today_are_owned() {
             MachineClass::Pc,
             &[(key.to_owned(), "other".to_owned())],
             &[],
+            &Offers::default(),
         );
         assert_eq!(resolved.ignored.len(), 1, "{core}: a user value is ignored");
     }

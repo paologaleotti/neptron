@@ -174,6 +174,7 @@ fn real_pages() -> Vec<SettingsPage> {
         0,
         MachineClass::Pc,
         None,
+        &neptron_library::Offers::default(),
     ));
     for page in &mut pages {
         add_row_helps(&config, page);

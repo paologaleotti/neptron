@@ -267,6 +267,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     index,
                     self.machine(),
                     Some(&self.guard.active().monitor.profile().kind),
+                    &self.offers,
                 )
                 .unwrap_or_else(|| SettingsPage::new(other, "", Vec::new())),
                 (None, None) => SettingsPage::new(other, "", Vec::new()),
@@ -295,6 +296,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.machine(),
             game.session.host().options(),
             Some(&self.guard.active().monitor.profile().kind),
+            &self.offers,
         )
     }
 

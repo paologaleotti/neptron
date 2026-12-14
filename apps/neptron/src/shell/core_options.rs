@@ -219,7 +219,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     ) -> Option<(String, Option<String>)> {
         match index {
             Some(i) => {
-                let (key, value) = core_pages::picked(core, system, place, i)?;
+                let (key, value) = core_pages::picked(core, system, place, i, &self.offers)?;
                 Some((key, Some(value)))
             }
             None => {
@@ -273,6 +273,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.machine(),
             &self.config.core_values(Level::Game, &core.id),
             &self.config.core_values(Level::System, &core.id),
+            &self.offers,
         );
         resolved
             .values

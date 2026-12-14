@@ -124,7 +124,7 @@ fn a_file_with_no_new_keys_has_no_classes() {
 #[test]
 fn each_step_of_the_resolution_wins_over_the_next() {
     let core = parse(FULL).expect("a valid file");
-    let resolved = core.resolve_options("neogeo", MachineClass::Pi4, &[], &[]);
+    let resolved = core.resolve_options("neogeo", MachineClass::Pi4, &[], &[], &Offers::default());
     assert!(resolved.ignored.is_empty());
     assert_eq!(
         resolved.values,
@@ -137,11 +137,23 @@ fn each_step_of_the_resolution_wins_over_the_next() {
         "the defaults of the Pi 4 over the defaults of every machine"
     );
     let system = pairs(&[("c-dither", "on"), ("c-bios", "aes")]);
-    let resolved = core.resolve_options("neogeo", MachineClass::Pi4, &[], &system);
+    let resolved = core.resolve_options(
+        "neogeo",
+        MachineClass::Pi4,
+        &[],
+        &system,
+        &Offers::default(),
+    );
     assert_eq!(resolved.values[0], ("c-bios".to_owned(), "aes".to_owned()));
     assert_eq!(resolved.values[1], ("c-dither".to_owned(), "on".to_owned()));
     let game = pairs(&[("c-dither", "off")]);
-    let resolved = core.resolve_options("neogeo", MachineClass::Pc, &game, &system);
+    let resolved = core.resolve_options(
+        "neogeo",
+        MachineClass::Pc,
+        &game,
+        &system,
+        &Offers::default(),
+    );
     assert_eq!(
         resolved.values[1],
         ("c-dither".to_owned(), "off".to_owned()),
@@ -158,7 +170,13 @@ fn user_values_that_do_not_fit_are_ignored_with_their_reason() {
         ("c-dither", "sometimes"),
     ]);
     let system = pairs(&[("c-bios", "aes")]);
-    let resolved = core.resolve_options("arcade", MachineClass::Pc, &game, &system);
+    let resolved = core.resolve_options(
+        "arcade",
+        MachineClass::Pc,
+        &game,
+        &system,
+        &Offers::default(),
+    );
     let reasons: Vec<_> = resolved
         .ignored
         .iter()
@@ -343,7 +361,7 @@ fn the_rules_cable_and_region_are_read_with_their_values() {
 fn a_rule_option_gets_no_value_from_the_resolution() {
     let core = parse(RULES).expect("valid");
     let game = pairs(&[("c-cable", "VGA")]);
-    let resolved = core.resolve_options("arcade", MachineClass::Pc, &game, &[]);
+    let resolved = core.resolve_options("arcade", MachineClass::Pc, &game, &[], &Offers::default());
     assert_eq!(resolved.values, pairs(&[("c-dither", "on")]));
     assert_eq!(resolved.ignored.len(), 1);
     assert_eq!(resolved.ignored[0].reason, IgnoreReason::Owned);
@@ -400,4 +418,39 @@ fn every_refused_rule_form_names_its_fault() {
         }
     }
     parse(cable).expect("the base case is valid");
+}
+
+/// The files of the player offer only some values: the page lists those,
+/// and a user value that they do not offer is ignored, so the default of
+/// the core file runs. Another system keeps every value.
+#[test]
+fn a_value_that_the_files_do_not_offer_is_ignored_and_the_default_runs() {
+    let core = parse(FULL).expect("valid");
+    let mut offers = Offers::default();
+    offers.limit("neogeo", "c-bios", vec!["set".to_owned()]);
+    let (_, bios) = core.shown_options("neogeo").next().expect("the BIOS");
+    let listed: Vec<&str> = bios
+        .offered("neogeo", "c-bios", &offers)
+        .map(|v| v.value.as_str())
+        .collect();
+    assert_eq!(listed, ["set"]);
+    assert_eq!(bios.offered("arcade", "c-bios", &offers).count(), 2);
+    assert!(offers.allows("neogeo", "c-dither", "off"), "no limit");
+    let game = pairs(&[("c-bios", "aes")]);
+    let resolved = core.resolve_options("neogeo", MachineClass::Pc, &game, &[], &offers);
+    assert_eq!(resolved.values[0], ("c-bios".to_owned(), "set".to_owned()));
+    assert_eq!(resolved.ignored.len(), 1);
+    assert_eq!(resolved.ignored[0].reason, IgnoreReason::NotOffered);
+    assert_eq!(
+        resolved.ignored[0].to_string(),
+        "core option c-bios = aes at the game level is ignored: \
+         the files of the player do not offer this value, so the default runs"
+    );
+    offers.limit("neogeo", "c-bios", vec!["set".to_owned(), "aes".to_owned()]);
+    let resolved = core.resolve_options("neogeo", MachineClass::Pc, &game, &[], &offers);
+    assert_eq!(resolved.values[0], ("c-bios".to_owned(), "aes".to_owned()));
+    assert!(
+        resolved.ignored.is_empty(),
+        "a new limit replaces the old one"
+    );
 }

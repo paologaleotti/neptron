@@ -562,7 +562,24 @@ fn the_board_of_one_set_is_read_with_no_full_parse() {
             "{}",
             set.name
         );
+        assert_eq!(
+            format::parent_in(&text, &set.name),
+            set.parent.as_deref(),
+            "{}",
+            set.name
+        );
+        assert_eq!(
+            parent_of(&path, &set.name.to_uppercase()).expect("reads"),
+            set.parent.clone(),
+            "{}",
+            set.name
+        );
     }
+    assert!(
+        index.sets().iter().any(|s| s.parent.is_some()),
+        "the sample has a clone"
+    );
+    assert_eq!(parent_of(&path, "nothere").expect("reads"), None);
     assert!(matches!(
         board_of(&dir.join("missing.idx"), "starpat"),
         Err(IndexError::Io { .. })
