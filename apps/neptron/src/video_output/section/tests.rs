@@ -80,7 +80,7 @@ fn an_unknown_key_in_the_section_gives_auto() {
     assert_auto(
         "[video]\noutput = \"auto\"\n\nmonitr = \"15khz\"\n",
         &pc(),
-        "neptron.toml, line 4: [video] monitr is not a key. Allowed: output, monitor, custom. The video output is auto.",
+        "neptron.toml, line 4: [video] monitr is not a key. Allowed: output, monitor, custom, interlace. The video output is auto.",
     );
 }
 
@@ -89,7 +89,7 @@ fn a_key_is_not_a_closed_list_and_keeps_its_case() {
     assert_auto(
         "[video]\nOutput = \"auto\"\n",
         &pc(),
-        "neptron.toml, line 2: [video] Output is not a key. Allowed: output, monitor, custom. The video output is auto.",
+        "neptron.toml, line 2: [video] Output is not a key. Allowed: output, monitor, custom, interlace. The video output is auto.",
     );
 }
 
@@ -447,4 +447,54 @@ fn the_custom_layout_gives_auto_with_its_reason() {
         &pi3(),
         "neptron.toml, line 3: output = \"custom\" is not in this release. Allowed: auto, HDMI-A-1, Composite-1, vga666, pi2scart, rgb-pi, rgb-dual. The video output is auto.",
     );
+}
+
+#[test]
+fn interlace_false_takes_interlace_away_from_a_board_only() {
+    let vga = "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n";
+    let on = choice_of(vga, &pi3());
+    assert!(on.applied.interlace);
+    let off = choice_of(&format!("{vga}interlace = false\n"), &pi3());
+    assert!(!off.applied.interlace);
+    assert_eq!(off.applied.choice, on.applied.choice);
+    assert_eq!(off.notices, on.notices);
+    let kept = choice_of(&format!("{vga}interlace = true\n"), &pi3());
+    assert!(kept.applied.interlace);
+    for text in [
+        "[video]\noutput = \"HDMI-A-1\"\ninterlace = false\n",
+        "[video]\ninterlace = false\n",
+    ] {
+        let start = choice_of(text, &pi3());
+        assert!(start.applied.interlace, "{text}");
+        assert!(start.notices.is_empty(), "{text}: {:?}", start.notices);
+    }
+}
+
+#[test]
+fn an_interlace_value_that_is_not_a_boolean_keeps_the_output_and_interlace_on() {
+    let start = choice_of(
+        "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\ninterlace = \"off\"\n",
+        &pi3(),
+    );
+    assert_eq!(start.applied.open, Open::Dpi);
+    assert!(start.applied.interlace);
+    let warnings: Vec<&str> = start
+        .notices
+        .iter()
+        .filter(|n| n.kind == NoticeKind::Warning)
+        .map(|n| n.text.as_str())
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            "neptron.toml, line 4: [video] interlace must be true or false, with no quotes. Interlace stays on."
+        ]
+    );
+}
+
+#[test]
+fn a_board_on_a_pi_5_has_no_interlace_whatever_the_line_says() {
+    let pi5 = MachineFacts::new(Model::Pi5, vec![Card::new("card1", &["HDMI-A-1"])]);
+    let start = choice_of("[video]\noutput = \"rgb-pi\"\ninterlace = true\n", &pi5);
+    assert!(!start.applied.interlace);
 }

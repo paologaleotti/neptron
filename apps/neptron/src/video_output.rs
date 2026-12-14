@@ -46,8 +46,8 @@ pub use migrate::{
 };
 pub use refusal::{OUTPUT_KEY, Reason, Refusal};
 pub use section::{
-    CUSTOM_KEY, Located, MONITOR_KEY, OLD_SECTION, OldKey, PI_DAC_NAME, SECTION, SECTION_KEYS,
-    Section, SectionError, StartChoice, choose, parse_section,
+    CUSTOM_KEY, INTERLACE_KEY, Located, MONITOR_KEY, OLD_SECTION, OldKey, PI_DAC_NAME, SECTION,
+    SECTION_KEYS, Section, SectionError, StartChoice, choose, interlace_notice, parse_section,
 };
 pub use validate::{
     Applied, Notice, Open, RestartKind, SERIAL_OFF_NOTICE, TWELVE_BIT_NOTICE, UNTESTED_HELP,

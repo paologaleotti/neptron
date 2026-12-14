@@ -574,6 +574,7 @@ The text of the Pi with the boards (W5). It replaces the text of the Pi in `vide
 #   31khz       a 31 kHz PC monitor (vga666 and rgb-dual)
 # A monitor line goes only with output = "vga666" or "rgb-dual", or as
 # "15khz" with "pi2scart" and "rgb-pi".
+# interlace = true   # false: no 480i or 576i on a board of a Pi 3 or 4
 
 [display]
 # tv       = "auto"     # auto (NTSC) | ntsc | ntsc_j | ntsc_443 | pal_60 | pal_m | pal | pal_n | secam | mono_60 | mono_50

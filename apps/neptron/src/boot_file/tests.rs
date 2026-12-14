@@ -208,10 +208,18 @@ fn a_file_with_comments_only_stores_its_hash() {
     );
 }
 
-/// The commented key lines of a shipped file: the line with its `# `
-/// removed, the key, and the choices that its comment names.
+/// The commented key lines of the `[display]` section of a shipped
+/// file: the line with its `# ` removed, the key, and the choices that its
+/// comment names.
 fn commented_keys(file: &str) -> Vec<(String, String, Vec<String>)> {
+    let mut in_display = false;
     file.lines()
+        .filter(|line| {
+            if line.starts_with('[') {
+                in_display = *line == "[display]";
+            }
+            in_display
+        })
         .filter_map(|line| {
             let line = line.strip_prefix("# ")?;
             let (key, _) = line.split_once('=')?;
@@ -368,7 +376,8 @@ fn a_pick_on_a_shipped_file_keeps_every_line_of_it() {
 }
 
 /// The examples of `[video]` in a shipped file: each `# key = "value"`
-/// line, and each value in the first column of the help rows below it.
+/// line with no comment after the value, and each value in the first
+/// column of the help rows below it.
 fn video_examples(file: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut key = None;
@@ -387,6 +396,7 @@ fn video_examples(file: &str) -> Vec<(String, String)> {
             .filter(|(k, _)| !k.trim().contains(' '))
         {
             let k = k.trim().to_owned();
+            let v = v.split_once(" #").map_or(v, |(v, _)| v);
             out.push((k.clone(), v.trim().trim_matches('"').to_owned()));
             key = Some(k);
         } else if let (Some(k), Some(rest)) = (&key, line.strip_prefix("#   "))
@@ -427,7 +437,9 @@ fn each_example_of_the_shipped_files_is_taken() {
         assert!(examples.len() > 2, "{name}: {examples:?}");
         for (key, value) in examples {
             let mut text = format!("[video]\n{key} = \"{value}\"\n");
-            if key == "monitor" {
+            if key == crate::video_output::INTERLACE_KEY {
+                text = format!("[video]\noutput = \"rgb-pi\"\n{key} = {value}\n");
+            } else if key == "monitor" {
                 text.push_str("output = \"vga666\"\n");
             } else if let Some(board) = Board::parse(&value)
                 && board.preset().needs_monitor

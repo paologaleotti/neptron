@@ -1,3 +1,4 @@
+use neptron_types::GpuCaps;
 use neptron_ui::snapshot::NoticeKind;
 
 use super::board::{Board, MonitorAnswer};
@@ -145,6 +146,16 @@ impl Applied {
     /// of the monitor answer of a board, `None` for every other choice.
     pub fn default_preset(&self) -> Option<&'static str> {
         self.monitor.map(MonitorAnswer::default_preset)
+    }
+
+    /// The caps that the policy and the validator get for this choice:
+    /// `caps` with interlace off when the choice allows no interlaced
+    /// mode. The choice never turns interlace on where `caps` has it off.
+    pub fn gpu_caps(&self, caps: GpuCaps) -> GpuCaps {
+        GpuCaps {
+            interlace: caps.interlace && self.interlace,
+            ..caps
+        }
     }
 }
 

@@ -18,8 +18,12 @@ pub const MONITOR_KEY: &str = "monitor";
 /// The key of the table of the custom values in [`SECTION`].
 pub const CUSTOM_KEY: &str = "custom";
 
+/// The key of the interlace switch of a board in [`SECTION`]: `true` or
+/// `false`, `true` when the line is missing.
+pub const INTERLACE_KEY: &str = "interlace";
+
 /// The keys of [`SECTION`], in the order of the error text.
-pub const SECTION_KEYS: [&str; 3] = [OUTPUT_KEY, MONITOR_KEY, CUSTOM_KEY];
+pub const SECTION_KEYS: [&str; 4] = [OUTPUT_KEY, MONITOR_KEY, CUSTOM_KEY, INTERLACE_KEY];
 
 /// The section of the 0.1 key of the output, `[display] output`.
 pub const OLD_SECTION: &str = "display";
@@ -37,6 +41,9 @@ pub struct Section {
     pub output: Option<Located>,
     /// `monitor`, with its line.
     pub monitor: Option<Located>,
+    /// `interlace`, with its line: the value, or `None` for a value that
+    /// is not `true` or `false`.
+    pub interlace: Option<(Option<bool>, usize)>,
     /// The 0.1 key `[display] output`, when the file has it.
     pub old_output: Option<OldKey>,
     /// The 0.1 key `[display] pi_dac`, when the file has it.
@@ -154,6 +161,10 @@ pub fn parse_section(text: &str) -> Result<Section, SectionError> {
             // With any other output the table stays, so the user keeps
             // the values for later.
             CUSTOM_KEY => continue,
+            INTERLACE_KEY => {
+                section.interlace = Some((item.as_bool(), line));
+                continue;
+            }
             _ => {
                 return Err(SectionError::UnknownKey {
                     line,
@@ -204,7 +215,10 @@ pub fn choose(file: &FileRead, facts: &MachineFacts) -> StartChoice {
         });
     }
     match checked(&section, facts) {
-        Ok(applied) => {
+        Ok(mut applied) => {
+            if let Some(notice) = apply_interlace(&mut applied, section.interlace) {
+                notices.insert(0, notice);
+            }
             let mut all = applied.notices.clone();
             all.extend(notices);
             StartChoice {
@@ -269,6 +283,29 @@ pub(super) fn checked(section: &Section, facts: &MachineFacts) -> Result<Applied
         (_, None) => {}
     }
     validate(&choice, facts).map_err(refused)
+}
+
+/// The notice of an `interlace` value that is not `true` or `false`.
+/// The value is then `true`, the default.
+pub fn interlace_notice(line: usize) -> String {
+    format!(
+        "{FILE_NAME}, line {line}: [{SECTION}] {INTERLACE_KEY} must be true or false, with no quotes. Interlace stays on."
+    )
+}
+
+/// Sets the interlace of a board choice from the `interlace` line:
+/// `false` takes every interlaced mode away. The line changes nothing for
+/// a choice that is not a board. A value that is not `true` or `false`
+/// leaves the default, `true`, and gives a Warning.
+fn apply_interlace(applied: &mut Applied, line: Option<(Option<bool>, usize)>) -> Option<Notice> {
+    let (value, line) = line?;
+    let Some(on) = value else {
+        return Some(warning(interlace_notice(line)));
+    };
+    if matches!(applied.choice, VideoChoice::Board { .. }) {
+        applied.interlace &= on;
+    }
+    None
 }
 
 /// The error of a `monitor` line with an output that is not a board.
