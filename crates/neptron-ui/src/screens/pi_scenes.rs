@@ -392,7 +392,7 @@ fn with_display_pi4() -> Snapshot {
         output_row(0),
         setting(
             MONITOR,
-            "Monitor",
+            "Screen type",
             choice(0, names(&["Auto", "generic_15", "pc_31_120"])),
             Level::Default,
             global,

@@ -8,7 +8,7 @@ This spec makes exact the owner's decisions of OP-123 for task S08 (2026-11-30).
 2. Two places with the same controls: Settings > Display > "Picture position" on the grid pattern, for the global level; "Picture position" in the quick menu on the live game picture, for "This game" or "This system".
 3. The D-pad moves the picture. The shoulder buttons make it narrower (L) or wider (R). Accept stores. Back restores. "Reset" sets the level to zero. The screen shows plain numbers: `H +3  V -1  Width +2`.
 4. The vertical step is one line. The horizontal step and the width step are fixed steps of time of about 0.5 % of the width, so a step looks the same in each game width.
-5. Each press applies at once. At the limit of the monitor profile the control stops with "Limit of this monitor". There is no "Keep this picture?" prompt.
+5. Each press applies at once. At the limit of the monitor profile the control stops with "Limit of this screen". There is no "Keep this picture?" prompt.
 6. Each CRT profile (15, 25 and 31 kHz) gets position and width. A composite TV gets position only. On a flat panel the row is disabled with a short reason.
 7. The global value applies to each mode on that monitor, the menu included. The system and game values apply only to their picture.
 8. The global value is stored per monitor profile. The system and game values are stored with the other system and game settings.
@@ -79,9 +79,9 @@ The keys are expert keys of the schema: no plain row shows them, and the "Pictur
 
 | Line | Text |
 | --- | --- |
-| Title | `Picture position: this monitor`, `Picture position: this system` or `Picture position: this game` |
+| Title | `Picture position: this screen`, `Picture position: this system` or `Picture position: this game` |
 | Values | `H +3  V -1  Width +2` on a CRT, `H +3  V -1` on a TV. Each number is the value of the level, with its sign (`0` has none) |
-| Help 1 | `D-pad: move  L/R: width` on a CRT, `D-pad: move` on a TV, or `Limit of this monitor` after a press that stopped |
+| Help 1 | `D-pad: move  L/R: width` on a CRT, `D-pad: move` on a TV, or `Limit of this screen` after a press that stopped |
 | Help 2 | `A: store  B: back  X: reset` |
 
 Texts of the rows:
@@ -103,7 +103,7 @@ Texts of the rows:
 | A | Store the values of the level in its file, and close the screen |
 | B | Restore the values that the file holds, apply them, and close the screen |
 
-A press applies to the picture only. Nothing is written before A. A press stops, and the help line shows `Limit of this monitor`, when the new value of the level is outside `-20..=20`, when the sum does not change, or when it asks more steps from 0 on that axis and the mode stops short on that axis (`press_stops`). A press back towards 0 always applies. The next press that applies removes the limit text.
+A press applies to the picture only. Nothing is written before A. A press stops, and the help line shows `Limit of this screen`, when the new value of the level is outside `-20..=20`, when the sum does not change, or when it asks more steps from 0 on that axis and the mode stops short on that axis (`press_stops`). A press back towards 0 always applies. The next press that applies removes the limit text.
 
 ## 5. The cases
 

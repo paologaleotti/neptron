@@ -283,7 +283,7 @@ static BUILTIN: [Entry; 27] = [
     },
     Entry {
         key: DISPLAY_MONITOR,
-        label: "Monitor profile",
+        label: "Screen type",
         kind: Kind::Name {
             max_len: NAME_MAX_LEN,
             default: "auto",

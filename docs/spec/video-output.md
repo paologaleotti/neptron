@@ -627,7 +627,7 @@ A custom choice on a Pi 5 with `id_pins = "video"` has the pins for interlace, b
 | `monitor = "31khz"` | `pc_31_120` | a preset with no range below 28 kHz (`CLASS_31_KHZ_MIN_LINE_RATE_MHZ`) |
 | A connector, `auto` | the rules of today | any preset |
 
-The class bounds are the classes of the hard rails (`crates/neptron-safety/src/class.rs`), so there is no new limit. The Monitor profile row lists only the presets inside the class, and the others are disabled with "Not for this monitor". A `display.monitor` outside the class (a hand edit of `global.toml`) is not used: the start takes the default preset of the answer and shows `The monitor profile NAME is not for a 15 kHz monitor. This start uses generic_15.` The value stays in the file. With the board, the default preset counts as a named preset for the guard, so the rules of "A named preset bounds the safe default" (`docs/spec/display-guard.md`) apply: with `31khz` and no EDID the safe default is no signal (ADR 0027), and the boot prompt opens until the user keeps the picture.
+The class bounds are the classes of the hard rails (`crates/neptron-safety/src/class.rs`), so there is no new limit. The Screen type row lists only the presets inside the class, and the others are disabled with "Not for this screen". A `display.monitor` outside the class (a hand edit of `global.toml`) is not used: the start takes the default preset of the answer and shows `The screen type NAME is not for a 15 kHz screen. This start uses generic_15.` The value stays in the file. With the board, the default preset counts as a named preset for the guard, so the rules of "A named preset bounds the safe default" (`docs/spec/display-guard.md`) apply: with `31khz` and no EDID the safe default is no signal (ADR 0027), and the boot prompt opens until the user keeps the picture.
 
 A `DPI` connector has no EDID and is analog, so the guard never trusts it (display guard, "Trust"). With `generic_15` it is its own safe default and opens no prompt.
 
@@ -816,7 +816,7 @@ The orchestrator opens the glass of each case before the merge of T117.
 - A file changed "on another computer": the next start writes the include and restarts once, then runs the board.
 - The loop guard: an include that does not take effect.
 - The power-on recovery: with a board, with a file error, with `auto` (plain blind recovery), with no card (the listener).
-- The Monitor profile row with each answer.
+- The Screen type row with each answer.
 - The notices of 4.6 and the sound notice of section 6.
 
 ### 7.4 Boot checks with no hardware
@@ -934,7 +934,7 @@ The ids are reserved for `docs/open-points.md`; the orchestrator writes the entr
 - One include file for every model, compared by directive lines; the include is the last directive of its section; the fixed lines of `config.txt` keep `,composite`, and every board form turns it off with `dtparam=composite=off` on every model (3.2, 3.3).
 - `dtoverlay=` blocks every HAT overlay. The image ships no HAT overlay today, so no supported HAT loses anything.
 - Every preset leaves GPIO 0 and 1 free, through a NEPTRON overlay (3.4).
-- The monitor answer bounds the Monitor profile row by the classes of the hard rails, and it is a part of the guard place of a DPI connector (4.3).
+- The monitor answer bounds the Screen type row by the classes of the hard rails, and it is a part of the guard place of a DPI connector (4.3).
 - The overlay timing follows the monitor answer (4.2).
 - The development image turns the serial console off with a board (3.5).
 - On a Pi 5 a board gives no sound; `auto` never takes HDMI audio for a board (section 6).

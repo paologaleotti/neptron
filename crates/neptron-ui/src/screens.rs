@@ -132,7 +132,7 @@ pub const ADVANCED_PAGE: PageId = PageId(RESERVED_ID_MIN + 15);
 pub const ADVANCED_SCREEN: &str = "advanced";
 
 /// The text of the help line after a press that stopped at a limit.
-pub const LIMIT_TEXT: &str = "Limit of this monitor";
+pub const LIMIT_TEXT: &str = "Limit of this screen";
 
 /// One row of the Settings page: a panel and the page it opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

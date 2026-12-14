@@ -409,7 +409,7 @@ pub fn refresh_label(refresh: RefreshPolicy) -> &'static str {
 /// The help line of a refresh choice on a page that writes for `scope`.
 pub fn refresh_help(refresh: RefreshPolicy, scope: Scope) -> &'static str {
     match (refresh, scope) {
-        (RefreshPolicy::Exact, _) => "The game's own rate, or the nearest rate the monitor takes.",
+        (RefreshPolicy::Exact, _) => "The game's own rate, or the nearest rate the screen takes.",
         (RefreshPolicy::ExactX2, _) => {
             "Each frame shows twice, at twice the game's rate. The game speed does not change."
         }
@@ -471,9 +471,9 @@ pub fn decline_text(reason: DeclineReason, scope: Scope) -> String {
         DeclineReason::RateNotCovered {
             asked: RefreshPolicy::ExactX2,
             ..
-        } if scope == Scope::EveryGame => "This monitor does not take a doubled rate".to_owned(),
+        } if scope == Scope::EveryGame => "This screen does not take a doubled rate".to_owned(),
         DeclineReason::RateNotCovered { rate_mhz, .. } => {
-            format!("This monitor does not take {} Hz", hz(rate_mhz))
+            format!("This screen does not take {} Hz", hz(rate_mhz))
         }
         DeclineReason::RateNotHeld { .. } => "No exact picture at this rate".to_owned(),
         DeclineReason::NotShownHere { .. } => {
@@ -501,7 +501,7 @@ pub fn decline_text(reason: DeclineReason, scope: Scope) -> String {
 pub fn some_games_text(some: SomeGames, other: &str) -> String {
     match some {
         SomeGames::Declined(DeclineReason::RateNotCovered { rate_mhz, .. }) => format!(
-            "Some games need {} Hz, which this monitor does not take.",
+            "Some games need {} Hz, which this screen does not take.",
             hz(rate_mhz)
         ),
         SomeGames::Declined(reason) => format!(
@@ -2529,7 +2529,7 @@ mod tests {
             labels[..4],
             [
                 "Output",
-                "Monitor profile",
+                "Screen type",
                 "Screen orientation",
                 "Picture mode"
             ]
@@ -3421,7 +3421,7 @@ mod tests {
         let monitor = page
             .rows
             .iter()
-            .find(|r| r.label == "Monitor profile")
+            .find(|r| r.label == "Screen type")
             .expect("the monitor row");
         let SettingValue::Choice { options, index } = &monitor.value else {
             panic!("a choice");
@@ -3826,7 +3826,7 @@ mod tests {
             labels,
             [
                 "Output",
-                "Monitor profile",
+                "Screen type",
                 "TV standard",
                 "60 Hz games on a PAL TV",
                 "Screen orientation",

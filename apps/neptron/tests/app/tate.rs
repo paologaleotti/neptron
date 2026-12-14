@@ -190,7 +190,7 @@ fn at_each_screen_orientation_the_menu_turns_and_every_mode_is_valid() {
 
         // Down moves to the next row as the player reads it.
         open_display(&mut rig);
-        rig.focus("Monitor profile");
+        rig.focus("Screen type");
         rig.tap(&[Control::Down]);
         assert_eq!(
             rig.focused().as_deref(),
@@ -198,7 +198,7 @@ fn at_each_screen_orientation_the_menu_turns_and_every_mode_is_valid() {
             "{what}"
         );
         rig.tap(&[Control::Up]);
-        assert_eq!(rig.focused().as_deref(), Some("Monitor profile"), "{what}");
+        assert_eq!(rig.focused().as_deref(), Some("Screen type"), "{what}");
         rig.finish();
 
         // The game engine has the orientation from its first frame.

@@ -118,7 +118,7 @@ impl PictureOutcome {
 }
 
 /// The rule of a press on the picture position screen (OP-123): true when
-/// the press must not apply and the screen shows "Limit of this monitor".
+/// the press must not apply and the screen shows "Limit of this screen".
 ///
 /// `before` is the sum of the levels before the press, and `after` the
 /// outcome of the mode with the sum after it. The press stops when the

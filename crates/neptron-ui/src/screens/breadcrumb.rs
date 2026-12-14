@@ -147,10 +147,10 @@ mod tests {
     fn a_long_path_keeps_its_last_two_parts() {
         assert_eq!(
             fitted(
-                &["Astro Racer", "Settings", "Display", "Monitor profile"],
+                &["Astro Racer", "Settings", "Display", "Screen type"],
                 GAME_ROOM
             ),
-            ("... > Display > Monitor profile".to_owned(), true)
+            ("... > Display > Screen type".to_owned(), true)
         );
     }
 
@@ -238,7 +238,7 @@ mod tests {
             "Super Mario Bros. 3 (USA) (Virtual Console)",
             "Settings",
             "Display",
-            "Monitor profile",
+            "Screen type",
             "\u{e9}t\u{e9} \u{e0} la plage",
         ];
         for n in 0..=parts.len() {

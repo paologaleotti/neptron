@@ -306,7 +306,7 @@ fn another_monitor_with_the_keep_dialog_open_takes_the_change_back() {
             rig.tap(&[Control::A]);
             rig.focus("Display");
             rig.tap(&[Control::A]);
-            rig.focus("Monitor profile");
+            rig.focus("Screen type");
             rig.tap(&[Control::A]);
             rig.focus("pc_31_120");
             rig.tap(&[Control::A]);

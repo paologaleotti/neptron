@@ -453,10 +453,10 @@ fn the_display_panel_names_a_monitor_that_is_not_a_preset() {
     snap.active_profile = None;
     snap.display = Some(DisplayInfo::new("HDMI-A-1", "1920x1080p 60.00 Hz").monitor("NPT FHD 24"));
     run.step(&snap, &TO_DISPLAY);
-    assert_eq!(field(&run, "Monitor"), Some("NPT FHD 24"));
+    assert_eq!(field(&run, "Screen"), Some("NPT FHD 24"));
     snap.display = Some(DisplayInfo::new("VGA-1", "640x480 59.94 Hz"));
     run.step(&snap, &[]);
-    assert_eq!(field(&run, "Monitor"), Some("not set"));
+    assert_eq!(field(&run, "Screen"), Some("not set"));
 }
 
 #[test]
@@ -474,7 +474,7 @@ fn the_display_panel_asks_for_its_page_and_shows_the_mode() {
     assert!(run.intents().is_empty());
     assert_eq!(field(&run, "Output"), Some("VGA-1"));
     assert_eq!(field(&run, "Mode"), Some("640x480 59.94 Hz"));
-    assert_eq!(field(&run, "Monitor"), Some("pc_31_120"));
+    assert_eq!(field(&run, "Screen"), Some("pc_31_120"));
     assert_eq!(run.focused(), Some("Output"));
     run.step(&snap, &[Back]);
     assert_eq!(run.screen(), "settings");
@@ -2027,7 +2027,7 @@ fn display_in_game(status: Option<VideoStatus>) -> (Run, Snapshot) {
 fn the_display_panel_shows_the_video_block_while_a_game_runs() {
     let (run, _) = display_in_game(Some(exact_status()));
     assert_eq!(field(&run, "Output"), Some("VGA-1"));
-    assert_eq!(field(&run, "Monitor"), Some("pc_31_120"));
+    assert_eq!(field(&run, "Screen"), Some("pc_31_120"));
     assert_eq!(field(&run, "Mode"), None, "the block shows the mode");
     assert_eq!(
         field(&run, VIDEO_MODE_ROW),
@@ -2380,7 +2380,7 @@ fn the_title_band_shows_where_the_player_is() {
     run.step(&display, &[Down, Accept]);
     assert_eq!(
         title(&run),
-        ("Astro Racer > Settings > Display > Monitor", None)
+        ("Astro Racer > Settings > Display > Screen type", None)
     );
 }
 

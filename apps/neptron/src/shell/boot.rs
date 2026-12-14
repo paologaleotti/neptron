@@ -468,7 +468,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             Ok(watch) => Some(watch),
             Err(e) => {
                 found.warn(format!(
-                    "Another monitor is not seen during the run: the watch did not start ({e})."
+                    "Another screen is not seen during the run: the watch did not start ({e})."
                 ));
                 None
             }

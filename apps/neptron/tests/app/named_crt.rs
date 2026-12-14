@@ -309,7 +309,7 @@ fn a_kept_preset_bounds_the_safe_default_of_the_run() {
             rig.tap(&[Control::A]);
             rig.focus("Display");
             rig.tap(&[Control::A]);
-            rig.focus("Monitor profile");
+            rig.focus("Screen type");
             rig.tap(&[Control::A]);
             rig.focus("arcade_15");
             let from = rig.display.mode_calls().len();

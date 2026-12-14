@@ -1416,7 +1416,7 @@ pub(super) fn display_rows(scopes: Scopes) -> Vec<MenuItem> {
         ),
         setting(
             MONITOR,
-            "Monitor",
+            "Screen type",
             choice(2, names(&["Auto", "generic_15", "pc_31_120", "vesa_480"])),
             Level::Global,
             global,
@@ -1541,7 +1541,7 @@ pub(super) fn display_tv_rows(standard: usize) -> Vec<MenuItem> {
         ),
         setting(
             MONITOR,
-            "Monitor profile",
+            "Screen type",
             choice(0, names(&["auto", "generic_15", "ntsc", "pal"])),
             Level::Default,
             global,

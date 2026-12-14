@@ -135,7 +135,7 @@ fn caption_rect(metrics: &Metrics) -> Rect {
 
 fn title(scope: PictureScope) -> &'static str {
     match scope {
-        PictureScope::Monitor => "Picture position: this monitor",
+        PictureScope::Monitor => "Picture position: this screen",
         PictureScope::System => "Picture position: this system",
         PictureScope::Game => "Picture position: this game",
     }

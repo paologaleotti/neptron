@@ -117,7 +117,7 @@ A GPU with `interlace = false` on a 15 kHz CRT cannot send 480i. A 480i game the
 
 The notice reason is new: `SoftReason::InterlaceNotSent { lines }`. The policy gives it when the source is interlaced, the winner is the fitted rung on a mode of the 15 kHz class (line rate below `CRT_15KHZ_CLASS_MAX_LINE_RATE_MHZ`), a range of the profile declares interlaced lines, and the GPU sends no interlaced mode (`Plan::interlace_held_by_gpu`). On a profile with no interlaced range the reason stays the one of today (`SoftReason::TooTall`): the monitor, not the PC, stops the interlaced mode. Text:
 
-> This game is interlaced. This machine cannot send an interlaced picture to a 15 kHz monitor, so the picture is soft.
+> This game is interlaced. This machine cannot send an interlaced picture to a 15 kHz screen, so the picture is soft.
 
 A 240p game on the same PC is not touched: 240p at 1:1.
 

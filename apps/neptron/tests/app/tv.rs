@@ -303,7 +303,7 @@ fn a_monitor_preset_has_no_effect_on_a_tv_and_says_so() {
             rig.focus("Display");
             rig.tap(&[Control::A]);
             let rows = rig.shell().snapshot().settings.rows.clone();
-            let monitor = rows.iter().find(|r| r.label == "Monitor profile");
+            let monitor = rows.iter().find(|r| r.label == "Screen type");
             assert_eq!(
                 monitor.and_then(|r| r.unavailable.as_deref()),
                 Some(NOT_USED_ON_A_TV)

@@ -520,7 +520,7 @@ The policy returns the reason for every result that is not exact as data: `Notic
 | `NoticeReason` | When | Text |
 | --- | --- | --- |
 | `Soft(SoftReason::TooTall { lines })` | The game's lines fit no exact mode of the display at its rate | "Soft picture: this screen cannot show the game's {lines} lines." |
-| `Soft(SoftReason::NoInterlace { lines })` | The game needs an interlaced mode, and neither the profile nor the GPU offers one | "Soft picture: the game needs {lines} lines, and this monitor profile has no interlaced mode." |
+| `Soft(SoftReason::NoInterlace { lines })` | The game needs an interlaced mode, and neither the profile nor the GPU offers one | "Soft picture: the game needs {lines} lines, and this screen type has no interlaced mode." |
 | `Soft(SoftReason::NoRate)` | No exact mode at any rate the display covers | "Soft picture: no sharp mode at this game's rate." |
 | `Soft(SoftReason::Chosen)` | `display.vertical = fit` | "Soft picture: the setting display.vertical is set to fit." |
 | `Soft(SoftReason::FillMode)` | The picture mode `fit` | "Soft picture: Picture mode is set to Fit." |

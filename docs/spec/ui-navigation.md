@@ -87,7 +87,7 @@ The title box is 280 px (46 characters) with the default skin, or 232 px (38 cha
 4. When that leaves fewer than 4 characters for the second last part (one character and `...`), it goes: `... > ` and the last part.
 5. When the last part alone does not fit, it is cut at its end with `...`.
 
-Examples at 38 characters: `Astro Racer > Settings > Display > Monitor profile` (50) gives `... > Display > Monitor profile` (31). `Super Mario Bros. 3 (USA) (Virtual Console) > Video` (51) gives `Super Mario Bros. 3 (USA) (... > Video` (38): the title keeps its first 27 characters and ends with `...`.
+Examples at 38 characters: `Astro Racer > Settings > Display > Screen type` (46) gives `... > Display > Screen type` (27). `Super Mario Bros. 3 (USA) (Virtual Console) > Video` (51) gives `Super Mario Bros. 3 (USA) (... > Video` (38): the title keeps its first 27 characters and ends with `...`.
 
 The text is formatted into a `StackText` and allocates nothing. The tree has one label row with the text as drawn. When the rule shortened the path, the row has the whole path as its value. The row is not marked as clipped: the cut is the rule, not a layout fault.
 

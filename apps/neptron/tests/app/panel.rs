@@ -105,7 +105,7 @@ fn a_1080p_panel_shows_the_menu_and_a_game_at_a_whole_scale() {
                 .settings
                 .rows
                 .iter()
-                .find(|r| r.label == "Monitor profile")
+                .find(|r| r.label == "Screen type")
                 .map(|r| r.value.clone());
             let Some(SettingValue::Choice { options, index }) = monitor else {
                 panic!("the monitor row: {monitor:?}");
@@ -123,7 +123,7 @@ fn a_1080p_panel_shows_the_menu_and_a_game_at_a_whole_scale() {
             );
             for label in [
                 "Picture mode",
-                "Monitor profile",
+                "Screen type",
                 "Scanlines",
                 "Scanline strength",
             ] {
@@ -144,7 +144,7 @@ fn a_1080p_panel_shows_the_menu_and_a_game_at_a_whole_scale() {
             );
 
             // A CRT preset with no answer goes back to the panel.
-            rig.focus("Monitor profile");
+            rig.focus("Screen type");
             rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "options");
             rig.focus("pc_31_120");

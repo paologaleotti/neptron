@@ -291,7 +291,7 @@ Two new keys, at the end of the schema (the key list is append-only). Their choi
 | Live | yes |
 | Safety | `Validated`: the menu mode it gives goes through the validator |
 | Applies to | every display |
-| Where the row shows | Settings > Display, after Monitor profile (or TV standard) and before Picture mode |
+| Where the row shows | Settings > Display, after Screen type (or TV standard) and before Picture mode |
 | Where the player changes it | Settings > Display, from the menu only. The row is disabled during a game (T6). The value applies at once and is stored at the global level, with no keep prompt (Decision: Owner, 2026-11-25) |
 | Texts | Decision: Owner, 2026-11-24 (T8): the label, the help text and the help lines as written here. Decision: Owner, 2026-11-25: the option labels as written here |
 | Help text | "How the screen stands. Turn the menus and the games for a screen turned on its side, as in a vertical cabinet. Vertical games then fill the screen at their own lines." |

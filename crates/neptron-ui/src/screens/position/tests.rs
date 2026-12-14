@@ -122,7 +122,7 @@ fn the_caption_shows_the_title_the_values_and_the_limit() {
             [
                 "Picture position: this game",
                 "H +3  V -1  Width +2",
-                "Limit of this monitor",
+                "Limit of this screen",
                 "A: store  B: back  X: reset",
             ]
         );

@@ -37,7 +37,7 @@ pub const PICTURE_MODE_TEXTS: [(&str, &str); 8] = [
 pub const REFRESH_RATE_TEXTS: [(&str, &str); 4] = [
     (
         "Auto",
-        "The game's own rate, or the nearest rate the monitor takes.",
+        "The game's own rate, or the nearest rate the screen takes.",
     ),
     (
         "Double rate",
@@ -64,7 +64,7 @@ pub mod picture_texts {
     /// `SpeedNotHeld`.
     pub const SPEED_NOT_HELD: &str = "This screen cannot hold the game's speed";
     /// `RateNotCovered` of Double rate for every reference game.
-    pub const NO_DOUBLE_RATE: &str = "This monitor does not take a doubled rate";
+    pub const NO_DOUBLE_RATE: &str = "This screen does not take a doubled rate";
     /// A row that the display does not read on a TV.
     pub const NOT_USED_ON_A_TV: &str = "Not used on a TV";
     /// A row that the display does not read on a flat panel.
