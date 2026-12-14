@@ -586,24 +586,3 @@ fn a_choice_that_is_not_a_board_has_no_monitor_and_no_interlace_limit() {
         assert!(applied.interlace);
     }
 }
-
-#[test]
-fn the_caps_of_a_choice_turn_interlace_off_and_never_on() {
-    let on = neptron_types::GpuCaps {
-        interlace: true,
-        ..neptron_testkit::preset::CAPS_LOW_CLOCK
-    };
-    let off = neptron_types::GpuCaps {
-        interlace: false,
-        ..on
-    };
-    let vga = board(Board::Vga666, Some(MonitorAnswer::Khz15));
-    let mut applied = validate(&vga, &facts(Model::Pi4)).expect("valid");
-    assert_eq!(applied.gpu_caps(on), on);
-    assert_eq!(applied.gpu_caps(off), off);
-    applied.interlace = false;
-    assert_eq!(applied.gpu_caps(on), off);
-    assert_eq!(applied.gpu_caps(off), off);
-    let pi5 = validate(&vga, &facts(Model::Pi5)).expect("valid");
-    assert_eq!(pi5.gpu_caps(on), off);
-}

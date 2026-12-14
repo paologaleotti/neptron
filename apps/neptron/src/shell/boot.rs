@@ -60,6 +60,10 @@ pub enum BootError {
     /// The settings and the policy disagree.
     #[error("the settings do not map to the policy: {0}")]
     Settings(#[from] neptron_video::SettingsError),
+    /// A board run has no screen type inside the class of its answer in
+    /// the presets of the run.
+    #[error(transparent)]
+    ScreenType(#[from] crate::video_output::NoScreenType),
     /// The writer thread cannot start.
     #[error("cannot start the writer thread: {0}")]
     Writer(#[source] std::io::Error),
@@ -218,7 +222,20 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             monitor: detected.identity(),
         };
         let (mut record, places) = load_record(&paths, &detected, &presets, &here, &mut found);
-        let setting = config.monitor();
+        // A board run takes only a screen type inside the class of its
+        // answer: the setting outside it stays in the file, unused. The
+        // presets load once per run, so this check covers every later
+        // screen type of the run.
+        if let Some(answer) = runtime.video.as_ref().and_then(|v| v.board) {
+            crate::video_output::default_screen_type(answer, &presets)?;
+        }
+        let (setting, board_notice) = match runtime.video.as_ref() {
+            Some(video) => video.screen_type(&config.monitor(), &presets),
+            None => (config.monitor(), None),
+        };
+        if next.is_none() {
+            found.warn_all(board_notice);
+        }
         record.last_known_good =
             detected.usable_last_known_good(&presets, &setting, record.last_known_good.take());
         let safe = detected.safe(&presets, &setting)?;
@@ -230,7 +247,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 config.monitor()
             ));
         }
-        let monitor = match detected.wanted(&config.monitor(), &config.tv(), &presets) {
+        let monitor = match detected.wanted(&setting, &config.tv(), &presets) {
             Ok(monitor) => monitor,
             Err(e) => {
                 found.warn(e.to_string());
@@ -266,7 +283,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     devices.display,
                     wanted.monitor.clone(),
                     wanted.settings,
-                    true,
+                    crate::video_start::run_interlace(runtime.video.as_ref()),
                 );
                 engine.set_scanlines(scanlines);
                 engine.set_flicker_filter(flicker_filter);
@@ -960,8 +977,8 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         policy,
         scanlines,
         flicker_filter,
+        interlace_allowed: crate::video_start::run_interlace(runtime.video.as_ref()),
         core_offer: Some(core_offer),
-        interlace_allowed: true,
     };
     let options = SessionOptions {
         resampling: runtime.resampling,

@@ -106,14 +106,14 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         });
         let last_known_good = self.detected.usable_last_known_good(
             &self.presets,
-            &self.config.monitor(),
+            &self.monitor_setting(),
             last_known_good,
         );
         let wanted = self.display_config().unwrap_or_else(|| DisplayConfig {
             monitor: self.safe.monitor.clone(),
             settings: self.safe.settings,
         });
-        let trusted = self.detected.trusts(&self.config.monitor());
+        let trusted = self.detected.trusts(&self.monitor_setting());
         let safe = self.safe.clone();
         let step = self.with_engine(|guard, engine| {
             guard.replug(last_known_good, wanted, safe, trusted, engine)

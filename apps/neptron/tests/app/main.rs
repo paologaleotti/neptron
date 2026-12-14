@@ -10,6 +10,7 @@
 
 mod arcade;
 mod audio;
+mod board_run;
 mod boot;
 mod boot_file;
 mod console_width;

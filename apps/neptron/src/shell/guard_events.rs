@@ -270,7 +270,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     pub(super) fn follow_stored_monitor(&mut self) {
         let (safe, error) = self
             .detected
-            .safe_or_no_signal(&self.presets, &self.config.monitor());
+            .safe_or_no_signal(&self.presets, &self.monitor_setting());
         if let Some(e) = error {
             self.log(format!("display: {e}; the safe default is no signal"));
         }
@@ -349,6 +349,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             if key == DISPLAY_MONITOR && (tv.is_some() || config.monitor.gives_no_signal()) {
                 continue;
             }
+            let value = match (key, self.runtime.video.as_ref()) {
+                (DISPLAY_MONITOR, Some(video)) => {
+                    match video.monitor_to_store(&value, &self.config.monitor(), &self.presets) {
+                        Some(value) => value,
+                        None => continue,
+                    }
+                }
+                _ => value,
+            };
             let value = Value::Text(value);
             if self.config.set(Level::Global, key, value.clone()).is_ok() {
                 self.write_setting(Level::Global, key, Some(value));

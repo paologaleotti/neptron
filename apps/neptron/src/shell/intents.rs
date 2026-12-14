@@ -545,7 +545,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             );
             return;
         };
-        let trusted = self.detected.trusts(&self.config.monitor());
+        let trusted = self.detected.trusts(&self.monitor_setting());
         if let Some(step) =
             self.with_engine(|guard, engine| guard.retry_settings(config, trusted, now_ns, engine))
         {
@@ -732,13 +732,23 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
     }
 
+    /// The screen type that the run uses for `display.monitor`: on a board
+    /// run only a screen type inside the class of its answer
+    /// ([`crate::video_start::RunVideo::screen_type`]).
+    pub(super) fn monitor_setting(&self) -> String {
+        match self.runtime.video.as_ref() {
+            Some(video) => video.screen_type(&self.config.monitor(), &self.presets).0,
+            None => self.config.monitor(),
+        }
+    }
+
     /// Gives the settings the id of the monitor profile that the settings
     /// ask for, before the 60 Hz standard of a game: its file holds the
     /// global picture position.
     pub(super) fn sync_monitor_profile(&mut self) {
         let wanted = self
             .detected
-            .wanted(&self.config.monitor(), &self.config.tv(), &self.presets)
+            .wanted(&self.monitor_setting(), &self.config.tv(), &self.presets)
             .unwrap_or_else(|_| self.safe.monitor.clone());
         self.config.set_monitor_profile(&wanted.profile().id);
     }
@@ -750,7 +760,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     pub(super) fn display_config(&self) -> Option<DisplayConfig> {
         let wanted = self
             .detected
-            .wanted(&self.config.monitor(), &self.config.tv(), &self.presets)
+            .wanted(&self.monitor_setting(), &self.config.tv(), &self.presets)
             .unwrap_or_else(|_| self.safe.monitor.clone());
         let monitor = self.game_monitor(wanted);
         let settings = if self.in_game() {

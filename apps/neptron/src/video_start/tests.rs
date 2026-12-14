@@ -733,3 +733,346 @@ fn the_interlace_row_shows_for_a_board_that_offers_interlace_on_the_model() {
         None
     );
 }
+
+/// The result of start checks that passed for `DPI-1` on `card1`, with
+/// the caps of the Pi 4 entry.
+fn checked_dpi() -> Result<DpiOpen, DpiRefusal> {
+    Ok(DpiOpen {
+        card: "card1".to_owned(),
+        connector: "DPI-1".to_owned(),
+        caps: pi4_dpi_caps(),
+        log: Vec::new(),
+    })
+}
+
+fn pi4_dpi_caps() -> neptron_types::GpuCaps {
+    let gpu = neptron_platform::Gpu {
+        card: "card1".to_owned(),
+        driver: Some("vc4-drm".to_owned()),
+        pci_id: None,
+        of_compatible: vec!["brcm,bcm2711-vc5".to_owned()],
+    };
+    neptron_platform::Matrix::builtin()
+        .expect("the table")
+        .caps_for(&gpu, "DPI")
+}
+
+fn vga666_15() -> (MachineFacts, Applied) {
+    let cards = platform(&[("card1", "HDMI-A-1"), ("card1", "DPI-1")]);
+    let facts = MachineFacts::of_platform(Model::Pi4, &cards, None, String::new());
+    let choice = VideoChoice::Board {
+        board: crate::video_output::Board::Vga666,
+        monitor: Some(MonitorAnswer::Khz15),
+    };
+    let applied = validate(&choice, &facts).expect("valid");
+    (facts, applied)
+}
+
+#[test]
+fn a_board_opens_its_dpi_connector_only_when_the_start_checks_pass() {
+    let (_, applied) = vga666_15();
+    let cards = platform(&[("card1", "HDMI-A-1"), ("card1", "DPI-1")]);
+    assert_eq!(
+        run_plan(
+            &applied,
+            &cards,
+            None,
+            RuleOutput::Hdmi,
+            Some(&checked_dpi())
+        ),
+        OpenPlan::Named {
+            card: "card1".to_owned(),
+            connector: "DPI-1".to_owned()
+        }
+    );
+    let no_table = Err(DpiRefusal::NoClockTable {
+        model: Model::Pi4,
+        entry: None,
+        wanted: "pi4_vc4_dpi",
+    });
+    assert_eq!(
+        run_plan(
+            &applied,
+            &cards,
+            None,
+            RuleOutput::Composite,
+            Some(&no_table)
+        ),
+        OpenPlan::Rule {
+            notice: Some(
+                "NEPTRON cannot use the RGB board on this Pi model. This start uses composite."
+                    .to_owned()
+            )
+        }
+    );
+    assert_eq!(
+        run_plan(
+            &applied,
+            &cards,
+            None,
+            RuleOutput::Composite,
+            Some(&Err(DpiRefusal::NoConnector))
+        ),
+        OpenPlan::Rule {
+            notice: Some("The video output did not change. This start uses composite.".to_owned())
+        }
+    );
+    let auto = validate(&VideoChoice::Auto, &vga666_15().0).expect("valid");
+    assert_eq!(
+        run_plan(&auto, &cards, None, RuleOutput::Hdmi, None),
+        open_plan(&auto, &cards, None, RuleOutput::Hdmi)
+    );
+}
+
+#[test]
+fn a_board_run_takes_the_caps_and_the_screen_type_of_its_checks() {
+    let (_, applied) = vga666_15();
+    let presets = Presets::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/monitors"))
+        .expect("the presets")
+        .0;
+    let detected = Detected {
+        caps: Some(neptron_platform::UNKNOWN_GPU_CAPS),
+        ..Detected::default()
+    };
+    let checked = checked_dpi();
+    let video = board_video(
+        &applied,
+        Some(&checked),
+        Some("card1"),
+        Some("DPI-1"),
+        "pc_31_120",
+        &presets,
+        &detected,
+    );
+    assert_eq!(video.board, Some(MonitorAnswer::Khz15));
+    assert_eq!(
+        video.monitor, "generic_15",
+        "a screen type inside the class"
+    );
+    let backend = detected.backend_caps("generic_15");
+    assert_eq!(
+        video.caps,
+        crate::dpi_start::board_caps(&backend, checked.as_ref().expect("checked"))
+    );
+    assert_eq!(video.caps.pclock_grid, pi4_dpi_caps().pclock_grid);
+    assert_eq!(video.dpi, Some(("card1".to_owned(), "DPI-1".to_owned())));
+    assert_eq!(video.log, None);
+    assert_eq!(
+        video.check_opened(Some("card1"), "DPI-1", Some("DPI")),
+        Ok(())
+    );
+}
+
+/// The shipped presets of `data/monitors`.
+fn shipped_presets() -> Presets {
+    Presets::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/monitors"))
+        .expect("the monitor folder")
+        .0
+}
+
+#[test]
+fn a_start_that_gives_another_output_drops_the_board_state() {
+    let (_, applied) = vga666_15();
+    let presets = Presets::default();
+    let detected = Detected {
+        caps: Some(neptron_platform::UNKNOWN_GPU_CAPS),
+        ..Detected::default()
+    };
+    let checked = checked_dpi();
+    for (card, output) in [
+        (Some("card1"), Some("HDMI-A-1")),
+        (Some("card0"), Some("DPI-1")),
+        (None, Some("DPI-1")),
+        (Some("card1"), None),
+    ] {
+        let video = board_video(
+            &applied,
+            Some(&checked),
+            card,
+            output,
+            "pc_31_120",
+            &presets,
+            &detected,
+        );
+        assert_eq!(video.board, None, "{card:?} {output:?}");
+        assert_eq!(video.dpi, None);
+        assert_eq!(video.monitor, "pc_31_120", "the setting as it is");
+        assert_eq!(video.caps, detected.backend_caps("pc_31_120"));
+        let log = video.log.clone().expect("a line for the log");
+        assert!(log.contains("not the checked DPI-1 on card1"), "{log}");
+        let opened = output.unwrap_or("HDMI-A-1");
+        let kind = if opened.starts_with("DPI") {
+            "DPI"
+        } else {
+            "HDMI-A"
+        };
+        assert_eq!(
+            video.check_opened(card, opened, Some(kind)).is_err(),
+            kind == "DPI",
+            "a DPI connector with no board state stops the run: {card:?} {opened}"
+        );
+    }
+    for checked in [None, Some(Err(DpiRefusal::NoConnector))] {
+        let video = board_video(
+            &applied,
+            checked.as_ref(),
+            Some("card1"),
+            Some("DPI-1"),
+            "pc_31_120",
+            &presets,
+            &detected,
+        );
+        assert_eq!((video.board, video.log), (None, None));
+    }
+}
+
+#[test]
+fn a_board_run_stops_when_the_display_opens_another_output() {
+    let (_, applied) = vga666_15();
+    let checked = checked_dpi();
+    let detected = Detected::default();
+    let video = board_video(
+        &applied,
+        Some(&checked),
+        Some("card1"),
+        Some("DPI-1"),
+        "auto",
+        &shipped_presets(),
+        &detected,
+    );
+    assert_eq!(
+        video.check_opened(Some("card1"), "DPI-1", Some("DPI")),
+        Ok(())
+    );
+    for (card, connector, kind) in [
+        (Some("card1"), "HDMI-A-1", "HDMI-A"),
+        (Some("card2"), "DPI-1", "DPI"),
+        (None, "DPI-1", "DPI"),
+    ] {
+        let err = video.check_opened(card, connector, Some(kind)).unwrap_err();
+        assert!(err.contains("not the checked DPI-1 on card1"), "{err}");
+    }
+}
+
+#[test]
+fn a_run_with_no_board_state_stops_when_the_display_opens_a_dpi_connector() {
+    let (_, applied) = vga666_15();
+    let detected = Detected::default();
+    for checked in [None, Some(Err(DpiRefusal::NoConnector))] {
+        let video = board_video(
+            &applied,
+            checked.as_ref(),
+            Some("card1"),
+            Some("DPI-1"),
+            "auto",
+            &shipped_presets(),
+            &detected,
+        );
+        let err = video
+            .check_opened(Some("card1"), "DPI-1", Some("DPI"))
+            .expect_err("no check passed");
+        assert!(err.contains("no start check passed"), "{err}");
+        assert_eq!(
+            video.check_opened(Some("card1"), "HDMI-A-1", Some("HDMI-A")),
+            Ok(())
+        );
+        assert_eq!(video.check_opened(Some("card1"), "HDMI-A-1", None), Ok(()));
+    }
+}
+
+#[test]
+fn a_board_whose_presets_have_no_screen_type_of_its_class_is_dropped() {
+    let (_, applied) = vga666_15();
+    let checked = checked_dpi();
+    let detected = Detected::default();
+    let video = board_video(
+        &applied,
+        Some(&checked),
+        Some("card1"),
+        Some("DPI-1"),
+        "auto",
+        &Presets::default(),
+        &detected,
+    );
+    assert_eq!((video.board, video.dpi.clone()), (None, None));
+    let log = video.log.clone().expect("a line for the log");
+    assert!(log.contains("generic_15"), "{log}");
+    assert!(log.contains("the run drives no board"), "{log}");
+    assert!(
+        video
+            .check_opened(Some("card1"), "DPI-1", Some("DPI"))
+            .is_err(),
+        "the DPI does not run with no board state"
+    );
+}
+
+#[test]
+fn a_board_run_allows_interlace_only_while_its_row_is_on() {
+    let boot_cards = platform(&[("card1", "HDMI-A-1")]);
+    let facts = MachineFacts::of_platform(Model::Pi4, &boot_cards, None, String::new());
+    let board = VideoChoice::Board {
+        board: crate::video_output::Board::Vga666,
+        monitor: Some(MonitorAnswer::Khz15),
+    };
+    let file = |text: &str| FileRead::Read(text.as_bytes().to_vec());
+    let mut run = RunVideo::new(
+        facts.clone(),
+        board.clone(),
+        &file("[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n"),
+        &boot_cards,
+    );
+    assert_eq!(run.board, None, "the start checks set it");
+    assert!(run.interlace_allowed(), "the run drives no board");
+    run.board = Some(MonitorAnswer::Khz15);
+    assert!(run.interlace_allowed(), "the row is On");
+    run.interlace = Some(false);
+    assert!(!run.interlace_allowed(), "the row is Off");
+    run.interlace = None;
+    assert!(
+        !run.interlace_allowed(),
+        "no row: no interlace on the model"
+    );
+    let mut hdmi = RunVideo::new(facts, VideoChoice::Auto, &file(""), &boot_cards);
+    hdmi.interlace = Some(false);
+    assert!(hdmi.interlace_allowed());
+}
+
+#[test]
+fn a_rewrite_on_a_board_run_keeps_the_stored_screen_type_that_it_maps() {
+    let presets = Presets::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/monitors"))
+        .expect("the presets")
+        .0;
+    let (facts, _) = vga666_15();
+    let cards = platform(&[("card1", "HDMI-A-1"), ("card1", "DPI-1")]);
+    let file = FileRead::Read(b"[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n".to_vec());
+    let choice = VideoChoice::Board {
+        board: crate::video_output::Board::Vga666,
+        monitor: Some(MonitorAnswer::Khz15),
+    };
+    let mut run = RunVideo::new(facts, choice, &file, &cards);
+    run.board = Some(MonitorAnswer::Khz15);
+    // The setting of the other class, and auto, give generic_15 on this
+    // board: the picture of generic_15 does not replace them.
+    for stored in ["pc_31_120", "auto"] {
+        assert_eq!(
+            run.monitor_to_store("generic_15", stored, &presets),
+            None,
+            "{stored}"
+        );
+    }
+    // A picture of another screen type inside the class is stored.
+    assert_eq!(
+        run.monitor_to_store("arcade_15", "pc_31_120", &presets),
+        Some("arcade_15".to_owned())
+    );
+    assert_eq!(
+        run.monitor_to_store("arcade_15", "generic_15", &presets),
+        Some("arcade_15".to_owned())
+    );
+    // A run with no board stores the picture as before.
+    run.board = None;
+    assert_eq!(
+        run.monitor_to_store("generic_15", "pc_31_120", &presets),
+        Some("generic_15".to_owned())
+    );
+}

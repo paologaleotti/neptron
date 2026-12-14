@@ -16,8 +16,12 @@
 //! on the cards of this boot. A connector with no card, or on a card that
 //! is gone, falls back to the output rule with a notice: never a
 //! connector of the same name on another card, never a `DPI` connector.
-//! A board choice also takes the rule with a notice: the start does not
-//! check a board yet, so it never opens a `DPI` connector.
+//! A board choice opens its `DPI` connector only through [`run_plan`],
+//! after the start checks of `crate::dpi_start` passed; a refusal takes
+//! the rule with its notice. [`board_video`] then keeps the board state
+//! only for the checked output, and [`BoardVideo::check_opened`] stops a
+//! run whose display opened another output, or a `DPI` connector with no
+//! check.
 //!
 //! Every run, not only the first of a boot, opens [`run_applied`]: a
 //! choice that the include of the boot does not bring takes the rule.
@@ -30,14 +34,18 @@ use std::path::{Path, PathBuf};
 
 use neptron_platform::Platform;
 use neptron_settings::{Change, DISPLAY_OUTPUT, Schema, Storage, StorageError, Target};
+use neptron_types::GpuCaps;
 use neptron_ui::snapshot::NoticeKind;
 
 use crate::boot_file::{FILE_NAME, FileRead};
 use crate::boot_write::{self, BootWriteError, Remount};
+use crate::display::Detected;
+use crate::dpi_start::{DpiOpen, DpiRefusal};
 use crate::pi_output::POWER_ON_RECOVERY_WINDOW_NS;
+use crate::presets::Presets;
 use crate::video_output::{
-    Applied, MachineFacts, Model, Notice, Open, RestartKind, StartChoice, ThisStart, VideoChoice,
-    applied_auto, choose, directive_lines, validate,
+    Applied, MachineFacts, Model, MonitorAnswer, Notice, Open, RestartKind, StartChoice, ThisStart,
+    VideoChoice, applied_auto, choose, directive_lines, validate,
 };
 use crate::video_output::{FileChange, VideoEdit, WriteError, write_recovery};
 use crate::video_restart::{
@@ -440,6 +448,158 @@ pub fn open_plan(
     }
 }
 
+/// What the display opens for `applied`: for a board choice whose start
+/// checks ran (`checked`, see [`crate::dpi_start::check`]), its `DPI`
+/// connector when they pass, else the output rule with the notice of the
+/// refusal; for every other choice, [`open_plan`].
+pub fn run_plan(
+    applied: &Applied,
+    platform: &Platform,
+    held: Option<&[String]>,
+    rule: RuleOutput,
+    checked: Option<&Result<DpiOpen, DpiRefusal>>,
+) -> OpenPlan {
+    match checked {
+        Some(Ok(open)) => OpenPlan::Named {
+            card: open.card.clone(),
+            connector: open.connector.clone(),
+        },
+        Some(Err(refusal)) => OpenPlan::Rule {
+            notice: Some(refusal.notice(rule)),
+        },
+        None => open_plan(applied, platform, held, rule),
+    }
+}
+
+/// The board state, the screen type and the caps of the display of a
+/// run, for the output that the start gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoardVideo {
+    /// The monitor answer of the board that the run drives; `None` for
+    /// every other run.
+    pub board: Option<MonitorAnswer>,
+    /// The card and the connector of that board, as the start checks
+    /// found them.
+    pub dpi: Option<(String, String)>,
+    /// The screen type that the run uses for `display.monitor`.
+    pub monitor: String,
+    /// The caps of the display.
+    pub caps: GpuCaps,
+    /// A line for the log when the start gives another output than the
+    /// checked `DPI` connector.
+    pub log: Option<String>,
+}
+
+/// The board state of a run whose start gives the output `output` on
+/// `card`. A board run needs start checks that passed (`checked`) for
+/// that very card and connector, and the default preset of its answer
+/// inside its class in `presets`: else the run drives no board, with a
+/// line for the log. A board run takes the screen type inside the
+/// class of its answer for the setting `setting`, and the caps of its
+/// checks cut to the buffers of `detected`
+/// ([`crate::dpi_start::board_caps`]); every other run takes the setting
+/// and the caps of `detected`.
+pub fn board_video(
+    applied: &Applied,
+    checked: Option<&Result<DpiOpen, DpiRefusal>>,
+    card: Option<&str>,
+    output: Option<&str>,
+    setting: &str,
+    presets: &Presets,
+    detected: &Detected,
+) -> BoardVideo {
+    let passed = match checked {
+        Some(Ok(open)) => Some(open),
+        _ => None,
+    };
+    let (open, log) = match passed {
+        Some(open)
+            if card == Some(open.card.as_str()) && output == Some(open.connector.as_str()) =>
+        {
+            (Some(open), None)
+        }
+        Some(open) => (
+            None,
+            Some(format!(
+                "the start gives {} on {}, not the checked {} on {}: the run drives no board",
+                output.unwrap_or("no output"),
+                card.unwrap_or("no card"),
+                open.connector,
+                open.card
+            )),
+        ),
+        None => (None, None),
+    };
+    let (open, log) = match (open, applied.monitor) {
+        (Some(_), Some(answer)) => {
+            match crate::video_output::default_screen_type(answer, presets) {
+                Ok(_) => (open, log),
+                Err(e) => (None, Some(format!("{e}: the run drives no board"))),
+            }
+        }
+        _ => (open, log),
+    };
+    let board = open.and(applied.monitor);
+    let monitor = match board {
+        Some(answer) => crate::video_output::screen_type_for(answer, setting, presets).0,
+        None => setting.to_owned(),
+    };
+    let backend = detected.backend_caps(&monitor);
+    let (caps, dpi) = match (open, board) {
+        (Some(open), Some(_)) => (
+            crate::dpi_start::board_caps(&backend, open),
+            Some((open.card.clone(), open.connector.clone())),
+        ),
+        _ => (backend, None),
+    };
+    BoardVideo {
+        board,
+        dpi,
+        monitor,
+        caps,
+        log,
+    }
+}
+
+impl BoardVideo {
+    /// Checks the output that the display opened, of the connector type
+    /// `kind`, against the board state. A board run must open its checked
+    /// card and connector: the display has the caps of the board, so
+    /// another output cannot drop the state cleanly, and the run stops.
+    /// Every other run must not open a `DPI` connector: no start check
+    /// passed for it.
+    ///
+    /// # Errors
+    ///
+    /// The line for the log of an open of another output.
+    pub fn check_opened(
+        &self,
+        card: Option<&str>,
+        connector: &str,
+        kind: Option<&str>,
+    ) -> Result<(), String> {
+        if self.dpi.is_none() && kind == Some(crate::dpi_start::DPI_KIND) {
+            return Err(format!(
+                "the display opened the DPI connector {connector} on {}, and no start check passed \
+                 for it",
+                card.unwrap_or("no card")
+            ));
+        }
+        match &self.dpi {
+            Some((dpi_card, dpi_connector))
+                if card != Some(dpi_card.as_str()) || connector != dpi_connector =>
+            {
+                Err(format!(
+                    "the display opened {connector} on {}, not the checked {dpi_connector} on \
+                     {dpi_card}, with the caps of the board",
+                    card.unwrap_or("no card")
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 /// The choice that a run opens: `applied` when the include of the boot in
 /// `facts` accepts it, else `auto`. The include brings what the boot
 /// shows, so a choice that it does not bring (after a start that took the
@@ -545,6 +705,10 @@ pub struct RunVideo {
     /// The value of the Interlace row ([`interlace_row`]); `None` hides
     /// the row.
     pub interlace: Option<bool>,
+    /// The monitor answer of the board that this run drives on its `DPI`
+    /// connector; `None` for every other output, also for a board choice
+    /// whose start checks failed.
+    pub board: Option<MonitorAnswer>,
 }
 
 impl RunVideo {
@@ -558,6 +722,7 @@ impl RunVideo {
     ) -> Self {
         Self {
             interlace: interlace_row(&current, facts.model, file),
+            board: None,
             facts,
             current,
             blocked: edit_block(file),
@@ -567,6 +732,61 @@ impl RunVideo {
                 .filter(|c| c.status == neptron_platform::ConnectorStatus::Connected)
                 .map(|c| (c.card.clone(), c.name.clone()))
                 .collect(),
+        }
+    }
+}
+
+/// True when the engine of a run with the output state `video` may make
+/// an interlaced mode ([`RunVideo::interlace_allowed`]); a run with no
+/// output state of its own allows it. Every engine of the run takes it at
+/// its construction, and the Interlace row gives it again on a change.
+pub fn run_interlace(video: Option<&RunVideo>) -> bool {
+    video.is_none_or(RunVideo::interlace_allowed)
+}
+
+impl RunVideo {
+    /// True when the engine may make an interlaced mode: always for an
+    /// output that is not a board, and for a board only while its
+    /// Interlace row is On. A board with no row (no interlace on the
+    /// model) gets none. The caps of the display still decide.
+    pub fn interlace_allowed(&self) -> bool {
+        match self.board {
+            Some(_) => self.interlace == Some(true),
+            None => true,
+        }
+    }
+
+    /// The value that a rewrite of the global settings (after a revert or
+    /// a keep) stores in `display.monitor` for the screen type `written`
+    /// of the picture; `None` keeps the stored setting `stored`. On a
+    /// board run, a stored setting that the run maps to `written` (one of
+    /// the other class, or `auto`) stays: the board bounds the run, not
+    /// the file.
+    pub fn monitor_to_store(
+        &self,
+        written: &str,
+        stored: &str,
+        presets: &Presets,
+    ) -> Option<String> {
+        match self.board {
+            Some(answer)
+                if crate::video_output::screen_type_for(answer, stored, presets).0 == written =>
+            {
+                None
+            }
+            _ => Some(written.to_owned()),
+        }
+    }
+
+    /// The screen type that this run uses for the setting
+    /// `display.monitor`, and the notice when the setting is not used: a
+    /// board run takes only a screen type inside the class of its answer
+    /// ([`crate::video_output::screen_type_for`]); every other run uses
+    /// the setting.
+    pub fn screen_type(&self, setting: &str, presets: &Presets) -> (String, Option<String>) {
+        match self.board {
+            Some(answer) => crate::video_output::screen_type_for(answer, setting, presets),
+            None => (setting.to_owned(), None),
         }
     }
 }

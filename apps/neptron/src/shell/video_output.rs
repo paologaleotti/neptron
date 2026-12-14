@@ -124,8 +124,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     }
 
     /// Takes the result of a waiting write of the Interlace row: the row
-    /// shows the value the file holds. The value applies to a board that
-    /// drives the screen.
+    /// shows the value the file holds, and on a board that drives the
+    /// screen the engine takes it at once, with no restart.
     fn poll_interlace(&mut self) {
         let Some(on) = self.interlace_change else {
             return;
@@ -145,6 +145,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 if let Some(menu) = self.video_menu.as_mut() {
                     menu.interlace = Some(on);
                 }
+                self.apply_interlace();
             }
             VideoWritten::NotWritten(e) => {
                 self.log(format!("interlace was not changed: {e}"));
@@ -155,6 +156,14 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
         }
         self.reload_page();
+    }
+
+    /// Gives the engine the interlace that the output choice allows
+    /// ([`crate::video_start::RunVideo::interlace_allowed`]). It is public
+    /// for the tier 2 tests.
+    pub fn apply_interlace(&mut self) {
+        let allowed = crate::video_start::run_interlace(self.runtime.video.as_ref());
+        self.with_engine(|_, engine| engine.set_interlace(allowed));
     }
 
     /// Takes the result of a waiting write. Written files end the run with

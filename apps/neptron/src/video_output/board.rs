@@ -465,7 +465,7 @@ impl BusFormat {
 
 /// The name of a screen type as the Screen type row shows it, or the id
 /// when the row has no name for it.
-fn shown_screen_type(id: &str) -> &str {
+pub fn shown_screen_type(id: &str) -> &str {
     screen_type_name(id).map_or(id, |(name, _)| name)
 }
 

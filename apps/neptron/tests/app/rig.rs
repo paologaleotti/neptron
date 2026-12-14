@@ -158,6 +158,10 @@ pub struct Rig {
     /// The machine class of each run; `None` detects it from the GPU of
     /// the fake sysfs.
     pub machine: Option<neptron_library::MachineClass>,
+    /// The monitor answer of a board whose start checks passed in each
+    /// run; `None` drives no board. The rig has no device tree, so it
+    /// gives the result of the checks.
+    pub board: Option<neptron::video_output::MonitorAnswer>,
     /// The tone devices of the beep of the recovery hold, for each run.
     /// `None` beeps on the fake sound card only.
     pub tones: Option<neptron::beep::ToneSource>,
@@ -336,6 +340,7 @@ impl Rig {
             prompt_hung: false,
             catalog: None,
             machine: None,
+            board: None,
             tones: None,
             start_log: Vec::new(),
         }
@@ -365,12 +370,13 @@ impl Rig {
             facts.clone(),
             &mut neptron::boot_write::SystemMount,
         );
-        let video = neptron::video_start::RunVideo::new(
+        let mut video = neptron::video_start::RunVideo::new(
             facts,
             prestart.video.applied.choice.clone(),
             &neptron::boot_file::read(&self.paths.boot_file()),
             &platform,
         );
+        video.board = self.board;
         (prestart, video)
     }
 

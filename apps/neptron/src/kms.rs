@@ -15,6 +15,10 @@ use neptron::display_wait::{
     Look, NO_DISPLAY_EXIT_CODE, OpenFailure, Waited, open_failure_exit_code, wait_line,
     wait_with_looks,
 };
+use neptron::dpi_start::{
+    BOARD_STOP_FILE, CLOCK_FOLDER, DpiFacts, DpiOpen, DpiRefusal, read_clock_parents, read_crystal,
+    read_device_tree,
+};
 use neptron::logbook::LogLines;
 use neptron::options::Options;
 use neptron::output_start::{Opening, Start, StartFacts, StartSteps, held_only, start_output};
@@ -27,13 +31,14 @@ use neptron::power_on::{
 use neptron::presets::Presets;
 use neptron::prestart::Prestart;
 use neptron::relaunch::Taken;
-use neptron::video_output::{DEVICE_TREE, MachineFacts, Model, VideoChoice};
+use neptron::video_output::{Applied, DEVICE_TREE, MachineFacts, Model, Open, VideoChoice};
 use neptron::video_restart::{
     Hold, IncludeStep, NoInputYet, RuleOutput, counter_after_ready, counter_value, include_step,
     read_counter, write_counter,
 };
 use neptron::video_start::{
-    BootFiles, IncludeOutcome, OpenPlan, RunVideo, carry_out, open_plan, rule_output, run_applied,
+    BootFiles, IncludeOutcome, OpenPlan, RunVideo, board_video, carry_out, rule_output,
+    run_applied, run_plan,
 };
 use neptron::{Devices, NextRun, Runtime, Shell};
 use neptron_audio::{Resampling, Sdl3Outputs};
@@ -372,29 +377,41 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
         facts.include = neptron::boot_write::read_include(&paths.boot);
     }
     let applied = run_applied(applied, &facts);
-    let run_video = RunVideo::new(
+    let mut run_video = RunVideo::new(
         facts.clone(),
         file_choice,
         &neptron::boot_file::read(&paths.boot_file()),
         &platform,
     );
-    let (named, named_card) = match open_plan(&applied, &platform, held.as_deref(), rule) {
-        OpenPlan::Named { card, connector } => (Some(connector), Some(card)),
-        OpenPlan::Rule { notice } => {
-            if let Some(text) = notice {
-                crate::say!("neptron: {text}");
-                if next.is_none() {
-                    video_notice.get_or_insert(text);
-                }
-            }
-            (None, None)
-        }
-    };
     // The table is built in, so a failure is a build defect: logged once,
     // and the wait then has no composite to fall back on.
     let matrix = Matrix::builtin()
         .inspect_err(|e| crate::say!("neptron: {e}; no composite fallback"))
         .ok();
+    let presets = Presets::load(&paths.monitors())
+        .map(|(p, _)| p)
+        .unwrap_or_default();
+    let dpi = board_checks(
+        &applied,
+        model,
+        &platform,
+        matrix.as_ref(),
+        &presets,
+        &paths.run.join(BOARD_STOP_FILE),
+    );
+    let (named, named_card) =
+        match run_plan(&applied, &platform, held.as_deref(), rule, dpi.as_ref()) {
+            OpenPlan::Named { card, connector } => (Some(connector), Some(card)),
+            OpenPlan::Rule { notice } => {
+                if let Some(text) = notice {
+                    crate::say!("neptron: {text}");
+                    if next.is_none() {
+                        video_notice.get_or_insert(text);
+                    }
+                }
+                (None, None)
+            }
+        };
     let facts_of_start = StartFacts {
         named: named.as_deref(),
         named_card: named_card.as_deref(),
@@ -434,12 +451,23 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
         output.as_deref().unwrap_or(AUTO),
         None,
     );
-    let presets = Presets::load(&paths.monitors())
-        .map(|(p, _)| p)
-        .unwrap_or_default();
     // The buffers are made once, at the size of the largest mode the caps
     // allow, so the boot cuts the panel's modes to them.
-    let caps = detected.backend_caps(&monitor);
+    let board = board_video(
+        &applied,
+        dpi.as_ref(),
+        card.as_deref(),
+        output.as_deref(),
+        &monitor,
+        &presets,
+        &detected,
+    );
+    if let Some(line) = &board.log {
+        crate::say!("neptron: {line}");
+    }
+    run_video.board = board.board;
+    let monitor = board.monitor.clone();
+    let caps = board.caps;
     // The setting applies at the next open of the display: a change in the
     // menu makes no buffers in a run. When the open with linear buffers
     // fails, the backend opens with the layouts of the plane and gives the
@@ -484,6 +512,17 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
     // The card that opened, which `run/output` keeps: with no card from
     // the start, the backend opens the first card of the launcher.
     let card = display.card_name().map(str::to_owned);
+    let kind = platform
+        .connector(card.as_deref(), &output)
+        .map(|c| c.kind.clone());
+    if let Err(line) = board.check_opened(card.as_deref(), &output, kind.as_deref()) {
+        crate::say!("neptron: {line}; the run stops");
+        let record = paths.run.join(BOARD_STOP_FILE);
+        if let Err(e) = neptron::atomic::write(&record, format!("{line}\n").as_bytes()) {
+            crate::say!("neptron: cannot write {}: {e}", record.display());
+        }
+        return ExitCode::from(NO_DISPLAY_EXIT_CODE);
+    }
     let tv_standards = display.tv_standards();
     if !usable_tv_output(tv_standards.as_deref()) {
         crate::say!(
@@ -632,6 +671,51 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
     let code = crate::run_booted(options, booted);
     drop(heartbeat);
     code
+}
+
+/// The checks of the start for a board choice that opens the `DPI`
+/// connector, with the reads of the device tree, of the clock rates and of
+/// the stop record of this boot: `None` for every other choice. The result
+/// goes to the log.
+fn board_checks(
+    applied: &Applied,
+    model: Model,
+    platform: &neptron_platform::Platform,
+    matrix: Option<&Matrix>,
+    presets: &Presets,
+    stop_record: &std::path::Path,
+) -> Option<Result<DpiOpen, DpiRefusal>> {
+    let VideoChoice::Board { board, monitor } = applied.choice else {
+        return None;
+    };
+    if applied.open != Open::Dpi {
+        return None;
+    }
+    let tree = read_device_tree(std::path::Path::new(DEVICE_TREE)).map_err(|e| e.to_string());
+    let clock_folder = std::path::Path::new(CLOCK_FOLDER);
+    let clocks = read_clock_parents(clock_folder, model);
+    let crystal = read_crystal(clock_folder);
+    let checked = neptron::dpi_start::check(&DpiFacts {
+        model,
+        board,
+        answer: monitor,
+        platform,
+        matrix,
+        tree: &tree,
+        clocks: &clocks,
+        crystal: &crystal,
+        presets,
+        stopped_before: stop_record.try_exists().unwrap_or(true),
+    });
+    match &checked {
+        Ok(open) => {
+            for line in &open.log {
+                crate::say!("neptron: {line}");
+            }
+        }
+        Err(e) => crate::say!("neptron: the DPI connector does not open: {e}"),
+    }
+    Some(checked)
 }
 
 /// Opens the gamepads and the keyboards of the run. A failure to open the
