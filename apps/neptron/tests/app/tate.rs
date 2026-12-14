@@ -340,7 +340,7 @@ fn the_game_orientation_of_the_video_page_turns_the_running_game() {
         rig.focus("Picture");
         rig.tap(&[Control::A]);
         assert_eq!(rig.screen(), "quick-menu/video");
-        rig.focus("Game orientation");
+        rig.focus("Game rotation");
         rig.tap(&[Control::A]);
         rig.focus("Turn left");
         rig.tap(&[Control::A]);

@@ -44,7 +44,7 @@ Typed settings schema, resolution over the levels game, system, global and defau
 | `display.vertical` (expert) | `exact`, `fit` | game, system, global | `exact` | validated | every | yes |
 | `display.panel_scale` (expert) | `auto`, `integer` | game, system, global | `auto` | validated | flat panel | yes |
 | `display.orientation` (Screen orientation) | `0`, `90`, `180`, `270` (degrees) | global | `0` | validated | every | yes |
-| `display.rotation` (Game orientation) | `auto`, `0`, `90`, `180`, `270` (degrees) | game | `auto` | validated | every | yes |
+| `display.rotation` (Game rotation) | `auto`, `0`, `90`, `180`, `270` (degrees) | game | `auto` | validated | every | yes |
 | `display.flicker_filter` (Flicker filter) | `off`, `on` | game, system, global | `off` | none | CRT (a TV included) | yes |
 | `display.tv_60hz_games` (60 Hz games) | `60hz`, `50hz` | global | `60hz` | none | TV | no (the next game) |
 | `display.picture_h`, `display.picture_v`, `display.picture_width` (expert, the picture position) | -20 to 20 steps | game, system, global (the file of the screen type) | `0` | validated | CRT (a TV has no width) | yes |

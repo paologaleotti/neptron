@@ -19,7 +19,7 @@ The owner decided on 2026-11-25, in the settings package:
 
 - The options of Screen orientation carry the word and the degrees: "Yoko (0)", "Tate left (90)", "Yoko flipped (180)", "Tate right (270)". The help lines stay (section 9.1).
 - A change of the screen orientation has no keep prompt. It applies at once and is stored. Reason: the menu stays readable and usable in every orientation, so a wrong pick cannot lock the user out (section 9.1).
-- Game orientation Auto shows every game upright to the viewer on the current screen: a vertical game fills a turned screen, a horizontal game shows across it, small (section 4).
+- Game rotation Auto shows every game upright to the viewer on the current screen: a vertical game fills a turned screen, a horizontal game shows across it, small (section 4).
 - The menu takes the portrait layout at once after the change, with no restart (`docs/spec/ui-layout.md`, section 6.6).
 
 ## 2. Facts that drive the design
@@ -312,7 +312,7 @@ Decision: Owner, 2026-11-24 (T6): the Screen orientation row is disabled during 
 | Field | Value |
 | --- | --- |
 | Key | `display.rotation` (the name of the Definition and of ADR 0015) |
-| Label | Game orientation |
+| Label | Game rotation |
 | Kind | choice: `auto`, `0`, `90`, `180`, `270` (default `auto`) |
 | Levels | game only (`Levels::new(true, false, false)`). Decision: Owner, 2026-11-24 (T2) |
 | Live | yes: a change in a running game is a new source (section 5) |
@@ -329,7 +329,7 @@ Decision: Owner, 2026-11-24 (T6): the Screen orientation row is disabled during 
 | `auto` | Auto | The turn that the game asks for. |
 | `0` | No turn | The picture shows as the game draws it. |
 | `90` | Turn left | The picture turns 90 degrees to the left. |
-| `180` | Turn over | The picture turns upside down. |
+| `180` | Upside down | The picture turns upside down. |
 | `270` | Turn right | The picture turns 90 degrees to the right. |
 
 The row is not judged by `offer`: every value has a picture, because the policy gives a picture for every source shape (or the Fit fallback). The keep prompt of the quick menu does not offer a move to the system or the global level, because the key has the game level only.
@@ -364,7 +364,7 @@ The pair storage of Picture style and Refresh rate (`docs/spec/video-policy-case
 
 - Engine (`neptron-video`, fake display): at each `S`, a vertical and a horizontal source give the scene `rotation`, `ui_rotation`, `ui_dest` and `ui_filter` of sections 4 and 6.4; a change of `S` or `O` is a new source through the debounce; the answers of Settings > Display on a turned screen use the turned reference sources; `Orientation::NORMAL` gives the scenes of today.
 - Settings (`neptron-settings`): the two schema entries, their levels and safety, a round trip through a file, a value the schema refuses, the import of `display.orientation` from `neptron.toml`.
-- App, tier 2: a boot with `S = 90` turns the first frame; a change on Settings > Display applies at once, is stored, and the menu takes the form of the new orientation with no restart; every mode that the display receives passes the validator at each `S`; the row is disabled in a game; the Game orientation row of `VIDEO_PAGE` changes the turn of the running game; the notice of a horizontal game on a turned screen; the screensaver under a turned menu; Down moves the focus down at each `S` (no turn of input); the crawler finds both rows.
+- App, tier 2: a boot with `S = 90` turns the first frame; a change on Settings > Display applies at once, is stored, and the menu takes the form of the new orientation with no restart; every mode that the display receives passes the validator at each `S`; the row is disabled in a game; the Game rotation row of `VIDEO_PAGE` changes the turn of the running game; the notice of a horizontal game on a turned screen; the screensaver under a turned menu; Down moves the focus down at each `S` (no turn of input); the crawler finds both rows.
 
 ### 11.3 Goldens of the turned output
 

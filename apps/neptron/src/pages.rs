@@ -2011,7 +2011,7 @@ pub const GAME_ORIENTATION_OPTIONS: [(&str, &str, &str); 5] = [
         "Turn left",
         "The picture turns 90 degrees to the left.",
     ),
-    ("180", "Turn over", "The picture turns upside down."),
+    ("180", "Upside down", "The picture turns upside down."),
     (
         "270",
         "Turn right",
@@ -2732,7 +2732,7 @@ mod tests {
         };
         let page = video_page(&config, names);
         let row = &page.rows[0];
-        assert_eq!(row.label, "Game orientation");
+        assert_eq!(row.label, "Game rotation");
         assert_eq!(
             row.scopes,
             Scopes {
@@ -2747,14 +2747,14 @@ mod tests {
         let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["Auto", "No turn", "Turn left", "Turn over", "Turn right"]
+            ["Auto", "No turn", "Turn left", "Upside down", "Turn right"]
         );
         assert!(options.iter().all(|o| !o.help.is_empty()));
         assert!(
             display_page(&config, names, false)
                 .rows
                 .iter()
-                .all(|r| r.label != "Game orientation"),
+                .all(|r| r.label != "Game rotation"),
             "the key has no global level"
         );
     }

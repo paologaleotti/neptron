@@ -480,7 +480,7 @@ static BUILTIN: [Entry; 27] = [
     },
     Entry {
         key: DISPLAY_ROTATION,
-        label: "Game orientation",
+        label: "Game rotation",
         kind: Kind::Choice {
             choices: GAME_ORIENTATIONS,
             default: "auto",
@@ -923,7 +923,7 @@ mod tests {
         assert_eq!(screen.label, "Screen orientation");
         let game = schema.get(DISPLAY_ROTATION).unwrap();
         assert_eq!(game.levels, Levels::new(true, false, false));
-        assert_eq!(game.label, "Game orientation");
+        assert_eq!(game.label, "Game rotation");
         for entry in [screen, game] {
             assert_eq!(entry.safety, Safety::Validated, "{}", entry.key);
             assert_eq!(entry.applies_to, AppliesTo::Every, "{}", entry.key);

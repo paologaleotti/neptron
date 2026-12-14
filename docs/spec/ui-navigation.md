@@ -175,7 +175,7 @@ The first page of the quick menu (`QUICK_MENU_PAGE`, written at the game level):
 | `Settings` | page | Opens the Settings page: Display, Audio, Input, Library, Network and System, at the global level |
 | `Quit game` | action | Ends the game, through the keep prompt after a change |
 
-`VIDEO_PAGE` (written at the game level): the video block, then `Game orientation` (`docs/spec/tate.md`, section 9.2), `Picture shape` (on a TV only), `Picture style`, `Refresh rate`, `Scanlines` and `Scanline strength`. The vertical games and the panel scale are expert keys of the settings files, and the menus do not show them. The options of Picture style and Refresh rate come from one decision of the policy (`offer`), which greys an option the display does not give (`docs/spec/video-policy-cases.md`, section 8).
+`VIDEO_PAGE` (written at the game level): the video block, then `Game rotation` (`docs/spec/tate.md`, section 9.2), `Picture shape` (on a TV only), `Picture style`, `Refresh rate`, `Scanlines` and `Scanline strength`. The vertical games and the panel scale are expert keys of the settings files, and the menus do not show them. The options of Picture style and Refresh rate come from one decision of the policy (`offer`), which greys an option the display does not give (`docs/spec/video-policy-cases.md`, section 8).
 
 In a game the player reaches the display rows of the game under `Picture`, the volume on the first page, and the global panels under `Settings`: Display, Audio, Input, Library, Network and System.
 
