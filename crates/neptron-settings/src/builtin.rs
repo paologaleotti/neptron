@@ -207,7 +207,7 @@ pub const NETWORK_NAME: &str = "network.name";
 /// The longest value of [`NETWORK_NAME`], in bytes: a DNS label.
 pub const NETWORK_NAME_MAX_LEN: usize = 63;
 
-/// The key of "Resume on start" (`docs/spec/save-states.md`, OP-131): on, "Quit game" keeps
+/// The key of "Continue next time" (`docs/spec/save-states.md`, OP-131): on, "Quit game" keeps
 /// a save state of the moment, and the next start of the game continues from it. A game and
 /// a system can set it; there is no global value, as the owner decided.
 pub const GAME_RESUME_ON_START: &str = "game.resume_on_start";
@@ -557,7 +557,7 @@ static BUILTIN: [Entry; 27] = [
     // so a change is live: the next quit follows it.
     Entry {
         key: GAME_RESUME_ON_START,
-        label: "Resume on start",
+        label: "Continue next time",
         kind: Kind::Bool { default: false },
         levels: Levels::new(true, true, false),
         live: true,

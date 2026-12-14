@@ -631,7 +631,7 @@ impl Config {
         wanted_scale(&self.text(DISPLAY_INTERNAL_RESOLUTION))
     }
 
-    /// True when "Resume on start" is on for the game of the context
+    /// True when "Continue next time" is on for the game of the context
     /// (`game.resume_on_start`).
     pub fn resume_on_start(&self) -> bool {
         self.resolved(GAME_RESUME_ON_START).map(|r| r.value) == Some(Value::Bool(true))

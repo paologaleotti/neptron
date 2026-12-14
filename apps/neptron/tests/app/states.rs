@@ -1,7 +1,7 @@
 //! The save states through the frontend (`docs/spec/save-states.md`): each
 //! menu path of the quick menu, the question before a replace, the undo,
 //! the notices, the rows of a core with no states, a kept bad file, and
-//! "Resume on start" across a quit and a new run.
+//! "Continue next time" across a quit and a new run.
 
 use neptron::NextRun;
 use neptron::Outcome;
@@ -314,7 +314,7 @@ fn a_core_with_no_states_disables_both_rows() {
     });
 }
 
-/// "Resume on start": run 0 turns it on for the game and quits; run 1
+/// "Continue next time": run 0 turns it on for the game and quits; run 1
 /// starts the game again and continues from the quit.
 #[test]
 #[ignore = "tier 2"]
@@ -327,10 +327,10 @@ fn resume_on_start_continues_the_game_after_a_quit() {
         let mut rig = Rig::new(dir);
         if stage == 0 {
             in_menu(&mut rig);
-            rig.focus("Resume on start");
+            rig.focus("Continue next time");
             rig.tap(&[Control::Right]);
             assert!(matches!(
-                row(&mut rig, "Resume on start").value,
+                row(&mut rig, "Continue next time").value,
                 neptron_ui::snapshot::SettingValue::Toggle(true)
             ));
             rig.focus("Quit game");

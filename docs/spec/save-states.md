@@ -213,7 +213,7 @@ The rows, after "Picture position" and the Disc row, before "Settings":
 | Save state | page | "Not for this game": the core makes no state (`retro_serialize_size` is 0), or it has the quirk `SINGLE_SESSION` or `INCOMPLETE`, or the content has no save name. "Disc tray is open": a disc change waits for its frames (`DISC_TRAY_OPEN_FRAMES`). |
 | Load state | page | "Not for this game", and "No states yet" when no slot holds a file. A load while the tray is open ends the change of disc with the disc of the state. |
 | Undo load | action | Shown only while an undo state is held. |
-| Resume on start | toggle, game level | none. Help: "Quit game keeps your place. The next start continues from there." |
+| Continue next time | toggle, game level | none. Help: "Quit game keeps your place. The next start continues from there." |
 
 The help of "Save state": "Keep this moment of the game in a slot." The help of "Load state": "Go back to a moment kept in a slot." The help of "Undo load": "Go back to the moment before the last load."
 

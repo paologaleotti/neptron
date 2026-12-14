@@ -50,7 +50,7 @@ Typed settings schema, resolution over the levels game, system, global and defau
 | `display.picture_h`, `display.picture_v`, `display.picture_width` (expert, the picture position) | -20 to 20 steps | game, system, global (the file of the screen type) | `0` | validated | CRT (a TV has no width) | yes |
 | `input.pad_type` (Controller type) | `analog`, `digital` | game, system | `analog` | none | every | no (the next game) |
 | `network.name` (Machine name) | text (`auto` or a name of the machine on the network), 1 to 63 bytes | global | `auto` | none | every | no (the next start of the machine) |
-| `game.resume_on_start` (Resume on start) | bool | game, system | `false` | none | every | yes (the next quit) |
+| `game.resume_on_start` (Continue next time) | bool | game, system | `false` | none | every | yes (the next quit) |
 | `display.scanout` (Screen buffer) | `auto`, `linear` | global | `auto` | none | every | no (the next open of the display) |
 
 The help texts of the menus are in the doc comments of the key constants: the schema has no help text field.

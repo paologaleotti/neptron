@@ -60,7 +60,7 @@ pub const SAVE_STATE_HELP: &str = "Keep this moment of the game in a slot.";
 pub const LOAD_STATE_HELP: &str = "Go back to a moment kept in a slot.";
 /// The help of the Undo load row.
 pub const UNDO_LOAD_HELP: &str = "Go back to the moment before the last load.";
-/// The help of the Resume on start row.
+/// The help of the Continue next time row.
 pub const RESUME_HELP: &str = "Quit game keeps your place. The next start continues from there.";
 
 /// The notice of the first load of a session in a game with save RAM
@@ -178,7 +178,7 @@ pub fn now_s() -> u64 {
 }
 
 /// The rows of the quick menu: Save state, Load state, Undo load while a
-/// load can be undone, and Resume on start at the game level. `states` is
+/// load can be undone, and Continue next time at the game level. `states` is
 /// `None` for a game with no states.
 pub fn quick_rows(
     config: &Config,
