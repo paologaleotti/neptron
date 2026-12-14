@@ -5,6 +5,7 @@
 
 mod check;
 mod class;
+mod dpi_clock;
 mod limits;
 mod measure;
 mod rails;
@@ -14,5 +15,10 @@ mod structure;
 mod tolerance;
 mod validated;
 
+pub use dpi_clock::{
+    ClockChoice, ClockParent, DIVIDER_ONE, DPI_DIVIDER_MAX, DPI_DIVIDER_MIN, PLLD_DIVIDERS,
+    PLLD_PER_RATE_HZ, PLLD_RATE_TOLERANCE_HZ, dpi_clock_choice, pi3_plld_clocks_khz,
+    whole_divider_clocks_khz,
+};
 pub use rejection::{Axis, InterlaceLimit, PorchEdge, Rejection};
 pub use validated::{ValidatedMode, validate};
