@@ -1082,6 +1082,36 @@ fn a_change_that_the_app_took_back_is_not_kept() {
     assert_eq!(run.screen(), "quick-menu/keep");
 }
 
+/// The keep buttons hold their labels whole in both forms: `Run::step`
+/// fails on a cut text.
+#[test]
+fn the_keep_buttons_fit_in_landscape_and_in_portrait() {
+    use crate::metrics::Form;
+    for form in [Form::Landscape, Form::Portrait] {
+        let (mut run, snap) = force_60_and_back();
+        run.screens.set_form(form);
+        run.step(&snap, &[]);
+        run.step(&snap, &[Back]);
+        assert_eq!(run.screen(), "quick-menu/keep", "{form:?}");
+        let buttons: Vec<(&str, bool)> = run
+            .frame
+            .tree
+            .rows()
+            .filter(|r| r.widget == crate::WidgetKind::Button)
+            .map(|r| (r.label, r.clipped))
+            .collect();
+        assert_eq!(
+            buttons,
+            [
+                ("This game", false),
+                ("System", false),
+                ("All games", false)
+            ],
+            "{form:?}"
+        );
+    }
+}
+
 #[test]
 fn leaving_after_a_change_asks_where_to_keep_it() {
     for (presses, level) in [
