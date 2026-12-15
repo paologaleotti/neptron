@@ -66,7 +66,7 @@ fn reason_text(reason: NoticeReason) -> String {
                 .to_owned()
         }
         NoticeReason::Soft(SoftReason::InterlaceFramesOnly { .. }) => {
-            "Soft picture: this video output sends interlace only as 480i at 60 Hz or 576i at 50 Hz, on a 15 kHz screen."
+            "Soft picture: this video output cannot show this game in interlace."
                 .to_owned()
         }
         NoticeReason::Soft(SoftReason::NoRate) => {
@@ -370,7 +370,7 @@ mod tests {
             ),
             (
                 SoftReason::InterlaceFramesOnly { lines: 480 },
-                "Soft picture: this video output sends interlace only as 480i at 60 Hz or 576i at 50 Hz, on a 15 kHz screen.",
+                "Soft picture: this video output cannot show this game in interlace.",
             ),
             (
                 SoftReason::NoRate,
