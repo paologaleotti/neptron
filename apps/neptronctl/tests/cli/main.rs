@@ -10,9 +10,9 @@ use std::thread;
 use std::time::Duration;
 
 use neptron_ipc::{
-    CanvasSize, ClockStepArgs, ControlListener, ErrorBody, ErrorCode, FrameReached, GpuStats,
-    Handler, InputScriptArgs, Screenshot, ScreenshotArgs, ScriptQueued, Stats, UiTree, WaitArgs,
-    serve_stream,
+    CanvasSize, ClockReadBack, ClockStepArgs, ControlListener, ErrorBody, ErrorCode, FrameReached,
+    GpuStats, Handler, InputScriptArgs, OutputReport, Screenshot, ScreenshotArgs, ScriptQueued,
+    Stats, UiTree, WaitArgs, serve_stream,
 };
 use serde_json::Value;
 
@@ -35,6 +35,26 @@ impl Handler for Fixture {
             width: 1,
             height: 1,
             png: vec![0x89, b'P', b'N', b'G', 0, 1, 2],
+        })
+    }
+
+    fn output(&mut self) -> Result<OutputReport, ErrorBody> {
+        Ok(OutputReport {
+            model: "pi4".into(),
+            include: None,
+            board: None,
+            card: Some("card1".into()),
+            connector: Some("DPI-1".into()),
+            mode: None,
+            line_rate_mhz: None,
+            field_rate_mhz: None,
+            clock: Some(ClockReadBack {
+                rate_hz: 6_400_000,
+                parent: "osc".into(),
+            }),
+            clock_error: None,
+            rp1_dpi: None,
+            kernel_log_error: None,
         })
     }
 
@@ -239,6 +259,21 @@ fn an_input_script_is_read_from_a_local_file() {
         json(&out.stdout),
         serde_json::json!({"start_frame": 5, "events": 2})
     );
+}
+
+#[test]
+fn output_prints_the_video_output_as_one_json_line() {
+    let dir = TempDir::new();
+    let out = run_with_server(&dir, &["output"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    let reply = json(&out.stdout);
+    assert_eq!(reply["model"], "pi4");
+    assert_eq!(reply["connector"], "DPI-1");
+    assert_eq!(
+        reply["clock"],
+        serde_json::json!({"rate_hz": 6_400_000, "parent": "osc"})
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout).lines().count(), 1);
 }
 
 #[test]

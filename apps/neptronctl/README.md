@@ -34,6 +34,7 @@ neptronctl [--socket PATH] [--timeout-ms N] COMMAND
   session launch CORE ROM
   session state
   video state
+  output
   stats
   settings get KEY [--level LEVEL]
   settings set KEY LEVEL VALUE
@@ -51,6 +52,7 @@ neptronctl [--socket PATH] [--timeout-ms N] COMMAND
 - A `wait` holds across a relaunch of the frontend. A relaunch (into a game, back to the game list) ends the process of the run, and its socket goes away until the next run binds it after its boot. Within its time (10 s, or `--within-ms`), a `wait` connects again every 100 ms (`RETRY_PAUSE_MS`) while the socket is missing or refuses the connection, and asks again when the run closes the connection or answers `unavailable` (the run has ended, or it is busy). Each new request asks only for the time that is left. When the time ends, the client exits with the last error: 3 (`connect`) when no run came. So `session launch`, then `wait state running`, is the ready condition of a game start. Every other command connects once.
 - Names (stage, control, state, level) are the wire names: `ui`, `left_x`, `quick_menu`, `global`.
 - `screenshot` writes the PNG to `FILE` and prints `{"stage","width","height","path","bytes"}`.
+- `output` prints the video output of the run (protocol version 7): the model, the boot include and its SHA-256, the start checks of a GPIO board, the connector, the mode on the wire with its rates, and the pixel clock of the DPI. A board owner checks a board with it (`docs/spec/rgb-boards.md`, 12.2).
 - `input script` reads a JSON array of events, each `{"frame","port","control","value"}`.
 - `machine-name` uses no socket. It runs at boot (`S39neptron-name`): it decides the name of the machine on the network with `neptron-platform` (`docs/spec/machine-name.md`), writes `state/machine-name.toml` when it is missing or damaged, writes `run/neptron/name.toml` and `run/neptron/machine-id`, and prints the name. `--root` puts every path under another folder, for a test. A run file that cannot be written gives exit code 5, after the name is printed.
 - `settings set` reads `VALUE` as JSON. A text that is not JSON is a string, so `native` and `"native"` are the same value.

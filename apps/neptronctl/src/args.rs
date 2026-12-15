@@ -26,6 +26,7 @@ Commands:
   session launch CORE ROM
   session state
   video state
+  output
   stats
   settings get KEY [--level LEVEL]
   settings set KEY LEVEL VALUE
@@ -181,6 +182,7 @@ fn action(words: &[&str]) -> Result<Action, UsageError> {
         })),
         ["session", "state"] => call(Command::SessionState),
         ["video", "state"] => call(Command::VideoState),
+        ["output"] => call(Command::Output),
         ["stats"] => call(Command::Stats),
         ["settings", "get", key, options @ ..] => {
             let level = match options {
@@ -333,6 +335,7 @@ mod tests {
         );
         assert_eq!(call("session state"), Command::SessionState);
         assert_eq!(call("video state"), Command::VideoState);
+        assert_eq!(call("output"), Command::Output);
         assert_eq!(call("stats"), Command::Stats);
         assert_eq!(
             call("settings get video.style --level game"),
