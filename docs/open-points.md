@@ -1584,7 +1584,7 @@ The state column is one line. The full entry below is the reference.
 ### OP-162: The NTSC and PAL screen types on a GPIO board.
 
 - Raised by: the clock package of T117 (2026-12-14)
-- Status: open
+- Status: answered by the owner on 2026-12-15: no. The screen types `ntsc` and `pal` stay grey on a GPIO board.
 - Question: the one-rate screen types `ntsc` and `pal` have no mode on the exact clocks of a Pi 3 or 4, so the Screen type row shows them grey with "Not possible on this video output". Does a board get a TV screen type made for these clocks?
 - Default: no. The player takes `Generic 15 kHz`.
 - Where: section 5.11 of `docs/spec/rgb-boards.md` (Q5), `apps/neptron/src/pages.rs`.
