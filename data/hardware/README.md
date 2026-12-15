@@ -57,6 +57,8 @@ Each `[[gpu]]` table is one entry:
 | `pi4_vc4_hdmi`, `pi5_vc4_hdmi` | `docs/spec/raspberry-pi.md`, section 10.3. The analog values are the unknown-GPU values, for an HDMI-to-VGA adapter. Digital limits: 1920 by 1080 on a panel, the owner's decision Q7 (OP-134) until the bench measures the GPU cost of a 4K frame; 340 MHz, the HDMI 1.4 TMDS limit of `vc4_hdmi.c` with no `hdmi_enable_4kp60`. Compatible strings: `brcm,bcm2711-vc5` and `brcm,bcm2712-vc6` from `bcm2711.dtsi` and `bcm2712.dtsi` |
 | `pi5_rp1_composite` | `docs/spec/raspberry-pi.md`, section 10.4: the RP1 VEC on its own DRM device, driver `drm-rp1-vec`, compatible `raspberrypi,rp1vec`. The driver builds the signal from fixed tables at 108 MHz; 13.5 MHz is NEPTRON's choice, the clock of the four modes of the Pi 3, and gives an oversampling of 8. 720 by 576 and interlace from `rp1vec_mode_valid`. No `shared_pixel_valve`: HDMI runs beside it |
 
+The DPI entries are proven on a model by the lines of `docs/hardware-checklist.md`, "The GPIO video boards on each Pi (T117)": C6 for the clock and its parent, V1 to V3 for the line rates, I1 and I2 for interlace. `neptronctl output` gives the clock that the kernel set and its parent, so these lines need no scope.
+
 The driver names and compatible strings of the Raspberry Pi entries are not yet checked on a board. A wrong one makes the GPU unknown, which gives the conservative values.
 
 ## Licence
