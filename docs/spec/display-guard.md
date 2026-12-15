@@ -15,7 +15,7 @@ This spec settles OP-105 and OP-076. It describes when the guard opens the keep 
 ## Rules
 
 1. Signal safety stays with the validator. The guard never sends a mode that the validator did not accept. The hard rails do not change.
-2. Each boot classifies the display at its place as Trusted, Confirmed or Unknown. A place is the pair (connector name, monitor identity). The monitor identity is `edid-` and the FNV-1a 64 hash of the EDID in 16 hex digits, or `none` with no EDID (`Detected::identity`).
+2. Each boot classifies the display at its place as Trusted, Confirmed or Unknown. A place is the pair (connector name, monitor identity). The monitor identity is `edid-` and the FNV-1a 64 hash of the EDID in 16 hex digits, or `none` with no EDID (`Detected::identity`). The `DPI` connector of a GPIO video board gives no EDID, so its identity is `dpi-<board>-<answer>`, for example `dpi-vga666-15khz` (`RunVideo::place_identity`, given to `Detected::with_place`). The boot, the blind recovery and the display watch (`ReplugFilter::for_place`) take this identity, so each monitor answer is its own place: the last known good of one answer is never looked up after the answer changes, and the entry of the old answer stays in the record. No read of the `DPI` connector is another monitor.
 3. At boot the guard applies the wanted configuration with no prompt when one of these holds:
    - its monitor is the monitor of the safe default;
    - its monitor is trusted (see "Trust");
@@ -98,6 +98,7 @@ So the revert target of a boot prompt, safe mode, the blind recovery and the nex
 - An unanswered boot prompt for `arcade_31` or `pc_31_120` with no EDID reverts to no signal, and the global settings keep the preset. The next boot opens the boot prompt again.
 - `generic_15` named on such a display is its own safe default, so it opens no boot prompt. `pc_31_120` on a PC CRT whose EDID holds it opens the boot prompt, and its revert keeps its ranges with the pixel clock limit of the EDID.
 - `Safe(FailedBoots)`, `Safe(Recovery)` and the blind recovery give the same safe default.
+- A GPIO video board names its preset: on its `DPI` connector the named setting of every guard path is the screen type inside the class of its monitor answer (`RunVideo::screen_type`), the default preset of the answer or the `display.monitor` preset when it is inside the class, never `auto`. `Detected::usable_last_known_good`, `Detected::safe`, `Detected::trusts` and the setting that a revert writes all take it. So a last known good of the other class is dropped even when it is at the place of the answer (a hand edit or a fault of the record), the safe default is inside the class (no signal for `31khz`, as the connector gives no EDID; `generic_15` for `15khz`), and the connector is never trusted. The place keeps the entries of the answers apart; the bound is the second wall. The blind recovery of a board run takes the output back to HDMI and restarts (`docs/spec/video-output.md` 5.5), so `Safe(Recovery)` reaches a `DPI` place only at a boot whose record is in safe mode.
 - While a preset is named, the guard uses a last known good of the place only when it lies inside the preset, with the same "inside" (`Detected::usable_last_known_good`): the preset itself or a safe default made from it. A monitor kept there before under another setting (for example `generic_15` before `pc_31_120` was named) is not used: not as the revert target of the boot prompt, not at a relaunch or at the start after a hung prompt, and not for another monitor during a run. The safe default of the preset takes its place, and a revert to no signal writes no setting. The record keeps the entry of the place.
 
 The validator does not change. The rule only chooses which monitor profile the validator gets for a fallback.
@@ -216,6 +217,14 @@ kind = "profile"
 id = "tv_ntsc"
 
 [[places]]
+output = "DPI-1"
+monitor = "dpi-vga666-15khz"
+
+[places.last_known_good]
+kind = "profile"
+id = "generic_15"
+
+[[places]]
 output = "HDMI-A-1"
 monitor = "edid-0123456789abcdef"
 
@@ -228,6 +237,7 @@ id = "panel_npt_1080"
 - `places` (optional): one entry per place with a last known good, oldest first, at most 8 (`PLACES_MAX`). A confirmation or a boot that uses a place moves it to the end. When a ninth place comes, the first entry goes.
 - `output`, `monitor` and `last_known_good` at the top: the last entry of `places`, so an older build finds the place that was used last.
 - A file with no `places` gives one place from the top fields when all three are there. A file with `places` ignores the top fields.
+- `monitor` is a string, so the identity `dpi-<board>-<answer>` is a new value, not a new field: the format does not change. A record of 0.1 has no `DPI` place, so nothing migrates.
 - The boot reads the last known good of its place only. It keeps the other entries as they are and writes them back with every save. An entry that no longer builds (a preset that was removed) stays in the file.
 
 ## Another display during a run
