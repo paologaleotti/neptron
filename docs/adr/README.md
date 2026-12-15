@@ -51,3 +51,4 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0033](0033-pc-kernel-starts-with-mitigations-off.md) | The PC kernel starts with mitigations=off | accepted | T140 |
 | [0034](0034-display-gives-the-gpu-time-of-a-frame.md) | A display gives the GPU time of a frame | accepted | T146 |
 | [0035](0035-exact-pixel-clock-grid-and-pixel-valve-interlace.md) | An output can carry a closed list of exact pixel clocks, and interlace on that output takes the form of the pixel valve | accepted | T117 |
+| [0036](0036-control-request-for-the-video-output.md) | The control protocol gives the video output of the run | accepted | T117 |
