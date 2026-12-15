@@ -7,8 +7,9 @@
 # Licence rules that this workflow enforces:
 # - ADR 0018 (OP-070 closed): the 15 kHz kernel patch set is GPL-2.0-only.
 #   The PC image applies it, at the commit that the PC defconfig pins. The
-#   aarch64 and Pi defconfigs name no kernel patch (the Pi build fails when
-#   one is set). The step "Check the kernel patches of the output" proves,
+#   aarch64 and Pi defconfigs name no kernel patch. The Pi kernel gets one
+#   patch from its board patch directory (the vc4 DPI accepts interlaced
+#   modes, GPL-2.0-only), and the Pi build fails on any other. The step "Check the kernel patches of the output" proves,
 #   on each output before any upload, cache or base, that the kernel
 #   applied exactly the patches that the defconfig and fragments of the
 #   target name.
