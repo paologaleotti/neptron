@@ -719,6 +719,7 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
         output,
         card,
         subconnector,
+        drives_wire: true,
         probe,
         tv_standards,
         notices,

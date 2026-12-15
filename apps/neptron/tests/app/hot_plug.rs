@@ -328,10 +328,12 @@ fn another_monitor_with_the_keep_dialog_open_takes_the_change_back() {
             assert_ne!(rig.screen(), CONFIRM_SCREEN, "the dialog closed");
             assert_eq!(rig.shell().config().text("display.monitor"), "auto");
             assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            // A display with no EDID and no Screen type gets no signal.
             assert_eq!(
                 rig.shell().guard().active().monitor.profile().id,
-                "generic_15"
+                "auto@no_screen_type"
             );
+            assert_eq!(rig.display.active_mode(), None, "no signal");
             let notices: Vec<String> = rig
                 .shell()
                 .snapshot()
@@ -351,7 +353,7 @@ fn another_monitor_with_the_keep_dialog_open_takes_the_change_back() {
     );
 }
 
-/// An HDMI output with no EDID runs the 15 kHz safe start. A flat panel
+/// An HDMI output with no EDID and `auto` gets no signal. A flat panel
 /// that reports its EDID is then plugged in: it is trusted with `auto`,
 /// so it gets the settings, its native mode, with no notice.
 #[test]
@@ -369,8 +371,7 @@ fn a_hot_plug_to_a_trusted_panel_gives_the_settings() {
             rig.boot(None);
             rig.frames(2);
             assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
-            let before = rig.display.active_mode().expect("a mode");
-            assert!(before.line_rate_mhz() <= 15_750_000, "{before:?}");
+            assert_eq!(rig.display.active_mode(), None, "no signal");
 
             sysfs_with_panel(&rig.paths.sysfs, PANEL_1080P);
             until_watch(&mut rig, "the panel mode", |r| {
@@ -446,8 +447,7 @@ fn a_monitor_behind_a_stale_edid_is_seen_after_the_probe() {
             rig.boot(None);
             rig.frames(2);
             assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
-            let before = rig.display.active_mode().expect("a mode");
-            assert!(before.line_rate_mhz() <= 15_750_000, "{before:?}");
+            assert_eq!(rig.display.active_mode(), None, "no signal");
 
             std::fs::write(connector.join("status"), "disconnected\n").expect("the status");
             until_logged(&mut rig, "HDMI-A-1 reads disconnected");
@@ -499,8 +499,7 @@ fn the_blind_recovery_probes_a_monitor_behind_a_kvm_switch() {
             rig.probe = Some(Box::new(probe));
             rig.boot(None);
             rig.frames(2);
-            let before = rig.display.active_mode().expect("a mode");
-            assert!(before.line_rate_mhz() <= 15_750_000, "{before:?}");
+            assert_eq!(rig.display.active_mode(), None, "no signal");
 
             *monitor.lock().unwrap_or_else(PoisonError::into_inner) = PANEL_1080P.to_vec();
             rig.frames(120);
@@ -557,8 +556,8 @@ const FRAMES_PER_PERIOD: u32 = 70;
 /// The dangerous direction behind a KVM switch: the `edid` file keeps the
 /// EDID of a 31 kHz PC CRT, and a 15 kHz tube with no EDID is on the
 /// connector now, with the status `connected` all the time. The probe at
-/// the recovery clears the EDID, and the recovery gives the 15 kHz safe
-/// default. No 31 kHz mode reaches the tube.
+/// the recovery clears the EDID, and with no Screen type the recovery
+/// gives no signal. No mode reaches the tube.
 #[test]
 #[ignore = "tier 2"]
 fn the_blind_recovery_behind_a_kvm_switch_never_gives_a_tube_31_khz() {
@@ -606,16 +605,135 @@ fn the_blind_recovery_behind_a_kvm_switch_never_gives_a_tube_31_khz() {
                 "{:?}",
                 rig.shell().log_lines(usize::MAX)
             );
-            let after = rig.display.mode_calls();
-            assert!(after.len() > modes, "the recovery sets a mode");
-            for call in &after[modes..] {
-                assert!(
-                    call.requested.line_rate_mhz() <= 16_000_000,
-                    "a mode above 15 kHz after the recovery: {call:?}"
+            assert_eq!(
+                rig.shell().guard().safe().monitor.profile().id,
+                "auto@no_screen_type"
+            );
+            let after = &rig.display.mode_calls()[modes..];
+            assert!(after.is_empty(), "no mode after the recovery: {after:?}");
+            assert_eq!(rig.display.active_mode(), None, "no signal");
+            rig.finish();
+        },
+    );
+}
+
+/// A flat panel runs `auto` on HDMI. An HDMI-to-VGA adapter that passes
+/// the analog EDID of a PC CRT then takes its place on the connector. The
+/// caps of the engine follow it as at a boot on it: the lowest pixel clock
+/// goes up to the floor of a converter, and the output is off until a boot
+/// shows its prompt.
+#[test]
+#[ignore = "tier 2"]
+fn a_converter_that_comes_during_a_run_gets_the_clock_floor() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_converter_that_comes_during_a_run_gets_the_clock_floor",
+        ),
+        |dir| {
+            const CONVERTER_PCLOCK_MIN_HZ: u32 = 25_000_000;
+            let mut rig = Rig::new(dir);
+            rig.output = "HDMI-A-1".to_owned();
+            sysfs_with_panel(&rig.paths.sysfs, PANEL_1080P);
+            rig.boot(None);
+            rig.frames(2);
+            assert_eq!(rig.shell().guard().phase(), Phase::Confirmed);
+            let engine_floor = |r: &mut Rig| {
+                let engine = r.shell().engine().expect("an engine");
+                (
+                    engine.caps().pclock_min_hz,
+                    engine.odren().caps().pclock_min_hz,
+                )
+            };
+            let (before, _) = engine_floor(&mut rig);
+            assert!(before < CONVERTER_PCLOCK_MIN_HZ, "{before}");
+
+            std::fs::write(
+                rig.paths.sysfs.join("class/drm/card0-HDMI-A-1/status"),
+                "disconnected\n",
+            )
+            .expect("the status");
+            until_logged(&mut rig, "HDMI-A-1 reads disconnected");
+            sysfs_with_panel(&rig.paths.sysfs, CRT_ANALOG);
+            until_logged(&mut rig, "another monitor on HDMI-A-1");
+            rig.frames(4);
+            let (engine, policy) = engine_floor(&mut rig);
+            assert!(engine >= CONVERTER_PCLOCK_MIN_HZ, "{engine}");
+            assert!(policy >= CONVERTER_PCLOCK_MIN_HZ, "{policy}");
+            assert_eq!(rig.display.active_mode(), None, "no signal");
+            rig.finish();
+        },
+    );
+}
+
+/// Opens Settings > Display > Screen type from the home screen or the
+/// Display page, and picks `label`.
+fn pick_screen_type(rig: &mut Rig, label: &str) {
+    while rig.screen() == "notice" {
+        rig.tap(&[Control::A]);
+    }
+    if rig.screen() != "display" {
+        rig.focus("Settings");
+        rig.tap(&[Control::A]);
+        rig.focus("Display");
+        rig.tap(&[Control::A]);
+    }
+    rig.focus("Screen type");
+    rig.tap(&[Control::A]);
+    rig.focus(label);
+    rig.tap(&[Control::A]);
+}
+
+/// A PC CRT with an analog EDID and the preset `pc_31_120`, kept. Once the
+/// EDID counts as lost (two failed reads in a row), the picture stays, but
+/// a pick of `auto` gives no mode from the EDID that is gone: it is the no
+/// signal of a display with no Screen type. When the EDID reads again, a
+/// pick of `auto` gives the profile of the EDID again.
+#[test]
+#[ignore = "tier 2"]
+fn a_lost_edid_gives_no_new_mode_from_it() {
+    in_child(
+        &test_name(module_path!(), "a_lost_edid_gives_no_new_mode_from_it"),
+        |dir| {
+            const EDID_PROFILE: &str = "edid_npt_0071";
+            let start = |dir: &std::path::Path| {
+                let mut rig = Rig::new(dir);
+                rig.output = "VGA-1".to_owned();
+                sysfs_with_vga(&rig.paths.sysfs, CRT_ANALOG);
+                write_global(
+                    &rig,
+                    "schema_version = 1\n\n[display]\nmonitor = \"pc_31_120\"\n",
                 );
-            }
-            let mode = rig.display.active_mode().expect("a mode");
-            assert!(mode.line_rate_mhz() <= 15_750_000, "{mode:?}");
+                rig.boot(None);
+                rig.frames(2);
+                rig.keep();
+                rig.scanned();
+                rig
+            };
+            let picked = |rig: &mut Rig| rig.shell().guard().active().monitor.clone();
+
+            let mut rig = start(dir);
+            let kept = picked(&mut rig);
+            sysfs_with_vga(&rig.paths.sysfs, &[]);
+            until_logged(&mut rig, "VGA-1 gives no EDID");
+            rig.frames(10);
+            assert_eq!(picked(&mut rig), kept, "the picture stays");
+            pick_screen_type(&mut rig, "Auto");
+            assert!(rig.shell().guard().pending().is_some());
+            let lost = picked(&mut rig);
+            assert!(
+                lost.lacks_screen_type(),
+                "no mode from a lost EDID: {lost:?}"
+            );
+            rig.until(4 * crate::panel::CONFIRM_WINDOW_FRAMES, "the revert", |r| {
+                r.shell().guard().pending().is_none()
+            });
+            assert_eq!(picked(&mut rig), kept);
+
+            sysfs_with_vga(&rig.paths.sysfs, CRT_ANALOG);
+            until_logged(&mut rig, "VGA-1 gives its EDID again");
+            pick_screen_type(&mut rig, "Auto");
+            assert_eq!(picked(&mut rig).profile().id, EDID_PROFILE);
             rig.finish();
         },
     );

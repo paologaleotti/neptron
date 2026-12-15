@@ -4,12 +4,14 @@
 use std::path::Path;
 
 use neptron_platform::{
-    Connector, ConnectorStatus, DisplayClass, EdidProfile, Matrix, Platform, caps_without_entry,
-    display_class, panel_profile_from_edid, profile_for_display,
+    ANALOG_CONNECTOR_KINDS, ANALOG_SUBCONNECTORS, Connector, ConnectorStatus, DisplayClass,
+    EdidProfile, Matrix, Platform, caps_without_entry, display_class, listed_modes,
+    panel_profile_on_wire, profile_for_display,
 };
 use neptron_types::{GpuCaps, Modeline, MonitorKind, OutputKind, TvStandard};
 use neptron_video::{
-    DisplayConfig, Monitor, PolicySettings, SixtyHzGames, policy_settings, standard_for_game,
+    DisplayConfig, Monitor, NO_SCREEN_TYPE_SUFFIX, PolicySettings, SixtyHzGames, policy_settings,
+    standard_for_game,
 };
 
 use crate::presets::Presets;
@@ -21,11 +23,29 @@ mod scanout;
 pub use bound::DERIVED_ID_MARK;
 pub use scanout::{scanout_layout, scanout_open_line, scanout_setting};
 
-/// The preset of the safe start when no monitor reports EDID: a 15 kHz
-/// profile, NTSC-timed modes included. The safety model starts an unknown
-/// display at 15 kHz, because a 31 kHz monitor shows "out of range"
-/// harmlessly, while 31 kHz can stress a 15 kHz chassis.
+/// The preset of the safe start of a run that drives no wire (a `Virtual`
+/// connector, or no DRM display): a 15 kHz profile, NTSC-timed modes
+/// included. A physical output with no usable EDID and no chosen Screen
+/// type gets no signal instead ([`NO_SCREEN_TYPE_ID`]).
 pub const SAFE_START_PROFILE: &str = "generic_15";
+
+/// The id part of the no signal of a physical output with no usable EDID
+/// and no chosen Screen type (`<setting>@no_screen_type`): a wrong line
+/// rate can harm an unknown tube, and only the user can name it.
+pub const NO_SCREEN_TYPE_ID: &str = "no_screen_type";
+
+/// The lowest pixel clock of a converter path, in hertz: the floor of an
+/// unknown DP-to-VGA or HDMI-to-VGA converter, of HDMI and of the i915
+/// DAC. Most active converters refuse a lower clock.
+pub const CONVERTER_PCLOCK_MIN_HZ: u32 = 25_000_000;
+
+/// The connector type of a virtual display (`vkms`, `virtio-gpu`): it has
+/// no wire, so no tube can be on it.
+pub const VIRTUAL_CONNECTOR_KIND: &str = "Virtual";
+
+/// What `auto` drives on a physical output with no usable EDID and no
+/// chosen Screen type, for the Display page.
+pub const NO_SCREEN_TYPE_TEXT: &str = "No signal: set a Screen type";
 
 /// The value of `display.monitor` and `display.output` that lets the
 /// frontend decide.
@@ -71,6 +91,25 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
         .fold(OFFSET, |hash, b| (hash ^ u64::from(*b)).wrapping_mul(PRIME))
 }
 
+/// What the guard starts with on a display ([`Detected::guard_start`]):
+/// the boot and the replug give it to `Guard::boot`, `Guard::continue_boot`
+/// and `Guard::replug`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GuardStart {
+    /// The monitor of the settings, or the safe default when the settings
+    /// give none ([`Self::wanted_error`]).
+    pub wanted: Monitor,
+    /// Why the settings give no monitor, for a notice.
+    pub wanted_error: Option<MonitorError>,
+    /// The safe default.
+    pub safe: DisplayConfig,
+    /// The wanted monitor is trusted by the class of the display.
+    pub trusted: bool,
+    /// The last known good that the guard may use
+    /// ([`Detected::usable_last_known_good`]).
+    pub last_known_good: Option<Monitor>,
+}
+
 /// What the frontend found about the outputs at start.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Detected {
@@ -114,6 +153,17 @@ pub struct Detected {
     /// EDID: `dpi-<board>-<answer>` on the `DPI` connector of a board,
     /// which gives no EDID, so that each monitor answer is its own place.
     pub place: Option<String>,
+    /// The run drives no wire: the driven connector is a `Virtual`
+    /// connector, or the run opened no DRM display (the desktop window, a
+    /// test backend: [`Self::with_wire`]). No tube can be on it, so it
+    /// keeps the 15 kHz safe start. `false` is the safe reading: a missing
+    /// card or a connector that sysfs does not show is physical.
+    pub no_wire: bool,
+    /// The driven connector ends in a converter
+    /// (`docs/spec/tube-choice.md`, section 3): a digital connector with an
+    /// analog subconnector, with a display that gives an analog EDID, or a
+    /// `DP` connector that reads `unknown`.
+    pub converter: bool,
 }
 
 /// The driver of the composite output of the RP1 of a Raspberry Pi 5.
@@ -137,6 +187,12 @@ pub enum MonitorError {
         "the monitor profile \"flat\" needs a display that lists its modes; the safe default is used"
     )]
     NoPanel,
+    /// A physical output with no usable EDID and no chosen Screen type: the
+    /// output is off until the user names the monitor.
+    #[error(
+        "no Screen type is set and the display gives no usable EDID, so the output is off. Set [display] monitor in neptron.toml on the boot partition, for example generic_15 (a 15 kHz TV or arcade monitor) or pc_31_120 (a 31 kHz PC monitor)"
+    )]
+    NoScreenType,
     /// Neither the EDID nor the safe start preset is there.
     #[error(
         "no safe monitor profile: no EDID and no {SAFE_START_PROFILE} preset in the monitor folder"
@@ -187,9 +243,6 @@ impl Detected {
                 .unwrap_or((None, None)),
             None => (None, None),
         };
-        let panel = source
-            .and_then(|c| c.edid.as_deref())
-            .and_then(|e| panel_profile_from_edid(e).ok());
         let chosen = named.or(source).or_else(|| connected.first().copied());
         let matrix = Matrix::builtin().ok();
         let gpu = chosen.and_then(|c| Some((platform.gpu_of(c)?, c.kind.as_str())));
@@ -223,6 +276,19 @@ impl Detected {
         let rp1_composite = named
             .and_then(|c| platform.gpu_of(c))
             .is_some_and(|g| g.driver.as_deref() == Some(RP1_COMPOSITE_DRIVER));
+        let driven = named.or(source);
+        let no_wire = driven.is_some_and(|c| c.kind == VIRTUAL_CONNECTOR_KIND);
+        let converter = driven.is_some_and(|c| {
+            let sub = if Some(c) == named { subconnector } else { None };
+            ends_in_converter(c, sub)
+        });
+        // The wire decides the floor, not the input bit of the EDID: a
+        // digital EDID read through a converter or on a VGA pin can list
+        // 15 kHz modes that reach a deflection.
+        let analog_wire = output == OutputKind::Analog || converter;
+        let panel = source
+            .and_then(|c| c.edid.as_deref())
+            .and_then(|e| panel_profile_on_wire(e, analog_wire).ok());
         Self {
             outputs: connected.iter().map(|c| c.name.clone()).collect(),
             edid,
@@ -235,6 +301,19 @@ impl Detected {
             tv: None,
             rp1_composite,
             place: None,
+            no_wire,
+            converter,
+        }
+    }
+
+    /// `self` for a run whose backend drives a connector of a DRM card
+    /// (`drives_wire`, [`crate::shell::Runtime::drives_wire`]), or not: a
+    /// run that opened no DRM display drives no wire ([`Self::no_wire`]).
+    #[must_use]
+    pub fn with_wire(self, drives_wire: bool) -> Self {
+        Self {
+            no_wire: self.no_wire || !drives_wire,
+            ..self
         }
     }
 
@@ -279,7 +358,8 @@ impl Detected {
     }
 
     /// Reads the platform under `sysfs`. A root that cannot be read (a
-    /// desktop, a test) gives nothing detected.
+    /// desktop, a test) gives nothing detected: a physical output with no
+    /// EDID, unless [`Self::with_wire`] says that the run drives no wire.
     pub fn read(sysfs: &Path, output: &str, subconnector: Option<&str>) -> Self {
         Self::read_on(sysfs, None, output, subconnector)
     }
@@ -292,9 +372,10 @@ impl Detected {
         output: &str,
         subconnector: Option<&str>,
     ) -> Self {
-        neptron_platform::detect(sysfs)
-            .map(|p| Self::of_on(&p, card, output, subconnector))
-            .unwrap_or_default()
+        // A root that cannot be read classes the output as one with no
+        // connector, which is a physical output.
+        let platform = neptron_platform::detect(sysfs).unwrap_or_default();
+        Self::of_on(&platform, card, output, subconnector)
     }
 
     /// Cuts the flat-panel profiles to the modes that `caps` and the
@@ -340,7 +421,8 @@ impl Detected {
     /// `display.monitor` at boot.
     ///
     /// - `auto` or `flat`, or a name that no preset has, on a CRT that
-    ///   gives EDID: its range profile.
+    ///   gives EDID: its range profile; on a converter path, no signal
+    ///   (`<setting>@no_screen_type`), so the EDID profile needs a Keep.
     /// - A trusted flat panel ([`Self::trusts`] for `setting`): the panel
     ///   in its native mode.
     /// - A named CRT preset: a profile whose every mode is a mode of the
@@ -352,7 +434,8 @@ impl Detected {
     ///   another display, digital or analog.
     /// - A named preset with no CRT range, such as a custom panel or TV
     ///   profile, bounds no line rate: the 15 kHz safe start.
-    /// - Every other case: the 15 kHz safe start.
+    /// - Every other case, with no chosen Screen type and no usable EDID:
+    ///   no signal ([`Self::no_screen_type`]).
     ///
     /// A TV output overrides all of these: its safe default is the TV
     /// profile of NTSC ([`TV_SAFE_STANDARD`]), or of the first standard it
@@ -381,19 +464,40 @@ impl Detected {
             id => presets.get(id),
         };
         let monitor = match (&self.edid, named) {
-            (Some(edid), None) if !is_panel(edid) => Monitor::Edid(edid.clone()),
+            (Some(edid), None) if !is_panel(edid) && !self.converter => Monitor::Edid(edid.clone()),
             (Some(edid), _) if self.trusts(setting) => Monitor::Edid(edid.clone()),
             (edid, Some(preset)) => bound::safe_for_preset(
                 preset,
                 edid.as_ref().filter(|e| !is_panel(e)),
                 safe_start(presets)?,
             ),
-            _ => safe_start(presets)?,
+            _ => self.no_screen_type(presets, setting)?,
         };
         Ok(DisplayConfig {
             monitor,
             settings: safe_settings(),
         })
+    }
+
+    /// The monitor of a display with no usable EDID and no chosen Screen
+    /// type under `setting`: no signal, with the id
+    /// `<setting>@no_screen_type`, so a revert writes `setting` back and
+    /// never a line rate. A run that drives no wire
+    /// ([`Self::no_wire`]) keeps the 15 kHz safe start.
+    ///
+    /// # Errors
+    ///
+    /// [`MonitorError::NoSafeProfile`] for a run with no wire and no
+    /// `generic_15` preset.
+    pub fn no_screen_type(
+        &self,
+        presets: &Presets,
+        setting: &str,
+    ) -> Result<Monitor, MonitorError> {
+        if self.no_wire {
+            return safe_start(presets);
+        }
+        Ok(Monitor::no_screen_type(setting))
     }
 
     /// [`Detected::safe`], or no signal ([`Monitor::no_signal`]) when it
@@ -416,14 +520,45 @@ impl Detected {
         }
     }
 
+    /// What the guard starts with under `setting` (the Screen type of the
+    /// run) and `tv` (the value of `display.tv`), with `last_known_good`
+    /// from the record of the place.
+    ///
+    /// # Errors
+    ///
+    /// The error of [`Self::safe`]: no safe default can be made.
+    pub fn guard_start(
+        &self,
+        presets: &Presets,
+        setting: &str,
+        tv: &str,
+        last_known_good: Option<Monitor>,
+    ) -> Result<GuardStart, MonitorError> {
+        let safe = self.safe(presets, setting)?;
+        let (wanted, wanted_error) = match self.wanted(setting, tv, presets) {
+            Ok(monitor) => (monitor, None),
+            Err(e) => (safe.monitor.clone(), Some(e)),
+        };
+        Ok(GuardStart {
+            wanted,
+            wanted_error,
+            trusted: self.trusts(setting),
+            last_known_good: self.usable_last_known_good(presets, setting, last_known_good),
+            safe,
+        })
+    }
+
     /// The last known good that the guard may use under `setting`, the
     /// value of `display.monitor`. A named CRT preset says which monitor is
     /// on the wire, so a last known good outside it
     /// (`bound::within_preset`) is not used: a revert to it would drive that
     /// monitor out of its ranges and write the other monitor to the
     /// settings. The guard then falls back to the safe default of the
-    /// preset. The record keeps the entry of the place. A TV output ignores
-    /// `display.monitor`.
+    /// preset. The record keeps the entry of the place. With no chosen
+    /// Screen type (`auto`, `flat`, a name with no preset) only a line rate
+    /// that an EDID can allow counts: a last known good with a CRT range
+    /// under 30 kHz is not used, because nobody named that line rate. A TV
+    /// output ignores `display.monitor`.
     pub fn usable_last_known_good(
         &self,
         presets: &Presets,
@@ -437,6 +572,9 @@ impl Detected {
         match named {
             Some(preset) if !self.is_tv() => {
                 last_known_good.filter(|monitor| bound::within_preset(monitor, preset))
+            }
+            None if !self.is_tv() && !self.no_wire => {
+                last_known_good.filter(bound::at_or_above_edid_floor)
             }
             _ => last_known_good,
         }
@@ -463,8 +601,8 @@ impl Detected {
     }
 
     /// The monitor that `name` (a value of `display.monitor`) gives:
-    /// `auto` is the profile of the detected display, or the 15 kHz safe
-    /// start with no EDID.
+    /// `auto` is the profile of the detected display, or with no EDID the
+    /// monitor of [`Self::no_screen_type`].
     ///
     /// # Errors
     ///
@@ -475,7 +613,7 @@ impl Detected {
         match name {
             AUTO => match &self.edid {
                 Some(edid) => Ok(Monitor::Edid(edid.clone())),
-                None => safe_start(presets),
+                None => self.no_screen_type(presets, AUTO),
             },
             FLAT => self
                 .panel
@@ -580,10 +718,18 @@ impl Detected {
     /// profile is `auto`: `display.tv` names it ([`tv_setting`]). A safe
     /// default made from a named preset (its id holds
     /// [`DERIVED_ID_MARK`]) is that preset's id, never `auto`: the next
-    /// boot must make the same safe default again.
+    /// boot must make the same safe default again. The no signal of a
+    /// display with no Screen type is the setting it was made for.
     pub fn monitor_setting(&self, monitor: &Monitor) -> String {
         if tv_setting(monitor).is_some() {
             return AUTO.to_owned();
+        }
+        // The setting of a no signal with no Screen type can hold the mark
+        // of a derived id itself, so the suffix goes first.
+        if let Some(setting) = monitor.profile().id.strip_suffix(NO_SCREEN_TYPE_SUFFIX)
+            && monitor.lacks_screen_type()
+        {
+            return setting.to_owned();
         }
         if let Some(named) = bound::named_preset_of(&monitor.profile().id) {
             return named.to_owned();
@@ -597,12 +743,13 @@ impl Detected {
     }
 
     /// What `auto` drives, for the display panel: the panel's name and the
-    /// mode it starts in, the name of a CRT that gives EDID, or the safe
-    /// start profile.
+    /// mode it starts in, the name of a CRT that gives EDID, the safe
+    /// start profile of a run with no wire, or [`NO_SCREEN_TYPE_TEXT`].
     pub fn auto_text(&self) -> String {
         match &self.edid {
             Some(edid) => describe(edid),
-            None => SAFE_START_PROFILE.to_owned(),
+            None if self.no_wire => SAFE_START_PROFILE.to_owned(),
+            None => NO_SCREEN_TYPE_TEXT.to_owned(),
         }
     }
 
@@ -630,13 +777,15 @@ impl Detected {
     /// so no CRT path runs with the digital limits: a DAC that the kernel
     /// reports only after the display opened, or a digital adapter with no
     /// EDID. The clock grid of the table stays when `opened` has none. A
-    /// digital output keeps `opened`.
+    /// converter path has a lowest pixel clock of at least
+    /// [`CONVERTER_PCLOCK_MIN_HZ`]. A digital output keeps `opened`.
     pub fn policy_caps(&self, opened: &GpuCaps) -> GpuCaps {
         if self.output == OutputKind::Digital {
             return *opened;
         }
         let analog = self.caps.unwrap_or(neptron_platform::UNKNOWN_GPU_CAPS);
         GpuCaps {
+            pclock_min_hz: self.converter_floor(opened.pclock_min_hz),
             pclock_max_hz: opened.pclock_max_hz.min(analog.pclock_max_hz),
             max_width: opened.max_width.min(analog.max_width),
             max_height: opened.max_height.min(analog.max_height),
@@ -654,7 +803,8 @@ impl Detected {
     /// gets the table's digital limits, and buffers that also hold the
     /// panel's largest listed mode within the panel limits, so no listed
     /// mode is refused for its size. Each value is cut to the caps. With
-    /// no table entry, the unknown-GPU caps.
+    /// no table entry, the unknown-GPU caps. A converter path has the
+    /// floor of [`Self::policy_caps`].
     pub fn backend_caps(&self, name: &str) -> GpuCaps {
         let digital = self.output_for(name) == OutputKind::Digital;
         let caps = if digital {
@@ -669,9 +819,20 @@ impl Detected {
             (0, 0)
         };
         GpuCaps {
+            pclock_min_hz: self.converter_floor(caps.pclock_min_hz),
             max_width: caps.max_width.min(CRT_BUFFER_WIDTH_PX.max(panel_w)),
             max_height: caps.max_height.min(CRT_BUFFER_HEIGHT_PX.max(panel_h)),
             ..caps
+        }
+    }
+
+    /// `pclock_min_hz`, raised to [`CONVERTER_PCLOCK_MIN_HZ`] on a
+    /// converter path.
+    fn converter_floor(&self, pclock_min_hz: u32) -> u32 {
+        if self.converter {
+            pclock_min_hz.max(CONVERTER_PCLOCK_MIN_HZ)
+        } else {
+            pclock_min_hz
         }
     }
 
@@ -751,6 +912,24 @@ fn profile_of(
             ));
         })
         .ok()
+}
+
+/// Whether `connector`, with the `subconnector` property `subconnector`,
+/// ends in a converter: a digital connector type (not analog, not `DVI-I`,
+/// not `Virtual`) with an analog downstream port, with a display that
+/// gives an analog EDID, or a `DP` connector that reads `unknown` (i915
+/// gives that status to a VGA converter whose monitor gives no EDID).
+fn ends_in_converter(connector: &Connector, subconnector: Option<&str>) -> bool {
+    let digital = !ANALOG_CONNECTOR_KINDS.contains(&connector.kind.as_str())
+        && !matches!(connector.kind.as_str(), "DVI-I" | VIRTUAL_CONNECTOR_KIND);
+    let analog_port = subconnector.is_some_and(|s| ANALOG_SUBCONNECTORS.contains(&s));
+    let analog_edid = connector
+        .edid
+        .as_deref()
+        .and_then(|e| listed_modes(e).ok())
+        .is_some_and(|l| l.analog);
+    let unknown_dp = connector.kind == "DP" && connector.status == ConnectorStatus::Unknown;
+    digital && (analog_port || analog_edid || unknown_dp)
 }
 
 /// The preset of the 15 kHz safe start.

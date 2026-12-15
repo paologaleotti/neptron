@@ -17,7 +17,7 @@ use neptron_ipc::{Handler, UiTree};
 use neptron_session::RunRateSource;
 use neptron_testcore::SCRIPT_ENV;
 use neptron_testkit::preset::CAPS_LOW_CLOCK;
-use neptron_testkit::{FakeAudio, FakeDisplay, ScriptedInput, SimClock};
+use neptron_testkit::{AudioOptions, FakeAudio, FakeDisplay, ScriptedInput, SimClock};
 use neptron_types::Control;
 
 /// A run of the frontend on the fakes.
@@ -346,6 +346,26 @@ impl Rig {
         }
     }
 
+    /// The fake audio keeps every sample it takes from now on, for a test
+    /// that checks a tone.
+    pub fn keep_audio_samples(&mut self) {
+        let options = AudioOptions {
+            capacity_frames: SINK_CAPACITY_FRAMES,
+            device_rate_mhz: None,
+            keep_samples: true,
+        };
+        self.audio = FakeAudio::with_options(self.clock.clone(), DEVICE_RATE_HZ, options);
+    }
+
+    /// Whether the run plays a KMS run on a wire: when the fake sysfs shows
+    /// the output of the rig, the fake display stands for that connector;
+    /// else it is a test backend with no wire, as the desktop window.
+    fn drives_wire(&self) -> bool {
+        neptron_platform::detect(&self.paths.sysfs)
+            .ok()
+            .is_some_and(|p| p.connector(self.card.as_deref(), &self.output).is_some())
+    }
+
     /// The prestart of a run on the machine of the rig: its model from
     /// [`Self::machine`], and the connectors of the fake sysfs, or the
     /// output of the rig on its card when sysfs shows none.
@@ -405,6 +425,7 @@ impl Rig {
             output: self.output.clone(),
             card: self.card.clone(),
             subconnector: None,
+            drives_wire: self.drives_wire(),
             probe: self.probe.take(),
             tv_standards: self.tv_standards.clone(),
             notices: self.notices.clone(),

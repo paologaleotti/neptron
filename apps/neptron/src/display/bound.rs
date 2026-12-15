@@ -1,7 +1,7 @@
 //! The safe default of a named CRT preset: a profile whose every mode is a
 //! mode of the preset.
 
-use neptron_platform::EdidProfile;
+use neptron_platform::{EDID_LINE_RATE_MIN_MHZ, EdidProfile};
 use neptron_types::{CrtRange, MonitorKind, MonitorProfile};
 use neptron_video::Monitor;
 
@@ -93,6 +93,20 @@ pub fn within_preset(monitor: &Monitor, preset: &MonitorProfile) -> bool {
         return true;
     };
     crt_ranges(monitor.profile()).is_some_and(|ranges| inside(ranges, named))
+}
+
+/// Whether every line rate that `monitor` allows is at or above the
+/// lowest line rate that an EDID can allow ([`EDID_LINE_RATE_MIN_MHZ`]):
+/// each CRT range, and each mode of a flat panel. A TV profile sends
+/// 15 kHz, so it fails. No signal passes: it sends no line rate.
+pub fn at_or_above_edid_floor(monitor: &Monitor) -> bool {
+    match &monitor.profile().kind {
+        MonitorKind::Crt { ranges } => ranges.iter().all(|r| r.h_min_mhz >= EDID_LINE_RATE_MIN_MHZ),
+        MonitorKind::FlatPanel { modes } => modes
+            .iter()
+            .all(|m| m.line_rate_mhz() >= EDID_LINE_RATE_MIN_MHZ),
+        MonitorKind::Tv { .. } => false,
+    }
 }
 
 /// The named preset id of a profile id: the part before

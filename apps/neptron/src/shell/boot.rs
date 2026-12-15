@@ -219,7 +219,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             runtime.subconnector.as_deref(),
         )
         .with_tv(runtime.tv_standards.clone())
-        .with_place(place.clone());
+        .with_place(place.clone())
+        .with_wire(runtime.drives_wire);
         detected.fit_to(devices.display.caps());
         found.warn_all(detected.notices.iter().cloned());
         let here = record::Place {
@@ -241,10 +242,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         if next.is_none() {
             found.warn_all(board_notice);
         }
-        record.last_known_good =
-            detected.usable_last_known_good(&presets, &setting, record.last_known_good.take());
-        let safe = detected.safe(&presets, &setting)?;
-        let trusted = detected.trusts(&setting);
+        let start = detected.guard_start(
+            &presets,
+            &setting,
+            &config.tv(),
+            record.last_known_good.take(),
+        )?;
+        record.last_known_good = start.last_known_good;
+        let safe = start.safe;
+        let trusted = start.trusted;
         // A relaunch is a run of the same boot: the first run said it.
         if next.is_none() && detected.is_tv() && config.monitor() != crate::display::AUTO {
             found.warn(format!(
@@ -252,13 +258,14 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 config.monitor()
             ));
         }
-        let monitor = match detected.wanted(&setting, &config.tv(), &presets) {
-            Ok(monitor) => monitor,
-            Err(e) => {
-                found.warn(e.to_string());
-                safe.monitor.clone()
-            }
-        };
+        if let Some(e) = start.wanted_error {
+            found.warn(e.to_string());
+        }
+        let monitor = start.wanted;
+        let no_screen_type = monitor.lacks_screen_type();
+        // Only a new boot beeps for a start on no signal: a relaunch
+        // continues a boot that beeped.
+        let new_boot = next.is_none() && !runtime.prompt_hung;
         config.set_monitor_profile(&monitor.profile().id);
         let settings = config.global_policy().unwrap_or_else(|e| {
             found.warn(format!("{e}; the safe picture mode applies"));
@@ -648,11 +655,23 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         if let Some(GuardEvent::SafeMode(reason)) = step.event.take() {
             shell.start_in_safe_mode(reason);
         }
+        // An event of the guard that puts no signal on the engine plays the
+        // tone in `on_guard`; a start on no signal with no event does not.
+        let silent_start = step.event.is_none();
+        if no_screen_type {
+            let why = crate::display::MonitorError::NoScreenType;
+            shell.log(format!("display: {why}"));
+        }
         shell.on_guard(step, now_ns);
         if let Some(text) = unrecorded {
             // A boot that cannot count itself could fail again and again
             // and never reach safe mode, so it starts in the safe default.
             shell.safe_for_this_run(text);
+        }
+        // After the safe default of a record that cannot be written, so a
+        // boot on no signal plays one tone in every case.
+        if new_boot && silent_start && shell.guard.active().monitor.gives_no_signal() {
+            shell.play_cue();
         }
         let power = shell.runtime.power;
         for line in &saves.log {

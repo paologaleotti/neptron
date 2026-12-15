@@ -2,9 +2,7 @@
 //! `neptron-input` to `Guard::recover`, with the record written.
 
 use neptron::NextRun;
-use neptron_backend::Display;
 use neptron_input::{BLIND_RECOVERY_HOLD_NS, QUICK_MENU_HOLD_NS};
-use neptron_testkit::preset::validated_mode;
 use neptron_types::Control;
 use neptron_video::{Phase, SafeReason};
 
@@ -256,8 +254,9 @@ fn the_safe_mode_notice_of_a_start_shows_once_per_power_cycle() {
 /// A hot plug within one run: the run boots on a PC CRT that reports an
 /// analog EDID (30 to 71 kHz), so its safe default is the EDID profile.
 /// The CRT is then replaced by a 15 kHz CRT with no EDID on the same
-/// connector. The blind recovery reads the display again and sends the
-/// 15 kHz safe start, never the safe default of the monitor of the boot.
+/// connector. The blind recovery reads the display again and, with no
+/// Screen type, gives no signal, never the safe default of the monitor of
+/// the boot.
 #[test]
 #[ignore = "tier 2"]
 fn the_blind_recovery_after_a_hot_plug_is_safe_for_the_new_monitor() {
@@ -287,27 +286,21 @@ fn the_blind_recovery_after_a_hot_plug_is_safe_for_the_new_monitor() {
             rig.frames(10);
             assert_eq!(
                 rig.shell().guard().safe().monitor.profile().id,
-                "generic_15"
+                "auto@no_screen_type"
             );
             let after = &rig.display.mode_calls()[calls..];
-            assert!(!after.is_empty(), "the recovery sets a mode");
-            for call in after {
-                assert!(
-                    call.requested.line_rate_mhz() <= 15_750_000,
-                    "call {} is above generic_15: {:?}",
-                    call.call,
-                    call.requested
-                );
-            }
+            assert!(after.is_empty(), "no mode after the recovery: {after:?}");
+            assert_eq!(rig.display.active_mode(), None, "no signal");
             rig.finish();
         },
     );
 }
 
 /// A read of sysfs that fails at the blind recovery gives the safe default
-/// of a display with no EDID, never the EDID profile of the boot: the
-/// monitor can have changed during the run. The log says that the read
-/// failed, and names no change of monitor. Two cases: the PC CRT of the
+/// of a display with no EDID (no signal, as no Screen type is set), never
+/// the EDID profile of the boot: the monitor can have changed during the
+/// run. The log says that the read failed, and names no change of
+/// monitor. Two cases: the PC CRT of the
 /// boot is still there, or a 15 kHz CRT with no EDID took its place.
 #[test]
 #[ignore = "tier 2"]
@@ -343,20 +336,12 @@ fn a_failed_read_at_the_blind_recovery_takes_no_edid() {
                 rig.frames(10);
                 assert_eq!(
                     rig.shell().guard().safe().monitor.profile().id,
-                    "generic_15",
+                    "auto@no_screen_type",
                     "swapped {swapped}"
                 );
-                let caps = *rig.display.caps();
                 let after = &rig.display.mode_calls()[from..];
-                assert!(!after.is_empty(), "the recovery sets a mode");
-                for call in after {
-                    if let Err(e) = validated_mode(&call.requested, "generic_15", &caps) {
-                        panic!(
-                            "swapped {swapped}: call {} is no mode of generic_15: {e}",
-                            call.call
-                        );
-                    }
-                }
+                assert!(after.is_empty(), "swapped {swapped}: no mode: {after:?}");
+                assert_eq!(rig.display.active_mode(), None, "swapped {swapped}");
                 let lines = rig.shell().log_lines(100);
                 assert!(
                     lines

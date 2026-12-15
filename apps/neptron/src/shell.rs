@@ -110,6 +110,11 @@ pub struct Runtime {
     /// The `subconnector` property of the output, when the backend reads
     /// one: `VGA` names a DAC behind a DisplayPort connector.
     pub subconnector: Option<String>,
+    /// The backend drives a connector of a DRM card: a KMS run. False for
+    /// the desktop window and a test backend with no display hardware: no
+    /// tube can be on them, so they keep the 15 kHz safe start with no
+    /// Screen type (`docs/spec/tube-choice.md`, section 3).
+    pub drives_wire: bool,
     /// The forced probe of the output, when the backend has one. The
     /// display watch owns it and runs it on its own thread, after the
     /// status of the output changed

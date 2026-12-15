@@ -50,6 +50,20 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     "display: {} gives no EDID; the monitor stays until the connector reads disconnected",
                     self.runtime.output
                 ));
+                // The picture on the wire and the safe default stay, but a
+                // new proposal must not come from an EDID that is gone.
+                self.detected = Detected {
+                    edid: None,
+                    panel: None,
+                    ..self.detected.clone()
+                };
+            }
+            Seen::EdidBack(detected) => {
+                self.log(format!(
+                    "display: {} gives its EDID again",
+                    self.runtime.output
+                ));
+                self.take_detection(*detected);
             }
             Seen::Another(detected) => self.another_display(*detected, now_ns),
         }
@@ -78,23 +92,54 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.log(line);
     }
 
+    /// The run takes `detected`, a read of the watch, as its detection:
+    /// with the TV standards and the wire of the run, fitted to the caps of
+    /// the display, and with the caps of the engine that follow it.
+    fn take_detection(&mut self, mut detected: Detected) {
+        let Some(caps) = self.with_engine(|_, engine| *engine.display().caps()) else {
+            return;
+        };
+        detected = detected
+            .with_tv(self.runtime.tv_standards.clone())
+            .with_wire(self.runtime.drives_wire);
+        detected.fit_to(&caps);
+        self.detected = detected;
+        self.follow_display_caps();
+    }
+
+    /// The caps of the engine follow the display that the run detects now,
+    /// by the rule of the open: [`Detected::policy_caps`] on the caps that
+    /// the display opened with, as a limit that only cuts them
+    /// ([`neptron_video::VideoEngine::limit_caps`]). So a VGA converter
+    /// that comes during a run gets the floor of
+    /// [`crate::display::CONVERTER_PCLOCK_MIN_HZ`] as at a boot on it. A run
+    /// that drives no wire keeps the caps of its window, as at the open.
+    pub(super) fn follow_display_caps(&mut self) {
+        if !self.runtime.drives_wire {
+            return;
+        }
+        let Some(opened) = self.with_engine(|_, engine| *engine.display().caps()) else {
+            return;
+        };
+        let limit = self.detected.policy_caps(&opened);
+        self.with_engine(|_, engine| engine.limit_caps(limit));
+    }
+
     /// The run continues on `detected`, the display that the watch read:
     /// the new place, the safe default of the new monitor, and the guard's
     /// decision for it. A change that waits for a Keep ends with no
     /// notice.
-    fn another_display(&mut self, mut detected: Detected, now_ns: u64) {
-        let Some(caps) = self.with_engine(|_, engine| *engine.display().caps()) else {
+    fn another_display(&mut self, detected: Detected, now_ns: u64) {
+        if self.with_engine(|_, _| ()).is_none() {
             return;
-        };
-        detected = detected.with_tv(self.runtime.tv_standards.clone());
-        detected.fit_to(&caps);
+        }
         let identity = detected.identity();
         self.log(format!(
             "display: another monitor on {}: {} to {identity}",
             self.runtime.output, self.here.monitor
         ));
         self.here.monitor = identity;
-        self.detected = detected;
+        self.take_detection(detected);
         // The waiting changes belong to the monitor before; the settings
         // in memory go back to the stored ones before the decision.
         self.roll_back();

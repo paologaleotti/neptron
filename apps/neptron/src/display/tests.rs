@@ -1,5 +1,9 @@
 use neptron_platform::{Connector, Gpu, UNKNOWN_GPU_CAPS};
-use neptron_types::{CrtRange, MonitorKind, MonitorProfile, TvStandard};
+use neptron_testkit::FakeDisplay;
+use neptron_testkit::SimClock;
+use neptron_testkit::preset::CAPS_LOW_CLOCK;
+use neptron_types::{CrtRange, Modeline, MonitorKind, MonitorProfile, TvStandard};
+use neptron_video::{Guard, GuardRecord, SAFE_MODE_FAILED_BOOTS, VideoEngine};
 
 use super::*;
 
@@ -46,16 +50,79 @@ fn broken() -> Vec<u8> {
     b
 }
 
+/// A detection of a run that drives no wire: no DRM display, or a
+/// `Virtual` connector.
+fn no_wire() -> Detected {
+    Detected::default().with_wire(false)
+}
+
+/// A physical output with no EDID and no Screen type gets no signal, and
+/// a revert to it writes the setting back; a run with no wire keeps the
+/// 15 kHz safe start (`docs/spec/tube-choice.md`, rule 4.1).
 #[test]
-fn with_no_edid_the_safe_default_is_the_15_khz_start() {
-    let safe = Detected::default().safe(&presets(), AUTO).expect("safe");
+fn with_no_edid_a_physical_output_gets_no_signal() {
     let detected = Detected::default();
-    assert_eq!(detected.monitor_setting(&safe.monitor), SAFE_START_PROFILE);
+    for setting in [AUTO, FLAT, "gone"] {
+        let safe = detected.safe(&presets(), setting).expect("safe");
+        assert!(safe.monitor.gives_no_signal(), "{setting}");
+        assert!(safe.monitor.lacks_screen_type(), "{setting}");
+        assert_eq!(
+            safe.monitor.profile().id,
+            format!("{setting}@{NO_SCREEN_TYPE_ID}")
+        );
+        assert_eq!(detected.monitor_setting(&safe.monitor), setting);
+        let entry = MonitorRef::of(&safe.monitor);
+        assert_eq!(
+            detected.rebuild(&presets(), &entry),
+            Some(safe.monitor.clone())
+        );
+    }
+    assert_eq!(
+        detected.monitor(AUTO, &presets()),
+        Ok(Monitor::no_signal(format!("{AUTO}@{NO_SCREEN_TYPE_ID}")))
+    );
+    // No preset is needed to send nothing.
+    assert!(detected.safe(&Presets::default(), AUTO).is_ok());
+
+    let safe = no_wire().safe(&presets(), AUTO).expect("safe");
+    assert_eq!(no_wire().monitor_setting(&safe.monitor), SAFE_START_PROFILE);
+    assert!(!safe.monitor.lacks_screen_type());
     assert_eq!(safe.settings.style.key(), "auto");
     assert_eq!(safe.settings.refresh.key(), "exact");
     assert_eq!(
-        Detected::default().safe(&Presets::default(), AUTO),
+        no_wire().safe(&Presets::default(), AUTO),
         Err(MonitorError::NoSafeProfile)
+    );
+}
+
+/// A `Virtual` connector and a run that opened no DRM display drive no
+/// wire. On a KMS run, a missing card, a connector that sysfs does not
+/// show and a sysfs that cannot be read are physical outputs.
+#[test]
+fn only_a_virtual_connector_or_a_run_with_no_drm_display_drives_no_wire() {
+    let p = platform(vec![connector("Virtual-1", "Virtual", None)]);
+    assert!(Detected::of_on(&p, Some("card0"), "Virtual-1", None).no_wire);
+    let p = platform(vec![connector("VGA-1", "VGA", None)]);
+    for card in [Some("card0"), None] {
+        for output in ["VGA-1", "fake-1"] {
+            let kms = Detected::of_on(&p, card, output, None).with_wire(true);
+            assert!(!kms.no_wire, "{card:?} {output}");
+            let safe = kms.safe(&presets(), AUTO).expect("safe");
+            assert!(safe.monitor.lacks_screen_type(), "{card:?} {output}");
+        }
+    }
+    let unread = Detected::read_on(Path::new("/nonexistent/sys"), None, "VGA-1", None);
+    assert!(!unread.with_wire(true).no_wire);
+    let window = Detected::of_on(&Platform::default(), None, "window", None).with_wire(false);
+    assert!(window.no_wire);
+    assert_eq!(
+        window
+            .safe(&presets(), AUTO)
+            .expect("safe")
+            .monitor
+            .profile()
+            .id,
+        SAFE_START_PROFILE
     );
 }
 
@@ -101,7 +168,7 @@ fn auto_and_the_safe_start_of_each_display() {
             "DP",
             Some("VGA"),
             Some(PANEL_1080P),
-            SAFE_START_PROFILE,
+            "auto@no_screen_type",
         ),
         ("VGA CRT", "VGA", None, Some(CRT_ANALOG), "edid_npt_0071"),
         (
@@ -109,9 +176,9 @@ fn auto_and_the_safe_start_of_each_display() {
             "HDMI-A",
             None,
             Some(&broken),
-            SAFE_START_PROFILE,
+            "auto@no_screen_type",
         ),
-        ("no EDID", "HDMI-A", None, None, SAFE_START_PROFILE),
+        ("no EDID", "HDMI-A", None, None, "auto@no_screen_type"),
     ];
     for (what, kind, sub, edid, id) in rows {
         let name = format!("{kind}-1");
@@ -126,8 +193,16 @@ fn auto_and_the_safe_start_of_each_display() {
         assert_eq!(detected.trusts(AUTO), panel, "{what}");
         assert_eq!(detected.trusts(FLAT), panel, "{what}");
         assert!(!detected.trusts("pc_31_120"), "{what}");
+        // The EDID of a converter needs a Keep: its safe default is no
+        // signal.
+        let converter = matches!(
+            what,
+            "DP with an analog EDID" | "HDMI with an analog EDID" | "DP to VGA with a digital EDID"
+        );
+        assert_eq!(detected.converter, converter, "{what}");
         let safe = detected.safe(&presets(), AUTO).expect("safe");
-        assert_eq!(safe.monitor.profile().id, id, "{what}");
+        let safe_id = if converter { "auto@no_screen_type" } else { id };
+        assert_eq!(safe.monitor.profile().id, safe_id, "{what}");
         // A named preset bounds its safe default. `pc_31_120` lies inside
         // the 30 to 71 kHz analog EDID, so the safe default has its
         // ranges with the pixel clock limit of the EDID; with a panel EDID
@@ -202,12 +277,15 @@ fn a_named_15_khz_preset_never_falls_back_to_a_pc_range_edid() {
                 "a revert to it never names auto"
             );
         }
+        // `auto` keeps the EDID on VGA; through a converter the EDID
+        // needs a Keep, so the safe default is no signal.
         let auto = detected.safe(&presets, AUTO).expect("safe");
-        assert_eq!(
-            auto.monitor,
-            Monitor::Edid(edid.clone()),
-            "auto keeps the EDID"
-        );
+        let expected = if kind == "VGA" {
+            Monitor::Edid(edid.clone())
+        } else {
+            Monitor::no_signal("auto@no_screen_type".to_owned())
+        };
+        assert_eq!(auto.monitor, expected, "{kind}");
     }
 }
 
@@ -360,7 +438,11 @@ fn a_named_output_never_takes_the_edid_of_another_display() {
         assert_eq!(vga.edid, None, "{status:?}");
         assert_eq!(vga.panel, None, "{status:?}");
         let safe = vga.safe(&presets(), AUTO).expect("safe");
-        assert_eq!(safe.monitor.profile().id, SAFE_START_PROFILE, "{status:?}");
+        assert_eq!(
+            safe.monitor.profile().id,
+            "auto@no_screen_type",
+            "{status:?}"
+        );
     }
     // A name that no connector has (a window, a typo) takes no EDID
     // either; only `auto` looks at the other displays.
@@ -511,12 +593,12 @@ fn flat_drives_an_lcd_with_a_vga_input_in_its_listed_modes() {
     let mut detected = Detected::of(&p, "DP-1", Some("VGA"));
     detected.fit_to(&UNKNOWN_GPU_CAPS);
     assert!(!detected.trusts(FLAT), "an analog link is never trusted");
+    let auto = detected.monitor(AUTO, &presets()).expect("auto");
+    assert_eq!(auto.profile().id, "edid_npt_0071", "auto is the CRT path");
+    assert_eq!(detected.monitor_setting(&auto), AUTO);
+    // Through a converter the EDID needs a Keep.
     let safe = detected.safe(&presets(), AUTO).expect("safe");
-    assert_eq!(
-        safe.monitor.profile().id,
-        "edid_npt_0071",
-        "auto is the CRT path"
-    );
+    assert_eq!(safe.monitor.profile().id, "auto@no_screen_type");
     assert_eq!(detected.monitor_setting(&safe.monitor), AUTO);
     assert!(detected.is_crt(AUTO, &presets()));
     let flat = detected.monitor(FLAT, &presets()).expect("flat");
@@ -542,7 +624,8 @@ fn a_monitor_setting_names_a_preset_or_auto() {
         detected.monitor("gone", &presets()),
         Err(MonitorError::Unknown("gone".to_owned()))
     );
-    assert_eq!(detected.auto_text(), SAFE_START_PROFILE);
+    assert_eq!(detected.auto_text(), NO_SCREEN_TYPE_TEXT);
+    assert_eq!(no_wire().auto_text(), SAFE_START_PROFILE);
     assert_eq!(detected.flat_text(), None);
     assert!(detected.is_crt(AUTO, &presets()));
 }
@@ -575,12 +658,17 @@ fn an_unreadable_sysfs_detects_nothing() {
         Detected::read(Path::new("/nonexistent/sys"), AUTO, None),
         Detected::default()
     );
+    assert_eq!(
+        Detected::read_on(Path::new("/nonexistent/sys"), Some("card0"), "VGA-1", None),
+        Detected::default(),
+        "a physical output"
+    );
 }
 
 #[test]
 fn every_mode_of_the_fixtures_has_a_whole_khz_clock() {
     for edid in [PANEL_1080P, PANEL_2160P, TV_720P, CRT_ANALOG] {
-        let panel = panel_profile_from_edid(edid).expect("a panel profile");
+        let panel = neptron_platform::panel_profile_from_edid(edid).expect("a panel profile");
         let MonitorKind::FlatPanel { modes } = panel.profile.kind else {
             panic!("a panel");
         };
@@ -1457,7 +1545,7 @@ fn a_60_hz_game_on_pal_gets_the_pal_60_profile_when_the_output_offers_it() {
 #[test]
 fn with_no_safe_default_to_make_the_safe_default_is_no_signal() {
     let none = Presets::from_profiles(Vec::new());
-    let detected = Detected::default();
+    let detected = no_wire();
     assert!(detected.safe(&none, AUTO).is_err());
     let (safe, error) = detected.safe_or_no_signal(&none, AUTO);
     assert!(safe.monitor.gives_no_signal(), "{safe:?}");
@@ -1536,8 +1624,10 @@ fn an_edid_inside_the_preset_never_gives_no_signal() {
 
 /// A named CRT preset uses only a last known good inside its ranges: the
 /// preset itself, or a safe default made from it. A 15 kHz monitor kept
-/// before is no fallback of a 31 kHz preset. `auto`, a preset with a range
-/// under 19 kHz that holds it, and a TV output keep it.
+/// before is no fallback of a 31 kHz preset. A preset with a range under
+/// 19 kHz that holds it, and a TV output keep it. With no chosen Screen
+/// type (`auto`), a 15 kHz entry is not used on a physical output; a run
+/// with no wire keeps it.
 #[test]
 fn a_named_preset_uses_no_last_known_good_outside_its_ranges() {
     let presets = shipped_presets();
@@ -1557,8 +1647,20 @@ fn a_named_preset_uses_no_last_known_good_outside_its_ranges() {
         Some(bounded),
         "a safe default made from the preset"
     );
+    for setting in [AUTO, FLAT, "gone"] {
+        assert_eq!(usable(&none, setting, monitor("generic_15")), None);
+        assert_eq!(
+            usable(&none, setting, monitor("pc_31_120")),
+            Some(monitor("pc_31_120"))
+        );
+        assert_eq!(
+            usable(&none, setting, monitor("arcade_15_31")),
+            None,
+            "a range under 30 kHz"
+        );
+    }
     assert_eq!(
-        usable(&none, AUTO, monitor("generic_15")),
+        usable(&no_wire(), AUTO, monitor("generic_15")),
         Some(monitor("generic_15"))
     );
     assert_eq!(
@@ -1635,4 +1737,669 @@ fn a_dpi_place_names_the_board_and_the_answer_in_place_of_the_edid() {
     let placed = bare.with_place(Some("dpi-vga666-31khz".to_owned()));
     assert_eq!(placed.identity(), "dpi-vga666-31khz");
     assert_eq!(placed.with_place(None).identity(), NO_EDID_IDENTITY);
+}
+
+/// What a row of the decision table puts on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wire {
+    /// No signal, because no Screen type is set.
+    NoScreenType,
+    /// No signal of a named fixed-frequency preset (ADR 0027).
+    NoSignal,
+    /// The profile with this id.
+    Id(&'static str),
+}
+
+/// What happens to the guard in a row, after its start.
+enum Then {
+    /// Nothing: the boot alone.
+    Boot,
+    /// The blind recovery, after the boot.
+    Recover,
+    /// Another display on the connector, after the boot: the display of
+    /// the row is the one of the boot, and this one comes in its place.
+    Replug(Box<Detected>),
+}
+
+/// A row of `docs/spec/tube-choice.md`, section 8: the row number, the
+/// detected display, the Screen type, the record, what happens after the
+/// start, the monitor on the engine after it, whether a prompt waits, and
+/// the monitor after the prompt ends with no Keep (the same when no
+/// prompt waits).
+struct TableRow {
+    row: u8,
+    detected: Detected,
+    setting: &'static str,
+    record: GuardRecord,
+    then: Then,
+    first: Wire,
+    prompt: bool,
+    revert: Wire,
+}
+
+/// `CRT_ANALOG` with a range from `h_min_khz` and its checksum fixed: the
+/// EDID of a projector or a KVM switch when `h_min_khz` is 15.
+fn crt_analog_from(h_min_khz: u8) -> Vec<u8> {
+    const RANGE_H_MIN: usize = 0x4f;
+    let mut edid = CRT_ANALOG.to_vec();
+    edid[RANGE_H_MIN] = h_min_khz;
+    let sum = edid[..127].iter().fold(0_u8, |s, b| s.wrapping_add(*b));
+    edid[127] = 0_u8.wrapping_sub(sum);
+    edid
+}
+
+/// The base block of `PANEL_1080P`, a digital EDID, with 720x240 and
+/// 1440x240 near 15.7 kHz as detailed timings in place of its range and
+/// its last descriptor, and no extension. With `standard` false its
+/// standard timings are unused and 1440x240 is its preferred timing too,
+/// so it lists only the 15 kHz modes.
+fn digital_240p(standard: bool) -> Vec<u8> {
+    const DESCRIPTOR_1: usize = 0x36;
+    const DESCRIPTOR_2: usize = 0x48;
+    const DESCRIPTOR_4: usize = 0x6c;
+    const STANDARD: std::ops::Range<usize> = 0x26..0x36;
+    const EXTENSIONS: usize = 0x7e;
+    // 13.5 MHz, 720 + 138 blank (sync 19 + 62), 240 + 22 (4 + 3).
+    const DTD_720X240: [u8; 18] = [
+        0x46, 0x05, 0xd0, 0x8a, 0x20, 0xf0, 0x16, 0x00, 0x13, 0x3e, 0x43, 0x00, 0, 0, 0, 0, 0, 0x18,
+    ];
+    // 27 MHz, 1440 + 276 blank (sync 38 + 124), 240 + 22 (4 + 3).
+    const DTD_1440X240: [u8; 18] = [
+        0x8c, 0x0a, 0xa0, 0x14, 0x51, 0xf0, 0x16, 0x00, 0x26, 0x7c, 0x43, 0x00, 0, 0, 0, 0, 0, 0x18,
+    ];
+    let mut edid = PANEL_1080P[..128].to_vec();
+    edid[DESCRIPTOR_2..DESCRIPTOR_2 + 18].copy_from_slice(&DTD_720X240);
+    edid[DESCRIPTOR_4..DESCRIPTOR_4 + 18].copy_from_slice(&DTD_1440X240);
+    if !standard {
+        edid[STANDARD].fill(0x01);
+        edid[DESCRIPTOR_1..DESCRIPTOR_1 + 18].copy_from_slice(&DTD_1440X240);
+    }
+    edid[EXTENSIONS] = 0;
+    let sum = edid[..127].iter().fold(0_u8, |s, b| s.wrapping_add(*b));
+    edid[127] = 0_u8.wrapping_sub(sum);
+    edid
+}
+
+/// The 15 kHz modes of a digital EDID are dropped by the wire: on a DP
+/// connector that ends in a VGA converter, the flat-panel profile has no
+/// mode under 30 kHz, and none at all when the EDID lists only 15 kHz
+/// modes. On HDMI the same EDID keeps them.
+#[test]
+fn an_analog_wire_drops_the_15_khz_modes_of_a_digital_edid() {
+    let low = |d: &Detected| -> Vec<u16> {
+        let Some(panel) = &d.panel else {
+            return Vec::new();
+        };
+        let MonitorKind::FlatPanel { modes } = &panel.profile.kind else {
+            panic!("not a panel");
+        };
+        modes
+            .iter()
+            .filter(|m| m.line_rate_mhz() < 30_000_000)
+            .map(|m| m.hactive)
+            .collect()
+    };
+    let edid = digital_240p(true);
+    let hdmi = detected_on(connector("HDMI-A-1", "HDMI-A", Some(&edid)), None);
+    // The caps of the fit take 720x240 away for its 13.5 MHz clock; the
+    // 27 MHz of 1440x240 is in them.
+    assert_eq!(low(&hdmi), [1440], "a digital wire keeps a 15 kHz mode");
+    let dp_vga = detected_on(connector("DP-1", "DP", Some(&edid)), Some("VGA"));
+    assert!(dp_vga.converter);
+    assert!(dp_vga.panel.is_some(), "the modes at 31 kHz and more stay");
+    assert_eq!(low(&dp_vga), Vec::<u16>::new());
+    let vga = detected_on(connector("VGA-1", "VGA", Some(&edid)), None);
+    assert_eq!(low(&vga), Vec::<u16>::new(), "a VGA pin is analog too");
+
+    let only_15 = digital_240p(false);
+    let dp_vga = detected_on(connector("DP-1", "DP", Some(&only_15)), Some("VGA"));
+    assert_eq!(dp_vga.panel, None, "no mode stays, so no panel profile");
+    let flat = dp_vga.monitor(FLAT, &shipped_presets());
+    assert!(
+        !matches!(&flat, Ok(m) if !bound::at_or_above_edid_floor(m)),
+        "flat gives nothing under 30 kHz: {flat:?}"
+    );
+}
+
+/// The detection of `connector` on a KMS run, driven with `subconnector`.
+fn detected_on(connector: Connector, subconnector: Option<&str>) -> Detected {
+    let name = connector.name.clone();
+    let p = platform(vec![connector]);
+    let mut detected = Detected::of_on(&p, Some("card0"), &name, subconnector).with_wire(true);
+    detected.fit_to(&UNKNOWN_GPU_CAPS);
+    detected
+}
+
+fn assert_wire(monitor: &Monitor, wire: Wire, what: &str) {
+    match wire {
+        Wire::NoScreenType => assert!(monitor.lacks_screen_type(), "{what}: {monitor:?}"),
+        Wire::NoSignal => {
+            assert!(monitor.gives_no_signal(), "{what}: {monitor:?}");
+            assert!(!monitor.lacks_screen_type(), "{what}: {monitor:?}");
+        }
+        Wire::Id(id) => {
+            assert!(!monitor.gives_no_signal(), "{what}: {monitor:?}");
+            assert_eq!(monitor.profile().id, id, "{what}");
+        }
+    }
+}
+
+/// A record with `last_known_good`.
+fn kept(last_known_good: Monitor) -> GuardRecord {
+    GuardRecord {
+        last_known_good: Some(last_known_good),
+        ..GuardRecord::default()
+    }
+}
+
+/// The configuration of `monitor` with `settings`.
+fn config_of(monitor: Monitor, settings: PolicySettings) -> DisplayConfig {
+    DisplayConfig { monitor, settings }
+}
+
+/// The real guard on a fake display for a row: the start that the boot
+/// makes ([`Detected::guard_start`]), [`Guard::boot`], then the step of
+/// the row. Returns the guard and the engine.
+fn run_row(r: &TableRow, presets: &Presets) -> (Guard, VideoEngine<FakeDisplay>) {
+    let setting = guard_setting(r, presets);
+    let start = r
+        .detected
+        .guard_start(presets, &setting, "ntsc", r.record.last_known_good.clone())
+        .expect("a start");
+    let settings = start.safe.settings;
+    let clock = SimClock::new();
+    let fake = FakeDisplay::new(clock.clone(), CAPS_LOW_CLOCK);
+    let mut engine = VideoEngine::new(fake, start.safe.monitor.clone(), settings, true);
+    let record = GuardRecord {
+        last_known_good: start.last_known_good,
+        ..r.record.clone()
+    };
+    let wanted = config_of(start.wanted, settings);
+    let (mut guard, _) = Guard::boot(record, wanted, start.safe, start.trusted, 0, &mut engine);
+    match &r.then {
+        Then::Boot => {}
+        // The record and the events are not part of the table.
+        Then::Recover => drop(guard.recover(&mut engine)),
+        Then::Replug(other) => {
+            let start = other
+                .guard_start(
+                    presets,
+                    &setting,
+                    "ntsc",
+                    guard.record().last_known_good.clone(),
+                )
+                .expect("a start");
+            let wanted = config_of(start.wanted, settings);
+            drop(guard.replug(
+                start.last_known_good,
+                wanted,
+                start.safe,
+                start.trusted,
+                &mut engine,
+            ));
+        }
+    }
+    (guard, engine)
+}
+
+/// The Screen type of a row: the setting, or on the `DPI` connector of a
+/// board the screen type of the board answer that the setting names.
+fn guard_setting(r: &TableRow, presets: &Presets) -> String {
+    use crate::video_output::MonitorAnswer;
+    let answer = match r.setting {
+        "board 15khz" => MonitorAnswer::Khz15,
+        "board 31khz" => MonitorAnswer::Khz31,
+        setting => return setting.to_owned(),
+    };
+    crate::video_output::screen_type_for(answer, AUTO, presets).0
+}
+
+/// Ticks the guard with no picture until no prompt waits.
+fn end_the_prompt(guard: &mut Guard, engine: &mut VideoEngine<FakeDisplay>) {
+    const STEP_NS: u64 = 1_000_000_000;
+    const LIMIT_NS: u64 = 120_000_000_000;
+    let mut now_ns = STEP_NS;
+    while guard.pending().is_some() {
+        assert!(now_ns < LIMIT_NS, "the prompt never ended");
+        drop(guard.tick(now_ns, engine));
+        now_ns += STEP_NS;
+    }
+}
+
+/// The decision table of `docs/spec/tube-choice.md`, section 8, through
+/// the real guard: the start that the boot makes
+/// ([`Detected::guard_start`]), `Guard::boot`, and for the rows of the
+/// guard states `Guard::recover` and `Guard::replug`. For each row, the
+/// monitor on the engine, whether a prompt waits, and the monitor after
+/// the prompt ends with no Keep. No row puts a line rate under 30 kHz on
+/// the engine unless its Screen type is chosen or it drives no wire.
+#[test]
+fn the_decision_table_of_the_tube_choice() {
+    let presets = shipped_presets();
+    let preset = |id: &str| Monitor::Profile(presets.get(id).expect(id).clone());
+    let vga = |edid: Option<&[u8]>| detected_on(connector("VGA-1", "VGA", edid), None);
+    let dp_vga = || detected_on(connector("DP-1", "DP", Some(CRT_ANALOG)), Some("VGA"));
+    let hdmi = |edid: Option<&[u8]>| detected_on(connector("HDMI-A-1", "HDMI-A", edid), None);
+    let dpi = || detected_on(connector("DPI-1", "DPI", None), None);
+    let low = crt_analog_from(15);
+    let edid_profile = dp_vga().monitor(AUTO, &presets).expect("the EDID");
+    let dp_unknown = detected_on(
+        Connector {
+            status: ConnectorStatus::Unknown,
+            ..connector("DP-1", "DP", None)
+        },
+        None,
+    );
+    let virtual_one = detected_on(connector("Virtual-1", "Virtual", None), None);
+    let edid_240p = digital_240p(true);
+    let dp_vga_240p = detected_on(connector("DP-1", "DP", Some(&edid_240p)), Some("VGA"));
+    let tv = vga(None).with_tv(Some(vec![TvStandard::Ntsc, TvStandard::Pal]));
+    let ntsc = "tv_ntsc";
+    assert_eq!(TvStandard::Ntsc.profile().id, ntsc);
+    let none = GuardRecord::default;
+    let safe_mode = || GuardRecord {
+        safe_mode: true,
+        ..GuardRecord::default()
+    };
+    let failed = || GuardRecord {
+        failed_boots: SAFE_MODE_FAILED_BOOTS,
+        ..GuardRecord::default()
+    };
+    let pc = Id("edid_npt_0071");
+
+    let row = |row, detected, setting, record, then, first, prompt, revert| TableRow {
+        row,
+        detected,
+        setting,
+        record,
+        then,
+        first,
+        prompt,
+        revert,
+    };
+    use Then::{Boot, Recover, Replug};
+    use Wire::{Id, NoScreenType, NoSignal};
+    let rows = vec![
+        row(
+            1,
+            vga(None),
+            AUTO,
+            none(),
+            Boot,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            2,
+            vga(None),
+            AUTO,
+            kept(preset("generic_15")),
+            Boot,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            3,
+            vga(None),
+            FLAT,
+            none(),
+            Boot,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            4,
+            vga(None),
+            "gone",
+            none(),
+            Boot,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            5,
+            vga(None),
+            "generic_15",
+            none(),
+            Boot,
+            Id("generic_15"),
+            false,
+            Id("generic_15"),
+        ),
+        row(
+            6,
+            vga(None),
+            "arcade_15",
+            none(),
+            Boot,
+            Id("arcade_15"),
+            true,
+            Id("generic_15"),
+        ),
+        row(
+            7,
+            vga(None),
+            "pc_31_120",
+            none(),
+            Boot,
+            Id("pc_31_120"),
+            true,
+            NoSignal,
+        ),
+        row(
+            7,
+            vga(None),
+            "arcade_31",
+            none(),
+            Boot,
+            Id("arcade_31"),
+            true,
+            NoSignal,
+        ),
+        row(
+            7,
+            vga(None),
+            "arcade_25",
+            none(),
+            Boot,
+            Id("arcade_25"),
+            true,
+            NoSignal,
+        ),
+        row(8, vga(Some(CRT_ANALOG)), AUTO, none(), Boot, pc, false, pc),
+        row(9, vga(Some(&low)), AUTO, none(), Boot, pc, false, pc),
+        row(
+            10,
+            vga(Some(CRT_ANALOG)),
+            "generic_15",
+            none(),
+            Boot,
+            Id("generic_15"),
+            false,
+            Id("generic_15"),
+        ),
+        row(
+            11,
+            vga(Some(CRT_ANALOG)),
+            "pc_31_120",
+            none(),
+            Boot,
+            Id("pc_31_120"),
+            true,
+            Id("pc_31_120@edid_npt_0071"),
+        ),
+        row(12, dp_vga(), AUTO, none(), Boot, pc, true, NoScreenType),
+        row(
+            13,
+            dp_vga(),
+            AUTO,
+            kept(edid_profile.clone()),
+            Boot,
+            pc,
+            false,
+            pc,
+        ),
+        row(
+            14,
+            dp_vga(),
+            AUTO,
+            kept(preset("generic_15")),
+            Boot,
+            pc,
+            true,
+            NoScreenType,
+        ),
+        row(
+            15,
+            dp_unknown,
+            AUTO,
+            none(),
+            Boot,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            16,
+            dp_vga(),
+            "generic_15",
+            none(),
+            Boot,
+            Id("generic_15"),
+            false,
+            Id("generic_15"),
+        ),
+        row(
+            17,
+            dp_vga(),
+            FLAT,
+            none(),
+            Boot,
+            Id("panel_npt_0071"),
+            true,
+            NoScreenType,
+        ),
+        row(
+            18,
+            hdmi(Some(PANEL_1080P)),
+            AUTO,
+            none(),
+            Boot,
+            Id("panel_npt_1080"),
+            false,
+            Id("panel_npt_1080"),
+        ),
+        row(
+            19,
+            hdmi(None),
+            AUTO,
+            none(),
+            Boot,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            20,
+            hdmi(None),
+            "generic_15",
+            none(),
+            Boot,
+            Id("generic_15"),
+            false,
+            Id("generic_15"),
+        ),
+        row(
+            21,
+            vga(None),
+            AUTO,
+            safe_mode(),
+            Boot,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            21,
+            hdmi(None),
+            AUTO,
+            failed(),
+            Boot,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            22,
+            dp_vga(),
+            AUTO,
+            safe_mode(),
+            Boot,
+            pc,
+            true,
+            NoScreenType,
+        ),
+        row(
+            23,
+            vga(None),
+            AUTO,
+            none(),
+            Recover,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            24,
+            dp_vga(),
+            AUTO,
+            kept(edid_profile.clone()),
+            Recover,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            25,
+            vga(Some(CRT_ANALOG)),
+            AUTO,
+            none(),
+            Replug(Box::new(vga(None))),
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(26, tv, AUTO, none(), Boot, Id(ntsc), false, Id(ntsc)),
+        row(
+            27,
+            dpi(),
+            "board 15khz",
+            none(),
+            Boot,
+            Id("generic_15"),
+            false,
+            Id("generic_15"),
+        ),
+        row(
+            28,
+            dpi(),
+            "board 31khz",
+            none(),
+            Boot,
+            Id("pc_31_120"),
+            true,
+            NoSignal,
+        ),
+        row(
+            29,
+            virtual_one,
+            AUTO,
+            none(),
+            Boot,
+            Id("generic_15"),
+            false,
+            Id("generic_15"),
+        ),
+        row(
+            30,
+            dp_vga_240p,
+            FLAT,
+            none(),
+            Boot,
+            Id("panel_npt_1080"),
+            true,
+            NoScreenType,
+        ),
+    ];
+    for r in rows {
+        let what = format!("row {} ({})", r.row, r.setting);
+        let (mut guard, mut engine) = run_row(&r, &presets);
+        let first = guard.active().monitor.clone();
+        assert_wire(&first, r.first, &format!("{what}, the first monitor"));
+        assert_eq!(guard.pending().is_some(), r.prompt, "{what}, the prompt");
+        end_the_prompt(&mut guard, &mut engine);
+        let revert = guard.active().monitor.clone();
+        assert_wire(&revert, r.revert, &format!("{what}, after the prompt"));
+        let d = &r.detected;
+        let chosen = presets.get(&guard_setting(&r, &presets)).is_some() || d.no_wire || d.is_tv();
+        for monitor in [&first, &revert] {
+            assert!(
+                chosen || bound::at_or_above_edid_floor(monitor),
+                "{what}: a line rate under 30 kHz with no chosen Screen type: {monitor:?}"
+            );
+        }
+        if d.converter {
+            let caps = d.policy_caps(&UNKNOWN_GPU_CAPS);
+            assert!(caps.pclock_min_hz >= CONVERTER_PCLOCK_MIN_HZ, "{what}");
+            assert!(
+                d.backend_caps(r.setting).pclock_min_hz >= CONVERTER_PCLOCK_MIN_HZ,
+                "{what}"
+            );
+        }
+    }
+    // Row 9: the range of the low EDID starts at 30 kHz.
+    let low = vga(Some(&low)).monitor(AUTO, &presets).expect("the EDID");
+    assert!(
+        ranges(low.profile())
+            .iter()
+            .all(|r| r.h_min_mhz == 30_000_000)
+    );
+}
+
+/// With no chosen Screen type, a last known good is used only when every
+/// line rate it allows is at 30 kHz or more: a flat-panel profile with a
+/// 15 kHz mode and a TV profile are not used on an analog output with
+/// `auto`; a panel with 31 kHz modes is.
+#[test]
+fn a_last_known_good_with_a_mode_under_30_khz_needs_a_screen_type() {
+    let presets = shipped_presets();
+    let mode = |htotal: u16| Modeline {
+        pclock_hz: 13_500_000,
+        hactive: 640,
+        hsync_start: 656,
+        hsync_end: 720,
+        htotal,
+        vactive: 240,
+        vsync_start: 244,
+        vsync_end: 247,
+        vtotal: 262,
+        interlace: false,
+        doublescan: false,
+        hsync_positive: false,
+        vsync_positive: false,
+    };
+    let panel = |id: &str, htotal| {
+        Monitor::Profile(MonitorProfile {
+            id: id.to_owned(),
+            kind: MonitorKind::FlatPanel {
+                modes: vec![mode(htotal)],
+            },
+        })
+    };
+    // 13.5 MHz over 858 is 15.7 kHz; over 429, 31.5 kHz.
+    let at_15 = panel("lcd_15", 858);
+    let at_31 = panel("lcd_31", 429);
+    let detected = Detected::default();
+    let usable =
+        |kept: &Monitor| detected.usable_last_known_good(&presets, AUTO, Some(kept.clone()));
+    assert_eq!(usable(&at_15), None);
+    assert_eq!(usable(&at_31), Some(at_31.clone()));
+    let tv = Monitor::Profile(TvStandard::Ntsc.profile());
+    assert_eq!(usable(&tv), None);
+}
+
+/// The setting of a no signal with no Screen type is the setting it was
+/// made for, also when that setting holds the mark of a derived id.
+#[test]
+fn the_setting_of_a_display_with_no_screen_type_is_the_one_it_was_made_for() {
+    let detected = no_wire();
+    for setting in [AUTO, "gone", "pc_31_120@x"] {
+        let monitor = Monitor::no_screen_type(setting);
+        assert!(monitor.lacks_screen_type());
+        assert_eq!(detected.monitor_setting(&monitor), setting);
+    }
 }

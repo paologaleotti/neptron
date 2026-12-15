@@ -23,9 +23,10 @@ use crate::load::LoadPolicy;
 use crate::repo::Repo;
 
 /// The screen that the check waits for: the home screen of the game list.
-/// `vkms` reports no EDID, so `display.monitor = auto` gives `generic_15`,
-/// which is also the safe default: the guard opens no boot prompt and
-/// shows no notice (ADR 0013). The home screen has no timer, so the golden
+/// `vkms` reports no EDID on a `Virtual` connector, which has no wire, so
+/// `display.monitor = auto` gives `generic_15`, which is also the safe
+/// default: the guard opens no boot prompt and shows no notice (ADR 0013,
+/// ADR 0037). The home screen has no timer, so the golden
 /// image is the same on every run.
 pub const GAME_LIST_SCREEN: &str = "home";
 /// The screen of a notice: the check waits for it before it dismisses the

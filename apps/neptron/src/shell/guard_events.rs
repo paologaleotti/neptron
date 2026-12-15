@@ -195,7 +195,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     self.runtime.subconnector.as_deref(),
                 )
                 .with_tv(self.runtime.tv_standards.clone())
-                .with_place(self.place_identity());
+                .with_place(self.place_identity())
+                .with_wire(self.runtime.drives_wire);
                 detected.fit_to(&caps);
                 let identity = detected.identity();
                 if identity != self.here.monitor {
@@ -221,7 +222,13 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 };
             }
         }
+        self.follow_display_caps();
         self.follow_stored_monitor();
+        // The recovery tries the settings under a prompt when the safe
+        // default gives no signal: they must be those of the display read
+        // now, not those of the monitor of the boot.
+        let wanted = self.display_config().unwrap_or_else(|| self.safe.clone());
+        self.guard.set_wanted(wanted);
     }
 
     /// The view of the display for the blind recovery at `now_ns`: the

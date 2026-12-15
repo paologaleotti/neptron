@@ -74,8 +74,13 @@ pub enum Seen {
     /// the monitor of the run was last read.
     Disconnected,
     /// Reads in a row give no EDID for a monitor that gave one, with no
-    /// disconnect in between: the run keeps its monitor.
+    /// disconnect in between: the run keeps its monitor and its picture,
+    /// and new proposals take no EDID.
     EdidLost,
+    /// The EDID of the monitor of the run reads again after
+    /// [`Seen::EdidLost`]: the detection of that read, with no TV
+    /// standards and not fitted to the caps. Boxed as for `Another`.
+    EdidBack(Box<Detected>),
     /// Another monitor is on the driven connector. Boxed: a detection is
     /// large, and most reads are `Nothing`.
     Another(Box<Detected>),
@@ -97,6 +102,8 @@ pub enum Seen {
 pub struct ReplugFilter {
     disconnected: bool,
     place: Option<String>,
+    /// [`Seen::EdidLost`] was said, and no read gave the EDID since.
+    edid_lost: bool,
 }
 
 impl ReplugFilter {
@@ -107,6 +114,7 @@ impl ReplugFilter {
         Self {
             disconnected: false,
             place,
+            edid_lost: false,
         }
     }
 
@@ -143,12 +151,16 @@ impl ReplugFilter {
         let identity = detected.identity();
         if identity == seen {
             self.disconnected = false;
+            if std::mem::take(&mut self.edid_lost) {
+                return Seen::EdidBack(Box::new(detected));
+            }
             return Seen::Nothing;
         }
         let edid_lost = identity == NO_EDID_IDENTITY && seen != NO_EDID_IDENTITY;
         if edid_lost && !self.disconnected {
             // Said once, at the count where another EDID would count.
             return if read.in_a_row == AGREEING_READS {
+                self.edid_lost = true;
                 Seen::EdidLost
             } else {
                 Seen::Nothing
@@ -163,6 +175,7 @@ impl ReplugFilter {
             return Seen::Nothing;
         }
         self.disconnected = false;
+        self.edid_lost = false;
         Seen::Another(Box::new(detected))
     }
 }
@@ -635,6 +648,30 @@ mod tests {
             Seen::EdidLost,
             "with no place the read is the identity none"
         );
+    }
+
+    /// One failed DDC read says nothing. Two in a row say `EdidLost` once,
+    /// and the first read of the same EDID after it says `EdidBack` once,
+    /// with that EDID.
+    #[test]
+    fn a_lost_edid_that_reads_again_comes_back_once() {
+        let crt = vga(ConnectorStatus::Connected, Some(edid(1)));
+        let before = identity(&crt);
+        let lost = vga(ConnectorStatus::Connected, None);
+        let mut filter = ReplugFilter::default();
+        let mut take =
+            |p: &Platform, n| filter.take(&read(p.clone(), n), None, "VGA-1", None, &before);
+        assert_eq!(take(&lost, 1), Seen::Nothing, "one failed read");
+        assert_eq!(take(&crt, 1), Seen::Nothing, "it was no loss");
+        assert_eq!(take(&lost, 1), Seen::Nothing);
+        assert_eq!(take(&lost, 2), Seen::EdidLost);
+        assert_eq!(take(&lost, 3), Seen::Nothing, "said once");
+        let Seen::EdidBack(back) = take(&crt, 1) else {
+            panic!("no EdidBack");
+        };
+        assert_eq!(back.identity(), before);
+        assert!(back.edid_hash.is_some(), "the read has the EDID");
+        assert_eq!(take(&crt, 2), Seen::Nothing, "said once");
     }
 
     /// A CRT with an EDID and failed DDC reads: no read of `none` counts

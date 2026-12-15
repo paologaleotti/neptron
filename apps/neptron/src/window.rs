@@ -89,6 +89,7 @@ pub fn run(options: &Options, taken: Taken, quit: Arc<AtomicBool>, log: LogLines
         output: "window".to_owned(),
         card: None,
         subconnector: None,
+        drives_wire: false,
         probe: None,
         tv_standards: None,
         notices,
