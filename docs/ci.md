@@ -45,7 +45,7 @@ The checks of each image, in this order, each one also after an earlier one fail
 | --- | --- |
 | `x86_64` (KVM) | `os boot-check --firmware bios`, `os boot-check --firmware uefi`, `os app-check`, `kms-check`, `gles-compare`, `os selftest-check`, `core-trace --allow-missing-roms`, `os share-check` (all cases) |
 | `aarch64` (TCG) | `os boot-check`, `os app-check`, `gles-compare` |
-| `rpi-arm64` | The build runs `board/rpi/check-kernel-config.sh`, `board/rpi/check-kernel-patches.sh` and `board/rpi/check-device-trees.sh`; then `.github/check-pi-image.sh` reads the SD card image |
+| `rpi-arm64` | The build runs `board/rpi/check-kernel-config.sh` (it also fails when `OF_CONFIGFS` is on), `board/rpi/check-kernel-patches.sh`, `board/rpi/check-device-trees.sh` and `board/rpi/check-board-forms.sh` (each RGB board form applied with dtmerge to each Pi tree); then `.github/check-pi-image.sh` reads the SD card image |
 
 `ubuntu-24.04-arm` has no KVM, so the aarch64 guest runs under TCG, about 100 times slower than with a hypervisor. The checks that measure time (`kms-check`, `os selftest-check`, `core-trace`) cannot pass at that speed. The owner decided: CI runs them on x86\_64 under KVM only. For aarch64 they run on a developer machine with a hypervisor (an Apple Silicon Mac, or an arm64 Linux host with KVM), before a change to the aarch64 image or to the device crates merges. A self-hosted arm64 runner with KVM would bring them back into CI: add them to the `checks` of the `aarch64` entry.
 

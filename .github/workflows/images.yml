@@ -486,7 +486,8 @@ jobs:
         run: cargo xtask os share-check --arch ${{ matrix.arch }}
 
       # QEMU does not boot the Pi image. The build ran its kernel checks
-      # (check-kernel-config.sh, check-kernel-patches.sh); this checks the
+      # (check-kernel-config.sh, check-kernel-patches.sh) and its device
+      # tree checks (check-device-trees.sh, check-board-forms.sh); this checks the
       # layout of the SD card image that post-image.sh wrote, for the
       # variant of the target: a name that ends in -dev is the development
       # variant, any other the release.
