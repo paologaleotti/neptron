@@ -65,9 +65,11 @@ fn a_grid_source_gives_the_whole_khz_dividers_inside_the_limits() {
             1_280, 1_600, 1_920, 2_400, 3_200, 3_840, 4_800, 6_400, 9_600, 19_200
         ]
     );
+    assert_eq!(matrix.entries()[0].pclock_grid_source_hz, Some(19_200_000));
     // No grid fields, no grid: an older file reads as before.
     let plain = Matrix::parse(&table("")).unwrap();
     assert_eq!(plain.entries()[0].caps.pclock_grid, None);
+    assert_eq!(plain.entries()[0].pclock_grid_source_hz, None);
 }
 
 #[test]

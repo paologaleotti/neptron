@@ -117,6 +117,9 @@ pub struct GpuEntry {
     /// gives them. They apply only to an [`OutputKind::Digital`] output; an
     /// analog output, also a DAC on the same connector, keeps `caps`.
     pub digital: Vec<DigitalLimits>,
+    /// The rate of the source of the clock grid of `caps`, in Hz: the
+    /// crystal of the chip. `None` for an entry with no grid.
+    pub pclock_grid_source_hz: Option<u32>,
 }
 
 /// The highest pixel clock and the largest mode of a digital link on some
@@ -447,6 +450,7 @@ impl TryFrom<EntryFile> for GpuEntry {
                     max_height: p.max_height,
                 })
                 .collect(),
+            pclock_grid_source_hz: file.pclock_grid_source_hz,
         };
         // The grid reads the clock limits, so they are checked first and a
         // broken limit gets its own message.
