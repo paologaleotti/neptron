@@ -445,6 +445,8 @@ Before the DPI card opens, the start reads `/proc/device-tree` and checks, by a 
 
 A mismatch counts as "no DPI connector": the loop guard takes the output rule and shows `The video output did not change. This start uses HDMI.` (video-output 3.7). The log names the property and the two values. Tier 1 tests on fixture trees made from the merged trees of 8.3: each board on each model passes; a `gpio0` group, a wrong format, an `interlaced` flag, a disabled node, and a missing node each fail with their reason.
 
+The tree that the start reads is the tree of the boot: nothing in the image applies an overlay at run time. The overlays are lines of `config.txt` that the firmware applies (8.1), no init script or app uses `configfs` or `/sys/kernel/config`, and the image has no target `dtoverlay` tool. So the image needs no `CONFIG_OF_CONFIGFS`. The rule: the image turns `CONFIG_OF_CONFIGFS` off, and `check-kernel-config.sh` fails when it is on. With it on, a process with root could change the tree after this check.
+
 ### 8.5 Interlace on the Pi 3 and the Pi 4
 
 The owner chose option C (decision 13): the patch is in the image, and interlace is on now on a Pi 3 and a Pi 4, for each board, marked untested per board and model. Research 11 has what others do. The other options (A: patch, interlace off; B: no patch; D: the Pi 5 PIO path) are not built.
