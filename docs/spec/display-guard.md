@@ -1,6 +1,6 @@
 # The display guard: when it asks, when it reverts, what it keeps
 
-This spec settles OP-105 and OP-076. It describes when the guard opens the keep or revert dialog, how a boot counts as failed, what the record keeps, and which notices the user sees. ADR 0013 records the changes to the safety rules (rows 4 and 5 of `docs/definition/05-crt-safety-model.md`, and the flat panel first-boot rule). `docs/flows/03-guard.md` describes the guard as built.
+This spec settles OP-105 and OP-076. `docs/spec/tube-choice.md` (T152, ADR 0037) changes the safe default of a display with no usable EDID and no chosen Screen type: it is no signal, not `generic_15`. Where this spec says `generic_15` for such a display, that spec wins. It describes when the guard opens the keep or revert dialog, how a boot counts as failed, what the record keeps, and which notices the user sees. ADR 0013 records the changes to the safety rules (rows 4 and 5 of `docs/definition/05-crt-safety-model.md`, and the flat panel first-boot rule). `docs/flows/03-guard.md` describes the guard as built.
 
 ## Facts that drive the design
 
@@ -58,9 +58,9 @@ A trusted flat panel is also the safe default of the run, in its native mode as 
 
 - After a kept change (a Keep in the dialog, or "Keep this picture"): from the detection of the run and the stored `display.monitor`. It reads no file. So a monitor preset kept in the run bounds the safe default of a later safe state of the same run, as it bounds that of the next boot.
 - At another display during the run (see "Another display during a run"), from the detection that the display watch read.
-- At the blind recovery, before the safe default goes to the engine. The display watch can miss another monitor (see "What the watch cannot see"), so another monitor can be on the connector. The recovery asks the display watch for a forced probe of the driven connector and a read after it (see "The probe at the blind recovery"), so a stale `edid` file does not give the safe default of the monitor before. When the watch gives no read in time, the recovery reads the display from sysfs on the frame thread: one small read, only in this rare action that the user holds for 5 s. A read that fails drops the EDID of the detection: the monitor can have changed, so the safe default is that of a display with no EDID (`generic_15`, or the bound of a named preset). The identity of the place stays, and the log says that the read failed.
+- At the blind recovery, before the safe default goes to the engine. The display watch can miss another monitor (see "What the watch cannot see"), so another monitor can be on the connector. The recovery asks the display watch for a forced probe of the driven connector and a read after it (see "The probe at the blind recovery"), so a stale `edid` file does not give the safe default of the monitor before. When the watch gives no read in time, the recovery reads the display from sysfs on the frame thread: one small read, only in this rare action that the user holds for 5 s. A read that fails drops the EDID of the detection: the monitor can have changed, so the safe default is that of a display with no EDID (no signal with no chosen Screen type, `docs/spec/tube-choice.md`; or the bound of a named preset). The identity of the place stays, and the log says that the read failed.
 
-A named preset on a panel tells the frontend that a CRT can be behind an adapter, so its safe default stays the 15 kHz safe start, or no signal for a preset with no range under 19 kHz (rule 15). On every other display the safe default does not change: the CRT EDID profile, or `generic_15`, or the TV profile of NTSC (or of the first standard the output offers).
+A named preset on a panel tells the frontend that a CRT can be behind an adapter, so its safe default stays the 15 kHz safe start, or no signal for a preset with no range under 19 kHz (rule 15). On every other display the safe default does not change: the CRT EDID profile (no signal on a converter path), or no signal with no usable EDID (`docs/spec/tube-choice.md`), or the TV profile of NTSC (or of the first standard the output offers).
 
 ## A named preset bounds the safe default
 
@@ -90,7 +90,7 @@ Examples with the shipped presets:
 | `ntsc`, `pal` | the preset itself | the preset itself |
 | `d9200` on an EDID of 31 to 38 kHz | its ranges 31 to 32 kHz and 37 to 38 kHz, no mode from 32 to 37 kHz | `generic_15` |
 
-With `auto` or `flat` the rules of "Trust" apply as before: the CRT EDID profile is the safe default. A name that no preset has gives no bound: the EDID profile, as with `auto`. A named preset with no CRT range (a custom panel or TV profile) bounds no line rate: the safe default is `generic_15`.
+With `auto` or `flat` the rules of "Trust" apply as before: the CRT EDID profile is the safe default. A name that no preset has gives no bound: the EDID profile, as with `auto`, or no signal with no usable EDID (`docs/spec/tube-choice.md`). A named preset with no CRT range (a custom panel or TV profile) bounds no line rate: the safe default is `generic_15`.
 
 So the revert target of a boot prompt, safe mode, the blind recovery and the next boots stay inside the named preset:
 
@@ -112,7 +112,7 @@ Owner decision of 2026-12-03 (OP-133, point 3, ADR 0027): a lower line rate can 
 - `display.monitor` names a preset whose every range is at 19 kHz or more (the PC presets `pc_31_120` and `pc_70_120`, the arcade presets `arcade_25` and `arcade_31`, and every other such preset), and
 - the display gives no usable EDID: no EDID, a panel EDID, or an analog EDID with no part in common with the preset.
 
-A preset with a range under 19 kHz keeps the rule of the table above. `auto` and `flat` with no EDID keep `generic_15`. An analog EDID with a part in common with the preset always gives a picture: the owner's 31 kHz monitor has an EDID inside `pc_31_120`, so its safe default is the ranges of its EDID, never no signal. A TV output keeps its TV profile.
+A preset with a range under 19 kHz keeps the rule of the table above. `auto` and `flat` with no EDID give no signal too (`docs/spec/tube-choice.md`, ADR 0037). An analog EDID with a part in common with the preset always gives a picture: the owner's 31 kHz monitor has an EDID inside `pc_31_120`, so its safe default is the ranges of its EDID, never no signal. A TV output keeps its TV profile.
 
 ### What the wire carries
 
@@ -144,7 +144,7 @@ So a right preset gets its picture for at least 15 s at each boot and at each re
 
 ### Advice for a fixed-frequency monitor
 
-The owner of a fixed-frequency monitor (a 25 or 31 kHz arcade monitor, or an old fixed-frequency VGA monitor) names its preset in `neptron.toml` (`display.monitor`), for example `arcade_31` or `pc_31_120`, and keeps it at the first boot. A monitor with no EDID and no named preset gets `generic_15`, which can harm a fixed 25 or 31 kHz chassis. A sync-protecting adapter is still advised, as the safety model says for the PC boot screen.
+The owner of a fixed-frequency monitor (a 25 or 31 kHz arcade monitor, or an old fixed-frequency VGA monitor) names its preset in `neptron.toml` (`display.monitor`), for example `arcade_31` or `pc_31_120`, and keeps it at the first boot. A monitor with no EDID and no named preset gets no signal until its Screen type is set (`docs/spec/tube-choice.md`). A sync-protecting adapter is still advised, as the safety model says for the PC boot screen.
 
 ## States
 

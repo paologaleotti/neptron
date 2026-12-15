@@ -1,6 +1,7 @@
 # 0027: The last resort of a named 25 or 31 kHz preset with no usable EDID
 
 - Status: accepted (owner, 2026-12-03, OP-133 point 3)
+- Status: extended by 0037 (2026-12-15): no signal is also the safe default of a display with no chosen Screen type and no usable EDID
 - Date: 2026-12-03
 - Task: N04
 

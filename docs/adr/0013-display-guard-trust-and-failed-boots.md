@@ -1,6 +1,7 @@
 # 0013: The display guard trusts a display by its class, and counts only runs that end abnormally
 
 - Status: accepted
+- Status: amended by 0037 (2026-12-15): a display with no EDID and no chosen Screen type gets no signal, not `generic_15`
 - Date: 2026-11-16
 - Task: M01
 
