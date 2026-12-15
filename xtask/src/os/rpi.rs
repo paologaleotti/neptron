@@ -388,6 +388,7 @@ fn each_kernel_fragment_holds_its_concern() {
         ),
         ("system.config", "CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND", "n"),
         ("system.config", "CONFIG_SENSORS_PWM_FAN", "y"),
+        ("system.config", "CONFIG_OF_CONFIGFS", "n"),
         ("video.config", "CONFIG_DRM_VC4", "y"),
         ("video.config", "CONFIG_DRM_V3D", "y"),
         ("video.config", "CONFIG_DRM_RP1_VEC", "y"),
@@ -793,6 +794,11 @@ fn the_kernel_check_refuses_a_mode_option_and_needs_the_watchdog() {
             "piouart",
             "CONFIG_SERIAL_RP1_PIO_UART=m\n",
             "CONFIG_SERIAL_RP1_PIO_UART is on in",
+        ),
+        (
+            "ofconfigfs",
+            "CONFIG_OF_CONFIGFS=y\n",
+            "CONFIG_OF_CONFIGFS is on in",
         ),
     ] {
         let text = good

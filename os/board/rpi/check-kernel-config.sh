@@ -11,7 +11,9 @@
 # must be off. The DPI of the GPIO boards needs its panel driver and the
 # RP1 DPI driver built in, the RP1 PIO driver off (so the RP1 DPI refuses
 # interlace) with every driver that calls it, and debugfs for the clock reads. The kernel command line
-# must not set a module parameter of the RP1 DPI driver. The fragments set
+# must not set a module parameter of the RP1 DPI driver. OF_CONFIGFS must
+# be off: the frontend checks the live device tree before it opens the
+# DPI card, and the tree must not change after the boot. The fragments set
 # these options, but another option can select one again. Exits with 0
 # when all hold, else with 1 and one line for each fault. A missing or
 # unreadable file is a fault.
@@ -48,6 +50,10 @@ DPI_OFF="RP1_PIO"
 # PIO driver off such a module has undefined symbols and the kernel build
 # stops.
 PIO_USERS_OFF="PWM_PIO_RP1 WS2812_PIO_RP1 SERIAL_RP1_PIO_UART"
+# The configfs interface that applies an overlay at run time. The app
+# checks the live device tree once, before it opens the DPI card, and
+# relies on a tree that does not change after that.
+TREE_OFF="OF_CONFIGFS"
 # The module parameters of the RP1 DPI driver. Each one changes the sync
 # or the bus format of every mode, outside the validator.
 DPI_CMDLINE="force_csync default_bus_fmt"
@@ -142,6 +148,12 @@ done
 for option in $PIO_USERS_OFF; do
 	if has "$option" '[ym]'; then
 		echo "check-kernel-config: CONFIG_$option is on in $config; it calls the RP1 PIO driver, which the image does not build" >&2
+		status=1
+	fi
+done
+for option in $TREE_OFF; do
+	if has "$option" '[ym]'; then
+		echo "check-kernel-config: CONFIG_$option is on in $config; the device tree must not change after the boot" >&2
 		status=1
 	fi
 done
