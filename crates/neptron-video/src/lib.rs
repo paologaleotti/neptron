@@ -27,7 +27,7 @@ mod trace;
 pub use answers::AnswerRequest;
 pub use cache::CACHE_ENTRIES;
 pub use decision::{Chosen, Refusal, Unshowable, Veto, picture_choices_on};
-pub use engine::{Presented, VideoEngine, VideoError};
+pub use engine::{Presented, VideoEngine, VideoError, limited_caps};
 pub use guard::{
     CONFIRM_WINDOW_NS, ConfirmError, DisplayConfig, GOOD_BOOT_PICTURE_NS, Guard, GuardEvent,
     GuardRecord, GuardStep, Health, NO_PICTURE_LIMIT_NS, PENDING_LIMIT_NS, Phase, Prompt, PromptId,
@@ -38,7 +38,7 @@ pub use internal::{
     panel_lines, value_reason,
 };
 pub use menu::{Content, form_of, menu_source, turned_canvas};
-pub use monitor::Monitor;
+pub use monitor::{Monitor, NO_SCREEN_TYPE_SUFFIX};
 pub use odren::{
     Current, DEBOUNCE_FRAMES, Directive, MODESET_ATTEMPTS, MODESET_MIN_INTERVAL_NS, Odren,
 };

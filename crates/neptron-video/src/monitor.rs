@@ -1,6 +1,10 @@
 use neptron_platform::EdidProfile;
 use neptron_types::{GpuCaps, MonitorKind, MonitorProfile};
 
+/// The end of the id of the no signal of a display that nobody named
+/// ([`Monitor::no_screen_type`]): `<setting>@no_screen_type`.
+pub const NO_SCREEN_TYPE_SUFFIX: &str = "@no_screen_type";
+
 /// The monitor the engine drives: a profile, and where it comes from.
 ///
 /// A profile built from EDID carries the monitor's highest pixel clock
@@ -25,6 +29,21 @@ impl Monitor {
             id,
             kind: MonitorKind::Crt { ranges: Vec::new() },
         })
+    }
+
+    /// The no signal of a physical output with no usable EDID and no chosen
+    /// Screen type under the setting `setting`: the id
+    /// `<setting>@no_screen_type`, so a revert writes `setting` back and
+    /// never a line rate.
+    pub fn no_screen_type(setting: &str) -> Self {
+        Self::no_signal(format!("{setting}{NO_SCREEN_TYPE_SUFFIX}"))
+    }
+
+    /// The monitor is the no signal of [`Monitor::no_screen_type`]. Nothing
+    /// that the run knows names a line rate for the display, so the guard
+    /// never tries one under a prompt either.
+    pub fn lacks_screen_type(&self) -> bool {
+        self.gives_no_signal() && self.profile().id.ends_with(NO_SCREEN_TYPE_SUFFIX)
     }
 
     /// The monitor takes no mode: a CRT profile with no range
@@ -70,6 +89,22 @@ mod tests {
         max_width: 4_096,
         max_height: 4_096,
     };
+
+    #[test]
+    fn a_display_with_no_screen_type_gives_no_signal() {
+        let none = Monitor::no_screen_type("auto");
+        assert_eq!(none.profile().id, "auto@no_screen_type");
+        assert!(none.gives_no_signal());
+        assert!(none.lacks_screen_type());
+        assert!(!Monitor::no_signal("pc_31_120@no_signal".to_owned()).lacks_screen_type());
+        let named = Monitor::Profile(MonitorProfile {
+            id: "x@no_screen_type".to_owned(),
+            kind: MonitorKind::Tv {
+                standard: neptron_types::TvStandard::Ntsc,
+            },
+        });
+        assert!(!named.lacks_screen_type(), "a profile that sends a signal");
+    }
 
     fn profile() -> MonitorProfile {
         MonitorProfile {

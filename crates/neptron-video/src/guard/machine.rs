@@ -254,7 +254,8 @@ impl Guard {
     ///   mode: the safe default. When the safe default gives no signal
     ///   ([`Monitor::gives_no_signal`]), `wanted` waits for a confirmation
     ///   instead, and reverts to that safe state on no signal; the record
-    ///   stays in safe mode until a Keep.
+    ///   stays in safe mode until a Keep. A `wanted` that gives no signal
+    ///   too has nothing to try: the safe state, with no prompt.
     /// - The monitor of `wanted` is known: the monitor of the safe
     ///   default, a trusted monitor, or the last known good. `wanted`,
     ///   confirmed, with no prompt.
@@ -340,7 +341,7 @@ impl Guard {
             None
         };
         let event = if let Some(reason) = safe_reason {
-            if new_boot && guard.gives_no_signal() {
+            if new_boot && guard.gives_no_signal() && !wanted.monitor.gives_no_signal() {
                 // With no signal the user cannot keep a picture, so the
                 // boot tries the settings under a prompt.
                 guard.record.safe_mode = true;
@@ -420,6 +421,15 @@ impl Guard {
     /// of them.
     pub fn set_safe(&mut self, safe: DisplayConfig) {
         self.safe = safe;
+    }
+
+    /// Replaces the configuration of the settings with `wanted`, as the
+    /// app makes it for the display that it detects now. The blind
+    /// recovery and the safe states try it, so it must belong to the
+    /// monitor on the wire, not to the monitor of the boot. The engine
+    /// keeps its configuration until one of them.
+    pub fn set_wanted(&mut self, wanted: DisplayConfig) {
+        self.wanted = wanted;
     }
 
     /// The record as it is now.
@@ -749,9 +759,16 @@ impl Guard {
     /// picture to keep. So the configuration of the settings waits for a
     /// confirmation instead, as a user change does, and reverts to
     /// `Safe(Recovery)` on no signal. The record is in safe mode at once.
+    /// When the settings give no signal too, or the safe default is the no
+    /// signal of a display with no Screen type
+    /// ([`Monitor::lacks_screen_type`]), the safe default goes to the
+    /// engine with no prompt: nothing names a line rate for the display on
+    /// the wire, and the settings can still hold the monitor of the boot.
     pub fn recover<D: Display>(&mut self, engine: &mut VideoEngine<D>) -> GuardStep {
         let before = self.record.clone();
-        if !self.gives_no_signal() {
+        let nothing_to_try =
+            self.wanted.monitor.gives_no_signal() || self.safe.monitor.lacks_screen_type();
+        if !self.gives_no_signal() || nothing_to_try {
             let event = self.enter_safe(SafeReason::Recovery, engine);
             return self.finish(event, &before);
         }
@@ -783,7 +800,9 @@ impl Guard {
     ///   picture for [`NO_PICTURE_LIMIT_NS`], or when `now_ns` is earlier
     ///   than a time the guard has seen.
     /// - The confirmed configuration that gives no valid picture for
-    ///   [`NO_PICTURE_LIMIT_NS`] gives way to the safe default.
+    ///   [`NO_PICTURE_LIMIT_NS`] gives way to the safe default. The no
+    ///   signal of a safe default that gives no signal is exempt: it shows
+    ///   no picture on purpose, and the safe default has nothing else.
     /// - The confirmed configuration or the safe default that shows a
     ///   settled picture for [`GOOD_BOOT_PICTURE_NS`] makes the run good:
     ///   the run marker clears, and outside safe mode the failed boots go
@@ -807,6 +826,7 @@ impl Guard {
         let shown = health.picture && health.decided;
         let picture_ns = watch(&mut self.picture_since_ns, shown, now_ns);
         let no_picture = no_picture_ns.is_some_and(|ns| ns >= NO_PICTURE_LIMIT_NS);
+        let off_on_purpose = self.gives_no_signal() && self.active.monitor.gives_no_signal();
         if shown
             && !went_back
             && let State::Pending {
@@ -826,7 +846,7 @@ impl Guard {
                 self.revert(RevertReason::Timeout, engine)
             }
             State::Pending { .. } if no_picture => self.revert(RevertReason::NoPicture, engine),
-            State::Confirmed if no_picture => {
+            State::Confirmed if no_picture && !off_on_purpose => {
                 GuardStep::event(self.enter_safe(SafeReason::NoValidMode, engine))
             }
             State::Confirmed | State::Safe(_)

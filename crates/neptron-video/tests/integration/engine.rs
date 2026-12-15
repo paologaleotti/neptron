@@ -580,3 +580,44 @@ fn an_asked_read_reads_one_present_at_the_size_on_the_wire() {
     assert_eq!(rig.engine.take_read(), None, "one-shot");
     assert!(rig.fake.dropped_frames().is_empty());
 }
+
+#[test]
+fn a_caps_limit_follows_the_display_and_never_raises_the_display_caps() {
+    let mut rig = Rig::generic_15(native_width());
+    rig.frame(MD_H40);
+    let open = *neptron_backend::Display::caps(&rig.fake);
+    assert_eq!(rig.engine.caps(), open);
+    let converter = neptron_types::GpuCaps {
+        pclock_min_hz: 25_000_000,
+        pclock_max_hz: open.pclock_max_hz.saturating_mul(2),
+        max_width: open.max_width.saturating_mul(2),
+        max_height: open.max_height.saturating_mul(2),
+        ..open
+    };
+    rig.engine.limit_caps(converter);
+    let caps = rig.engine.caps();
+    assert_eq!(caps.pclock_min_hz, 25_000_000, "the floor goes up");
+    assert_eq!(
+        caps.pclock_max_hz, open.pclock_max_hz,
+        "never above the display"
+    );
+    assert_eq!(caps.max_width, open.max_width);
+    assert_eq!(rig.engine.odren().caps().pclock_min_hz, 25_000_000);
+    assert!(rig.engine.odren().decision_due(), "new caps decide again");
+    let calls = rig.fake.mode_calls().len();
+    rig.frame(MD_H40);
+    for call in &rig.fake.mode_calls()[calls..] {
+        assert!(
+            u64::from(call.requested.pclock_hz) >= 25_000_000,
+            "no mode under the floor of the limit: {:?}",
+            call.requested
+        );
+    }
+    rig.engine.limit_caps(open);
+    assert_eq!(
+        rig.engine.caps(),
+        open,
+        "a new limit replaces the one before"
+    );
+    assert_eq!(rig.engine.odren().caps().pclock_min_hz, open.pclock_min_hz);
+}

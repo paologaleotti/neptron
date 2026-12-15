@@ -3,7 +3,8 @@ use neptron_modeline::policy::{Offer, PictureChoices, PolicySettings, Proposal};
 
 use crate::answers::AnswerRequest;
 use neptron_types::{
-    FlipEvent, Form, Frame, GamePicture, Modeline, Orientation, Scene, SourceGeometry, Turns,
+    FlipEvent, Form, Frame, GamePicture, GpuCaps, Modeline, Orientation, Scene, SourceGeometry,
+    Turns,
 };
 
 use crate::odren::{AfterModeSet, ModeOrder};
@@ -11,6 +12,19 @@ use crate::{
     Content, Current, Directive, Monitor, Odren, Outcome, ScanlineSettings, SwitchTrace, UiBand,
     Unshowable, Veto, VideoStatusText,
 };
+
+/// `caps` cut to `limit`: the lowest pixel clock only up, the highest
+/// pixel clock and the largest mode only down. The other fields of `caps`
+/// stay.
+pub fn limited_caps(caps: &GpuCaps, limit: &GpuCaps) -> GpuCaps {
+    GpuCaps {
+        pclock_min_hz: caps.pclock_min_hz.max(limit.pclock_min_hz),
+        pclock_max_hz: caps.pclock_max_hz.min(limit.pclock_max_hz),
+        max_width: caps.max_width.min(limit.max_width),
+        max_height: caps.max_height.min(limit.max_height),
+        ..*caps
+    }
+}
 
 /// An error of the engine. The trace has the details of every failed
 /// switch.
@@ -80,6 +94,8 @@ pub struct VideoEngine<D: Display> {
     read_asked: bool,
     /// The read of the last present that `ask_read` asked for.
     read: Option<Result<OutputPicture, ReadError>>,
+    /// The limit of [`Self::limit_caps`] on the display's caps.
+    caps_limit: Option<GpuCaps>,
 }
 
 impl<D: Display> VideoEngine<D> {
@@ -100,7 +116,32 @@ impl<D: Display> VideoEngine<D> {
             flip_pending: false,
             read_asked: false,
             read: None,
+            caps_limit: None,
         }
+    }
+
+    /// Limits the caps of the policy and the validator to `limit`, by the
+    /// rule of [`limited_caps`], for the display on the wire now: a monitor
+    /// that the run sees only after the display opened, such as a VGA
+    /// converter after a replug. A new limit replaces the one before; the
+    /// display's own caps stay. When the caps change, the next frame
+    /// decides again with no debounce.
+    pub fn limit_caps(&mut self, limit: GpuCaps) {
+        let before = self.caps();
+        self.caps_limit = Some(limit);
+        let caps = self.caps();
+        if caps != before {
+            self.odren.set_monitor(&caps, self.odren.monitor().clone());
+        }
+    }
+
+    /// The caps the engine gives the state machine: the display's caps,
+    /// cut to the limit of [`Self::limit_caps`].
+    pub fn caps(&self) -> GpuCaps {
+        let caps = self.display.caps();
+        self.caps_limit
+            .as_ref()
+            .map_or(*caps, |limit| limited_caps(caps, limit))
     }
 
     /// Asks the next present that reaches the display to read its picture
@@ -126,13 +167,13 @@ impl<D: Display> VideoEngine<D> {
     /// A new monitor, for example a profile from the Display panel. The
     /// next frame decides again with no debounce.
     pub fn set_monitor(&mut self, monitor: Monitor) {
-        self.odren.set_monitor(self.display.caps(), monitor);
+        self.odren.set_monitor(&self.caps(), monitor);
     }
 
     /// Allows interlaced modes on this display, or takes them away: the
     /// Interlace row of a GPIO board. See [`Odren::set_interlace`].
     pub fn set_interlace(&mut self, allowed: bool) {
-        self.odren.set_interlace(self.display.caps(), allowed);
+        self.odren.set_interlace(&self.caps(), allowed);
     }
 
     /// New policy settings. The next frame decides again with no debounce.
