@@ -3,7 +3,7 @@ use neptron_types::GpuCaps;
 use thiserror::Error;
 
 use super::clocks::{ClockRead, ClockReadError, board_grid};
-use super::tree::{DeviceTree, TreeMismatch, check_tree};
+use super::tree::{DeviceTree, TreeMismatch, TreeShown, check_tree};
 use crate::clock_watch::clock_fault_notice;
 use crate::presets::Presets;
 use crate::video_output::{Board, Model, MonitorAnswer, NoScreenType, default_screen_type};
@@ -63,6 +63,10 @@ pub struct DpiOpen {
     pub connector: String,
     /// The caps of the table entry, with the clock grid of this boot.
     pub caps: GpuCaps,
+    /// The id of the table entry.
+    pub entry: String,
+    /// What the live tree check found.
+    pub tree: TreeShown,
     /// The lines for the log.
     pub log: Vec<String>,
 }
@@ -256,7 +260,7 @@ pub fn check(facts: &DpiFacts<'_>) -> Result<DpiOpen, DpiRefusal> {
         .tree
         .as_ref()
         .map_err(|e| DpiRefusal::TreeUnread(e.clone()))?;
-    check_tree(
+    let shown = check_tree(
         tree,
         facts.model,
         facts.board.preset().bus,
@@ -268,6 +272,8 @@ pub fn check(facts: &DpiFacts<'_>) -> Result<DpiOpen, DpiRefusal> {
         card: connector.card.clone(),
         connector: connector.name.clone(),
         caps,
+        entry: wanted.to_owned(),
+        tree: shown,
         log: vec![
             format!("the device tree shows {}", facts.board.preset().label),
             format!("the clock grid of {}: {grid_line}", connector.name),

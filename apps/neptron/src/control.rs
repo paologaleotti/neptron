@@ -27,9 +27,9 @@ use neptron_input::PadRoster;
 use neptron_ipc::{
     CanvasSize, ClockStepArgs, Command, ControlListener, ErrorBody, ErrorCode, FrameReached,
     Handler, InputQueued, InputScriptArgs, InputSendArgs, ListenError, LogLines, LogTailArgs,
-    Reply, ScreenshotArgs, ScriptQueued, SessionLaunchArgs, SessionState, SessionStatus,
-    SettingLevel, SettingValue, SettingWritten, SettingsGetArgs, SettingsSetArgs, Stats, UiRow,
-    UiTree, VideoState, WaitArgs, WaitCondition, dispatch, serve_lines,
+    OutputReport, Reply, ScreenshotArgs, ScriptQueued, SessionLaunchArgs, SessionState,
+    SessionStatus, SettingLevel, SettingValue, SettingWritten, SettingsGetArgs, SettingsSetArgs,
+    Stats, UiRow, UiTree, VideoState, WaitArgs, WaitCondition, dispatch, serve_lines,
 };
 use neptron_settings::Level;
 use neptron_types::Rect;
@@ -416,6 +416,14 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Han
         })
     }
 
+    fn output(&mut self) -> Result<OutputReport, ErrorBody> {
+        let start = self
+            .output_start()
+            .ok_or_else(|| unavailable("this run has no video output of its own"))?;
+        let mode = self.engine().and_then(|e| e.current()).map(|c| c.read_back);
+        Ok(crate::output_report::report(start, mode))
+    }
+
     fn stats(&mut self) -> Result<Stats, ErrorBody> {
         Ok(self.stats_now())
     }
@@ -593,6 +601,21 @@ impl Handler for Forward<'_> {
         forward!(self, Command::VideoState, VideoState)
     }
 
+    fn output(&mut self) -> Result<OutputReport, ErrorBody> {
+        let mut report = *forward!(self, Command::Output, Output)?;
+        // The reads run here, on the I/O thread: the frame thread does no
+        // file I/O for a request.
+        crate::output_report::complete(
+            &mut report,
+            || {
+                neptron_kms::read_dpi_clock(std::path::Path::new(neptron_kms::DPI_CLOCK_FOLDER))
+                    .map_err(|e| e.to_string())
+            },
+            kernel_log,
+        );
+        Ok(report)
+    }
+
     fn stats(&mut self) -> Result<Stats, ErrorBody> {
         forward!(self, Command::Stats, Stats)
     }
@@ -677,6 +700,17 @@ const SHOT_TEXT: &str =
     "this build takes no screenshot: only a development build (the control feature) takes one";
 #[cfg(feature = "control")]
 const SHOT_TEXT: &str = "the control port takes a screenshot between two frames";
+
+/// The kernel log, from `dmesg`.
+fn kernel_log() -> Result<String, String> {
+    let out = std::process::Command::new("dmesg")
+        .output()
+        .map_err(|e| format!("dmesg: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("dmesg: {}", out.status));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
 
 fn unavailable(message: &str) -> ErrorBody {
     ErrorBody::new(ErrorCode::Unavailable, message)

@@ -862,6 +862,8 @@ fn open() -> Result<DpiOpen, DpiRefusal> {
         card: "card0".to_owned(),
         connector: "DPI-1".to_owned(),
         caps: dpi_caps(),
+        entry: String::new(),
+        tree: crate::dpi_start::TreeShown::default(),
         log: Vec::new(),
     })
 }

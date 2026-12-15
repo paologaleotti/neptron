@@ -21,7 +21,7 @@ fn each_board_on_each_model_passes() {
         for board in Board::ALL {
             let bus = board.preset().bus;
             assert_eq!(
-                check_tree(&board_tree(model, bus), model, bus, &PANEL_15_KHZ),
+                check_tree(&board_tree(model, bus), model, bus, &PANEL_15_KHZ).map(|_| ()),
                 Ok(()),
                 "{board:?} on {model:?}"
             );
@@ -244,7 +244,7 @@ fn the_read_of_a_tree_folder_gives_the_tree_back() {
     assert!(tree.nodes.keys().all(|path| read.nodes.contains_key(path)));
     assert!(read.nodes.contains_key("/soc"));
     assert_eq!(
-        check_tree(&read, Model::Pi4, BusFormat::Rgb666Padhi, &PANEL_15_KHZ),
+        check_tree(&read, Model::Pi4, BusFormat::Rgb666Padhi, &PANEL_15_KHZ).map(|_| ()),
         Ok(())
     );
 }
@@ -380,7 +380,10 @@ fn the_31_khz_timing_fails_on_a_tree_of_the_15_khz_timing() {
     let err = check_tree(&tree, Model::Pi4, bus, &PANEL_31_KHZ).unwrap_err();
     assert!(matches!(err, TreeMismatch::Timing { .. }), "{err:?}");
     let tree = board_tree_with(Model::Pi4, bus, &PANEL_31_KHZ);
-    assert_eq!(check_tree(&tree, Model::Pi4, bus, &PANEL_31_KHZ), Ok(()));
+    assert_eq!(
+        check_tree(&tree, Model::Pi4, bus, &PANEL_31_KHZ).map(|_| ()),
+        Ok(())
+    );
     assert!(err.to_string().contains("panel-timing"), "{err}");
 }
 
@@ -446,7 +449,7 @@ fn the_function_of_a_pi_3_and_4_group_is_alt2_in_one_cell_or_one_per_pin() {
         let mut tree = board_tree(model, BusFormat::Rgb666);
         tree.insert(group, "brcm,function", &be(&per_pin));
         assert_eq!(
-            check_tree(&tree, model, BusFormat::Rgb666, &PANEL_15_KHZ),
+            check_tree(&tree, model, BusFormat::Rgb666, &PANEL_15_KHZ).map(|_| ()),
             Ok(()),
             "{model:?}"
         );
@@ -518,7 +521,7 @@ fn a_linux_phandle_counts_for_the_pin_group() {
     let mut tree = board_tree(model, BusFormat::Rgb666);
     tree.insert(group, "linux,phandle", &be(&[PHANDLE_OF_GROUP]));
     assert_eq!(
-        check_tree(&tree, model, BusFormat::Rgb666, &PANEL_15_KHZ),
+        check_tree(&tree, model, BusFormat::Rgb666, &PANEL_15_KHZ).map(|_| ()),
         Ok(()),
         "both properties on one node count once"
     );
@@ -556,4 +559,16 @@ fn the_endpoint_of_the_dpi_must_lead_to_the_checked_panel() {
         );
     }
     assert_ne!(PHANDLE_OF_DPI_OUT, PHANDLE_OF_PANEL_IN);
+}
+
+#[test]
+fn a_tree_that_passes_gives_the_node_the_pins_and_the_bus_format() {
+    for model in Model::PI {
+        let bus = BusFormat::Rgb666;
+        let shown = check_tree(&board_tree(model, bus), model, bus, &PANEL_15_KHZ)
+            .expect("the board tree passes");
+        assert!(!shown.dpi_node.is_empty(), "{model:?}");
+        assert_eq!(shown.pins, bus.pins(), "{model:?}");
+        assert_eq!(shown.bus_format, bus.media_bus_code(), "{model:?}");
+    }
 }

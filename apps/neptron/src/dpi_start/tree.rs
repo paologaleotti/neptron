@@ -14,6 +14,17 @@ pub struct DeviceTree {
     nodes: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
 }
 
+/// What the live tree check found for a board that it passed.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TreeShown {
+    /// The path of the DPI node.
+    pub dpi_node: String,
+    /// The GPIO pins of the pin group of the DPI node, in order.
+    pub pins: Vec<u32>,
+    /// The media bus format code of the panel.
+    pub bus_format: u32,
+}
+
 /// Why the live device tree does not show the board of the choice. Each
 /// reason names the node, the property and the two values.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -254,7 +265,8 @@ impl DeviceTree {
 /// the DPI function) with the pins of the board and no GPIO 0 or 1, the
 /// panel with the bus format of the board, the endpoint of the DPI that
 /// leads to the endpoint of that panel, and a progressive panel timing
-/// whose cells are those of `timing`.
+/// whose cells are those of `timing`. What it found comes back for the
+/// control request `output`.
 ///
 /// # Errors
 ///
@@ -264,7 +276,7 @@ pub fn check_tree(
     model: Model,
     bus: BusFormat,
     panel_timing: &PanelTiming,
-) -> Result<(), TreeMismatch> {
+) -> Result<TreeShown, TreeMismatch> {
     let (compatible, pins_property) = match model {
         Model::Pi5 => ("raspberrypi,rp1dpi", "pins"),
         _ => ("brcm,bcm2835-dpi", "brcm,pins"),
@@ -336,7 +348,11 @@ pub fn check_tree(
             });
         }
     }
-    Ok(())
+    Ok(TreeShown {
+        dpi_node: dpi.to_owned(),
+        pins: found,
+        bus_format: bus.media_bus_code(),
+    })
 }
 
 /// Reads the device tree folder `root` (`/proc/device-tree`): each folder

@@ -24,6 +24,6 @@ pub use decide::{
     check,
 };
 pub use tree::{
-    DeviceTree, PANEL_COMPATIBLE, TREE_NODES_MAX, TREE_PROPERTY_BYTES_MAX, TreeMismatch,
+    DeviceTree, PANEL_COMPATIBLE, TREE_NODES_MAX, TREE_PROPERTY_BYTES_MAX, TreeMismatch, TreeShown,
     check_tree, read_device_tree,
 };

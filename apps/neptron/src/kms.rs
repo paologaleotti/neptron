@@ -537,6 +537,24 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
     let kind = platform
         .connector(card.as_deref(), &output)
         .map(|c| c.kind.clone());
+    let output_start = neptron::output_report::StartOutput {
+        model,
+        include: model.is_pi().then(|| facts.include.clone()),
+        board: match (&applied.choice, dpi.as_ref()) {
+            (VideoChoice::Board { board, .. }, Some(checked)) => {
+                Some(neptron::output_report::BoardStart {
+                    board: *board,
+                    checked: checked
+                        .as_ref()
+                        .map(|open| (open.entry.clone(), open.tree.clone()))
+                        .map_err(ToString::to_string),
+                })
+            }
+            _ => None,
+        },
+        card: card.clone(),
+        connector: output.clone(),
+    };
     if let Err(line) = board.check_opened(card.as_deref(), &output, kind.as_deref()) {
         crate::say!("neptron: {line}; the run stops");
         let record = paths.run.join(BOARD_STOP_FILE);
@@ -714,6 +732,7 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
         machine: None,
         video: Some(run_video),
         tones: Some(tone_source(paths)),
+        video_output: Some(output_start),
     };
     let (mut input, held_down) = listener.into_parts();
     if !hold_spent {

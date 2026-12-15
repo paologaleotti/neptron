@@ -461,3 +461,41 @@ fn an_output_shot_that_no_present_serves_times_out() {
     assert!(matches!(shots.ui, Ok(Reply::Screenshot(_))));
     rig.finish();
 }
+
+/// A run with no start facts of its own video output (the rig, as the
+/// window) answers `output` with `unavailable`, and the I/O thread adds no
+/// read to the error.
+#[test]
+fn output_is_unavailable_with_no_start_facts() {
+    let (mut rig, socket) = socket_rig("output");
+    let (server, mut port) = ControlServer::start(&socket).expect("the socket");
+    let (answer_tx, answer) = mpsc::channel();
+    let client = std::thread::spawn(move || {
+        let mut client = Client::connect(&socket).expect("connect");
+        let reply = client.call(Command::Output);
+        // The test thread may have panicked; then nobody reads the answer.
+        let _ = answer_tx.send(reply);
+    });
+    let mut reply = None;
+    for _ in 0..FRAMES_MAX {
+        if let Ok(r) = answer.try_recv() {
+            reply = Some(r);
+            break;
+        }
+        let now_ns = rig.shell().now_ns();
+        port.serve(rig.shell(), now_ns);
+        rig.frames(1);
+    }
+    server.stop(port);
+    client.join().expect("the client");
+    rig.finish();
+    let Some(Err(ClientError::Server(error))) = reply else {
+        panic!("an error answer: {reply:?}");
+    };
+    assert_eq!(error.code, ErrorCode::Unavailable, "{error:?}");
+    assert!(
+        error.message.contains("no video output"),
+        "{}",
+        error.message
+    );
+}

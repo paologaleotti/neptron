@@ -418,6 +418,7 @@ impl Rig {
             machine: self.machine,
             video: Some(video),
             tones: self.tones.clone(),
+            video_output: None,
         };
         let rule = match next.as_ref().and_then(|n| n.game.as_ref()) {
             Some(_) => PortRule::Game,

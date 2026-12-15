@@ -156,6 +156,10 @@ pub struct Runtime {
     /// The tone devices of the beep of the recovery hold, such as the PC
     /// speaker. `None` beeps on the sound card only.
     pub tones: Option<crate::beep::ToneSource>,
+    /// What the start read about the video output, for the control request
+    /// `output`. `None`: a run with no connector of its own, such as a
+    /// desktop window.
+    pub video_output: Option<crate::output_report::StartOutput>,
 }
 
 /// How a run ends.
@@ -695,6 +699,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             Stage::Game(game) => Some(*game.session.counters()),
             _ => None,
         }
+    }
+
+    /// What the start read about the video output of the run.
+    pub fn output_start(&self) -> Option<&crate::output_report::StartOutput> {
+        self.runtime.video_output.as_ref()
     }
 
     /// The video engine: the mode on screen and the trace.
