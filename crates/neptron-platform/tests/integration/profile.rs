@@ -1,6 +1,9 @@
 //! The CRT profile built from an EDID.
 
-use neptron_platform::{EdidError, ProfileError, TimingFormula, profile_from_edid};
+use neptron_platform::{
+    EDID_LINE_RATE_MIN_KHZ, EdidError, PCLOCK_NOT_GIVEN_HZ, ProfileError, TimingFormula,
+    profile_from_edid,
+};
 use neptron_types::{CrtRange, GpuCaps, MonitorKind};
 
 use crate::blobs::{self, at, fix_checksum, with};
@@ -154,15 +157,127 @@ fn no_range_limits_descriptor_gives_no_profile() {
 }
 
 #[test]
-fn rates_that_leave_no_lines_give_no_profile() {
-    // 1 to 1 kHz at 255 Hz: the GTF vertical blanking is longer than a
-    // field.
+fn rates_of_1_khz_give_no_profile() {
+    // 1 to 1 kHz at 255 Hz, with a junk timing first so that the range
+    // agrees. The floor of 30 kHz refuses it before the line count, which
+    // the unit tests of the profile module check.
     let mut b = blobs::pc_crt_30_71();
+    b[at::DESCRIPTOR_1..at::DESCRIPTOR_1 + 18].fill(0x01);
     let d = at::DESCRIPTOR_2;
     b[d + 5..d + 9].copy_from_slice(&[255, 255, 1, 1]);
     fix_checksum(&mut b, 0);
+    assert_eq!(
+        profile_from_edid(&b),
+        Err(ProfileError::BelowLineRateFloor {
+            id: "edid_npt_0071".to_owned(),
+            h_max_khz: 1
+        })
+    );
+}
+
+/// The range of `built`, the one range of a CRT profile.
+fn only_range(built: &neptron_platform::EdidProfile) -> CrtRange {
+    let MonitorKind::Crt { ranges } = &built.profile.kind else {
+        panic!("not a CRT profile");
+    };
+    assert_eq!(ranges.len(), 1);
+    ranges[0]
+}
+
+#[test]
+fn an_edid_1_2_builds_a_profile() {
+    let b = with(blobs::pc_crt_30_71(), at::REVISION, 2);
+    let built = profile_from_edid(&b).unwrap();
+    assert_eq!(only_range(&built).h_min_mhz, 30_000_000);
+    assert_eq!(only_range(&built).h_max_mhz, 71_000_000);
+}
+
+#[test]
+fn a_range_under_30_khz_is_cut_at_30_khz() {
+    // A projector or a KVM switch: 15 to 71 kHz.
+    let b = with(blobs::pc_crt_30_71(), at::DESCRIPTOR_2 + 7, 15);
+    let built = profile_from_edid(&b).unwrap();
+    let range = only_range(&built);
+    assert_eq!(
+        range.h_min_mhz,
+        u64::from(EDID_LINE_RATE_MIN_KHZ) * 1_000_000
+    );
+    assert_eq!(range.h_max_mhz, 71_000_000);
+    // The cut profile is the profile of an EDID that says 30 kHz.
+    assert_eq!(profile_from_edid(&blobs::pc_crt_30_71()).unwrap(), built);
+}
+
+#[test]
+fn a_range_that_ends_under_30_khz_builds_no_profile() {
+    // 15 to 29 kHz, with a 15 kHz timing first so that the range agrees.
+    let mut b = blobs::pc_crt_30_71();
+    b[at::DESCRIPTOR_1..at::DESCRIPTOR_1 + 18].copy_from_slice(&blobs::dtd(
+        13_500,
+        [720, 19, 62, 858],
+        [240, 4, 3, 262],
+        false,
+        false,
+    ));
+    b[at::DESCRIPTOR_2 + 7] = 15;
+    b[at::DESCRIPTOR_2 + 8] = 29;
+    fix_checksum(&mut b, 0);
+    assert_eq!(
+        profile_from_edid(&b),
+        Err(ProfileError::BelowLineRateFloor {
+            id: "edid_npt_0071".to_owned(),
+            h_max_khz: 29
+        })
+    );
+}
+
+#[test]
+fn a_detailed_timing_outside_the_range_refuses_the_profile() {
+    // 30 to 48 kHz with a preferred timing of 60 kHz (1024x768 at 75 Hz),
+    // as the CTX EX951F gives 30 to 48 kHz with a 91 kHz timing.
+    let b = with(blobs::pc_crt_30_71(), at::DESCRIPTOR_2 + 8, 48);
     assert!(matches!(
         profile_from_edid(&b),
-        Err(ProfileError::NoLines { min: 1, max: 0, .. })
+        Err(ProfileError::RangeDisagrees {
+            width: 1024,
+            height: 768,
+            ..
+        })
     ));
+    // A field rate outside the range refuses it too: 77 to 160 Hz.
+    let b = with(blobs::pc_crt_30_71(), at::DESCRIPTOR_2 + 5, 77);
+    assert!(matches!(
+        profile_from_edid(&b),
+        Err(ProfileError::RangeDisagrees { .. })
+    ));
+    // One unit of tolerance: the timing is 60.02 kHz and 75.03 Hz, and a
+    // range of whole units rounds them to 60 kHz and 76 Hz.
+    let b = with(blobs::pc_crt_30_71(), at::DESCRIPTOR_2 + 8, 60);
+    assert!(profile_from_edid(&b).is_ok());
+    let b = with(blobs::pc_crt_30_71(), at::DESCRIPTOR_2 + 5, 76);
+    assert!(profile_from_edid(&b).is_ok());
+}
+
+#[test]
+fn a_junk_detailed_timing_is_skipped() {
+    // Filler bytes 0x01 make a 1x1 timing of about 10 kHz.
+    let mut b = blobs::pc_crt_30_71();
+    b[at::DESCRIPTOR_4..at::DESCRIPTOR_4 + 18].fill(0x01);
+    fix_checksum(&mut b, 0);
+    assert!(profile_from_edid(&b).is_ok());
+}
+
+#[test]
+fn an_edid_with_no_pixel_clock_limit_gives_none() {
+    let b = with(blobs::pc_crt_30_71(), at::DESCRIPTOR_2 + 9, 0xff);
+    let built = profile_from_edid(&b).unwrap();
+    assert_eq!(built.pclock_max_hz, PCLOCK_NOT_GIVEN_HZ);
+}
+
+#[test]
+fn a_false_edid_1_4_builds_no_profile() {
+    let b = with(blobs::edid_14_high_rate(), at::YEAR, 5);
+    assert_eq!(
+        profile_from_edid(&b),
+        Err(ProfileError::Edid(EdidError::FalseRevision { year: 1995 }))
+    );
 }

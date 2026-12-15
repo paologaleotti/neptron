@@ -1,6 +1,6 @@
 //! The EDID parser: what it reads from valid blobs, and every refusal.
 
-use neptron_platform::{EdidError, RangeLimits, TimingFormula, parse_edid};
+use neptron_platform::{EdidError, PCLOCK_NOT_GIVEN_HZ, RangeLimits, TimingFormula, parse_edid};
 
 use crate::blobs::{self, at, fix_checksum, with};
 
@@ -182,7 +182,7 @@ fn bad_extension_checksum_is_refused() {
 
 #[test]
 fn other_versions_are_refused() {
-    for (version, revision) in [(1, 2), (1, 5), (2, 0)] {
+    for (version, revision) in [(0, 3), (1, 5), (2, 0)] {
         let b = with(blobs::pc_crt_30_71(), at::VERSION, version);
         let b = with(b, at::REVISION, revision);
         assert_eq!(
@@ -287,8 +287,8 @@ fn reserved_offset_flags_are_refused_in_edid_1_4() {
 
 #[test]
 fn zero_limits_are_refused() {
-    let fields = ["v_min", "v_max", "h_min", "h_max", "pclock_max"];
-    for (byte, field) in (5..=9).zip(fields) {
+    let fields = ["v_min", "v_max", "h_min", "h_max"];
+    for (byte, field) in (5..=8).zip(fields) {
         let b = with(blobs::pc_crt_30_71(), at::DESCRIPTOR_2 + byte, 0);
         assert_eq!(parse_edid(&b), Err(EdidError::ZeroLimit { field }));
     }
@@ -377,4 +377,67 @@ fn ten_mhz_limit_leaves_no_pixel_clock() {
             reduction_250khz: 40
         })
     );
+}
+
+#[test]
+fn edid_1_0_to_1_2_parse_with_the_rules_of_1_3() {
+    for revision in 0..=2 {
+        let b = with(blobs::pc_crt_30_71(), at::REVISION, revision);
+        let edid = parse_edid(&b).unwrap();
+        assert_eq!(edid.revision, revision);
+        let limits = edid.range_limits.unwrap();
+        assert_eq!((limits.h_min_khz, limits.h_max_khz), (30, 71));
+        // The rate offsets and the formulas of 1.4 are refused, as in 1.3.
+        let flags = with(b.clone(), at::DESCRIPTOR_2 + 4, 0x08);
+        assert_eq!(
+            parse_edid(&flags),
+            Err(EdidError::DescriptorReserved {
+                offset: at::DESCRIPTOR_2,
+                byte: 4,
+                value: 0x08
+            })
+        );
+        let formula = with(b, at::DESCRIPTOR_2 + 10, 0x01);
+        assert_eq!(
+            parse_edid(&formula),
+            Err(EdidError::TimingSupport {
+                value: 0x01,
+                revision
+            })
+        );
+    }
+}
+
+#[test]
+fn a_pixel_clock_byte_of_0_or_ff_gives_no_limit() {
+    for byte in [0x00, 0xff] {
+        let b = with(blobs::pc_crt_30_71(), at::DESCRIPTOR_2 + 9, byte);
+        let limits = parse_edid(&b).unwrap().range_limits.unwrap();
+        assert_eq!(
+            limits.pclock_max_hz, PCLOCK_NOT_GIVEN_HZ,
+            "byte {byte:#04x}"
+        );
+        let b = with(blobs::edid_14_cvt(), at::DESCRIPTOR_2 + 9, byte);
+        let limits = parse_edid(&b).unwrap().range_limits.unwrap();
+        assert_eq!(
+            limits.pclock_max_hz, PCLOCK_NOT_GIVEN_HZ,
+            "CVT byte {byte:#04x}"
+        );
+    }
+}
+
+#[test]
+fn an_analog_edid_1_4_made_before_2006_is_false() {
+    let b = with(blobs::edid_14_high_rate(), at::YEAR, 10);
+    assert_eq!(parse_edid(&b), Err(EdidError::FalseRevision { year: 2000 }));
+    let b = with(blobs::edid_14_high_rate(), at::YEAR, 16);
+    assert_eq!(parse_edid(&b).unwrap().revision, 4);
+    // A digital EDID 1.4 of 2000 is not a CRT EDID: the rule does not
+    // touch it.
+    let b = with(blobs::edid_14_high_rate(), at::YEAR, 10);
+    let b = with(b, at::INPUT, 0x80);
+    assert_eq!(parse_edid(&b).unwrap().revision, 4);
+    // An EDID 1.3 of 2000 is true.
+    let b = with(blobs::pc_crt_30_71(), at::YEAR, 10);
+    assert_eq!(parse_edid(&b).unwrap().revision, 3);
 }

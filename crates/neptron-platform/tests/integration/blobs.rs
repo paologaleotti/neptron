@@ -8,6 +8,7 @@
 /// Byte offsets in the base block.
 pub mod at {
     pub const MANUFACTURER: usize = 0x08;
+    pub const YEAR: usize = 0x11;
     pub const VERSION: usize = 0x12;
     pub const REVISION: usize = 0x13;
     pub const INPUT: usize = 0x14;
@@ -92,6 +93,8 @@ pub fn pc_crt_30_71() -> Vec<u8> {
 pub fn edid_14_high_rate() -> Vec<u8> {
     let mut b = pc_crt_30_71();
     b[at::REVISION] = 0x04;
+    // Made in 2010: an analog EDID 1.4 made before 2006 is false.
+    b[at::YEAR] = 20;
     // Bit 0 of 0x18 is the continuous frequency bit in EDID 1.4 and the
     // default GTF bit in EDID 1.3; 0xeb sets it in both.
     let d = at::DESCRIPTOR_2;
@@ -109,6 +112,8 @@ pub fn edid_14_high_rate() -> Vec<u8> {
 pub fn edid_14_cvt() -> Vec<u8> {
     let mut b = pc_crt_30_71();
     b[at::REVISION] = 0x04;
+    // Made in 2010: an analog EDID 1.4 made before 2006 is false.
+    b[at::YEAR] = 20;
     let d = at::DESCRIPTOR_2;
     // Bytes 10 to 17: CVT, version 1.1, reduction 9 in bits 7 to 2 of byte
     // 12, no limit on active pixels (byte 12 bits 1 to 0 and byte 13 at 0),

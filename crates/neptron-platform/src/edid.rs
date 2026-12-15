@@ -3,7 +3,8 @@
 //!
 //! EDID is a safety input, so the parser checks the header, every block
 //! checksum, the version and the layout of the four descriptors, and
-//! refuses what it cannot verify. It reads EDID 1.3 and 1.4 only.
+//! refuses what it cannot verify. It reads EDID 1.0 to 1.4. A revision 0
+//! to 2 takes the rules of 1.3 for the range limits descriptor.
 
 use thiserror::Error;
 
@@ -17,7 +18,7 @@ pub struct Edid {
     pub manufacturer: String,
     /// The product code the manufacturer gives the model.
     pub product_code: u16,
-    /// The EDID revision: 3 or 4. The version is always 1.
+    /// The EDID revision: 0 to 4. The version is always 1.
     pub revision: u8,
     /// The display has an analog video input.
     pub analog: bool,
@@ -43,7 +44,9 @@ pub struct RangeLimits {
     pub h_min_khz: u16,
     /// Highest horizontal line rate, in kilohertz.
     pub h_max_khz: u16,
-    /// The highest pixel clock, in hertz.
+    /// The highest pixel clock, in hertz. [`PCLOCK_NOT_GIVEN_HZ`] when
+    /// byte 9 is 0 or 0xFF: the display gives no limit, and the caps of
+    /// the output bound the clock.
     ///
     /// Byte 9 holds the highest pixel clock in units of 10 MHz, rounded up
     /// by the display. The true limit can then be up to 10 MHz lower, so
@@ -97,8 +100,8 @@ pub enum EdidError {
         /// The sum of the block bytes modulo 256.
         remainder: u8,
     },
-    /// The version is not 1.3 or 1.4.
-    #[error("EDID version {version}.{revision} is not supported, only 1.3 and 1.4")]
+    /// The version is not 1.0 to 1.4.
+    #[error("EDID version {version}.{revision} is not supported, only 1.0 to 1.4")]
     Version {
         /// The version byte.
         version: u8,
@@ -194,6 +197,15 @@ pub enum EdidError {
         /// to 0 and byte 13.
         pixels: u32,
     },
+    /// An analog EDID claims revision 4 with a year of manufacture before
+    /// EDID 1.4 existed, so its bits of 1.4 cannot be trusted.
+    #[error(
+        "EDID claims version 1.4 but was made in {year}, before 1.4 existed in {FIRST_YEAR_OF_1_4}"
+    )]
+    FalseRevision {
+        /// The year of manufacture (byte 0x11 plus 1990).
+        year: u16,
+    },
     /// The highest pixel clock left after rounding down is 0.
     #[error(
         "EDID range limits leave no pixel clock: byte 9 is {coarse_10mhz}, reduction {reduction_250khz}"
@@ -205,6 +217,13 @@ pub enum EdidError {
         reduction_250khz: u8,
     },
 }
+
+/// The pixel clock limit of a range limits descriptor whose byte 9 is 0
+/// or 0xFF: the display gives none.
+pub const PCLOCK_NOT_GIVEN_HZ: u32 = u32::MAX;
+
+/// The year EDID 1.4 came out. An analog EDID 1.4 made before it is false.
+pub const FIRST_YEAR_OF_1_4: u16 = 2006;
 
 /// Parses an EDID: the base block, and the checksum of each extension
 /// block.
@@ -221,6 +240,10 @@ pub fn parse_edid(bytes: &[u8]) -> Result<Edid, EdidError> {
     let manufacturer = manufacturer(base)?;
     let product_code = u16::from_le_bytes([base[PRODUCT_OFFSET], base[PRODUCT_OFFSET + 1]]);
     let analog = base[INPUT_OFFSET] & INPUT_DIGITAL_BIT == 0;
+    let year = YEAR_BASE + u16::from(base[YEAR_OFFSET]);
+    if analog && revision == 4 && year < FIRST_YEAR_OF_1_4 {
+        return Err(EdidError::FalseRevision { year });
+    }
     let continuous_frequency = base[FEATURES_OFFSET] & CONTINUOUS_BIT != 0;
     let range_limits = range_limits(base, revision)?;
     Ok(Edid {
@@ -236,6 +259,8 @@ pub fn parse_edid(bytes: &[u8]) -> Result<Edid, EdidError> {
 const HEADER: [u8; 8] = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00];
 pub(crate) const MANUFACTURER_OFFSET: usize = 0x08;
 pub(crate) const PRODUCT_OFFSET: usize = 0x0a;
+const YEAR_OFFSET: usize = 0x11;
+const YEAR_BASE: u16 = 1990;
 const VERSION_OFFSET: usize = 0x12;
 const REVISION_OFFSET: usize = 0x13;
 pub(crate) const INPUT_OFFSET: usize = 0x14;
@@ -262,6 +287,9 @@ const CVT_VERSION_1_1: u8 = 0x11;
 const RATE_OFFSET: u16 = 255;
 const OFFSET_RESERVED_MASK: u8 = 0xf0;
 const PCLOCK_UNIT_HZ: u32 = 10_000_000;
+// Real CRT EDIDs carry 0 or 0xFF here when the maker gave no limit.
+const PCLOCK_NOT_GIVEN_LOW: u8 = 0x00;
+const PCLOCK_NOT_GIVEN_HIGH: u8 = 0xff;
 const CVT_REDUCTION_UNIT_HZ: u32 = 250_000;
 const CVT_ACTIVE_PIXELS_UNIT: u32 = 8;
 
@@ -299,7 +327,7 @@ pub(crate) fn check_blocks(bytes: &[u8]) -> Result<&[u8], EdidError> {
 pub(crate) fn check_version(base: &[u8]) -> Result<u8, EdidError> {
     let version = base[VERSION_OFFSET];
     let revision = base[REVISION_OFFSET];
-    if version != 1 || !(3..=4).contains(&revision) {
+    if version != 1 || revision > 4 {
         return Err(EdidError::Version { version, revision });
     }
     Ok(revision)
@@ -395,7 +423,6 @@ fn parse_range_limits(d: &[u8], revision: u8) -> Result<RangeLimits, EdidError> 
     let h_min_khz = nonzero(d[7], "h_min")? + h_min_offset;
     let h_max_khz = nonzero(d[8], "h_max")? + h_max_offset;
     let coarse_10mhz = d[9];
-    nonzero(coarse_10mhz, "pclock_max")?;
     ordered("vertical", v_min_hz, v_max_hz)?;
     ordered("horizontal", h_min_khz, h_max_khz)?;
     let formula = timing_formula(d[10], revision)?;
@@ -405,11 +432,14 @@ fn parse_range_limits(d: &[u8], revision: u8) -> Result<RangeLimits, EdidError> 
     } else {
         0
     };
-    let pclock_max_hz =
+    let pclock_max_hz = if matches!(coarse_10mhz, PCLOCK_NOT_GIVEN_LOW | PCLOCK_NOT_GIVEN_HIGH) {
+        PCLOCK_NOT_GIVEN_HZ
+    } else {
         pclock_max_hz(coarse_10mhz, formula, reduction_250khz).ok_or(EdidError::NoPixelClock {
             coarse_10mhz,
             reduction_250khz,
-        })?;
+        })?
+    };
     Ok(RangeLimits {
         v_min_hz,
         v_max_hz,

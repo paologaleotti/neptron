@@ -1,11 +1,20 @@
 //! A CRT monitor profile built from the range limits in an EDID.
 
-use neptron_types::{CrtRange, GpuCaps, MonitorKind, MonitorProfile};
+use neptron_types::{CrtRange, GpuCaps, Modeline, MonitorKind, MonitorProfile};
 use thiserror::Error;
 
-use crate::edid::{EdidError, RangeLimits, TimingFormula, parse_edid};
+use crate::edid::{EdidError, RangeLimits, TimingFormula, check_blocks, parse_edid};
 use crate::gtf;
-use crate::modes::listed_modes;
+use crate::modes::{base_detailed_timings, listed_modes};
+
+/// The lowest line rate that an EDID can allow, in kilohertz. No real CRT
+/// EDID gives less than 27 kHz; an EDID with a lower minimum belongs to a
+/// projector, a plasma, a KVM switch or a converter. Only a monitor
+/// profile that the user names allows a lower line rate.
+pub const EDID_LINE_RATE_MIN_KHZ: u16 = 30;
+
+/// The lowest line rate of [`EDID_LINE_RATE_MIN_KHZ`], in millihertz.
+pub const EDID_LINE_RATE_MIN_MHZ: u64 = EDID_LINE_RATE_MIN_KHZ as u64 * 1_000_000;
 
 /// A monitor profile built from an EDID, with the pixel clock limit that a
 /// profile cannot hold.
@@ -66,6 +75,33 @@ pub enum ProfileError {
         /// The id the profile would have.
         id: String,
     },
+    /// The range limits end under [`EDID_LINE_RATE_MIN_KHZ`].
+    #[error(
+        "EDID of {id} gives a highest line rate of {h_max_khz} kHz, under the floor of {EDID_LINE_RATE_MIN_KHZ} kHz"
+    )]
+    BelowLineRateFloor {
+        /// The id the profile would have.
+        id: String,
+        /// The highest line rate of the range, in kilohertz.
+        h_max_khz: u16,
+    },
+    /// A detailed timing of the base block lies outside the range limits,
+    /// so the EDID is wrong in a part that NEPTRON cannot name.
+    #[error(
+        "EDID of {id} lists {width}x{height} at {line_rate_mhz} mHz line rate and {field_rate_mhz} mHz field rate, outside its range limits"
+    )]
+    RangeDisagrees {
+        /// The id the profile would have.
+        id: String,
+        /// The active width of the timing, in pixels.
+        width: u16,
+        /// The active height of the timing, in lines.
+        height: u16,
+        /// The line rate of the timing, in millihertz.
+        line_rate_mhz: u64,
+        /// The field rate of the timing, in millihertz.
+        field_rate_mhz: u64,
+    },
     /// The rates leave no progressive line count after the vertical
     /// blanking.
     #[error("EDID of {id} leaves no line count: minimum {min}, maximum {max}")]
@@ -84,7 +120,8 @@ pub enum ProfileError {
 /// The profile has one range:
 ///
 /// - The line and field rates are the EDID limits, converted exactly to
-///   millihertz.
+///   millihertz. The lowest line rate is cut to
+///   [`EDID_LINE_RATE_MIN_KHZ`].
 /// - The porches and syncs come from the default GTF parameters, as the
 ///   `gtf` module of this crate describes: EDID gives none.
 /// - The sync polarities are the GTF ones: horizontal negative, vertical
@@ -100,8 +137,9 @@ pub enum ProfileError {
 ///
 /// Returns a [`ProfileError`] when the EDID does not parse, has a digital
 /// input, clears bit 0 of byte 0x18 (default GTF in EDID 1.3, continuous
-/// frequency in EDID 1.4), has no range limits
-/// descriptor, or leaves no line count.
+/// frequency in EDID 1.4), has no range limits descriptor, has a range
+/// that ends under [`EDID_LINE_RATE_MIN_KHZ`], lists a detailed timing
+/// outside its range ([`agrees`]), or leaves no line count.
 pub fn profile_from_edid(bytes: &[u8]) -> Result<EdidProfile, ProfileError> {
     let edid = parse_edid(bytes)?;
     let id = format!(
@@ -120,6 +158,30 @@ pub fn profile_from_edid(bytes: &[u8]) -> Result<EdidProfile, ProfileError> {
     }
     let Some(limits) = edid.range_limits else {
         return Err(ProfileError::NoRangeLimits { id });
+    };
+    // `parse_edid` has checked the blocks.
+    let base = check_blocks(bytes)?;
+    if let Some(timing) = base_detailed_timings(base)
+        .into_iter()
+        .find(|t| !agrees(t, &limits))
+    {
+        return Err(ProfileError::RangeDisagrees {
+            id,
+            width: timing.hactive,
+            height: timing.vactive,
+            line_rate_mhz: timing.line_rate_mhz(),
+            field_rate_mhz: timing.field_rate_mhz(),
+        });
+    }
+    if limits.h_max_khz < EDID_LINE_RATE_MIN_KHZ {
+        return Err(ProfileError::BelowLineRateFloor {
+            id,
+            h_max_khz: limits.h_max_khz,
+        });
+    }
+    let limits = RangeLimits {
+        h_min_khz: limits.h_min_khz.max(EDID_LINE_RATE_MIN_KHZ),
+        ..limits
     };
     let range = crt_range(&limits).map_err(|(min, max)| ProfileError::NoLines {
         id: id.clone(),
@@ -152,6 +214,33 @@ impl EdidProfile {
     }
 }
 
+/// Whether the detailed timing `timing` lies inside `limits`, with one
+/// unit of tolerance: the limits hold whole kilohertz and whole hertz. A
+/// junk timing ([`is_junk`]) agrees with any range.
+pub(crate) fn agrees(timing: &Modeline, limits: &RangeLimits) -> bool {
+    if is_junk(timing) {
+        return true;
+    }
+    let h = timing.line_rate_mhz();
+    let v = timing.field_rate_mhz();
+    let h_min = (u64::from(limits.h_min_khz) * MHZ_PER_KHZ).saturating_sub(MHZ_PER_KHZ);
+    let h_max = u64::from(limits.h_max_khz) * MHZ_PER_KHZ + MHZ_PER_KHZ;
+    let v_min = (u64::from(limits.v_min_hz) * MHZ_PER_HZ).saturating_sub(MHZ_PER_HZ);
+    let v_max = u64::from(limits.v_max_hz) * MHZ_PER_HZ + MHZ_PER_HZ;
+    (h_min..=h_max).contains(&h) && (v_min..=v_max).contains(&v)
+}
+
+/// A detailed timing that filler bytes make, such as "1x1 at 9.96 kHz":
+/// an active area under 256x192, or a line rate under 10 kHz.
+pub(crate) fn is_junk(timing: &Modeline) -> bool {
+    timing.hactive < JUNK_WIDTH_PX
+        || timing.vactive < JUNK_HEIGHT_PX
+        || timing.line_rate_mhz() < JUNK_LINE_RATE_MHZ
+}
+
+const JUNK_WIDTH_PX: u16 = 256;
+const JUNK_HEIGHT_PX: u16 = 192;
+const JUNK_LINE_RATE_MHZ: u64 = 10_000_000;
 const MHZ_PER_HZ: u64 = 1_000;
 const MHZ_PER_KHZ: u64 = 1_000_000;
 /// A time in nanoseconds times a rate in millihertz gives cycles times

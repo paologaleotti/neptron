@@ -28,17 +28,20 @@ GPU and board detection from sysfs, the capability table, the console timing, a 
 
 ## EDID rules
 
-- The parser reads EDID 1.3 and 1.4. It checks the length against the extension count, the header, the checksum of every block, the version, the manufacturer id, and the layout of the four descriptors: the first is a detailed timing, display descriptors have reserved bytes at 0 and no reserved tag, and there is at most one range limits descriptor (tag `0xFD`).
+- The parser reads EDID 1.0 to 1.4 (`docs/spec/tube-choice.md`, section 5). A revision 0 to 2 takes the rules of 1.3 for the range limits descriptor. It checks the length against the extension count, the header, the checksum of every block, the version, the manufacturer id, and the layout of the four descriptors: the first is a detailed timing, display descriptors have reserved bytes at 0 and no reserved tag, and there is at most one range limits descriptor (tag `0xFD`).
 - The range limits descriptor is read with the EDID 1.4 offsets for rates above 255, and its padding and timing formula byte are checked. Reserved offset flags, offsets in EDID 1.3, a rate of 0, a minimum above a maximum and an unknown formula byte are errors.
 - Only the rates and the highest pixel clock are used. The secondary GTF and CVT parameters are not used. A CVT descriptor that limits the active pixels per line is refused, because the profile cannot carry that limit.
-- The highest pixel clock is one 10 MHz unit below byte 9, because the display rounds byte 9 up. For CVT in EDID 1.4 it is the exact value: byte 9 minus the 250 kHz reduction.
+- The highest pixel clock is one 10 MHz unit below byte 9, because the display rounds byte 9 up. Byte 9 at 0 or 0xFF gives no limit (`PCLOCK_NOT_GIVEN_HZ`), and the caps of the output bound the clock. For CVT in EDID 1.4 it is the exact value: byte 9 minus the 250 kHz reduction.
 - A profile needs an analog input, bit 0 of byte 0x18 set, and a range limits descriptor. EDID 1.3 names that bit `default GTF supported` and EDID 1.4 names it `continuous frequency`; the GTF porches of the profile rest on it. Without any of them there is an error, not a guess.
+- An analog EDID that claims 1.4 with a year of manufacture before 2006 is false (`EdidError::FalseRevision`).
+- Each detailed timing of the base block must lie inside the range, with one unit of tolerance (`ProfileError::RangeDisagrees`). A junk timing (under 256x192, or under 10 kHz) is skipped.
+- An EDID allows no line rate under 30 kHz (`EDID_LINE_RATE_MIN_KHZ`): the profile cuts the lowest line rate to it, and a range that ends under it builds no profile (`ProfileError::BelowLineRateFloor`). A panel profile of an analog EDID drops every mode under it.
 
 ## CRT or flat panel
 
 `display_class` decides, in this order:
 
-1. An EDID that fails the structural checks (length, header, the checksum of the base block or of any extension block, version, manufacturer, descriptor layout) gives an error. EDID 1.0 to 1.2 is refused as a version: only 1.3 and 1.4 are read. The caller has no EDID and uses its safe start (`generic_15`), as with no EDID at all.
+1. An EDID that fails the structural checks (length, header, the checksum of the base block or of any extension block, version, manufacturer, descriptor layout) gives an error. The caller has no usable EDID, as with no EDID at all (`docs/spec/tube-choice.md`).
 2. An analog input (byte 0x14, bit 7 clear) is a CRT, on any connector. An active DP-to-VGA or HDMI-to-VGA adapter passes the EDID of the monitor behind it, so a `DP-n` or `HDMI-A-n` with an analog EDID is a CRT behind a DAC. An LCD with a VGA input also has an analog EDID and takes the CRT path; that is correct, it accepts the modes in its ranges.
 3. A downstream port type (the `subconnector` property of a DP or DVI-I connector) of `VGA` or `DVI-A` is a CRT, even with a digital EDID: the adapter is a DAC.
 4. An analog-only connector (`VGA`, `DVI-A`, `Composite`, `SVIDEO`, `Component`, `DIN`, `TV`, `DPI`) is a CRT, even with a digital EDID.

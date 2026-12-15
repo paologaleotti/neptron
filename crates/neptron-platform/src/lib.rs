@@ -22,7 +22,10 @@ mod profile;
 mod sysfs;
 mod timing;
 
-pub use edid::{EDID_BLOCK_LEN, Edid, EdidError, RangeLimits, TimingFormula, parse_edid};
+pub use edid::{
+    EDID_BLOCK_LEN, Edid, EdidError, FIRST_YEAR_OF_1_4, PCLOCK_NOT_GIVEN_HZ, RangeLimits,
+    TimingFormula, parse_edid,
+};
 pub use gpu::{
     Connector, ConnectorName, ConnectorStatus, Gpu, ParseError, PciId, Platform, Uevent,
     parse_card_name, parse_connector_name, parse_status, parse_uevent,
@@ -48,8 +51,10 @@ pub use network::{
 };
 pub use panel::{
     ANALOG_CONNECTOR_KINDS, ANALOG_SUBCONNECTORS, DisplayClass, PanelFit, display_class,
-    panel_profile_from_edid, profile_for_display,
+    panel_profile_from_edid, panel_profile_on_wire, profile_for_display,
 };
-pub use profile::{EdidProfile, ProfileError, profile_from_edid};
+pub use profile::{
+    EDID_LINE_RATE_MIN_KHZ, EDID_LINE_RATE_MIN_MHZ, EdidProfile, ProfileError, profile_from_edid,
+};
 pub use sysfs::{SysfsError, detect};
 pub use timing::{TIMING_FORMAT, TimingError, TimingFile, TimingOutput, Timings};

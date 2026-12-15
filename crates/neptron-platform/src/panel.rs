@@ -5,7 +5,7 @@ use neptron_types::{GpuCaps, Modeline, MonitorKind, MonitorProfile, OutputKind};
 
 use crate::edid::EdidError;
 use crate::modes::listed_modes;
-use crate::profile::{EdidProfile, ProfileError, profile_from_edid};
+use crate::profile::{EDID_LINE_RATE_MIN_MHZ, EdidProfile, ProfileError, profile_from_edid};
 
 /// What a display is driven as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -110,15 +110,38 @@ pub fn profile_for_display(
 /// A flat-panel profile of the progressive modes an EDID lists, in the
 /// order of [`listed_modes`]: the preferred mode first.
 ///
-/// It does not look at the input type, so it also builds the profile of an
-/// LCD with a VGA input when the user names it.
+/// It also builds the profile of an LCD with a VGA input when the user
+/// names it. For an analog input it drops every mode under
+/// [`EDID_LINE_RATE_MIN_MHZ`](crate::EDID_LINE_RATE_MIN_MHZ), as
+/// [`panel_profile_on_wire`] does for an analog wire.
 ///
 /// # Errors
 ///
 /// [`ProfileError::Edid`], or [`ProfileError::NoListedModes`] when the
 /// EDID lists no progressive mode that the parser reads.
 pub fn panel_profile_from_edid(edid: &[u8]) -> Result<EdidProfile, ProfileError> {
-    let listed = listed_modes(edid)?;
+    panel_profile_on_wire(edid, false)
+}
+
+/// [`panel_profile_from_edid`] for an EDID read on a wire that is analog
+/// when `analog_wire` is true: a VGA connector, or a converter to VGA.
+/// There the floor of [`EDID_LINE_RATE_MIN_MHZ`](crate::EDID_LINE_RATE_MIN_MHZ)
+/// holds also for a digital EDID, because the wire can end in a deflection
+/// whatever the EDID says.
+///
+/// # Errors
+///
+/// [`ProfileError::Edid`], or [`ProfileError::NoListedModes`] when no
+/// listed mode stays.
+pub fn panel_profile_on_wire(edid: &[u8], analog_wire: bool) -> Result<EdidProfile, ProfileError> {
+    let mut listed = listed_modes(edid)?;
+    // An analog input carries the listed modes to a deflection: an EDID
+    // allows no line rate under the floor there.
+    if listed.analog || analog_wire {
+        listed
+            .modes
+            .retain(|m| m.line_rate_mhz() >= EDID_LINE_RATE_MIN_MHZ);
+    }
     let id = format!(
         "panel_{}_{:04x}",
         listed.manufacturer.to_ascii_lowercase(),

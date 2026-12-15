@@ -3,7 +3,7 @@
 
 use neptron_platform::{
     DisplayClass, EdidError, Gpu, Matrix, ProfileError, UNKNOWN_GPU_CAPS, display_class,
-    listed_modes, panel_profile_from_edid, profile_for_display,
+    listed_modes, panel_profile_from_edid, panel_profile_on_wire, profile_for_display,
 };
 use neptron_types::{GpuCaps, Modeline, MonitorKind, OutputKind};
 
@@ -453,4 +453,87 @@ fn dvi_i_follows_the_kms_rule() {
         let found = class.map_or(OutputKind::Analog, DisplayClass::output_kind);
         assert_eq!(found, kind, "{what}");
     }
+}
+
+#[test]
+fn an_analog_panel_list_drops_every_mode_under_30_khz() {
+    let mut b = blobs::pc_crt_30_71();
+    b[blobs::at::DESCRIPTOR_4..blobs::at::DESCRIPTOR_4 + 18].copy_from_slice(&blobs::dtd(
+        13_500,
+        [720, 19, 62, 858],
+        [240, 4, 3, 262],
+        false,
+        false,
+    ));
+    blobs::fix_checksum(&mut b, 0);
+    let listed = neptron_platform::listed_modes(&b).expect("listed");
+    assert!(listed.modes.iter().any(|m| m.line_rate_mhz() < 30_000_000));
+    let panel = panel_profile_from_edid(&b).expect("a panel");
+    let MonitorKind::FlatPanel { modes } = panel.profile.kind else {
+        panic!("not a panel");
+    };
+    assert!(!modes.is_empty());
+    assert!(
+        modes.iter().all(|m| m.line_rate_mhz() >= 30_000_000),
+        "{modes:?}"
+    );
+}
+
+/// A digital EDID of a 240p display: 720x240 preferred and 1440x240 as a
+/// second detailed timing, both near 15.7 kHz. With `standard` false it
+/// lists no other mode.
+fn digital_240p(standard: bool) -> Vec<u8> {
+    let dtd_720 = blobs::dtd(13_500, [720, 19, 62, 858], [240, 4, 3, 262], false, false);
+    let dtd_1440 = blobs::dtd(
+        27_000,
+        [1440, 38, 124, 1716],
+        [240, 4, 3, 262],
+        false,
+        false,
+    );
+    let mut b = blobs::digital_base(0x0240, dtd_720, "NPT 240P", false);
+    let d4 = blobs::at::DESCRIPTOR_4;
+    b[d4..d4 + 18].copy_from_slice(&dtd_1440);
+    if !standard {
+        b[0x26..0x36].fill(0x01);
+    }
+    blobs::fix_checksum(&mut b, 0);
+    b
+}
+
+#[test]
+fn an_analog_wire_drops_the_15_khz_modes_of_a_digital_edid() {
+    let b = digital_240p(true);
+    let listed = neptron_platform::listed_modes(&b).expect("listed");
+    assert!(!listed.analog, "the EDID says digital");
+    let low = |m: &Modeline| m.line_rate_mhz() < 30_000_000;
+    let digital = panel_profile_on_wire(&b, false).expect("a panel");
+    let MonitorKind::FlatPanel { modes } = digital.profile.kind else {
+        panic!("not a panel");
+    };
+    assert_eq!(
+        modes
+            .iter()
+            .filter(|m| low(m))
+            .map(|m| m.hactive)
+            .collect::<Vec<_>>(),
+        [720, 1440],
+        "a digital wire keeps them: {modes:?}"
+    );
+    let analog = panel_profile_on_wire(&b, true).expect("a panel");
+    let MonitorKind::FlatPanel { modes } = analog.profile.kind else {
+        panic!("not a panel");
+    };
+    assert!(!modes.is_empty());
+    assert!(!modes.iter().any(low), "{modes:?}");
+
+    let only_15 = digital_240p(false);
+    assert!(panel_profile_on_wire(&only_15, false).is_ok());
+    assert!(
+        matches!(
+            panel_profile_on_wire(&only_15, true),
+            Err(ProfileError::NoListedModes { .. })
+        ),
+        "no mode stays, so no panel profile"
+    );
 }

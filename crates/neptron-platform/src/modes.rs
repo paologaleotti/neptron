@@ -100,6 +100,17 @@ pub fn listed_modes(bytes: &[u8]) -> Result<ListedModes, EdidError> {
     })
 }
 
+/// The progressive detailed timings of the base block of an EDID whose
+/// blocks [`check_blocks`] has checked, in descriptor order.
+pub(crate) fn base_detailed_timings(base: &[u8]) -> Vec<Modeline> {
+    DESCRIPTOR_OFFSETS
+        .iter()
+        .map(|&offset| &base[offset..offset + DESCRIPTOR_LEN])
+        .filter(|d| d[0] != 0 || d[1] != 0)
+        .filter_map(detailed_timing)
+        .collect()
+}
+
 /// One mode of a fixed timing table: size, pixel clock in kilohertz, the
 /// horizontal front porch, sync and total, the vertical front porch, sync
 /// and total, and the sync polarities (horizontal, vertical; true is
