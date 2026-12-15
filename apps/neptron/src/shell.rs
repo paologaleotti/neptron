@@ -583,6 +583,12 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         &self.guard
     }
 
+    /// The guard place of the run: the connector and the identity of the
+    /// monitor that the guard record keys its last known good by.
+    pub fn guard_place(&self) -> &crate::record::Place {
+        &self.here
+    }
+
     /// The reads of the network status asked for, and the builds of the
     /// Network page, since the start: they stay still while the panel is
     /// closed.

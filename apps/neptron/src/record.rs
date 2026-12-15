@@ -73,7 +73,8 @@ pub struct Stored {
 pub struct Place {
     /// The connector name, such as `VGA-1`.
     pub output: String,
-    /// The identity of the monitor: a hash of its EDID, or `none`.
+    /// The identity of the monitor: a hash of its EDID, `none`, or on the
+    /// `DPI` connector of a board `dpi-<board>-<answer>`.
     pub monitor: String,
 }
 

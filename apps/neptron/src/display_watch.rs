@@ -96,9 +96,20 @@ pub enum Seen {
 #[derive(Debug, Clone, Default)]
 pub struct ReplugFilter {
     disconnected: bool,
+    place: Option<String>,
 }
 
 impl ReplugFilter {
+    /// The filter of a run that names the identity of its guard place
+    /// ([`Detected::with_place`]): every read of the connector has that
+    /// identity.
+    pub fn for_place(place: Option<String>) -> Self {
+        Self {
+            disconnected: false,
+            place,
+        }
+    }
+
     /// Takes `read` for `output` of `card`, the connector that the
     /// backend drives, with `seen`, the monitor identity of the place of
     /// the run. A connector of the same name on another card is not the
@@ -127,7 +138,8 @@ impl ReplugFilter {
             self.disconnected = true;
             return Seen::Disconnected;
         }
-        let detected = Detected::of_on(&read.platform, card, output, subconnector);
+        let detected = Detected::of_on(&read.platform, card, output, subconnector)
+            .with_place(self.place.clone());
         let identity = detected.identity();
         if identity == seen {
             self.disconnected = false;
@@ -600,6 +612,28 @@ mod tests {
         assert_eq!(
             filter.take(&read(same, 2), None, "VGA-1", None, &before),
             Seen::Nothing
+        );
+    }
+
+    /// The `DPI` connector of a board has no EDID: its place names the
+    /// board and the answer, so no read of it is another monitor.
+    #[test]
+    fn a_dpi_place_never_reads_as_another_monitor() {
+        let dpi = platform(vec![connector("DPI-1", ConnectorStatus::Connected, None)]);
+        let place = "dpi-vga666-31khz";
+        let mut filter = ReplugFilter::for_place(Some(place.to_owned()));
+        for in_a_row in 1..=AGREEING_READS_NO_EDID.saturating_add(2) {
+            assert_eq!(
+                filter.take(&read(dpi.clone(), in_a_row), None, "DPI-1", None, place),
+                Seen::Nothing,
+                "read {in_a_row}"
+            );
+        }
+        let mut bare = ReplugFilter::default();
+        assert_eq!(
+            bare.take(&read(dpi, AGREEING_READS), None, "DPI-1", None, place),
+            Seen::EdidLost,
+            "with no place the read is the identity none"
         );
     }
 

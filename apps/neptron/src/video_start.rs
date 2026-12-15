@@ -789,6 +789,19 @@ impl RunVideo {
             None => (setting.to_owned(), None),
         }
     }
+
+    /// The identity of the guard place of a run that drives a board on its
+    /// `DPI` connector: `dpi-<board>-<answer>`, such as
+    /// `dpi-vga666-15khz`. A new answer is a new place, so the last known
+    /// good of one answer is never looked up for another. `None` for every
+    /// other run, which takes the identity of its EDID.
+    pub fn place_identity(&self) -> Option<String> {
+        let VideoChoice::Board { board, .. } = self.current else {
+            return None;
+        };
+        let answer = self.board?;
+        Some(format!("dpi-{}-{}", board.preset().value, answer.value()))
+    }
 }
 
 /// The value of the Interlace row for the choice `current` of `[video]`

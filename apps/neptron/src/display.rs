@@ -110,6 +110,10 @@ pub struct Detected {
     /// The output is the composite output of the RP1 of a Raspberry Pi 5,
     /// whose encoder has no SECAM.
     pub rp1_composite: bool,
+    /// The identity of the guard place that the run names in place of the
+    /// EDID: `dpi-<board>-<answer>` on the `DPI` connector of a board,
+    /// which gives no EDID, so that each monitor answer is its own place.
+    pub place: Option<String>,
 }
 
 /// The driver of the composite output of the RP1 of a Raspberry Pi 5.
@@ -230,6 +234,7 @@ impl Detected {
             edid_hash,
             tv: None,
             rp1_composite,
+            place: None,
         }
     }
 
@@ -238,6 +243,13 @@ impl Detected {
     #[must_use]
     pub fn with_tv(self, tv: Option<Vec<TvStandard>>) -> Self {
         Self { tv, ..self }
+    }
+
+    /// `self` with the identity of the guard place that the run names
+    /// (`None`: the identity of the EDID).
+    #[must_use]
+    pub fn with_place(self, place: Option<String>) -> Self {
+        Self { place, ..self }
     }
 
     /// Whether the output in use is a TV: its connector has the `TV mode`
@@ -254,8 +266,12 @@ impl Detected {
     /// The identity of the physical monitor on the driven connector, for
     /// the guard record: `edid-` and the hash of its EDID in 16 hex
     /// digits, or `none` with no EDID. The hash covers the serial number,
-    /// so two monitors of one model differ.
+    /// so two monitors of one model differ. A place that the run names
+    /// ([`Self::with_place`]) comes first.
     pub fn identity(&self) -> String {
+        if let Some(place) = &self.place {
+            return place.clone();
+        }
         match self.edid_hash {
             Some(hash) => format!("edid-{hash:016x}"),
             None => NO_EDID_IDENTITY.to_owned(),

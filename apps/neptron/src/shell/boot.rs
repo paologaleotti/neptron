@@ -206,6 +206,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 .issues
                 .push((NoticeKind::Info, PROMPT_HUNG_NOTICE.to_owned()));
         }
+        let place = runtime
+            .video
+            .as_ref()
+            .and_then(crate::video_start::RunVideo::place_identity);
         // The output the backend drives, so the EDID and the class are
         // those of the display on the wire.
         let mut detected = Detected::read_on(
@@ -214,7 +218,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             &runtime.output,
             runtime.subconnector.as_deref(),
         )
-        .with_tv(runtime.tv_standards.clone());
+        .with_tv(runtime.tv_standards.clone())
+        .with_place(place.clone());
         detected.fit_to(devices.display.caps());
         found.warn_all(detected.notices.iter().cloned());
         let here = record::Place {
@@ -589,7 +594,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             network_shown: false,
             network_requests: 0,
             network_builds: 0,
-            replug: crate::display_watch::ReplugFilter::default(),
+            replug: crate::display_watch::ReplugFilter::for_place(place),
             display_next_ns: 0,
             pad_changes: 0,
             screensaver,

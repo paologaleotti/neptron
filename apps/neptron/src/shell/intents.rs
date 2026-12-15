@@ -742,6 +742,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
     }
 
+    /// The identity of the guard place that the run names in place of the
+    /// EDID ([`crate::video_start::RunVideo::place_identity`]).
+    pub(super) fn place_identity(&self) -> Option<String> {
+        self.runtime
+            .video
+            .as_ref()
+            .and_then(crate::video_start::RunVideo::place_identity)
+    }
+
     /// Gives the settings the id of the monitor profile that the settings
     /// ask for, before the 60 Hz standard of a game: its file holds the
     /// global picture position.

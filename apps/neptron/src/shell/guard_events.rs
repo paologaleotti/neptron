@@ -194,7 +194,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     &self.runtime.output,
                     self.runtime.subconnector.as_deref(),
                 )
-                .with_tv(self.runtime.tv_standards.clone());
+                .with_tv(self.runtime.tv_standards.clone())
+                .with_place(self.place_identity());
                 detected.fit_to(&caps);
                 let identity = detected.identity();
                 if identity != self.here.monitor {

@@ -1076,3 +1076,32 @@ fn a_rewrite_on_a_board_run_keeps_the_stored_screen_type_that_it_maps() {
         Some("generic_15".to_owned())
     );
 }
+
+#[test]
+fn the_place_of_a_board_run_names_the_board_and_the_answer() {
+    let cards = platform(&[("card1", "HDMI-A-1"), ("card1", "DPI-1")]);
+    let facts = MachineFacts::of_platform(Model::Pi4, &cards, None, String::new());
+    let file = FileRead::Read(b"[video]\noutput = \"vga666\"\nmonitor = \"31khz\"\n".to_vec());
+    let choice = VideoChoice::Board {
+        board: crate::video_output::Board::Vga666,
+        monitor: Some(MonitorAnswer::Khz31),
+    };
+    let mut run = RunVideo::new(facts.clone(), choice, &file, &cards);
+    assert_eq!(run.place_identity(), None, "the start checks did not pass");
+    run.board = Some(MonitorAnswer::Khz31);
+    assert_eq!(run.place_identity().as_deref(), Some("dpi-vga666-31khz"));
+    run.board = Some(MonitorAnswer::Khz15);
+    assert_eq!(run.place_identity().as_deref(), Some("dpi-vga666-15khz"));
+
+    let scart = VideoChoice::Board {
+        board: crate::video_output::Board::Pi2Scart,
+        monitor: None,
+    };
+    let mut run = RunVideo::new(facts.clone(), scart, &file, &cards);
+    run.board = Some(MonitorAnswer::Khz15);
+    assert_eq!(run.place_identity().as_deref(), Some("dpi-pi2scart-15khz"));
+
+    let mut hdmi = RunVideo::new(facts, VideoChoice::Auto, &file, &cards);
+    hdmi.board = Some(MonitorAnswer::Khz15);
+    assert_eq!(hdmi.place_identity(), None, "no board choice");
+}

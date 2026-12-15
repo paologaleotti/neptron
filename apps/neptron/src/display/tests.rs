@@ -1626,3 +1626,13 @@ fn the_policy_caps_keep_the_grid_of_the_table() {
     let opened = neptron_platform::UNKNOWN_GPU_CAPS;
     assert_eq!(detected.policy_caps(&opened).pclock_grid, Some(grid));
 }
+
+#[test]
+fn a_dpi_place_names_the_board_and_the_answer_in_place_of_the_edid() {
+    let dpi = platform(vec![connector("DPI-1", "DPI", None)]);
+    let bare = Detected::of(&dpi, "DPI-1", None);
+    assert_eq!(bare.identity(), NO_EDID_IDENTITY);
+    let placed = bare.with_place(Some("dpi-vga666-31khz".to_owned()));
+    assert_eq!(placed.identity(), "dpi-vga666-31khz");
+    assert_eq!(placed.with_place(None).identity(), NO_EDID_IDENTITY);
+}
