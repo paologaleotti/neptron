@@ -20,6 +20,7 @@ pub struct WireMode {
     on_wire: Option<(Modeline, Option<TvStandard>)>,
     readback: Option<Modeline>,
     recommit: bool,
+    commits: u64,
 }
 
 /// What `set_mode` does for a requested mode.
@@ -41,6 +42,7 @@ impl WireMode {
             on_wire: None,
             readback: None,
             recommit: false,
+            commits: 0,
         }
     }
 
@@ -57,6 +59,7 @@ impl WireMode {
     /// A modeset commit of `mode` with the TV standard `tv` succeeded: it
     /// is on the wire, with no readback yet.
     pub fn committed(&mut self, mode: Modeline, tv: Option<TvStandard>) {
+        self.commits = self.commits.saturating_add(1);
         self.on_wire = Some((mode, tv));
         self.readback = None;
         self.recommit = false;
@@ -81,6 +84,13 @@ impl WireMode {
     /// The kernel reported `readback` for the mode on the wire.
     pub fn read_back(&mut self, readback: Modeline) {
         self.readback = Some(readback);
+    }
+
+    /// The number of modeset commits that reached the wire since the
+    /// start: a `set_mode` that fails while this stays the same did not
+    /// reach the wire.
+    pub fn commits(&self) -> u64 {
+        self.commits
     }
 
     /// The mode the backend committed last, if any.
@@ -117,6 +127,19 @@ mod tests {
             hsync_positive: false,
             vsync_positive: false,
         }
+    }
+
+    #[test]
+    fn each_commit_counts_and_a_read_back_or_a_blank_does_not() {
+        let mut w = WireMode::new();
+        assert_eq!(w.commits(), 0);
+        w.committed(mode(640), None);
+        assert_eq!(w.commits(), 1);
+        w.read_back(mode(640));
+        w.blanked();
+        assert_eq!(w.commits(), 1);
+        w.committed(mode(320), None);
+        assert_eq!(w.commits(), 2);
     }
 
     #[test]

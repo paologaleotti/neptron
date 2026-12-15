@@ -340,6 +340,14 @@ impl KmsDisplay {
         self.renderer.gpu_times_dropped()
     }
 
+    /// The number of modeset commits that reached the wire since the
+    /// open. A `set_mode` whose error leaves it the same did not change
+    /// the wire; one that raised it committed, then failed after (the
+    /// read back of the mode).
+    pub fn mode_commits(&self) -> u64 {
+        self.wire.commits()
+    }
+
     /// The connector in use, such as `VGA-1`.
     pub fn connector_name(&self) -> &str {
         &self.objects.connector_name
