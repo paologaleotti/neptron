@@ -17,7 +17,7 @@
 //! A display that answers (HDMI) wins.
 
 use neptron_backend::Clock;
-use neptron_kms::{ConnectorClass, ConnectorFacts, DVI_I_TYPE, choose};
+use neptron_kms::{ConnectorClass, ConnectorFacts, DISPLAYPORT_TYPE, DVI_I_TYPE, choose};
 use neptron_platform::{ConnectorStatus, Matrix, Platform, Quirk};
 
 /// The sysfs type name of a DVI-I connector, DRM type [`DVI_I_TYPE`].
@@ -94,9 +94,14 @@ pub enum Waited {
 /// connector, and not an analog connector that reports no EDID, which is
 /// used only when the settings name it.
 ///
-/// The status in sysfs is the result of the last probe. A digital
-/// connector that reads `unknown` has had no probe yet: it counts as
-/// connected here, and the forced probe of the display open decides.
+/// The status in sysfs is the result of the last probe. The kernel has no
+/// fbdev emulation, so no probe runs before the frontend: a digital
+/// connector that reads `unknown` has had no probe yet. It counts as
+/// connected here, `DP` included, and the forced probe of the display open
+/// decides: the open takes only a connector that reads `connected` after
+/// it, so a VGA converter that i915 keeps at `unknown` is never the `auto`
+/// output. A digital connector whose display gives an analog EDID is
+/// analog, as at the open.
 pub fn display_ready(platform: &Platform) -> bool {
     let facts: Vec<ConnectorFacts> = platform
         .connectors
@@ -105,10 +110,16 @@ pub fn display_ready(platform: &Platform) -> bool {
             // DVI-I carries both signals: the open classes it by its EDID
             // (`of_connector`), so the wait does the same. sysfs gives no
             // subconnector.
-            let class = if c.kind == DVI_I_KIND {
-                ConnectorClass::of_connector(DVI_I_TYPE, None, c.edid.as_deref())
-            } else {
-                connector_class(&c.kind)
+            let class = match connector_class(&c.kind) {
+                _ if c.kind == DVI_I_KIND => {
+                    ConnectorClass::of_connector(DVI_I_TYPE, None, c.edid.as_deref())
+                }
+                // With no subconnector, the class of a DP connector is the
+                // class that its EDID gives to any digital type.
+                ConnectorClass::Digital => {
+                    ConnectorClass::of_connector(DISPLAYPORT_TYPE, None, c.edid.as_deref())
+                }
+                class => class,
             };
             ConnectorFacts {
                 name: c.name.clone(),
@@ -420,6 +431,23 @@ mod tests {
         for kind in ["DP", "HDMI-A", "DVI-D", "Virtual"] {
             let p = platform(vec![connector("X-1", kind, Unknown, false)]);
             assert!(display_ready(&p), "{kind}");
+        }
+    }
+
+    /// A digital connector whose display gives an analog EDID is a
+    /// converter: analog, as at the open. Connected, it is ready, because
+    /// it has an EDID; in the state `unknown` it is not.
+    #[test]
+    fn a_digital_connector_with_an_analog_edid_is_analog() {
+        use ConnectorStatus::{Connected, Unknown};
+        let crt: &[u8] = include_bytes!("../tests/fixtures/edid/crt_analog.bin");
+        for kind in ["DP", "HDMI-A"] {
+            let with = |status| Connector {
+                edid: Some(crt.to_vec()),
+                ..connector("X-1", kind, status, false)
+            };
+            assert!(display_ready(&platform(vec![with(Connected)])), "{kind}");
+            assert!(!display_ready(&platform(vec![with(Unknown)])), "{kind}");
         }
     }
 

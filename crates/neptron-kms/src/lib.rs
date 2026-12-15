@@ -47,7 +47,10 @@ pub use caps::lowered_caps;
 pub use clock_read::{
     CLOCK_FILE_LIMIT_BYTES, DPI_CLOCK_FOLDER, DpiClock, DpiClockError, read_dpi_clock,
 };
-pub use connector::{ChoiceError, ConnectorClass, ConnectorFacts, DVI_I_TYPE, choose};
+pub use connector::{
+    ANALOG_SUBCONNECTORS, ChoiceError, ConnectorClass, ConnectorFacts, DISPLAYPORT_TYPE,
+    DVI_I_TYPE, choose,
+};
 pub use device_node::{DRM_MAJOR, STANDARD_FD_MAX, is_drm_node, major};
 pub use flip_state::FlipState;
 #[cfg(all(feature = "kms", target_os = "linux"))]

@@ -15,8 +15,9 @@ pub struct ConnectorFacts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectorClass {
     /// VGA, DVI-A, composite, S-Video, component, 9-pin DIN, TV and DPI
-    /// (the GPIO DAC of a Raspberry Pi), and DVI-I with an analog EDID or
-    /// no EDID.
+    /// (the GPIO DAC of a Raspberry Pi), DVI-I with an analog EDID or no
+    /// EDID, a DisplayPort connector with an analog downstream port, and a
+    /// digital connector whose display gives an analog EDID (a converter).
     Analog,
     /// Every other output that drives a display.
     Digital,
@@ -56,6 +57,11 @@ pub const ANALOG_TYPES: [u32; 9] = [1, 2, 4, 5, 6, 8, 9, 13, 17];
 /// `DRM_MODE_CONNECTOR_DVII`: a DVI connector with the digital and the
 /// analog pins.
 pub const DVI_I_TYPE: u32 = 2;
+/// `DRM_MODE_CONNECTOR_DisplayPort`.
+pub const DISPLAYPORT_TYPE: u32 = 10;
+/// The `subconnector` values of a DisplayPort or DVI-I connector that name
+/// an analog downstream port: a DAC between the GPU and the display.
+pub const ANALOG_SUBCONNECTORS: [&str; 2] = ["VGA", "DVI-A"];
 /// The byte of the EDID base block that describes the video input.
 pub const EDID_INPUT_OFFSET: usize = 0x14;
 /// The bit of [`EDID_INPUT_OFFSET`] that is set for a digital input.
@@ -72,7 +78,7 @@ const EDID_BLOCK_BYTES: usize = 128;
 const EDID_HEADER: [u8; 8] = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00];
 /// The byte of the base block that counts the extension blocks.
 const EDID_EXTENSIONS_OFFSET: usize = 0x7e;
-/// The bytes of the version and the revision; 1.3 and 1.4 are read.
+/// The bytes of the version and the revision; 1.0 to 1.4 are read.
 const EDID_VERSION_OFFSET: usize = 0x12;
 const EDID_REVISION_OFFSET: usize = 0x13;
 /// The manufacturer id, big-endian, with a reserved top bit.
@@ -84,7 +90,7 @@ const EDID_FIRST_DESCRIPTOR_OFFSET: usize = 0x36;
 /// The base block of `edid` when it passes the checks that
 /// `neptron-platform` makes before it reads the descriptors: the length
 /// with every extension, the header, the checksum of every block, version
-/// 1.3 or 1.4, the manufacturer id, and a detailed timing first.
+/// 1.0 to 1.4, the manufacturer id, and a detailed timing first.
 fn edid_base(edid: &[u8]) -> Option<&[u8]> {
     let base = edid.get(..EDID_BLOCK_BYTES)?;
     let blocks = 1 + usize::from(base[EDID_EXTENSIONS_OFFSET]);
@@ -103,7 +109,7 @@ fn edid_base(edid: &[u8]) -> Option<&[u8]> {
         && base[..EDID_HEADER.len()] == EDID_HEADER
         && checksums
         && base[EDID_VERSION_OFFSET] == 1
-        && (3..=4).contains(&base[EDID_REVISION_OFFSET])
+        && base[EDID_REVISION_OFFSET] <= 4
         && raw & 0x8000 == 0
         && letters
         && first != [0, 0];
@@ -129,15 +135,28 @@ impl ConnectorClass {
     /// when the subconnector is not `DVI-A`, and the EDID passes the
     /// structural checks of `neptron-platform` that come before its
     /// descriptors and has the digital input bit. In every other case it
-    /// is analog: analog wins when in doubt. Every other type has its class
-    /// from [`ConnectorClass::of_type`].
+    /// is analog: analog wins when in doubt. A digital type is analog when
+    /// it ends in a converter: a DisplayPort connector whose subconnector
+    /// is in [`ANALOG_SUBCONNECTORS`], or a display that gives a valid
+    /// analog EDID through it. Every other type has its class from
+    /// [`ConnectorClass::of_type`].
     pub fn of_connector(
         kernel_type: u32,
         subconnector: Option<&str>,
         edid: Option<&[u8]>,
     ) -> ConnectorClass {
         if kernel_type != DVI_I_TYPE {
-            return Self::of_type(kernel_type);
+            let class = Self::of_type(kernel_type);
+            let analog_port = kernel_type == DISPLAYPORT_TYPE
+                && subconnector.is_some_and(|s| ANALOG_SUBCONNECTORS.contains(&s));
+            let analog_edid = edid
+                .and_then(edid_base)
+                .is_some_and(|base| base[EDID_INPUT_OFFSET] & EDID_DIGITAL_INPUT_BIT == 0);
+            return if class == ConnectorClass::Digital && (analog_port || analog_edid) {
+                ConnectorClass::Analog
+            } else {
+                class
+            };
         }
         let analog_pins = subconnector == Some(ANALOG_DVI_SUBCONNECTOR);
         let digital = !analog_pins
@@ -372,9 +391,97 @@ mod tests {
                 "{what}"
             );
         }
-        // VGA stays analog and HDMI-A digital, whatever the EDID says.
+        // VGA stays analog, whatever the EDID says.
         assert_eq!(ConnectorClass::of_connector(1, None, Some(PANEL)), Analog);
-        assert_eq!(ConnectorClass::of_connector(11, None, Some(CRT)), Digital);
+    }
+
+    /// What a converter row is, its connector type, its subconnector, its
+    /// EDID and the class.
+    type ConverterRow<'a> = (
+        &'a str,
+        u32,
+        Option<&'a str>,
+        Option<&'a [u8]>,
+        ConnectorClass,
+    );
+
+    /// A digital connector that ends in a converter is analog: a DP with an
+    /// analog downstream port, and any digital type whose display gives an
+    /// analog EDID (`docs/spec/tube-choice.md`, section 6).
+    #[test]
+    fn a_digital_connector_that_ends_in_a_converter_is_analog() {
+        let checksum = broken_checksum();
+        let rows: [ConverterRow<'_>; 10] = [
+            (
+                "DP to VGA, no EDID",
+                DISPLAYPORT_TYPE,
+                Some("VGA"),
+                None,
+                Analog,
+            ),
+            (
+                "DP to VGA, panel EDID",
+                DISPLAYPORT_TYPE,
+                Some("VGA"),
+                Some(PANEL),
+                Analog,
+            ),
+            ("DP to DVI-A", DISPLAYPORT_TYPE, Some("DVI-A"), None, Analog),
+            ("DP, CRT EDID", DISPLAYPORT_TYPE, None, Some(CRT), Analog),
+            (
+                "DP, panel",
+                DISPLAYPORT_TYPE,
+                Some("Native"),
+                Some(PANEL),
+                Digital,
+            ),
+            (
+                "DP, unknown port, no EDID",
+                DISPLAYPORT_TYPE,
+                Some("Unknown"),
+                None,
+                Digital,
+            ),
+            ("HDMI, CRT EDID", 11, None, Some(CRT), Analog),
+            ("HDMI, panel", 11, None, Some(PANEL), Digital),
+            ("HDMI, broken EDID", 11, None, Some(&checksum), Digital),
+            (
+                "HDMI, VGA is no port of HDMI",
+                11,
+                Some("VGA"),
+                None,
+                Digital,
+            ),
+        ];
+        for (what, kernel_type, sub, edid, class) in rows {
+            assert_eq!(
+                ConnectorClass::of_connector(kernel_type, sub, edid),
+                class,
+                "{what}"
+            );
+        }
+        // A writeback connector stays a writeback connector.
+        assert_eq!(
+            ConnectorClass::of_connector(WRITEBACK_TYPE, None, Some(CRT)),
+            Writeback
+        );
+    }
+
+    /// EDID 1.0 to 1.2 pass the checks before the descriptors, as in
+    /// `neptron-platform`.
+    #[test]
+    fn an_old_edid_gives_its_input_bit() {
+        for revision in 0..=2u8 {
+            let mut b = CRT.to_vec();
+            b[EDID_REVISION_OFFSET] = revision;
+            b[127] = b[127].wrapping_add(3u8.wrapping_sub(revision));
+            assert!(edid_base(&b).is_some(), "1.{revision}");
+            assert_eq!(ConnectorClass::of_connector(11, None, Some(&b)), Analog);
+        }
+        let mut b = CRT.to_vec();
+        b[EDID_REVISION_OFFSET] = 5;
+        b[127] = b[127].wrapping_sub(2);
+        assert!(edid_base(&b).is_none());
     }
 
     /// `vc4` reports its composite connector (`DRM_MODE_CONNECTOR_Composite`,

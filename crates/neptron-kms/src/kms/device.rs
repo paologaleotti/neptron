@@ -11,7 +11,7 @@ use drm::control::{
 use drm::{ClientCapability, Device, DriverCapability};
 
 use super::KmsError;
-use crate::connector::DVI_I_TYPE;
+use crate::connector::{DISPLAYPORT_TYPE, DVI_I_TYPE};
 use crate::tv::TvModeProperty;
 use crate::{ConnectorClass, ConnectorFacts, DRM_MAJOR, choose, is_drm_node};
 
@@ -199,18 +199,17 @@ pub(super) fn select(
             .map(|(_, _, value)| *value);
         let has_edid = blob.is_some();
         let kernel_type = u32::from(info.interface());
-        // Only DVI-I needs the subconnector and the EDID for its class. A
-        // blob that cannot be read leaves it analog, the class that needs a
-        // name with no EDID.
-        let dvi_i = kernel_type == DVI_I_TYPE;
-        let sub = if dvi_i {
+        // DVI-I and DisplayPort can end in a DAC, so they need the
+        // subconnector. Every connector needs the EDID: an analog EDID
+        // behind a digital connector is a converter. A DVI-I blob that
+        // cannot be read leaves it analog, the class that needs a name with
+        // no EDID.
+        let sub = if matches!(kernel_type, DVI_I_TYPE | DISPLAYPORT_TYPE) {
             subconnector(card, handle)
         } else {
             None
         };
-        let edid = blob
-            .filter(|_| dvi_i)
-            .and_then(|id| card.get_property_blob(id).ok());
+        let edid = blob.and_then(|id| card.get_property_blob(id).ok());
         facts.push(ConnectorFacts {
             name: format!("{}-{}", info.interface().as_str(), info.interface_id()),
             class: ConnectorClass::of_connector(kernel_type, sub.as_deref(), edid.as_deref()),
