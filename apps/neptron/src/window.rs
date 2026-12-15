@@ -113,5 +113,5 @@ pub fn run(options: &Options, taken: Taken, quit: Arc<AtomicBool>, log: LogLines
         clock,
     };
     let booted = Shell::boot(options.paths.clone(), devices, runtime, next);
-    crate::run_booted(options, booted)
+    crate::run_booted(options, booted).0
 }

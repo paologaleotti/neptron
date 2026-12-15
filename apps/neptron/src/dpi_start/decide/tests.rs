@@ -69,6 +69,7 @@ fn pi3_clocks() -> Result<ClockRead, ClockReadError> {
             })
             .collect(),
         current: "osc".to_owned(),
+        current_rate_hz: 6_400_000,
     })
 }
 
@@ -135,6 +136,8 @@ fn check_with_crystal(
         crystal,
         presets: &shipped_presets(),
         stopped_before: false,
+        clock_fault: false,
+        power_failed: false,
     })
 }
 
@@ -244,6 +247,8 @@ fn a_pi_3_with_no_table_or_no_entry_does_not_open_the_dpi() {
         crystal: &crystal_of(Model::Pi4),
         presets: &shipped_presets(),
         stopped_before: false,
+        clock_fault: false,
+        power_failed: false,
     };
     assert_eq!(
         check(&facts),
@@ -321,6 +326,8 @@ fn a_tree_that_does_not_show_the_board_or_cannot_be_read_does_not_open_the_dpi()
         crystal: &crystal_of(Model::Pi4),
         presets: &shipped_presets(),
         stopped_before: false,
+        clock_fault: false,
+        power_failed: false,
     };
     assert!(
         matches!(
@@ -472,6 +479,8 @@ fn a_board_choice_with_no_answer_is_refused() {
         crystal: &crystal_of(Model::Pi4),
         presets: &shipped_presets(),
         stopped_before: false,
+        clock_fault: false,
+        power_failed: false,
     };
     assert_eq!(check(&facts), Err(DpiRefusal::NoAnswer));
 }
@@ -495,6 +504,8 @@ fn the_tree_must_have_the_timing_of_the_answer() {
         crystal: &crystal,
         presets: &presets,
         stopped_before: false,
+        clock_fault: false,
+        power_failed: false,
     };
     assert!(check(&facts(MonitorAnswer::Khz15)).is_ok());
     assert!(
@@ -526,6 +537,8 @@ fn an_answer_whose_default_preset_is_missing_or_of_another_class_is_refused() {
         crystal: &crystal,
         presets: &empty,
         stopped_before: false,
+        clock_fault: false,
+        power_failed: false,
     };
     let refusal = check(&facts).expect_err("no preset");
     assert_eq!(
@@ -583,6 +596,8 @@ fn a_stop_of_an_earlier_run_of_this_boot_refuses_the_dpi() {
         crystal: &crystal,
         presets: &presets,
         stopped_before: false,
+        clock_fault: false,
+        power_failed: false,
     };
     assert!(check(&facts).is_ok());
     let refusal = check(&DpiFacts {
@@ -594,5 +609,84 @@ fn a_stop_of_an_earlier_run_of_this_boot_refuses_the_dpi() {
     assert_eq!(
         refusal.notice(RuleOutput::Hdmi),
         "The video output did not change. This start uses HDMI."
+    );
+}
+
+#[test]
+fn a_clock_fault_of_an_earlier_run_refuses_the_dpi_with_its_notice() {
+    let matrix = Matrix::builtin().expect("the table");
+    let platform = vc4("brcm,bcm2711-vc5");
+    let tree = Ok(board_tree(Model::Pi4, BusFormat::Rgb666));
+    let clocks = no_clocks();
+    let crystal = crystal_of(Model::Pi4);
+    let presets = shipped_presets();
+    let facts = DpiFacts {
+        model: Model::Pi4,
+        board: Board::Vga666,
+        answer: Some(MonitorAnswer::Khz15),
+        platform: &platform,
+        matrix: Some(&matrix),
+        tree: &tree,
+        clocks: &clocks,
+        crystal: &crystal,
+        presets: &presets,
+        stopped_before: false,
+        clock_fault: false,
+        power_failed: false,
+    };
+    assert!(check(&facts).is_ok(), "the same facts open the DPI");
+    let refusal = check(&DpiFacts {
+        clock_fault: true,
+        ..facts
+    })
+    .expect_err("a fault of this boot");
+    assert_eq!(refusal, DpiRefusal::ClockFault);
+    assert_eq!(
+        refusal.notice(RuleOutput::Hdmi),
+        "NEPTRON turned the RGB board off: its signal timing was wrong. Until you restart, the video output is HDMI."
+    );
+}
+
+#[test]
+fn a_failed_power_off_of_the_run_before_refuses_the_dpi_with_its_notice() {
+    let matrix = Matrix::builtin().expect("the table");
+    let platform = vc4("brcm,bcm2711-vc5");
+    let tree = Ok(board_tree(Model::Pi4, BusFormat::Rgb666));
+    let clocks = no_clocks();
+    let crystal = crystal_of(Model::Pi4);
+    let presets = shipped_presets();
+    let facts = DpiFacts {
+        model: Model::Pi4,
+        board: Board::Vga666,
+        answer: Some(MonitorAnswer::Khz15),
+        platform: &platform,
+        matrix: Some(&matrix),
+        tree: &tree,
+        clocks: &clocks,
+        crystal: &crystal,
+        presets: &presets,
+        stopped_before: false,
+        clock_fault: false,
+        power_failed: false,
+    };
+    assert!(check(&facts).is_ok(), "the same facts open the DPI");
+    let refusal = check(&DpiFacts {
+        power_failed: true,
+        ..facts
+    })
+    .expect_err("a failed power-off");
+    assert_eq!(refusal, DpiRefusal::PowerOffFailed);
+    assert_eq!(
+        refusal.notice(RuleOutput::Hdmi),
+        "The RGB board had a fault and the Pi could not turn off. The board stays off until you restart. This start uses HDMI."
+    );
+    assert_eq!(
+        check(&DpiFacts {
+            power_failed: true,
+            clock_fault: true,
+            ..facts
+        }),
+        Err(DpiRefusal::ClockFault),
+        "a record found needs no write again"
     );
 }

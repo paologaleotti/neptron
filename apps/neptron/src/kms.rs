@@ -3,12 +3,17 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use neptron::beep::{EarlyBeep, ToneSource};
 use neptron::boot_output::{self, OutputPlan};
+use neptron::clock_watch::{
+    BOOT_ID_FILE, CLOCK_FAULT_FILE, ClockWatch, FaultEnd, StateVerdict, Watch, fault_end,
+    fault_recorded, read_boot_id, read_state_record, record_fault_walls, run_replay, state_verdict,
+    write_state_record,
+};
 use neptron::devices::{MaybeSink, audio_output_setting, open_audio};
 use neptron::display::{AUTO, Detected, usable_tv_output};
 use neptron::display_wait::{
@@ -16,8 +21,8 @@ use neptron::display_wait::{
     wait_with_looks,
 };
 use neptron::dpi_start::{
-    BOARD_STOP_FILE, CLOCK_FOLDER, DpiFacts, DpiOpen, DpiRefusal, read_clock_parents, read_crystal,
-    read_device_tree,
+    BOARD_STOP_FILE, CLOCK_FOLDER, ClockRead, ClockReadError, DpiFacts, DpiOpen, DpiRefusal,
+    read_clock_parents, read_crystal, read_device_tree,
 };
 use neptron::logbook::LogLines;
 use neptron::options::Options;
@@ -391,14 +396,26 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
     let presets = Presets::load(&paths.monitors())
         .map(|(p, _)| p)
         .unwrap_or_default();
-    let dpi = board_checks(
+    let clock_fault_path = paths.run.join(CLOCK_FAULT_FILE);
+    let boot_id = read_boot_id(std::path::Path::new(BOOT_ID_FILE));
+    let (dpi, start_clocks) = match board_checks(
         &applied,
         model,
         &platform,
         matrix.as_ref(),
         &presets,
-        &paths.run.join(BOARD_STOP_FILE),
-    );
+        &BoardRecords {
+            stop: paths.run.join(BOARD_STOP_FILE),
+            clock_fault: clock_fault_path.clone(),
+            state: paths.board_clock_fault(),
+            boot_id: boot_id.clone(),
+            power_failed: std::env::var_os(neptron::power::POWER_FAILED_ENV)
+                .is_some_and(|v| v == neptron::power::POWER_OFF_FAILED),
+        },
+    ) {
+        Some((checked, clocks)) => (Some(checked), Some(clocks)),
+        None => (None, None),
+    };
     let (named, named_card) =
         match run_plan(&applied, &platform, held.as_deref(), rule, dpi.as_ref()) {
             OpenPlan::Named { card, connector } => (Some(connector), Some(card)),
@@ -622,6 +639,34 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
         }
         None => None,
     };
+    let clock_fault = Arc::new(OnceLock::new());
+    let watch = match run_replay(
+        model,
+        run_video.board.is_some(),
+        dpi.as_ref(),
+        start_clocks.as_ref(),
+    ) {
+        Ok(Some(replay)) => Some(Watch {
+            replay,
+            read: Box::new(|| {
+                neptron_kms::read_dpi_clock(std::path::Path::new(neptron_kms::DPI_CLOCK_FOLDER))
+            }),
+            log: Box::new(|line| crate::say!("neptron: {line}")),
+            record: {
+                let run = clock_fault_path.clone();
+                let state = paths.board_clock_fault();
+                Box::new(move |fault| record_fault_walls(&run, &state, &boot_id, &fault.line()))
+            },
+            stop: stop.clone(),
+            fault: clock_fault.clone(),
+        }),
+        Ok(None) => None,
+        Err(line) => {
+            crate::say!("neptron: {line}");
+            None
+        }
+    };
+    let display = ClockWatch::new(display, watch);
     let runtime = Runtime {
         run_rate: RunRateSource::ReadBack,
         resampling: Resampling::Sinc,
@@ -668,23 +713,89 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
     {
         crate::say!("neptron: cannot reset the restart counter of the video output: {e}");
     }
-    let code = crate::run_booted(options, booted);
+    let (code, pads) = crate::run_booted(options, booted);
     drop(heartbeat);
-    code
+    match fault_end(clock_fault.get(), rule) {
+        FaultEnd::Run => code,
+        FaultEnd::Relaunch { notice } => {
+            let next = NextRun {
+                game: None,
+                notice: Some(notice),
+                pads,
+            };
+            crate::relaunch(paths, &next)
+        }
+        FaultEnd::PowerOff { line } => {
+            crate::say!("neptron: {line}");
+            ExitCode::from(neptron::power::POWER_OFF_EXIT_CODE)
+        }
+    }
+}
+
+/// The records in the run folder of an earlier run of this boot that a
+/// board start must not repeat.
+struct BoardRecords {
+    stop: PathBuf,
+    clock_fault: PathBuf,
+    /// The record on the state partition, for a fault whose record in the
+    /// run folder was not written.
+    state: PathBuf,
+    boot_id: Result<String, String>,
+    /// The power-off of the run before failed.
+    power_failed: bool,
+}
+
+/// The line of the records that a start writes after a failed power-off.
+const POWER_OFF_FAILED_LINE: &str =
+    "the power-off of the run before failed, and it can be the end of a board clock fault";
+
+/// The line of a state record that replaces a damaged one.
+const REPLACED_LINE: &str = "a damaged record of a board clock fault, replaced at the start";
+
+/// The verdict of the state record for this boot, with the log and the
+/// replace of a damaged record.
+fn state_fault(records: &BoardRecords) -> bool {
+    let record = read_state_record(&records.state);
+    let verdict = state_verdict(&record, &records.boot_id);
+    match (&verdict, &record, &records.boot_id) {
+        (StateVerdict::Clear, _, _) => {}
+        (StateVerdict::Fault, _, Err(e)) => crate::say!(
+            "neptron: {} is present and the boot id cannot be read ({e}): a board clock fault",
+            records.state.display()
+        ),
+        (StateVerdict::Fault, _, Ok(_)) => crate::say!(
+            "neptron: {} holds a board clock fault of this boot",
+            records.state.display()
+        ),
+        (StateVerdict::Replace { boot_id }, record, _) => {
+            crate::say!("neptron: the record of a board clock fault is damaged: {record:?}");
+            match write_state_record(&records.state, boot_id, REPLACED_LINE) {
+                Ok(()) => crate::say!(
+                    "neptron: {} now holds this boot, and the next boot ignores it",
+                    records.state.display()
+                ),
+                Err(e) => crate::say!("neptron: the damaged record is not replaced: {e}"),
+            }
+        }
+    }
+    verdict.is_fault()
 }
 
 /// The checks of the start for a board choice that opens the `DPI`
 /// connector, with the reads of the device tree, of the clock rates and of
-/// the stop record of this boot: `None` for every other choice. The result
-/// goes to the log.
+/// the records of this boot: `None` for every other choice. The parent
+/// rates come back for the clock read-back. The result goes to the log.
 fn board_checks(
     applied: &Applied,
     model: Model,
     platform: &neptron_platform::Platform,
     matrix: Option<&Matrix>,
     presets: &Presets,
-    stop_record: &std::path::Path,
-) -> Option<Result<DpiOpen, DpiRefusal>> {
+    records: &BoardRecords,
+) -> Option<(
+    Result<DpiOpen, DpiRefusal>,
+    Result<ClockRead, ClockReadError>,
+)> {
     let VideoChoice::Board { board, monitor } = applied.choice else {
         return None;
     };
@@ -705,8 +816,22 @@ fn board_checks(
         clocks: &clocks,
         crystal: &crystal,
         presets,
-        stopped_before: stop_record.try_exists().unwrap_or(true),
+        stopped_before: records.stop.try_exists().unwrap_or(true),
+        clock_fault: fault_recorded(&records.clock_fault) || state_fault(records),
+        power_failed: records.power_failed,
     });
+    if checked == Err(DpiRefusal::PowerOffFailed) {
+        // The run before can have turned the machine off because it could
+        // not write a record of a clock fault: this start writes them for it.
+        if let Err(e) = record_fault_walls(
+            &records.clock_fault,
+            &records.state,
+            &records.boot_id,
+            POWER_OFF_FAILED_LINE,
+        ) {
+            crate::say!("neptron: no record of the failed power-off is written: {e}");
+        }
+    }
     match &checked {
         Ok(open) => {
             for line in &open.log {
@@ -715,7 +840,7 @@ fn board_checks(
         }
         Err(e) => crate::say!("neptron: the DPI connector does not open: {e}"),
     }
-    Some(checked)
+    Some((checked, clocks))
 }
 
 /// Opens the gamepads and the keyboards of the run. A failure to open the

@@ -263,11 +263,36 @@ Option C (76.46 MHz like Recalbox) stays out: it is fractional, against decision
 
 ### 5.8 The read-back after each commit
 
-After each commit on a Pi 3 or 4 DPI connector, the KMS backend reads `/sys/kernel/debug/clk/dpi/clk_rate` and `clk_parent`, and the app compares them with the replay of the committed clock. The rate of `clk_rate` comes from the divider register, so it shows a wrong parent or a wrong divider; it does not measure the wire.
+After each mode set on a Pi 3 or 4 DPI connector, the app wrapper of the display (`ClockWatch`) reads `/sys/kernel/debug/clk/dpi/clk_rate` and `clk_parent` through `neptron_kms::read_dpi_clock`, and compares them with the replay of the committed clock. A mode set that returns a device error is read back too: the commit can reach the wire before the error. The backend counts the commits that reached the wire (`KmsDisplay::mode_commits`), so the wrapper tells the two cases apart:
+
+- The commit reached the wire, then a later step failed: the clock must be the replay of the asked mode.
+- No commit reached the wire (a property blob, a buffer, an interrupted call): the clock is what it was, so the kept clock is no fault either. The kept clock is the `dpi` clock of the start read (`clk_rate` and `clk_parent`), then the clock of each read that matched. After a commit whose read gave nothing, the kept clock is unknown, and such a failure is no fault and needs no read.
+
+The start read takes an empty `clk_parent` as a clock with no parent now (an orphan): `current_parent_show` of `clk.c` prints the name only when the clock has a parent. That is no `pllc` parent, so a Pi 3 skips the `pllc` parents at the first commit. The replay of each commit skips the `pllc` parents by the rule of the kernel (`bcm2835_clock_determine_rate`): on a Pi 3 (`brcm,bcm2835-cprman`) a `pllc` parent is skipped unless the clock runs from a `pllc` parent before the commit, as the last read gave it; on a Pi 4 (`brcm,bcm2711-cprman`) no parent is skipped. The rate of `clk_rate` comes from the divider register, so it shows a wrong parent or a wrong divider; it does not measure the wire.
 
 - A match: nothing.
-- A mismatch: the app turns the CRTC off (no signal), logs the asked and the read values, writes a record so the next start uses the output rule (HDMI) with the notice `The board clock was not as expected. This start uses HDMI.`, and restarts.
+- A mismatch: the app turns the CRTC off (no signal), logs the asked and the read values, and at once writes a record so the next start uses the output rule (HDMI). A crash, a hang or a kill of the run after the fault still leaves the record. The run ends with a restart that keeps the pads and shows the notice `NEPTRON turned the RGB board off: its signal timing was wrong. Until you restart, the video output is HDMI.`. When the turn-off fails, each later call of the run tries it again, a wait for a flip goes through to the backend so a queued flip can land first, and the end of the run tries again, before the backend restores the mode it found.
+- A mismatch whose record in the run folder cannot be written: the app writes a second record to the state partition, `state/video/board-clock-fault`, as temp file, fsync, rename. It holds the boot id of `/proc/sys/kernel/random/boot_id`. The run then ends as for a written record.
+- A mismatch whose two records cannot be written: a restart would open the board again, so the run ends with the power-off exit code, and the launcher asks init to turn the machine off. The output stays off until then.
 - No `debugfs`: the read gives nothing, the app logs it once, and the validator wall of 5.7 stays the only wall.
+
+The record is the file `board-clock-fault` in the run folder. The run folder is a RAM file system, so the next boot reads the parent rates again and tries the board again; nothing else removes the record.
+
+The start reads both records. The record of the state partition counts only in the boot that wrote it:
+
+| State record | Boot id of this boot | The start |
+| --- | --- | --- |
+| None | any | no fault |
+| The boot id of this boot | read | refuses the board |
+| The boot id of another boot | read | ignores the record; a later fault writes over it |
+| Any record | cannot be read | refuses the board (fail closed) |
+| Damaged: unreadable, larger than 4096 bytes, or no boot id on its first line | read | refuses the board, and writes a valid record of this boot in its place, so the next boot ignores it. When that write fails, the record stays damaged and the next start refuses the board again. |
+
+When the power-off fails, the launcher starts the frontend again with `NEPTRON_POWER_FAILED=power-off`. A board start with that value refuses the `DPI` connector with the notice `The RGB board had a fault and the Pi could not turn off. The board stays off until you restart. This start uses HDMI.`, and tries to write both records again. The start cannot tell that power-off from a power-off that the player asked for in the menu: a failed menu power-off also refuses the board for that start, and the records it writes refuse the board for the rest of the boot.
+
+A limit remains: a fault, both writes fail, the power-off fails, and the writes of the next start fail too. That start refuses the board, but the start after it finds no record and no failed power-off, and opens the board again. The machine then has no writable run folder, no writable state partition and no working power-off, and NEPTRON has no further place to keep the fact. After a fault the output stays off: every later mode, frame and render of the run is refused, and the run ends with the relaunch. The fault decides the end, whatever the run asked for (quit, reboot, power off).
+
+The read is file I/O on the frame thread, an exception to the rule of the code standards. Its bound: two files of at most 65 bytes each, read only after a mode set, which blocks on its commit already and never comes in a steady frame. The write of the records at a fault is the same exception: at most two small files, once per run.
 
 The read-back is a detector for a fault that the replay should exclude (a parent rate that changed after the start). The wall is the list.
 

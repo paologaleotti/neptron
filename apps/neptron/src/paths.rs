@@ -60,6 +60,15 @@ impl Paths {
         self.state.join(crate::video_restart::RESTARTS_FILE)
     }
 
+    /// `state/video/board-clock-fault`, the record of a board clock fault
+    /// that the run could not write to the run folder. It holds the boot id
+    /// ([`crate::clock_watch::state_verdict`]).
+    pub fn board_clock_fault(&self) -> PathBuf {
+        self.state
+            .join("video")
+            .join(crate::clock_watch::CLOCK_FAULT_FILE)
+    }
+
     /// `data/neptron.toml`, the shipped file that a pick copies when the
     /// boot partition has no `neptron.toml`.
     pub fn boot_template(&self) -> PathBuf {

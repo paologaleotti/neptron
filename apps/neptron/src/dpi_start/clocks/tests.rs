@@ -33,8 +33,11 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
+/// The rate of the DPI clock in the folders of the tests, in hertz.
+const DPI_RATE_HZ: u64 = 6_400_000;
+
 /// Writes a clock folder of `debugfs` with `rates` and the DPI parent
-/// `parent`.
+/// `parent`, at [`DPI_RATE_HZ`].
 fn clock_folder(name: &str, rates: &[(&str, &str)], parent: &str) -> PathBuf {
     let dir = folder(name);
     for (clock, rate) in rates {
@@ -43,6 +46,11 @@ fn clock_folder(name: &str, rates: &[(&str, &str)], parent: &str) -> PathBuf {
     }
     std::fs::create_dir_all(dir.join(DPI_CLOCK)).expect("the DPI clock");
     std::fs::write(dir.join(DPI_CLOCK).join("clk_parent"), parent).expect("the parent");
+    std::fs::write(
+        dir.join(DPI_CLOCK).join("clk_rate"),
+        format!("{DPI_RATE_HZ}\n"),
+    )
+    .expect("the DPI rate");
     dir
 }
 
@@ -66,6 +74,7 @@ fn pi3_read(plld_hz: u64, current: &str) -> ClockRead {
             })
             .collect(),
         current: current.to_owned(),
+        current_rate_hz: DPI_RATE_HZ,
     }
 }
 
@@ -117,7 +126,7 @@ fn the_crystal_read_gives_the_rate_of_osc_alone() {
 }
 
 #[test]
-fn a_missing_parent_a_bad_rate_and_an_empty_parent_are_errors() {
+fn a_missing_parent_and_a_bad_rate_are_errors() {
     let dir = clock_folder("missing", &PI3_RATES[..4], "osc\n");
     assert!(matches!(
         read_clock_parents(&dir, Model::Pi3),
@@ -130,13 +139,19 @@ fn a_missing_parent_a_bad_rate_and_an_empty_parent_are_errors() {
         read_clock_parents(&dir, Model::Pi3),
         Err(ClockReadError::Rate { text, .. }) if text == "500 MHz"
     ));
-    let dir = clock_folder("parent", &PI3_RATES, "\n");
-    assert!(matches!(
-        read_clock_parents(&dir, Model::Pi3),
-        Err(ClockReadError::Parent { .. })
-    ));
     let err = read_clock_parents(&folder("empty").join("none"), Model::Pi3).unwrap_err();
     assert!(err.to_string().starts_with("cannot read "), "{err}");
+}
+
+/// `current_parent_show` of the pinned `clk.c` prints the name only when
+/// the clock has a parent: an orphan gives an empty `clk_parent`.
+#[test]
+fn an_empty_dpi_parent_is_a_clock_with_no_parent_now() {
+    let dir = clock_folder("orphan", &PI3_RATES, "\n");
+    assert_eq!(
+        read_clock_parents(&dir, Model::Pi3),
+        Ok(pi3_read(500_000_000, ""))
+    );
 }
 
 #[test]

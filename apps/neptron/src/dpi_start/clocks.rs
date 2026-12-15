@@ -12,8 +12,11 @@ use crate::video_output::Model;
 pub struct ClockRead {
     /// The parents, in the order of the clock mux ([`dpi_clock_parents`]).
     pub parents: Vec<ClockParent>,
-    /// The parent of the DPI clock now (`clk_parent`).
+    /// The parent of the DPI clock now (`clk_parent`). Empty for a clock
+    /// with no parent now (an orphan): `debugfs` then prints nothing.
     pub current: String,
+    /// The rate of the DPI clock now (`clk_rate`), in hertz.
+    pub current_rate_hz: u64,
 }
 
 /// Why the read of the parent rates gives nothing.
@@ -34,12 +37,6 @@ pub enum ClockReadError {
         path: PathBuf,
         /// Its text, trimmed.
         text: String,
-    },
-    /// The parent in use is empty.
-    #[error("{path} names no parent")]
-    Parent {
-        /// The file.
-        path: PathBuf,
     },
 }
 
@@ -126,7 +123,9 @@ pub fn board_grid(
 ///
 /// [`ClockReadError`] for the first file that cannot be read or that
 /// does not parse. A missing parent is an error: list B needs all of
-/// them, because the kernel compares them all.
+/// them, because the kernel compares them all. An empty `clk_parent` of
+/// the DPI clock is no error: it is a clock with no parent now, which is
+/// no `pllc` parent.
 pub fn read_clock_parents(folder: &Path, model: Model) -> Result<ClockRead, ClockReadError> {
     let names = dpi_clock_parents(model);
     let mut parents = Vec::with_capacity(names.len());
@@ -136,12 +135,13 @@ pub fn read_clock_parents(folder: &Path, model: Model) -> Result<ClockRead, Cloc
             rate_hz: read_rate(folder, name)?,
         });
     }
-    let path = folder.join(DPI_CLOCK).join("clk_parent");
-    let current = read_text(&path)?;
-    if current.is_empty() {
-        return Err(ClockReadError::Parent { path });
-    }
-    Ok(ClockRead { parents, current })
+    let current = read_text(&folder.join(DPI_CLOCK).join("clk_parent"))?;
+    let current_rate_hz = read_rate(folder, DPI_CLOCK)?;
+    Ok(ClockRead {
+        parents,
+        current,
+        current_rate_hz,
+    })
 }
 
 /// Reads the rate of the crystal ([`CRYSTAL_CLOCK`]) alone from the clock

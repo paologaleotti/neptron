@@ -133,12 +133,13 @@ fn relaunch(paths: &Paths, next: &NextRun) -> ExitCode {
     }
 }
 
-/// Runs a booted frontend with the control socket of `options`.
+/// Runs a booted frontend with the control socket of `options`: the exit
+/// code, and the pads of the run for a relaunch that the caller decides.
 #[cfg_attr(not(any(feature = "kms", feature = "window")), allow(dead_code))]
 fn run_booted<D, S, I, C>(
     options: &Options,
     booted: Result<Booted<D, S, I, C>, neptron::BootError>,
-) -> ExitCode
+) -> (ExitCode, Vec<neptron::relaunch::PadRecord>)
 where
     D: neptron_backend::Display,
     S: neptron_backend::AudioSink,
@@ -151,11 +152,12 @@ where
             for line in log {
                 say!("neptron: {line}");
             }
-            return relaunch(&options.paths, &next);
+            let pads = next.pads.clone();
+            return (relaunch(&options.paths, &next), pads);
         }
         Err(e) => {
             say!("neptron: the frontend cannot start: {e}");
-            return ExitCode::FAILURE;
+            return (ExitCode::FAILURE, Vec::new());
         }
     };
     let control = options.control.as_deref().and_then(|path| {
@@ -171,6 +173,7 @@ where
     if let (Some(server), Some(port)) = (server, port) {
         server.stop(port);
     }
+    let pads = neptron::relaunch::PadRecord::list(&shell.roster());
     let messages = shell.finish();
-    end(&options.paths, outcome, messages)
+    (end(&options.paths, outcome, messages), pads)
 }

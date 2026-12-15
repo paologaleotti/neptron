@@ -4,6 +4,7 @@ use thiserror::Error;
 
 use super::clocks::{ClockRead, ClockReadError, board_grid};
 use super::tree::{DeviceTree, TreeMismatch, check_tree};
+use crate::clock_watch::clock_fault_notice;
 use crate::presets::Presets;
 use crate::video_output::{Board, Model, MonitorAnswer, NoScreenType, default_screen_type};
 use crate::video_restart::{RuleOutput, did_not_change_notice};
@@ -35,6 +36,15 @@ pub struct DpiFacts<'a> {
     /// `DPI` connector, or a `DPI` connector with no check, and stopped
     /// ([`BOARD_STOP_FILE`]).
     pub stopped_before: bool,
+    /// An earlier run of this boot found the board clock not as expected
+    /// after a commit: the record in the run folder, or the record of
+    /// this boot on the state partition.
+    pub clock_fault: bool,
+    /// The launcher tells this start that the power-off of the run before
+    /// failed. A run turns the machine off when it cannot write a record of
+    /// a board clock fault, so the start cannot tell that power-off from a
+    /// power-off of the menu, and refuses the board for both.
+    pub power_failed: bool,
 }
 
 /// The record file in the run folder of a run that stopped because the
@@ -65,6 +75,14 @@ pub enum DpiRefusal {
     /// did not allow.
     #[error("an earlier run of this boot stopped on an output that the start checks did not allow")]
     StoppedBefore,
+    /// An earlier run of this boot read back a board clock that was not
+    /// the clock of the replay.
+    #[error("an earlier run of this boot found the board clock not as expected")]
+    ClockFault,
+    /// The power-off of the run before failed. That power-off can be the
+    /// end of a board clock fault whose records were not written.
+    #[error("the power-off of the run before failed, and it can be the end of a board clock fault")]
+    PowerOffFailed,
     /// The machine is not a Raspberry Pi 3, 4 or 5.
     #[error("a GPIO board needs a Raspberry Pi 3, 4 or 5, and this is {model:?}")]
     NotAPi {
@@ -139,14 +157,19 @@ impl DpiRefusal {
                 missing.answer.screen(),
                 rule.words()
             ),
+            Self::ClockFault => clock_fault_notice(rule),
+            Self::PowerOffFailed => format!(
+                "The RGB board had a fault and the Pi could not turn off. The board stays off until you restart. This start uses {}.",
+                rule.words()
+            ),
             _ => did_not_change_notice(rule),
         }
     }
 }
 
 /// The checks of the start before the `DPI` connector of a board opens,
-/// in this order: no stop of an earlier run of this boot, a Pi, a monitor
-/// answer whose default preset the presets
+/// in this order: no stop and no board clock fault of an earlier run of
+/// this boot, no failed power-off of the run before, a Pi, a monitor answer whose default preset the presets
 /// have inside its class, a `DPI` connector on a held
 /// card, on a Pi 5 no card of the composite output, the table entry of
 /// the model with a clock grid on a Pi 3 and 4 (the entry of the Pi 5 on
@@ -162,6 +185,12 @@ impl DpiRefusal {
 pub fn check(facts: &DpiFacts<'_>) -> Result<DpiOpen, DpiRefusal> {
     if facts.stopped_before {
         return Err(DpiRefusal::StoppedBefore);
+    }
+    if facts.clock_fault {
+        return Err(DpiRefusal::ClockFault);
+    }
+    if facts.power_failed {
+        return Err(DpiRefusal::PowerOffFailed);
     }
     let wanted = match facts.model {
         Model::Pi3 => PI3_ENTRY,
