@@ -64,6 +64,26 @@ pub fn refusal(
     None
 }
 
+/// The prefix of the name of every `DPI` connector of DRM.
+pub const DPI_CONNECTOR_PREFIX: &str = "DPI-";
+
+/// Why the self-test refuses to drive a connector of `names` (the named,
+/// the detected or the opened connector), or `None`. A `DPI` connector
+/// drives a GPIO board: its modes are safe only after the start checks of
+/// the frontend (the live device tree, the clock grid of the boot, the
+/// class of the monitor answer), which the self-test does not run.
+pub fn dpi_refusal(names: &[Option<&str>]) -> Option<String> {
+    let name = names
+        .iter()
+        .flatten()
+        .find(|name| name.starts_with(DPI_CONNECTOR_PREFIX))?;
+    Some(format!(
+        "{name} is a DPI connector: the self-test does not drive a GPIO board, whose modes \
+         need the start checks and the clock grid of the frontend; choose the board in Video \
+         output"
+    ))
+}
+
 /// Why the connector of the display backend cannot be used, or `None`.
 /// The GPU values and the EDID profile come from the connector that the
 /// detection chose; the backend must drive the same one.
@@ -173,6 +193,18 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn a_dpi_connector_is_refused_with_the_reason() {
+        let reason = dpi_refusal(&[None, Some("HDMI-A-1"), Some("DPI-1")]).expect("a DPI");
+        assert!(reason.starts_with("DPI-1 is a DPI connector"), "{reason}");
+        assert!(reason.contains("start checks"), "{reason}");
+        assert_eq!(
+            dpi_refusal(&[Some("HDMI-A-1"), Some("Composite-1"), None]),
+            None
+        );
+        assert_eq!(dpi_refusal(&[]), None);
+    }
 
     #[test]
     fn a_tv_output_takes_only_a_tv_profile_of_a_standard_it_offers() {

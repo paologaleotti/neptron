@@ -55,6 +55,11 @@ pub fn video(args: &VideoArgs, socket: &Path, out: &mut dyn Write) -> Result<(),
         &args.sysfs,
         args.connector.as_deref(),
     )?;
+    if let Some(reason) =
+        preflight::dpi_refusal(&[args.connector.as_deref(), setup.gpu.connector.as_deref()])
+    {
+        return Err(SelftestError::Refused { reason });
+    }
     let outcomes = family::plan(&setup.profile, &setup.caps);
     let Some(confirmed) = &args.confirmed else {
         return dry_run(args, &setup, &outcomes, out);
@@ -137,6 +142,9 @@ fn on_device(
             on_display::buffer_size(modes, &setup.caps),
         )?;
         let facts = device::facts(&args.device, &display);
+        if let Some(reason) = preflight::dpi_refusal(&[facts.connector.as_deref()]) {
+            return Err(SelftestError::Refused { reason });
+        }
         if let Some(reason) = facts
             .connector
             .as_deref()
