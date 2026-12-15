@@ -595,18 +595,33 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
     // The device opens here, once per process, before the first frame:
     // every launch and every return to the game list is a new process, so
     // a new output takes effect at the next run.
-    let display_card = neptron::devices::pi_hdmi_audio_card(machine, &output);
-    let opened = open_audio(
-        Sdl3Outputs::start().map_err(|e| e.to_string()),
-        &audio_output_setting(paths),
-        display_card.as_deref(),
-    );
+    let board_sound = match (&run_video.current, run_video.board) {
+        (neptron::video_output::VideoChoice::Board { board, .. }, Some(answer)) => {
+            Some(board.sound(model, answer))
+        }
+        _ => None,
+    };
+    let backend = Sdl3Outputs::start().map_err(|e| e.to_string());
+    let setting = audio_output_setting(paths);
+    let opened = match board_sound {
+        Some(sound) => neptron::devices::open_board_audio(backend, &setting, sound),
+        None => {
+            let display_card = neptron::devices::pi_hdmi_audio_card(machine, &output);
+            open_audio(backend, &setting, display_card.as_deref())
+        }
+    };
     crate::say!("neptron: {}", opened.log);
     for notice in &opened.notices {
         crate::say!("neptron: {notice}");
     }
     notices.extend(opened.notices);
-    if let Some(text) = neptron::devices::board_sound_notice(machine, &output, &opened.outputs) {
+    if let Some(text) = neptron::devices::board_sound_notice(
+        machine,
+        &output,
+        board_sound.is_some(),
+        &setting,
+        &opened.outputs,
+    ) {
         crate::say!("neptron: {text}");
         // Each game launch is a new run: the notice shows in the first run
         // of a boot only, and the log has it in each run.
