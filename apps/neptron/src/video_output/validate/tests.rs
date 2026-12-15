@@ -2,6 +2,7 @@ use super::*;
 use crate::video_output::board::{BOARDS, Board, MonitorAnswer};
 use crate::video_output::facts::{Card, Model};
 use crate::video_output::include::directive_lines;
+use crate::video_output::refusal::{HAT_UNREADABLE, RGB_DUAL_2_FITTED, RGB_DUAL_FITTED};
 
 fn connector(card: Option<&str>, name: &str) -> VideoChoice {
     VideoChoice::Connector {
@@ -51,18 +52,35 @@ fn auto_is_valid_on_every_model_and_opens_the_rule() {
 #[test]
 fn auto_drives_no_pin_on_any_model() {
     for model in Model::ALL {
-        let applied = validate(&VideoChoice::Auto, &facts(model)).expect("auto is valid");
-        let Some(forms) = applied.include else {
-            continue;
-        };
-        let lines = std::iter::once(directive_lines(&forms.text)).chain(forms.accepted);
-        for line in lines.flatten() {
-            assert!(
-                DIRECTIVES_OF_THIS_VERSION.contains(&line.as_str()),
-                "{model:?}: {line}"
-            );
+        for hat in every_hat() {
+            let facts = MachineFacts {
+                hat: hat.clone(),
+                ..facts(model)
+            };
+            let applied = validate(&VideoChoice::Auto, &facts).expect("auto is valid");
+            let Some(forms) = applied.include else {
+                continue;
+            };
+            let lines = std::iter::once(directive_lines(&forms.text)).chain(forms.accepted);
+            for line in lines.flatten() {
+                assert!(
+                    DIRECTIVES_OF_THIS_VERSION.contains(&line.as_str()),
+                    "{model:?} {hat:?}: {line}"
+                );
+            }
         }
     }
+}
+
+/// One value of each kind of [`Hat`].
+fn every_hat() -> [Hat; 5] {
+    [
+        Hat::None,
+        Hat::Other("abc".to_owned()),
+        Hat::RgbDual,
+        Hat::RgbDual2,
+        Hat::Unreadable("/proc/device-tree/hat/product: Input/output error".to_owned()),
+    ]
 }
 
 /// Every directive line that the include of a choice that is not a board
@@ -425,13 +443,21 @@ fn each_board_with_each_answer_it_takes_is_valid_on_each_pi() {
                     Some("dtparam=composite=off")
                 );
                 let texts: Vec<&str> = applied.notices.iter().map(|n| n.text.as_str()).collect();
-                let mut want = vec![untested_notice(preset.board)];
+                let mut want = Vec::new();
+                // These facts have no HAT, so the RGB Dual is not found.
+                if preset.board == Board::RgbDual {
+                    want.push(RGB_DUAL_NOT_FOUND_NOTICE.to_owned());
+                }
+                want.push(untested_notice(preset.board));
                 if model == Model::Pi5 && preset.board.preset().twelve_bit_models.contains(&model) {
                     want.push(TWELVE_BIT_NOTICE.to_owned());
                 }
                 assert_eq!(texts, want, "{what}");
                 assert!(
-                    applied.notices.iter().all(|n| n.kind == NoticeKind::Info),
+                    applied
+                        .notices
+                        .iter()
+                        .all(|n| n.kind == NoticeKind::Info || n.text == RGB_DUAL_NOT_FOUND_NOTICE),
                     "{what}"
                 );
             }
@@ -585,4 +611,189 @@ fn a_choice_that_is_not_a_board_has_no_monitor_and_no_interlace_limit() {
         assert_eq!(applied.default_preset(), None);
         assert!(applied.interlace);
     }
+}
+
+/// Every board with each monitor answer it takes.
+fn every_board_choice() -> Vec<VideoChoice> {
+    BOARDS
+        .iter()
+        .flat_map(|preset| {
+            preset
+                .answers
+                .iter()
+                .map(|answer| board(preset.board, Some(*answer)))
+        })
+        .collect()
+}
+
+fn with_hat(model: Model, hat: Hat) -> MachineFacts {
+    MachineFacts {
+        hat,
+        ..facts(model)
+    }
+}
+
+#[test]
+fn the_hat_decides_which_boards_are_allowed_on_every_pi() {
+    for model in Model::PI {
+        for hat in every_hat() {
+            let facts = with_hat(model, hat.clone());
+            for choice in every_board_choice() {
+                let VideoChoice::Board { board: b, .. } = choice else {
+                    unreachable!("a board");
+                };
+                let result = validate(&choice, &facts);
+                let expected = match (&hat, b) {
+                    (Hat::RgbDual2, _) => Some(RGB_DUAL_2_FITTED),
+                    (Hat::RgbDual, Board::RgbDual) => None,
+                    (Hat::RgbDual, _) => Some(RGB_DUAL_FITTED),
+                    (Hat::Unreadable(_), Board::RgbDual) => None,
+                    (Hat::Unreadable(_), _) => Some(HAT_UNREADABLE),
+                    (Hat::None | Hat::Other(_), _) => None,
+                };
+                match expected {
+                    Some(text) => {
+                        let refusal = result.expect_err("refused");
+                        assert_eq!(refusal.to_string(), text, "{model:?} {hat:?} {b:?}");
+                        assert_eq!(refusal.key, OUTPUT_KEY);
+                        assert!(refusal.allowed.is_empty());
+                    }
+                    None => {
+                        let applied = result.expect("allowed");
+                        assert_eq!(applied.open, Open::Dpi, "{model:?} {hat:?} {b:?}");
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        RGB_DUAL_FITTED,
+        "This Pi has a Recalbox RGB Dual. Choose RGB-Dual."
+    );
+    assert_eq!(
+        RGB_DUAL_2_FITTED,
+        "This Pi has a Recalbox RGB Dual 2. NEPTRON does not support it yet."
+    );
+    assert_eq!(
+        HAT_UNREADABLE,
+        "NEPTRON cannot read which board is fitted. Only RGB-Dual is allowed."
+    );
+}
+
+#[test]
+fn the_rgb_dual_with_a_hat_that_cannot_be_read_gives_no_not_found_warning() {
+    let pi = with_hat(
+        Model::Pi4,
+        Hat::Unreadable("/proc/device-tree/hat/uuid: Input/output error".to_owned()),
+    );
+    let dual = validate(&board(Board::RgbDual, Some(MonitorAnswer::Khz15)), &pi).expect("dual");
+    assert!(
+        !notice_texts(&dual)
+            .iter()
+            .any(|(_, t)| *t == RGB_DUAL_NOT_FOUND_NOTICE),
+        "{:?}",
+        notice_texts(&dual)
+    );
+}
+
+#[test]
+fn a_board_on_a_machine_that_is_not_a_pi_is_refused_as_before_whatever_the_hat() {
+    for model in [Model::Pc, Model::OtherArm] {
+        for hat in [Hat::RgbDual, Hat::RgbDual2] {
+            let refusal = validate(
+                &board(Board::RgbDual, Some(MonitorAnswer::Khz15)),
+                &with_hat(model, hat),
+            )
+            .expect_err("refused");
+            assert_eq!(refusal.reason, Reason::NeedsPi);
+        }
+    }
+}
+
+fn notice_texts(applied: &Applied) -> Vec<(NoticeKind, &str)> {
+    applied
+        .notices
+        .iter()
+        .map(|n| (n.kind, n.text.as_str()))
+        .collect()
+}
+
+#[test]
+fn an_rgb_dual_found_with_another_output_says_so() {
+    let pi = with_hat(Model::Pi4, Hat::RgbDual);
+    let found = (NoticeKind::Info, RGB_DUAL_FOUND_NOTICE);
+    let auto = validate(&VideoChoice::Auto, &pi).expect("auto");
+    assert_eq!(notice_texts(&auto), [found]);
+    let hdmi = validate(&connector(None, "HDMI-A-1"), &pi).expect("HDMI");
+    assert_eq!(notice_texts(&hdmi), [found]);
+    let dual = validate(&board(Board::RgbDual, Some(MonitorAnswer::Khz15)), &pi).expect("dual");
+    assert!(
+        !notice_texts(&dual).contains(&found),
+        "{:?}",
+        notice_texts(&dual)
+    );
+    assert!(
+        !notice_texts(&dual)
+            .iter()
+            .any(|(_, t)| *t == RGB_DUAL_NOT_FOUND_NOTICE),
+        "found"
+    );
+    assert_eq!(
+        RGB_DUAL_FOUND_NOTICE,
+        "This Pi has a Recalbox RGB Dual. To use it, choose RGB-Dual in Video output."
+    );
+}
+
+/// Only a Pi lists the boards, so only a Pi gets the found notice: a Zero
+/// 2 W or another ARM board with an RGB Dual has no entry to choose.
+#[test]
+fn an_rgb_dual_found_off_a_pi_gives_no_notice() {
+    for model in [Model::OtherArm, Model::Pc] {
+        let facts = with_hat(model, Hat::RgbDual);
+        let auto = validate(&VideoChoice::Auto, &facts).expect("auto");
+        assert!(
+            !notice_texts(&auto).contains(&(NoticeKind::Info, RGB_DUAL_FOUND_NOTICE)),
+            "{model:?}: {:?}",
+            notice_texts(&auto)
+        );
+    }
+}
+
+#[test]
+fn the_rgb_dual_with_no_rgb_dual_found_warns_first() {
+    for hat in [Hat::None, Hat::Other("abc".to_owned())] {
+        let pi = with_hat(Model::Pi3, hat);
+        let dual = validate(&board(Board::RgbDual, Some(MonitorAnswer::Khz31)), &pi).expect("dual");
+        assert_eq!(
+            notice_texts(&dual).first(),
+            Some(&(NoticeKind::Warning, RGB_DUAL_NOT_FOUND_NOTICE))
+        );
+    }
+    assert_eq!(
+        RGB_DUAL_NOT_FOUND_NOTICE,
+        "NEPTRON did not find an RGB Dual. It uses RGB-Dual as you chose."
+    );
+}
+
+#[test]
+fn auto_with_an_rgb_dual_2_says_that_nothing_drives_it() {
+    for model in Model::PI {
+        let auto = applied_auto(&with_hat(model, Hat::RgbDual2));
+        assert_eq!(notice_texts(&auto), [(NoticeKind::Info, RGB_DUAL_2_NOTICE)]);
+        assert!(
+            auto.include
+                .as_ref()
+                .is_some_and(|f| directive_lines(&f.text).is_empty()),
+            "auto drives no pin"
+        );
+    }
+    assert!(
+        applied_auto(&with_hat(Model::Pi4, Hat::None))
+            .notices
+            .is_empty()
+    );
+    assert_eq!(
+        RGB_DUAL_2_NOTICE,
+        "This Pi has a Recalbox RGB Dual 2. NEPTRON does not support it yet."
+    );
 }

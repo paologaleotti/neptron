@@ -6,9 +6,10 @@ use neptron_platform::{Connector, ConnectorStatus};
 
 use super::*;
 use crate::boot_write::{INCLUDE_FILE, PI_MARKER};
-use crate::video_output::Card;
+use crate::video_output::{Board, Card, Hat, RGB_DUAL_2_NOTICE};
 use crate::video_restart::{
-    CounterRead, Hold, HoldCheck, RESTARTS_FILE, include_step, read_counter,
+    CounterRead, Hold, HoldCheck, PINS_OFF_SENTENCE, PRESTART_RESTARTS_MAX, RESTARTS_FILE,
+    counter_value, include_step, no_effect_notice, read_counter,
 };
 
 /// A Pi boot partition in a temporary folder, with its marker.
@@ -1104,4 +1105,306 @@ fn the_place_of_a_board_run_names_the_board_and_the_answer() {
     let mut hdmi = RunVideo::new(facts, VideoChoice::Auto, &file, &cards);
     hdmi.board = Some(MonitorAnswer::Khz15);
     assert_eq!(hdmi.place_identity(), None, "no board choice");
+}
+
+/// A refused value of the old place gives `auto` with the notices of the
+/// HAT after its Warning.
+#[test]
+fn a_refused_old_place_value_keeps_the_notices_of_the_hat() {
+    let facts = MachineFacts {
+        hat: Hat::RgbDual2,
+        ..pi4_hdmi()
+    };
+    let start = choice_of(
+        &ThisStart::Value("DPI-1".to_owned()),
+        &FileRead::Missing,
+        &facts,
+    );
+    assert_eq!(start.applied, applied_auto(&facts));
+    assert_eq!(start.notices.len(), 2, "{:?}", start.notices);
+    assert_eq!(start.notices[0].kind, NoticeKind::Warning);
+    assert_eq!(start.notices[1].text, RGB_DUAL_2_NOTICE);
+}
+
+/// The facts of a Pi 4 whose include drives the VGA666, with an RGB Dual
+/// fitted: the swap of the two boards.
+fn swapped_to_rgb_dual() -> MachineFacts {
+    let vga666 = VideoChoice::Board {
+        board: Board::Vga666,
+        monitor: Some(MonitorAnswer::Khz15),
+    };
+    let include = validate(&vga666, &pi4_hdmi())
+        .expect("a VGA666 with no HAT")
+        .include
+        .expect("a Pi")
+        .text;
+    MachineFacts {
+        hat: Hat::RgbDual,
+        include,
+        ..pi4_hdmi()
+    }
+}
+
+const VGA666_FILE: &str = "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n";
+
+/// The VGA666 include is on disk and an RGB Dual is fitted: the file
+/// gives `auto`, and the start writes the `auto` include and restarts.
+#[test]
+fn a_board_include_with_an_rgb_dual_fitted_writes_auto_and_restarts() {
+    let facts = swapped_to_rgb_dual();
+    let start = choose(&FileRead::Read(VGA666_FILE.as_bytes().to_vec()), &facts);
+    assert_eq!(start.applied, applied_auto(&facts));
+    let step = include_step(
+        start.applied.include.as_ref(),
+        &facts.include,
+        0,
+        true,
+        &mut NoHold,
+    );
+    let auto_text = applied_auto(&facts).include.expect("a Pi").text;
+    assert_eq!(
+        step,
+        IncludeStep::Restart {
+            text: auto_text.clone(),
+            counter: 1
+        }
+    );
+    let dir = boot("swap");
+    let mut mount = Writable;
+    let mut files = BootFiles::new(
+        &dir,
+        PI_MARKER,
+        dir.join("state").join(RESTARTS_FILE),
+        dir.join("state"),
+        &mut mount,
+    );
+    let mut log = Vec::new();
+    let outcome = carry_out(
+        step,
+        start.applied,
+        &facts,
+        RuleOutput::Hdmi,
+        &mut files,
+        &mut log,
+    );
+    assert_eq!(outcome, IncludeOutcome::Restart);
+    assert_eq!(
+        crate::video_output::directive_lines(&crate::boot_write::read_include(&dir)),
+        crate::video_output::directive_lines(&auto_text)
+    );
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// In the swap state, a failed write of the include or a spent restart
+/// counter ends with a notice and the output rule: the run never opens
+/// the DPI from this choice.
+#[test]
+fn a_swap_that_cannot_restart_takes_the_rule_with_a_notice() {
+    let facts = swapped_to_rgb_dual();
+    let start = choose(&FileRead::Read(VGA666_FILE.as_bytes().to_vec()), &facts);
+    let dir = boot("swap-fails");
+    // The include on disk is not read here: a partition with no marker
+    // refuses the write.
+    fs::remove_file(dir.join(PI_MARKER)).expect("remove");
+    let step = include_step(
+        start.applied.include.as_ref(),
+        &facts.include,
+        0,
+        true,
+        &mut NoHold,
+    );
+    let mut mount = Writable;
+    let mut files = BootFiles::new(
+        &dir,
+        PI_MARKER,
+        dir.join("state").join(RESTARTS_FILE),
+        dir.join("state"),
+        &mut mount,
+    );
+    let mut log = Vec::new();
+    let failed = carry_out(
+        step,
+        start.applied.clone(),
+        &facts,
+        RuleOutput::Hdmi,
+        &mut files,
+        &mut log,
+    );
+    let spent = include_step(
+        start.applied.include.as_ref(),
+        &facts.include,
+        crate::video_restart::PRESTART_RESTARTS_MAX,
+        true,
+        &mut NoHold,
+    );
+    assert_eq!(spent, IncludeStep::SafeRule(Stopped::Counter));
+    let counted = carry_out(
+        spent,
+        start.applied,
+        &facts,
+        RuleOutput::Hdmi,
+        &mut Refuses,
+        &mut log,
+    );
+    for outcome in [failed, counted] {
+        let IncludeOutcome::Run {
+            applied,
+            notice: Some(_),
+        } = &outcome
+        else {
+            panic!("a run with a notice: {outcome:?}");
+        };
+        assert_eq!(applied.open, Open::Rule, "{outcome:?}");
+        assert!(
+            matches!(
+                open_plan(applied, &Platform::default(), None, RuleOutput::Hdmi),
+                OpenPlan::Rule { .. }
+            ),
+            "{outcome:?}"
+        );
+    }
+    // The folder is the test's own; a failed removal leaves a temp folder.
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// In the swap state, a restart that the start stops (a spent counter, a
+/// damaged counter, a launcher with no reboot) still writes the `auto`
+/// include, with no restart and no change of the counter. No pin is
+/// driven by `auto` and no restart follows, so no loop: the next
+/// power-on is safe. The notice says that the pins are off only then.
+#[test]
+fn a_stopped_swap_writes_the_auto_include_with_no_restart() {
+    let facts = swapped_to_rgb_dual();
+    let start = choose(&FileRead::Read(VGA666_FILE.as_bytes().to_vec()), &facts);
+    let auto_text = applied_auto(&facts).include.expect("a Pi").text;
+    let spent = format!("{PRESTART_RESTARTS_MAX}\n");
+    let cases = [
+        ("spent", Some(spent.as_str()), true),
+        ("damaged", Some("two\n"), true),
+        ("no-power", None, false),
+    ];
+    for (name, counter_text, power) in cases {
+        let dir = boot(&format!("stopped-{name}"));
+        fs::write(dir.join(INCLUDE_FILE), &facts.include).expect("include");
+        let counter_path = dir.join("state").join(RESTARTS_FILE);
+        if let Some(text) = counter_text {
+            fs::write(&counter_path, text).expect("counter");
+        }
+        let before = fs::read(&counter_path).ok();
+        let step = include_step(
+            start.applied.include.as_ref(),
+            &facts.include,
+            counter_value(&read_counter(&counter_path)),
+            power,
+            &mut NoHold,
+        );
+        assert!(matches!(step, IncludeStep::SafeRule(_)), "{name}: {step:?}");
+        let mut mount = Writable;
+        let mut files = BootFiles::new(
+            &dir,
+            PI_MARKER,
+            counter_path.clone(),
+            dir.join("state"),
+            &mut mount,
+        );
+        let mut log = Vec::new();
+        let outcome = carry_out(
+            step,
+            start.applied.clone(),
+            &facts,
+            RuleOutput::Hdmi,
+            &mut files,
+            &mut log,
+        );
+        let IncludeOutcome::Run {
+            applied,
+            notice: Some(notice),
+        } = &outcome
+        else {
+            panic!("{name}: a run with a notice: {outcome:?}");
+        };
+        assert_eq!(applied.open, Open::Rule, "{name}");
+        assert!(notice.contains("This start uses HDMI."), "{name}: {notice}");
+        assert!(notice.ends_with(PINS_OFF_SENTENCE), "{name}: {notice}");
+        assert_eq!(
+            crate::video_output::directive_lines(&crate::boot_write::read_include(&dir)),
+            crate::video_output::directive_lines(&auto_text),
+            "{name}"
+        );
+        assert_eq!(fs::read(&counter_path).ok(), before, "{name}: the counter");
+        // The folder is the test's own; a failed removal leaves a temp folder.
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+/// In the swap state, a stopped restart whose write of `auto` fails gives
+/// the notice of the stopped restart with no word on the pins, and the
+/// output rule.
+#[test]
+fn a_stopped_swap_whose_write_fails_keeps_the_plain_notice() {
+    let facts = swapped_to_rgb_dual();
+    let start = choose(&FileRead::Read(VGA666_FILE.as_bytes().to_vec()), &facts);
+    let cases = [
+        (Stopped::Counter, no_effect_notice(RuleOutput::Hdmi)),
+        (Stopped::NoPower, did_not_change_notice(RuleOutput::Hdmi)),
+    ];
+    for (stopped, wanted) in cases {
+        let mut log = Vec::new();
+        let outcome = carry_out(
+            IncludeStep::SafeRule(stopped),
+            start.applied.clone(),
+            &facts,
+            RuleOutput::Hdmi,
+            &mut Refuses,
+            &mut log,
+        );
+        assert_eq!(
+            outcome,
+            IncludeOutcome::Run {
+                applied: applied_auto(&facts),
+                notice: Some(wanted),
+            },
+            "{stopped:?}"
+        );
+        assert!(
+            log.iter().any(|line| line.contains("refused")),
+            "{stopped:?}: {log:?}"
+        );
+    }
+}
+
+/// A stopped restart whose include on disk drives no pin that the choice
+/// does not drive leaves the include as it is: `Refuses` fails any write.
+#[test]
+fn a_stopped_restart_with_no_extra_pins_writes_nothing() {
+    let vga666 = VideoChoice::Board {
+        board: Board::Vga666,
+        monitor: Some(MonitorAnswer::Khz15),
+    };
+    let facts = pi4_hdmi();
+    let applied = validate(&vga666, &facts).expect("a VGA666 with no HAT");
+    for stopped in [Stopped::Counter, Stopped::NoPower] {
+        let mut log = Vec::new();
+        let outcome = carry_out(
+            IncludeStep::SafeRule(stopped),
+            applied.clone(),
+            &facts,
+            RuleOutput::Hdmi,
+            &mut Refuses,
+            &mut log,
+        );
+        let IncludeOutcome::Run {
+            notice: Some(notice),
+            ..
+        } = &outcome
+        else {
+            panic!("a run with a notice: {outcome:?}");
+        };
+        assert!(!notice.contains(PINS_OFF_SENTENCE), "{stopped:?}: {notice}");
+        assert!(
+            !log.iter().any(|line| line.contains("refused")),
+            "{stopped:?}: {log:?}"
+        );
+    }
 }

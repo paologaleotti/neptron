@@ -3,6 +3,7 @@ use neptron_ui::snapshot::NoticeKind;
 use super::board::{Board, MonitorAnswer};
 use super::choice::{AUTO, CHOICES, ChoiceValue, VideoChoice};
 use super::facts::{MachineFacts, Model};
+use super::hat::Hat;
 use super::include::{self, IncludeForms};
 use super::refusal::{OUTPUT_KEY, Reason, Refusal};
 use super::section::MONITOR_KEY;
@@ -77,13 +78,15 @@ pub enum RestartKind {
 /// other machine). The `DPI` connector is never a valid connector. A
 /// board is valid on a Raspberry Pi 3, 4 or 5 with a monitor answer that
 /// it takes; its applied choice holds the answer that applies. The custom
-/// layout is not in this release.
+/// layout is not in this release. The HAT decides which boards are
+/// allowed: with an RGB Dual only the RGB Dual, with an RGB Dual 2 no
+/// board.
 ///
 /// # Errors
 ///
 /// A [`Refusal`] with the reason and the values that the machine allows.
 pub fn validate(choice: &VideoChoice, facts: &MachineFacts) -> Result<Applied, Refusal> {
-    let (open, notices) = match choice {
+    let (open, mut notices) = match choice {
         VideoChoice::Auto => return Ok(applied_auto(facts)),
         VideoChoice::Connector { card, name } => connector(card.as_deref(), name, facts)?,
         VideoChoice::Board { board, monitor } => return board_choice(*board, *monitor, facts),
@@ -96,6 +99,7 @@ pub fn validate(choice: &VideoChoice, facts: &MachineFacts) -> Result<Applied, R
             });
         }
     };
+    notices.extend(rgb_dual_unused(facts));
     Ok(Applied {
         choice: choice.clone(),
         open,
@@ -118,14 +122,34 @@ pub const TWELVE_BIT_NOTICE: &str = "On a Pi 5, this RGB board shows fewer colou
 pub const SERIAL_OFF_NOTICE: &str =
     "The serial console is off while an RGB board is in use. Use SSH.";
 
+/// The notice of an RGB Dual that the firmware found, with an output that
+/// is not the RGB Dual.
+pub const RGB_DUAL_FOUND_NOTICE: &str =
+    "This Pi has a Recalbox RGB Dual. To use it, choose RGB-Dual in Video output.";
+
+/// The notice of the RGB Dual choice with no RGB Dual found.
+pub const RGB_DUAL_NOT_FOUND_NOTICE: &str =
+    "NEPTRON did not find an RGB Dual. It uses RGB-Dual as you chose.";
+
+/// The notice of `auto` with an RGB Dual 2 fitted.
+pub const RGB_DUAL_2_NOTICE: &str =
+    "This Pi has a Recalbox RGB Dual 2. NEPTRON does not support it yet.";
+
 /// The applied form of `auto`, which needs no check: the result of every
 /// error and of the recovery.
 pub fn applied_auto(facts: &MachineFacts) -> Applied {
+    let mut notices: Vec<Notice> = rgb_dual_unused(facts).into_iter().collect();
+    if facts.hat == Hat::RgbDual2 {
+        notices.push(Notice {
+            kind: NoticeKind::Info,
+            text: RGB_DUAL_2_NOTICE.to_owned(),
+        });
+    }
     Applied {
         choice: VideoChoice::Auto,
         open: Open::Rule,
         include: include::forms(facts.model, &VideoChoice::Auto, facts.dev_variant),
-        notices: Vec::new(),
+        notices,
         monitor: None,
         interlace: true,
     }
@@ -282,6 +306,14 @@ fn board_choice(
             allowed: allowed(facts),
         });
     }
+    if let Some(reason) = hat_refusal(board, &facts.hat) {
+        return Err(Refusal {
+            key: OUTPUT_KEY,
+            value: preset.value.to_owned(),
+            reason,
+            allowed: Vec::new(),
+        });
+    }
     let answer = match monitor {
         Some(answer) if preset.answers.contains(&answer) => answer,
         Some(answer) => {
@@ -321,6 +353,12 @@ fn board_notices(board: Board, facts: &MachineFacts) -> Vec<Notice> {
         text,
     };
     let mut notices = Vec::new();
+    if board == Board::RgbDual && matches!(facts.hat, Hat::None | Hat::Other(_)) {
+        notices.push(Notice {
+            kind: NoticeKind::Warning,
+            text: RGB_DUAL_NOT_FOUND_NOTICE.to_owned(),
+        });
+    }
     if !tested_on(board, facts.model) {
         notices.push(info(untested_notice(board)));
     }
@@ -331,6 +369,36 @@ fn board_notices(board: Board, facts: &MachineFacts) -> Vec<Notice> {
         notices.push(info(SERIAL_OFF_NOTICE.to_owned()));
     }
     notices
+}
+
+/// Why the HAT `hat` refuses `board`, or `None` when it allows it. The
+/// RGB Dual has inputs on pins that every other board drives as colour
+/// (its 31 kHz switch on GPIO 10, its sound on GPIO 18 and 19), and the
+/// RGB Dual 2 needs pins and a codec that no board here drives. A HAT
+/// that cannot be read can be an RGB Dual, so it allows only the RGB Dual.
+pub(super) fn hat_refusal(board: Board, hat: &Hat) -> Option<Reason> {
+    match hat {
+        Hat::RgbDual2 => Some(Reason::RgbDual2Fitted),
+        Hat::RgbDual if board != Board::RgbDual => Some(Reason::RgbDualFitted),
+        Hat::Unreadable(_) if board != Board::RgbDual => Some(Reason::HatUnreadable),
+        Hat::RgbDual | Hat::Unreadable(_) | Hat::None | Hat::Other(_) => None,
+    }
+}
+
+/// True when the HAT is an RGB Dual that the RGB Dual entry would mark
+/// "(found)".
+pub(super) fn rgb_dual_found(board: Board, facts: &MachineFacts) -> bool {
+    board == Board::RgbDual && facts.hat == Hat::RgbDual
+}
+
+/// The notice of an RGB Dual found with an output that is not the RGB
+/// Dual.
+fn rgb_dual_unused(facts: &MachineFacts) -> Option<Notice> {
+    // Only a Pi lists the boards: another model has no entry to choose.
+    (facts.hat == Hat::RgbDual && Model::PI.contains(&facts.model)).then(|| Notice {
+        kind: NoticeKind::Info,
+        text: RGB_DUAL_FOUND_NOTICE.to_owned(),
+    })
 }
 
 /// True when a bench proved `board` on `model`.

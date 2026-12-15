@@ -3,6 +3,8 @@ use std::path::Path;
 
 use neptron_platform::Platform;
 
+use super::hat::Hat;
+
 /// The model of the machine, from the root `compatible` of its device
 /// tree. The GPU alone is not enough: the Zero 2 W and the QEMU `virt`
 /// board must never get a board output.
@@ -140,6 +142,9 @@ pub struct MachineFacts {
     /// console on GPIO 14 and 15 on. A board uses those pins for colour,
     /// so its include turns the console off again.
     pub dev_variant: bool,
+    /// The HAT that the firmware found. It decides which boards are
+    /// allowed and marks the RGB Dual that it finds.
+    pub hat: Hat,
 }
 
 impl MachineFacts {
@@ -150,6 +155,7 @@ impl MachineFacts {
             cards,
             include: String::new(),
             dev_variant: false,
+            hat: Hat::None,
         }
     }
 
@@ -192,6 +198,7 @@ impl MachineFacts {
             cards,
             include,
             dev_variant: false,
+            hat: Hat::None,
         }
     }
 

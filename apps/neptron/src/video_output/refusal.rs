@@ -31,7 +31,29 @@ pub enum Reason {
     },
     /// The custom pin layout, which this release does not offer.
     NotInRelease,
+    /// A board other than the RGB Dual on a machine with an RGB Dual
+    /// fitted, whose own pins the board would drive as colour.
+    RgbDualFitted,
+    /// Any board on a machine with an RGB Dual 2 fitted, which NEPTRON
+    /// cannot drive.
+    RgbDual2Fitted,
+    /// A board other than the RGB Dual on a machine whose HAT cannot be
+    /// read: the HAT can be an RGB Dual.
+    HatUnreadable,
 }
+
+/// The refusal of a board other than the RGB Dual when an RGB Dual is
+/// fitted.
+pub const RGB_DUAL_FITTED: &str = "This Pi has a Recalbox RGB Dual. Choose RGB-Dual.";
+
+/// The refusal of a board other than the RGB Dual when the HAT cannot be
+/// read.
+pub const HAT_UNREADABLE: &str =
+    "NEPTRON cannot read which board is fitted. Only RGB-Dual is allowed.";
+
+/// The refusal of every board when an RGB Dual 2 is fitted.
+pub const RGB_DUAL_2_FITTED: &str =
+    "This Pi has a Recalbox RGB Dual 2. NEPTRON does not support it yet.";
 
 /// A refused choice: the key, the value, the reason and the allowed
 /// values. The notice of the file and the disabled entry of the menu use
@@ -101,6 +123,9 @@ impl fmt::Display for Refusal {
                 f,
                 "{key} = \"{value}\" is not in this release. Allowed: {allowed}."
             ),
+            Reason::RgbDualFitted => f.write_str(RGB_DUAL_FITTED),
+            Reason::RgbDual2Fitted => f.write_str(RGB_DUAL_2_FITTED),
+            Reason::HatUnreadable => f.write_str(HAT_UNREADABLE),
         }
     }
 }

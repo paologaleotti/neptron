@@ -2,7 +2,8 @@ use super::board::{Board, MonitorAnswer};
 use super::choice::VideoChoice;
 use super::facts::MachineFacts;
 use super::validate::{
-    Applied, Open, RestartKind, UNTESTED_HELP, allowed, restart_kind, tested_on, validate,
+    Applied, Open, RestartKind, UNTESTED_HELP, allowed, restart_kind, rgb_dual_found, tested_on,
+    validate,
 };
 
 /// The question of the confirm of a change of the video output.
@@ -28,6 +29,13 @@ pub const RGB_DUAL_31_MESSAGE: &str = "The Pi restarts to change the video outpu
 
 /// The mark after the label of a board that no bench proved on the model.
 pub const UNTESTED_MARK: &str = " (untested)";
+
+/// The mark after the label of the RGB Dual when the firmware found one.
+pub const FOUND_MARK: &str = " (found)";
+
+/// The mark after the label of the RGB Dual when the firmware found one
+/// and no bench proved it on the model.
+pub const FOUND_UNTESTED_MARK: &str = " (found, untested)";
 
 /// The help of a connector of a PC with no display on it.
 pub const NO_DISPLAY_HELP: &str = "no display found";
@@ -60,7 +68,9 @@ pub struct MenuEntry {
 /// connector of the cards, with the card prefix only for a name that two
 /// or more cards have. A board that asks for its monitor has one entry for
 /// each answer, so a pick names the answer; a board that no bench proved
-/// on the model is marked untested.
+/// on the model is marked untested, and the RGB Dual that the firmware
+/// found is marked found. A board that the HAT refuses stays in the list,
+/// disabled with the text of its refusal.
 ///
 /// `current` is the choice of this start: the entry that opens the same
 /// output is the entry in use, also when the file names it with no
@@ -87,7 +97,9 @@ pub fn menu_entries(
                 _ => None,
             };
             let help_line = match &choice {
-                VideoChoice::Board { board, .. } if !tested_on(*board, facts.model) => {
+                VideoChoice::Board { board, .. }
+                    if applied.is_ok() && !tested_on(*board, facts.model) =>
+                {
                     Some(UNTESTED_HELP)
                 }
                 _ => None,
@@ -167,10 +179,11 @@ fn labelled(
         return vec![(value, None, choice)];
     };
     let preset = board.preset();
-    let mark = if tested_on(board, facts.model) {
-        ""
-    } else {
-        UNTESTED_MARK
+    let mark = match (rgb_dual_found(board, facts), tested_on(board, facts.model)) {
+        (true, true) => FOUND_MARK,
+        (true, false) => FOUND_UNTESTED_MARK,
+        (false, true) => "",
+        (false, false) => UNTESTED_MARK,
     };
     if !preset.needs_monitor {
         let short = (!mark.is_empty()).then(|| preset.label.to_owned());

@@ -236,6 +236,17 @@ pub fn did_not_change_notice(rule: RuleOutput) -> String {
     )
 }
 
+/// The sentence that a notice of a stopped restart ends with when the
+/// start wrote the `auto` include in place of an include that drives
+/// board pins: the kernel of this boot set the pins already, so only the
+/// next start of the machine leaves them off.
+pub const PINS_OFF_SENTENCE: &str = "The RGB board pins turn off at the next restart.";
+
+/// `notice` with [`PINS_OFF_SENTENCE`] at its end.
+pub fn pins_off_notice(notice: &str) -> String {
+    format!("{notice} {PINS_OFF_SENTENCE}")
+}
+
 /// The notice of a restart that the counter stopped.
 pub fn no_effect_notice(rule: RuleOutput) -> String {
     format!(

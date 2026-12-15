@@ -93,7 +93,7 @@ A connector name is matched exactly, with its case: DRM names are case-sensitive
 | --- | --- | --- |
 | `model` | `/proc/device-tree/compatible`, the model table below | `Pc`, `Pi3`, `Pi4`, `Pi5`, `OtherArm` (the Zero 2 W, the QEMU `virt` board, any other ARM board) |
 | `connectors` | the connectors of the launcher's cards (ADR 0028), in card order | the card name, then the connector names, with their kind and status |
-| `hat` | `/proc/device-tree/hat/uuid` and `product` (VERIFIED: the HAT device tree guide says that the firmware fills `/hat`) | `None`, `RgbDual`, `Other(uuid)` |
+| `hat` | `/proc/device-tree/hat/uuid` and `product` (VERIFIED: the HAT device tree guide says that the firmware fills `/hat`) | `None`, `RgbDual`, `RgbDual2`, `Other(uuid)`, `Unreadable(why)` (rgb-boards 7.2) |
 | `include` | the directive lines of `neptron-output.txt` | text |
 | `dev_variant` | a build flag of the development image | bool |
 
@@ -140,11 +140,11 @@ validate(choice: &VideoChoice, facts: &MachineFacts) -> Result<Applied, Refusal>
 
 The rules, in order:
 
-1. `Auto`: always valid, on every machine, with every fact. `open` is `Rule`, and the include is the `auto` form, which drives no GPIO pin (3.3). `auto` never gives a board, also with an RGB Dual found. With `hat = RgbDual`, `notices` gets `A Recalbox RGB Dual is fitted. Choose it in Video output.` (decision 10).
+1. `Auto`: always valid, on every machine, with every fact. `open` is `Rule`, and the include is the `auto` form, which drives no GPIO pin (3.3). `auto` never gives a board, also with an RGB Dual found. With `hat = RgbDual`, `notices` gets `This Pi has a Recalbox RGB Dual. To use it, choose RGB-Dual in Video output.` (decision 10).
 2. `Connector { card, name }`: valid when the name is a connector of the model (Pi) or of a card (PC), with the card rule of 1.2. A name that no card shows on a PC is refused, with the names that exist. On a Pi a name of the other state is valid: the include brings that state.
 3. `Board` or `Custom` on a `Pc` or `OtherArm`: refused, "needs a Raspberry Pi 3, 4 or 5".
 4. The monitor answer. `Vga666` or `Custom` with no answer: refused. `RgbDual` with no answer, or with `15-31khz`: refused; it takes `15khz` or `31khz` (decision 11). `Pi2Scart` and `RgbPi` with an answer other than `15khz`: refused.
-5. `RgbDual` with `hat` not `RgbDual`: valid, with the notice `No RGB Dual was found on the pins. NEPTRON drives them as an RGB Dual.` (decision 12). The pins and the timing are the same as with the board found.
+5. `RgbDual` with `hat` `None` or `Other`: valid, with the notice `NEPTRON did not find an RGB Dual. It uses RGB-Dual as you chose.` (decision 12). The pins and the timing are the same as with the board found. With `hat = Unreadable` (a `product` or `uuid` of `/hat` that is there and cannot be read), the RGB Dual is valid with no such notice, and every other board is refused with `NEPTRON cannot read which board is fitted. Only RGB-Dual is allowed.`: the HAT can be an RGB Dual. The start logs the path and the error.
 6. `Custom`: each value in its list (2.3), then the cross checks of 2.3.
 7. The restart kind is not part of `validate`. `restart_kind(applied, facts)` gives `Machine` when the directive lines of `facts.include` are not one of the accepted forms of `applied.include`, else `App`. On a PC it is always `App`.
 
@@ -660,8 +660,8 @@ The place alone already keeps a 15 kHz last known good away from a 31 kHz answer
 | VGA666 or Pi2SCART on a Pi 5, or a custom format of mode 2 or 5 on a Pi 5 | `On a Pi 5, this RGB board shows fewer colours (12-bit).` (Info). VERIFIED: `rp1_dpi_hw.c`, "due to a HW limitation, bit-depth is effectively RGB444" |
 | A board in the development image | `The serial console is off while an RGB board is in use. Use SSH.` (Info) |
 | A board on a Pi 5 with no USB sound | The notice of S09 Q6 (section 6) |
-| An RGB Dual found, with any output that is not `rgb-dual` | `A Recalbox RGB Dual is fitted. Choose it in Video output.` (Info). The row shows the entry as "RGB-Dual (found)" |
-| `rgb-dual` with no RGB Dual found | `No RGB Dual was found on the pins. NEPTRON drives them as an RGB Dual.` (Warning) |
+| An RGB Dual found, with any output that is not `rgb-dual` | `This Pi has a Recalbox RGB Dual. To use it, choose RGB-Dual in Video output.` (Info). The row shows the entry as "RGB-Dual (found)" |
+| `rgb-dual` with no RGB Dual found | `NEPTRON did not find an RGB Dual. It uses RGB-Dual as you chose.` (Warning) |
 | A bare connector name on two cards | `HDMI-A-1 is on card0 and card1. NEPTRON uses card0. ...` (Info, 1.2) |
 
 ### 4.7 The other CRTCs of the chosen card

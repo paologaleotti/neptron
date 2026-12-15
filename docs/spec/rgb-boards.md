@@ -102,10 +102,11 @@ The RGB Dual has inputs and outputs of its own on header pins that other boards 
 | `hat` | `rgb-dual` | `vga666`, `pi2scart`, `rgb-pi` |
 | --- | --- | --- |
 | `None`, `Other(..)` | Allowed, "untested" mark as 11.2 | Allowed |
-| `RgbDual` | Allowed, mark "(found)" | Refused: `A Recalbox RGB Dual is fitted. Choose RGB-Dual.` |
-| `RgbDual2` | Refused: `This is a Recalbox RGB Dual 2. NEPTRON cannot drive it yet.` | Refused with the same text |
+| `RgbDual` | Allowed, mark "(found)" | Refused: `This Pi has a Recalbox RGB Dual. Choose RGB-Dual.` |
+| `RgbDual2` | Refused: `This Pi has a Recalbox RGB Dual 2. NEPTRON does not support it yet.` | Refused with the same text |
+| `Unreadable(..)` | Allowed, with no mark and no "not found" notice | Refused: `NEPTRON cannot read which board is fitted. Only RGB-Dual is allowed.` |
 
-The refused menu entries are disabled with the same text as their help line. A file value that is refused gives the error line of video-output 2.5 with this text, and the output is `auto`. With `RgbDual2` and `auto`, the first run shows the Info notice `A Recalbox RGB Dual 2 is fitted. NEPTRON cannot drive it yet.`
+The refused menu entries are disabled with the same text as their help line. A file value that is refused gives the error line of video-output 2.5 with this text, and the output is `auto`. With `RgbDual2` and `auto`, the first run shows the Info notice `This Pi has a Recalbox RGB Dual 2. NEPTRON does not support it yet.`
 
 `rgb-pi` on an RGB Dual uses the same pins, so it is not a fault of the wiring. It is refused all the same: one rule, and the RGB Dual entry has the right sound rule for the board.
 
@@ -363,6 +364,7 @@ Tier 1 tests: each wall alone, with the other walls open; each board with each a
 | `RgbDual` | Not `RgbDual2`, and `product` starts with `Recalbox RGB Dual`, or `uuid` equals `1c955808-681f-4bbc-a2ef-b7ea47cd388e` |
 | `Other(uuid)` | A `/hat` node with other values |
 | `None` | No `/hat` node, or no `product` and no `uuid` |
+| `Unreadable(why)` | A `product` or a `uuid` is there and cannot be read, and the property that was read does not give `RgbDual2` or `RgbDual` by the rows above. `why` holds the path and the error, for the log. The HAT can be an RGB Dual, so 4.3 allows only the RGB Dual |
 
 Reasons: Recalbox finds the board by the product string, the firmware map uses the UUID, and the HAT rule says that a UUID is unique per board (research 4). Either fact is enough.
 
@@ -533,6 +535,7 @@ Every row ends in a picture on HDMI or composite, or in a state that the power-o
 | A power cut during a write | One of the states of video-output 3.7; at worst one more restart | Automatic |
 | The rename on FAT is not atomic | FAT has no atomic rename: a cut during the rename can leave the old file, the new file, or both names (one as a lost chain that `fsck` repairs). The firmware reads only the name `neptron-output.txt`; the temp file has another name and no `include` names it. So the firmware reads the old complete text or the new complete text. The rare damaged case is the "cut or damaged" row above | Automatic |
 | An RGB Dual 2 is fitted | Every board refused; `auto` gives HDMI with a notice | Not needed |
+| A board include with an RGB Dual fitted (a card moved from a VGA666 machine, or a board that was swapped) | The firmware applies the include, and the kernel sets the pins of `pinctrl-0` (GPIO 0 to 21) to the DPI function when the `vc4` DPI device binds: `really_probe` in `drivers/base/dd.c` calls `pinctrl_bind_pins` before the probe of the driver, and `pinctrl_bind_pins` selects the `default` state (`drivers/base/pinctrl.c`). Nothing selects another state until the machine restarts, so from the probe to the restart GPIO 10, 18 and 19 of the RGB Dual are driven as outputs. The start refuses the board (4.3), writes the `auto` include and restarts. When the start makes no restart (the restart counter is spent or damaged, or the launcher carries out no reboot) and the include on disk drives pins that the applied choice does not drive, the start still writes the `auto` include, with no restart and no change of the counter. `auto` drives no pin and no restart follows, so no loop. The run takes the output rule with the notice of video-output 3.7 and the sentence `The RGB board pins turn off at the next restart.`, and does not open the DPI. The pins stay in the DPI function for that boot only. When the write of `auto` fails, the notice has no such sentence, and the pins are driven at each boot until a write succeeds | Automatic. The power-on hold if the restart fails each time |
 | An interlaced game shows a wrong picture (lines out of order, a jump) on a Pi 3 or 4 | Only games with more lines than the progressive range get an interlaced mode; the menu stays progressive (8.5) | The row Interlace set to Off, or `interlace = false` in `[video]`; the hold as the last step |
 | The kernel has no interlace patch (a kernel not built by the image) | The atomic check refuses the interlaced mode; the backend reports a refused commit | Automatic (8.5, wall 5) |
 

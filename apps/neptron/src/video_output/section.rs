@@ -191,19 +191,19 @@ pub fn parse_section(text: &str) -> Result<Section, SectionError> {
 /// The choice of the start from the file as the start read it, checked
 /// against `facts`. Every error gives `auto` and one Warning notice that
 /// names the line, the key and the allowed values. A file that is missing
-/// or cannot be read gives `auto` with no notice: the import of the file
-/// reports it.
+/// or cannot be read gives `auto` with no notice of its own: the import of
+/// the file reports it. Each `auto` keeps the notices of the HAT.
 pub fn choose(file: &FileRead, facts: &MachineFacts) -> StartChoice {
     let text = match file {
         FileRead::Read(bytes) => std::str::from_utf8(bytes).ok(),
         FileRead::Missing | FileRead::Unreadable { .. } | FileRead::TooLarge { .. } => None,
     };
     let Some(text) = text else {
-        return auto(Vec::new(), facts);
+        return start_auto(Vec::new(), facts);
     };
     let section = match parse_section(text) {
         Ok(section) => section,
-        Err(e) => return auto(vec![warning(e.to_string())], facts),
+        Err(e) => return start_auto(vec![warning(e.to_string())], facts),
     };
     let mut notices = Vec::new();
     if let (Some(OldKey { line, .. }), Some(_)) = (&section.old_output, &section.output) {
@@ -228,9 +228,17 @@ pub fn choose(file: &FileRead, facts: &MachineFacts) -> StartChoice {
         }
         Err(text) => {
             notices.insert(0, warning(text));
-            auto(notices, facts)
+            start_auto(notices, facts)
         }
     }
+}
+
+/// The start choice of `auto` with `notices`, then the notices of `auto`
+/// itself (the HAT that the firmware found).
+pub fn start_auto(mut notices: Vec<Notice>, facts: &MachineFacts) -> StartChoice {
+    let applied = applied_auto(facts);
+    notices.extend(applied.notices.iter().cloned());
+    StartChoice { applied, notices }
 }
 
 /// The applied form of a section that parsed, or the text of its error.
@@ -315,14 +323,6 @@ fn monitor_only_for_boards(monitor: &Located, choice: &VideoChoice) -> String {
         monitor.line,
         monitor.value.escape_debug(),
     )
-}
-
-/// The start choice of `auto` with `notices`.
-fn auto(notices: Vec<Notice>, facts: &MachineFacts) -> StartChoice {
-    StartChoice {
-        applied: applied_auto(facts),
-        notices,
-    }
 }
 
 fn warning(text: String) -> Notice {

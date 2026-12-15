@@ -219,8 +219,13 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
         neptron_platform::detect(&paths.sysfs).unwrap_or_default(),
         held.as_deref(),
     );
+    let hat = neptron::video_output::Hat::read(std::path::Path::new(DEVICE_TREE));
+    if let neptron::video_output::Hat::Unreadable(why) = &hat {
+        crate::say!("neptron: the HAT cannot be read ({why}); only the RGB Dual board is allowed");
+    }
     let facts = MachineFacts {
         dev_variant: neptron::boot_write::read_dev_variant(&paths.boot),
+        hat,
         ..MachineFacts::of_platform(
             model,
             &platform,

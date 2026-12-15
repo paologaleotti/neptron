@@ -1,4 +1,4 @@
-use super::board::{Board, BoardSound, MonitorAnswer};
+use super::board::{Board, BoardSound, BusFormat, MonitorAnswer};
 use super::choice::{AUTO, VideoChoice};
 use super::facts::Model;
 
@@ -23,6 +23,16 @@ const SERIAL_OFF: &str = "enable_uart=0";
 
 /// The stock overlay that every board uses on every model.
 const DPI_OVERLAY: &str = "dtoverlay=vc4-kms-dpi-generic";
+
+/// The start of every DPI overlay of the firmware, the stock
+/// `vc4-kms-dpi-generic` and the panel overlays alike.
+const DPI_OVERLAY_PREFIX: &str = "dtoverlay=vc4-kms-dpi";
+
+/// The GPIO pins of the 40-pin header.
+const HEADER_GPIO: std::ops::RangeInclusive<u32> = 0..=27;
+
+/// Every bus format, for the read of a pin group.
+const BUS_FORMATS: [BusFormat; 2] = [BusFormat::Rgb666, BusFormat::Rgb666Padhi];
 
 /// The NEPTRON overlay that sets a pin group with GPIO 0 and 1 free.
 const PIN_OVERLAY: &str = "dtoverlay=neptron-dpi-pins";
@@ -54,6 +64,44 @@ impl IncludeForms {
         let lines = directive_lines(text);
         self.accepted.contains(&lines)
     }
+}
+
+/// The GPIO pins that the directive lines of the include `text` drive,
+/// sorted: the pin group of `neptron-dpi-pins`, and GPIO 18 and 19 for
+/// the sound line. A DPI overlay with no pin group that NEPTRON writes can
+/// drive any pin of the header, so it gives every GPIO of the header.
+pub fn include_pins(text: &str) -> Vec<u32> {
+    let mut pins = Vec::new();
+    let mut dpi = false;
+    let mut unknown_group = false;
+    let mut groups = Vec::new();
+    for line in directive_lines(text) {
+        if line == SOUND_GPIO_18_19 {
+            pins.extend([18, 19]);
+        } else if let Some(rest) = line.strip_prefix(PIN_OVERLAY) {
+            dpi = true;
+            let group = rest.strip_prefix(',');
+            match BUS_FORMATS
+                .into_iter()
+                .find(|b| Some(b.pin_group()) == group)
+            {
+                Some(bus) => groups.push(bus),
+                None => unknown_group = true,
+            }
+        } else if line.starts_with(DPI_OVERLAY_PREFIX) {
+            dpi = true;
+        }
+    }
+    if dpi && (unknown_group || groups.is_empty()) {
+        pins.extend(HEADER_GPIO);
+    } else {
+        for bus in groups {
+            pins.extend(bus.pins());
+        }
+    }
+    pins.sort_unstable();
+    pins.dedup();
+    pins
 }
 
 /// The directive lines of an include: every line that is not blank and

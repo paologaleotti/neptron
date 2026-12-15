@@ -447,6 +447,15 @@ fn each_example_of_the_shipped_files_is_taken() {
                 let answer = board.preset().answers[0].value();
                 text.push_str(&format!("monitor = \"{answer}\"\n"));
             }
+            // The example of the RGB Dual is for a machine with one fitted:
+            // with none found it warns.
+            let facts = match Board::parse(&value) {
+                Some(Board::RgbDual) => MachineFacts {
+                    hat: crate::video_output::Hat::RgbDual,
+                    ..facts.clone()
+                },
+                _ => facts.clone(),
+            };
             let start = choose(&read(&text), &facts);
             assert!(
                 start.notices.iter().all(|n| n.kind == NoticeKind::Info),

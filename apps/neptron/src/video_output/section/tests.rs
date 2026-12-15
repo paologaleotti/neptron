@@ -1,8 +1,10 @@
 use super::*;
 use crate::video_output::board::{Board, MonitorAnswer};
 use crate::video_output::facts::{Card, Model};
+use crate::video_output::hat::Hat;
 use crate::video_output::include::directive_lines;
-use crate::video_output::validate::Open;
+use crate::video_output::refusal::{HAT_UNREADABLE, RGB_DUAL_2_FITTED, RGB_DUAL_FITTED};
+use crate::video_output::validate::{Open, RGB_DUAL_2_NOTICE, RGB_DUAL_FOUND_NOTICE};
 
 fn pc() -> MachineFacts {
     MachineFacts::new(Model::Pc, vec![Card::new("card0", &["VGA-1", "HDMI-A-1"])])
@@ -497,4 +499,103 @@ fn a_board_on_a_pi_5_has_no_interlace_whatever_the_line_says() {
     let pi5 = MachineFacts::new(Model::Pi5, vec![Card::new("card1", &["HDMI-A-1"])]);
     let start = choice_of("[video]\noutput = \"rgb-pi\"\ninterlace = true\n", &pi5);
     assert!(!start.applied.interlace);
+}
+
+fn pi4_with(hat: Hat) -> MachineFacts {
+    MachineFacts {
+        hat,
+        ..MachineFacts::new(Model::Pi4, vec![Card::new("card0", &["HDMI-A-1", "DPI-1"])])
+    }
+}
+
+/// Every `auto` that an error of the file gives keeps the notices of the
+/// HAT: a file that is missing, cannot be read, is too large, is not
+/// UTF-8 or does not parse.
+#[test]
+fn auto_from_a_file_error_keeps_the_notices_of_the_hat() {
+    for (hat, notice) in [
+        (Hat::RgbDual2, RGB_DUAL_2_NOTICE),
+        (Hat::RgbDual, RGB_DUAL_FOUND_NOTICE),
+    ] {
+        let facts = pi4_with(hat.clone());
+        let hat_notice = Notice {
+            kind: NoticeKind::Info,
+            text: notice.to_owned(),
+        };
+        for file in [
+            FileRead::Missing,
+            FileRead::Unreadable {
+                message: "denied".to_owned(),
+            },
+            FileRead::TooLarge { bytes: 1 << 20 },
+            FileRead::Read(vec![0xff, 0xfe, b'[']),
+        ] {
+            let start = choose(&file, &facts);
+            assert_eq!(start.applied.choice, VideoChoice::Auto, "{hat:?} {file:?}");
+            assert_eq!(
+                start.notices,
+                std::slice::from_ref(&hat_notice),
+                "{hat:?} {file:?}"
+            );
+        }
+        let parse = choose(&file("[video\n"), &facts);
+        assert_eq!(parse.notices.len(), 2, "{hat:?}: {:?}", parse.notices);
+        assert_eq!(parse.notices[0].kind, NoticeKind::Warning);
+        assert_eq!(parse.notices[1], hat_notice, "{hat:?}");
+    }
+}
+
+/// `output = "vga666"` on line 2 for each row of the HAT table.
+#[test]
+fn a_board_line_takes_the_rule_of_each_hat() {
+    let text = "[video]\noutput = \"vga666\"\nmonitor = \"15khz\"\n";
+    let board = VideoChoice::Board {
+        board: Board::Vga666,
+        monitor: Some(MonitorAnswer::Khz15),
+    };
+    let info = |text: &str| Notice {
+        kind: NoticeKind::Info,
+        text: text.to_owned(),
+    };
+    for (hat, refusal, hat_notice) in [
+        (Hat::None, None, None),
+        (Hat::Other("abc".to_owned()), None, None),
+        (
+            Hat::RgbDual,
+            Some(RGB_DUAL_FITTED),
+            Some(info(RGB_DUAL_FOUND_NOTICE)),
+        ),
+        (
+            Hat::RgbDual2,
+            Some(RGB_DUAL_2_FITTED),
+            Some(info(RGB_DUAL_2_NOTICE)),
+        ),
+        (
+            Hat::Unreadable("/proc/device-tree/hat/product: Input/output error".to_owned()),
+            Some(HAT_UNREADABLE),
+            None,
+        ),
+    ] {
+        let facts = pi4_with(hat.clone());
+        let start = choice_of(text, &facts);
+        let Some(reason) = refusal else {
+            assert_eq!(start.applied.open, Open::Dpi, "{hat:?}");
+            assert!(
+                start.notices.iter().all(|n| n.kind == NoticeKind::Info),
+                "{hat:?}: {:?}",
+                start.notices
+            );
+            continue;
+        };
+        let refused = validate(&board, &facts).expect_err("refused");
+        assert_eq!(refused.to_string(), reason, "{hat:?}");
+        let mut want = vec![Notice {
+            kind: NoticeKind::Warning,
+            text: format!("neptron.toml, line 2: {reason} The video output is auto."),
+        }];
+        want.extend(hat_notice);
+        assert_eq!(start.applied.choice, VideoChoice::Auto, "{hat:?}");
+        assert_eq!(start.applied.open, Open::Rule, "{hat:?}");
+        assert_eq!(start.notices, want, "{hat:?}");
+    }
 }

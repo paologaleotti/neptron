@@ -204,3 +204,46 @@ fn a_board_with_no_answer_and_the_custom_layout_drive_no_pin() {
         }
     }
 }
+
+/// Each board form drives the pins of its format, and GPIO 18 and 19 when
+/// the sound moves there. The forms with no board drive none.
+#[test]
+fn the_pins_of_an_include_are_the_pins_of_its_board() {
+    for board in Board::ALL {
+        for answer in [MonitorAnswer::Khz15, MonitorAnswer::Khz31] {
+            let choice = VideoChoice::Board {
+                board,
+                monitor: Some(answer),
+            };
+            let text = forms(Model::Pi4, &choice, true).expect("a Pi").text;
+            let mut wanted = board.preset().bus.pins();
+            if board.sound(Model::Pi4, answer) == BoardSound::Gpio18And19 {
+                wanted.extend([18, 19]);
+            }
+            wanted.sort_unstable();
+            wanted.dedup();
+            assert_eq!(include_pins(&text), wanted, "{board:?} {answer:?}");
+        }
+    }
+    for text in ["", COMPOSITE_0_1, "# a comment\n"] {
+        assert_eq!(include_pins(text), Vec::<u32>::new(), "{text:?}");
+    }
+    let auto = forms(Model::Pi4, &VideoChoice::Auto, false).expect("a Pi");
+    assert!(include_pins(&auto.text).is_empty());
+}
+
+/// A DPI overlay with a pin group that NEPTRON does not write, or with no
+/// pin overlay, drives pins that the include does not name: every GPIO
+/// of the header counts as driven.
+#[test]
+fn a_dpi_include_with_no_known_pin_group_drives_every_pin() {
+    let every: Vec<u32> = (0..=27).collect();
+    for text in [
+        "dtoverlay=vc4-kms-dpi-generic\n",
+        "dtoverlay=vc4-kms-dpi-generic\ndtoverlay=neptron-dpi-pins,other\n",
+        "dtoverlay=vc4-kms-dpi-at056tn53v1\n",
+        "dtoverlay=neptron-dpi-pins\n",
+    ] {
+        assert_eq!(include_pins(text), every, "{text:?}");
+    }
+}

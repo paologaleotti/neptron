@@ -297,3 +297,132 @@ fn a_pc_and_another_arm_board_list_no_board() {
         assert_eq!(labels(&entries), ["auto", "HDMI-A-1"], "{model:?}");
     }
 }
+
+fn pi_with_hat(model: Model, hat: crate::video_output::Hat) -> MachineFacts {
+    MachineFacts {
+        hat,
+        ..MachineFacts::new(model, vec![Card::new("card1", &["HDMI-A-1"])])
+    }
+}
+
+fn board_entries(entries: &[MenuEntry]) -> Vec<&MenuEntry> {
+    entries
+        .iter()
+        .filter(|e| matches!(e.choice, VideoChoice::Board { .. }))
+        .collect()
+}
+
+#[test]
+fn an_rgb_dual_found_marks_its_entries_and_disables_the_other_boards() {
+    use crate::video_output::{Hat, RGB_DUAL_FITTED};
+    for model in [Model::Pi3, Model::Pi4, Model::Pi5] {
+        let facts = pi_with_hat(model, Hat::RgbDual);
+        let entries = menu_entries(&facts, &VideoChoice::Auto, &[]);
+        let boards = board_entries(&entries);
+        assert_eq!(
+            boards.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(),
+            [
+                "VGA666 15 kHz (untested)",
+                "VGA666 15-31 kHz (untested)",
+                "VGA666 31 kHz (untested)",
+                "Pi2SCART (untested)",
+                "RGB-Pi (untested)",
+                "RGB-Dual 15 kHz (found, untested)",
+                "RGB-Dual 31 kHz (found, untested)",
+            ],
+            "{model:?}"
+        );
+        for entry in &boards {
+            let VideoChoice::Board { board, .. } = entry.choice else {
+                unreachable!("filtered");
+            };
+            if board == Board::RgbDual {
+                assert_eq!(entry.refused, None, "{entry:?}");
+                assert_eq!(entry.help_line, Some(UNTESTED_HELP), "{entry:?}");
+                assert_eq!(entry.restart, Some(RestartKind::Machine), "{entry:?}");
+            } else {
+                assert_eq!(entry.refused.as_deref(), Some(RGB_DUAL_FITTED), "{entry:?}");
+                assert_eq!(entry.help_line, None, "{entry:?}");
+                assert_eq!(entry.restart, None, "{entry:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_rgb_dual_2_disables_every_board() {
+    use crate::video_output::{Hat, RGB_DUAL_2_FITTED};
+    for model in [Model::Pi3, Model::Pi4, Model::Pi5] {
+        let facts = pi_with_hat(model, Hat::RgbDual2);
+        let entries = menu_entries(&facts, &VideoChoice::Auto, &[]);
+        let boards = board_entries(&entries);
+        assert_eq!(
+            boards.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(),
+            BOARD_LABELS,
+            "no found mark"
+        );
+        for entry in boards {
+            assert_eq!(
+                entry.refused.as_deref(),
+                Some(RGB_DUAL_2_FITTED),
+                "{entry:?}"
+            );
+            assert_eq!(entry.restart, None, "{entry:?}");
+        }
+        assert_eq!(in_use(&entries), 0, "auto stays in use");
+    }
+}
+
+/// A HAT that cannot be read can be an RGB Dual: the RGB Dual entries stay
+/// with no found mark, and every other board is disabled with the text of
+/// the refusal.
+#[test]
+fn an_unreadable_hat_keeps_only_the_rgb_dual() {
+    use crate::video_output::{HAT_UNREADABLE, Hat};
+    for model in [Model::Pi3, Model::Pi4, Model::Pi5] {
+        let facts = pi_with_hat(model, Hat::Unreadable("hat/uuid: EIO".to_owned()));
+        let entries = menu_entries(&facts, &VideoChoice::Auto, &[]);
+        let boards = board_entries(&entries);
+        assert_eq!(
+            boards.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(),
+            BOARD_LABELS,
+            "no found mark"
+        );
+        for entry in &boards {
+            let VideoChoice::Board { board, .. } = entry.choice else {
+                unreachable!("filtered");
+            };
+            if board == Board::RgbDual {
+                assert_eq!(entry.refused, None, "{entry:?}");
+                assert_eq!(entry.restart, Some(RestartKind::Machine), "{entry:?}");
+            } else {
+                assert_eq!(entry.refused.as_deref(), Some(HAT_UNREADABLE), "{entry:?}");
+                assert_eq!(entry.restart, None, "{entry:?}");
+            }
+        }
+        assert_eq!(in_use(&entries), 0, "auto stays in use");
+    }
+}
+
+#[test]
+fn another_hat_or_none_keeps_every_board_with_no_found_mark() {
+    use crate::video_output::Hat;
+    for hat in [Hat::None, Hat::Other("abc".to_owned())] {
+        let facts = pi_with_hat(Model::Pi4, hat);
+        let entries = menu_entries(&facts, &VideoChoice::Auto, &[]);
+        let boards = board_entries(&entries);
+        assert_eq!(
+            boards.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(),
+            BOARD_LABELS
+        );
+        assert!(boards.iter().all(|e| e.refused.is_none()));
+    }
+}
+
+/// No board is tested on any model yet, so "(found)" alone has no entry
+/// to show it; its text is pinned here.
+#[test]
+fn the_found_marks_have_the_texts_of_the_spec() {
+    assert_eq!(FOUND_MARK, " (found)");
+    assert_eq!(FOUND_UNTESTED_MARK, " (found, untested)");
+}

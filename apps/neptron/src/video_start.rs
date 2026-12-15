@@ -45,11 +45,12 @@ use crate::pi_output::POWER_ON_RECOVERY_WINDOW_NS;
 use crate::presets::Presets;
 use crate::video_output::{
     Applied, MachineFacts, Model, MonitorAnswer, Notice, Open, RestartKind, StartChoice, ThisStart,
-    VideoChoice, applied_auto, choose, directive_lines, validate,
+    VideoChoice, applied_auto, choose, directive_lines, include_pins, validate,
 };
 use crate::video_output::{FileChange, VideoEdit, WriteError, write_recovery};
 use crate::video_restart::{
-    IncludeStep, RuleOutput, Stopped, did_not_change_notice, no_effect_notice, write_counter,
+    IncludeStep, RuleOutput, Stopped, did_not_change_notice, no_effect_notice, pins_off_notice,
+    write_counter,
 };
 
 /// The end of the notice of a refused value.
@@ -77,13 +78,13 @@ pub fn choice_of(this_start: &ThisStart, file: &FileRead, facts: &MachineFacts) 
             notices: applied.notices.clone(),
             applied,
         },
-        Err(refusal) => StartChoice {
-            applied: applied_auto(facts),
-            notices: vec![Notice {
+        Err(refusal) => crate::video_output::start_auto(
+            vec![Notice {
                 kind: NoticeKind::Warning,
                 text: format!("{FILE_NAME}: {refusal} {AUTO_END}"),
             }],
-        },
+            facts,
+        ),
     }
 }
 
@@ -306,21 +307,75 @@ pub fn carry_out(
             ));
             IncludeOutcome::Restart
         }
-        IncludeStep::SafeRule(Stopped::Counter) => {
-            log.push(format!(
-                "the boot include does not match {} after a restart; the output rule decides",
-                applied.choice
-            ));
-            safe(no_effect_notice(rule))
-        }
-        IncludeStep::SafeRule(Stopped::NoPower) => {
-            log.push(format!(
-                "the boot include does not match {}, and the launcher carries out no reboot; the output rule decides",
-                applied.choice
-            ));
-            safe(did_not_change_notice(rule))
+        IncludeStep::SafeRule(stopped) => {
+            let notice = match stopped {
+                Stopped::Counter => {
+                    log.push(format!(
+                        "the boot include does not match {} after a restart; the output rule decides",
+                        applied.choice
+                    ));
+                    no_effect_notice(rule)
+                }
+                Stopped::NoPower => {
+                    log.push(format!(
+                        "the boot include does not match {}, and the launcher carries out no reboot; the output rule decides",
+                        applied.choice
+                    ));
+                    did_not_change_notice(rule)
+                }
+            };
+            if stop_extra_pins(&applied, facts, io, log) {
+                safe(pins_off_notice(&notice))
+            } else {
+                safe(notice)
+            }
         }
         IncludeStep::Recover => recover(facts, rule, io, log),
+    }
+}
+
+/// After a restart that the start stopped: when the include on disk in
+/// `facts` drives a pin that `applied` does not drive, writes the `auto`
+/// include, with no restart and no change of the counter. `auto` drives
+/// no pin and no restart follows, so this makes no loop, and the next
+/// power-on drives no pin against a HAT that this boot found. Gives true
+/// when the include is written.
+fn stop_extra_pins(
+    applied: &Applied,
+    facts: &MachineFacts,
+    io: &mut impl IncludeIo,
+    log: &mut Vec<String>,
+) -> bool {
+    let wanted = applied
+        .include
+        .as_ref()
+        .map(|forms| include_pins(&forms.text))
+        .unwrap_or_default();
+    let extra: Vec<u32> = include_pins(&facts.include)
+        .into_iter()
+        .filter(|pin| !wanted.contains(pin))
+        .collect();
+    if extra.is_empty() {
+        return false;
+    }
+    let Some(text) = recovery_include(facts) else {
+        return false;
+    };
+    match io.write_include(&text) {
+        Ok(()) => {
+            log.push(format!(
+                "the boot include drives GPIO {extra:?}, which {} does not; the include is auto from the next power-on, with no restart",
+                applied.choice
+            ));
+            true
+        }
+        Err(e) => {
+            log.push(format!(
+                "the boot include drives GPIO {extra:?}, which {} does not, and auto is not written ({e})",
+                applied.choice
+            ));
+            false
+        }
     }
 }
 
