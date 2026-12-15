@@ -150,7 +150,7 @@ fn the_dpi_connector_gives_auto() {
     assert_auto(
         "[video]\n\noutput = \"DPI-1\"\n",
         &pi3(),
-        "neptron.toml, line 3: output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi or rgb-dual. The video output is auto.",
+        "neptron.toml, line 3: output = \"DPI-1\" is the connector of an RGB board. Name the board: vga666, pi2scart, rgb-pi or rgb-dual. The video output is auto.",
     );
 }
 

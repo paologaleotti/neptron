@@ -95,7 +95,7 @@ impl fmt::Display for Refusal {
             ),
             Reason::DpiConnector => write!(
                 f,
-                "{key} = \"{value}\" is the connector of a GPIO board. Name the board: {}.",
+                "{key} = \"{value}\" is the connector of an RGB board. Name the board: {}.",
                 board_values()
             ),
             Reason::NeedsPi => write!(

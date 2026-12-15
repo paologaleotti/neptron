@@ -112,7 +112,7 @@ fn an_old_place_value_is_validated_as_the_file_value() {
     for (value, text) in [
         (
             "DPI-1",
-            "neptron.toml: output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi or rgb-dual. The video output is auto.",
+            "neptron.toml: output = \"DPI-1\" is the connector of an RGB board. Name the board: vga666, pi2scart, rgb-pi or rgb-dual. The video output is auto.",
         ),
         (
             "vga666",

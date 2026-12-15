@@ -237,7 +237,7 @@ fn the_dpi_connector_is_never_a_value() {
         validate(&connector(None, "DPI-1"), &facts(Model::Pi4))
             .expect_err("DPI")
             .to_string(),
-        "output = \"DPI-1\" is the connector of a GPIO board. Name the board: vga666, pi2scart, rgb-pi or rgb-dual."
+        "output = \"DPI-1\" is the connector of an RGB board. Name the board: vga666, pi2scart, rgb-pi or rgb-dual."
     );
 }
 
