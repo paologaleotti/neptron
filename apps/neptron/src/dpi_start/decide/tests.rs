@@ -273,7 +273,7 @@ fn another_arm_board_or_a_pc_with_a_dpi_connector_does_not_open_it() {
         assert_eq!(err, DpiRefusal::NotAPi { model });
         assert_eq!(
             err.notice(RuleOutput::Automatic),
-            "The video output did not change. This start uses the automatic output."
+            "The video output did not change. This start uses Auto."
         );
     }
 }
@@ -305,7 +305,7 @@ fn a_pi_5_opens_the_dpi_only_with_no_composite_card() {
     );
     assert_eq!(
         err.notice(RuleOutput::Automatic),
-        "The video output did not change. This start uses the automatic output."
+        "The video output did not change. This start uses Auto."
     );
 }
 

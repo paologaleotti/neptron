@@ -227,6 +227,6 @@ fn the_notices_name_the_output_of_the_rule() {
     );
     assert_eq!(
         did_not_change_notice(RuleOutput::Automatic),
-        "The video output did not change. This start uses the automatic output."
+        "The video output did not change. This start uses Auto."
     );
 }

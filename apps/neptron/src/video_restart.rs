@@ -217,12 +217,13 @@ impl RuleOutput {
         }
     }
 
-    /// The words of the notices.
+    /// The words of the notices. The rule of the machine is the value
+    /// `Auto` of the Video output row, written as the row writes it.
     pub fn words(self) -> &'static str {
         match self {
             Self::Hdmi => "HDMI",
             Self::Composite => "composite",
-            Self::Automatic => "the automatic output",
+            Self::Automatic => "Auto",
         }
     }
 }
