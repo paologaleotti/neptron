@@ -188,7 +188,7 @@ fn hello_names_the_server() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(
         json(&out.stdout),
-        serde_json::json!({"protocol": 6, "server": "cli fixture"})
+        serde_json::json!({"protocol": 7, "server": "cli fixture"})
     );
 }
 

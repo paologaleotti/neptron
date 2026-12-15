@@ -8,7 +8,7 @@ use crate::envelope::{CodecError, PROTOCOL_VERSION, Response, decode_request, en
 use crate::error::{ErrorBody, ErrorCode};
 use crate::line::{LineRead, MAX_REQUEST_LINE_BYTES, read_line};
 use crate::reply::{
-    FrameReached, HelloReply, InputQueued, LogLines, Reply, Screenshot, ScriptQueued,
+    FrameReached, HelloReply, InputQueued, LogLines, OutputReport, Reply, Screenshot, ScriptQueued,
     SessionStatus, SettingValue, SettingWritten, Stats, UiTree, VideoState,
 };
 
@@ -64,6 +64,11 @@ pub trait Handler {
     /// Serves `session_state`.
     fn session_state(&mut self) -> Result<SessionStatus, ErrorBody> {
         Err(unavailable("session_state"))
+    }
+
+    /// Serves `output`.
+    fn output(&mut self) -> Result<OutputReport, ErrorBody> {
+        Err(unavailable("output"))
     }
 
     /// Serves `video_state`.
@@ -127,6 +132,7 @@ pub fn dispatch<H: Handler + ?Sized>(
         Command::SessionLaunch(args) => Reply::SessionLaunch(handler.session_launch(args)?),
         Command::SessionState => Reply::SessionState(handler.session_state()?),
         Command::VideoState => Reply::VideoState(handler.video_state()?),
+        Command::Output => Reply::Output(Box::new(handler.output()?)),
         Command::Stats => Reply::Stats(handler.stats()?),
         Command::SettingsGet(args) => Reply::SettingsGet(handler.settings_get(args)?),
         Command::SettingsSet(args) => Reply::SettingsSet(handler.settings_set(args)?),

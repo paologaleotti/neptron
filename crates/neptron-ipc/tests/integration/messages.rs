@@ -4,11 +4,12 @@
 use std::fmt::Debug;
 
 use neptron_ipc::{
-    CanvasSize, ClockStepArgs, Command, ErrorBody, ErrorCode, FrameReached, GpuStats, HelloReply,
-    InputQueued, InputScriptArgs, InputSendArgs, LogLines, LogTailArgs, Reply, Screenshot,
-    ScreenshotArgs, ScriptQueued, ScriptedInput, SessionLaunchArgs, SessionState, SessionStatus,
-    SettingLevel, SettingValue, SettingWritten, SettingsGetArgs, SettingsSetArgs, Stage, Stats,
-    UiRow, UiTree, Verdict, VideoState, WaitArgs, WaitCondition,
+    BoardChecks, CanvasSize, ClockReadBack, ClockStepArgs, Command, ErrorBody, ErrorCode,
+    FrameReached, GpuStats, HelloReply, IncludeReport, InputQueued, InputScriptArgs, InputSendArgs,
+    LogLines, LogTailArgs, OutputReport, Reply, Screenshot, ScreenshotArgs, ScriptQueued,
+    ScriptedInput, SessionLaunchArgs, SessionState, SessionStatus, SettingLevel, SettingValue,
+    SettingWritten, SettingsGetArgs, SettingsSetArgs, Stage, Stats, UiRow, UiTree, Verdict,
+    VideoState, WaitArgs, WaitCondition,
 };
 use neptron_types::{Control, Modeline, Rect};
 use serde::Serialize;
@@ -100,6 +101,7 @@ pub fn commands() -> Vec<(Command, &'static str)> {
             Command::LogTail(LogTailArgs { lines: 50 }),
             r#"{"cmd":"log_tail","args":{"lines":50}}"#,
         ),
+        (Command::Output, r#"{"cmd":"output"}"#),
     ]
 }
 
@@ -280,6 +282,47 @@ pub fn replies() -> Vec<(Reply, String)> {
                 lines: vec!["boot".into(), "ready".into()],
             }),
             r#"{"reply":"log_tail","data":{"lines":["boot","ready"]}}"#.into(),
+        ),
+        (
+            Reply::Output(Box::new(OutputReport {
+                model: "pi4".into(),
+                include: Some(IncludeReport {
+                    text: "dtoverlay=vc4-kms-dpi-generic\n".into(),
+                    sha256: "ab12".into(),
+                }),
+                board: Some(BoardChecks {
+                    board: "vga666".into(),
+                    refusal: None,
+                    caps_entry: Some("pi4_vc4_dpi".into()),
+                    dpi_node: Some("/soc/dpi@7e208000".into()),
+                    pins: vec![2, 3],
+                    bus_format: Some(0x1009),
+                }),
+                card: Some("card1".into()),
+                connector: Some("DPI-1".into()),
+                mode: Some(modeline()),
+                line_rate_mhz: Some(15_727_700),
+                field_rate_mhz: Some(60_029),
+                clock: Some(ClockReadBack {
+                    rate_hz: 6_750_000,
+                    parent: "osc".into(),
+                }),
+                clock_error: None,
+                rp1_dpi: None,
+                kernel_log_error: None,
+            })),
+            format!(
+                concat!(
+                    r#"{{"reply":"output","data":{{"model":"pi4","include":{{"#,
+                    r#""text":"dtoverlay=vc4-kms-dpi-generic\n","sha256":"ab12"}},"#,
+                    r#""board":{{"board":"vga666","refusal":null,"caps_entry":"pi4_vc4_dpi","#,
+                    r#""dpi_node":"/soc/dpi@7e208000","pins":[2,3],"bus_format":4105}},"#,
+                    r#""card":"card1","connector":"DPI-1","mode":{m},"line_rate_mhz":15727700,"#,
+                    r#""field_rate_mhz":60029,"clock":{{"rate_hz":6750000,"parent":"osc"}},"#,
+                    r#""clock_error":null,"rp1_dpi":null,"kernel_log_error":null}}}}"#
+                ),
+                m = MODELINE_JSON
+            ),
         ),
     ]
 }

@@ -1,6 +1,6 @@
 # neptron-ipc
 
-The control protocol: JSON lines on a Unix socket for screenshot, UI tree, input, clock, session, video state, stats, settings and log. A TCP listener exists only with the `control` feature. The crate carries the protocol only; the app implements the handlers.
+The control protocol: JSON lines on a Unix socket for screenshot, UI tree, input, clock, session, video state, stats, settings, log and video output. A TCP listener exists only with the `control` feature. The crate carries the protocol only; the app implements the handlers.
 
 ## Must never depend on
 
@@ -54,6 +54,7 @@ One JSON object per line, in UTF-8, ended by `\n`. A `\r` before the `\n` is rem
 | `settings_get` | `key`, optional `level` | `key`, `value`, `source` |
 | `settings_set` | `key`, `level`, `value` | `key`, `level` |
 | `log_tail` | `lines` | `lines` |
+| `output` (from version 7) | none | `model`, `include` (`text`, `sha256`), `board` (`board`, `refusal`, `caps_entry`, `dpi_node`, `pins`, `bus_format`), `card`, `connector`, `mode`, `line_rate_mhz`, `field_rate_mhz`, `clock` (`rate_hz`, `parent`), `clock_error`, `rp1_dpi`, `kernel_log_error`. A field that does not apply to the run is `null`; `board.pins` is then an empty list |
 
 `control` uses the names of `neptron_types::Control` (`a`, `start`, `left_x`, ...). `level` is `game`, `system`, `global` or `default`. A session `state` is `idle`, `loading`, `running`, `paused`, `quick_menu` or `exiting`. Values are integers, with the unit in the name.
 
@@ -94,6 +95,7 @@ The protocol is append-only. A new version adds commands, reply fields, enum val
 | 4 | `canvas` in `ui_tree`: the size of the UI canvas that the row bounds are in, 320x240 or 240x320 (`CANVAS_SIZE_VERSION`, ADR 0021) |
 | 5 | the controls `l2_analog` and `r2_analog` in `input_send` and `input_script`: the travel of a trigger, 0 to 32767 (`TRIGGER_AXES_VERSION`, ADR 0024). A request of an older version that names one is refused with `invalid_arguments` |
 | 6 | `gpu` in `stats` (`GpuStats`): the frames with a GPU time in the window of the frame times (`samples`), and the median and the 99th percentile, in ns, of the composite (`compose_p50_ns`, `compose_p99_ns`) and, with a GPU core, of the core, the hand-over and the whole frame (`core_*`, `gap_*`, `span_*`). No key when the display measures nothing (`GPU_TIMES_VERSION`, ADR 0034) |
+| 7 | the command `output`: the video output of the run, with the start checks of a GPIO board and the pixel clock read back (`OUTPUT_VERSION`, ADR 0036). A request of an older version that names it is refused with `unknown_command` |
 
 `Reply::for_version` removes the fields of a later version from a reply to an older request, and `handle_line` applies it to every reply.
 

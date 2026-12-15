@@ -41,6 +41,8 @@ pub enum Reply {
     SettingsSet(SettingWritten),
     /// Answers [`Command::LogTail`](crate::Command::LogTail).
     LogTail(LogLines),
+    /// Answers [`Command::Output`](crate::Command::Output).
+    Output(Box<OutputReport>),
 }
 
 /// The data of [`Reply::Hello`].
@@ -263,6 +265,73 @@ pub const CANVAS_SIZE_VERSION: u32 = 4;
 /// The protocol version that added [`Stats::gpu`].
 pub const GPU_TIMES_VERSION: u32 = 6;
 
+/// The data of [`Reply::Output`]. A field that does not apply to the run
+/// is `None`: the include on a PC, the board checks with no board choice,
+/// the clock read-back on a model with no `debugfs` clock of the DPI. The
+/// pins of refused board checks are an empty list.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OutputReport {
+    /// The model of the machine: `pi3`, `pi4`, `pi5`, `pc` or `other_arm`.
+    pub model: String,
+    /// The boot include of a Raspberry Pi as the start read it.
+    pub include: Option<IncludeReport>,
+    /// The start checks of a board choice; `None` for every other choice.
+    pub board: Option<BoardChecks>,
+    /// The card of the connector in use.
+    pub card: Option<String>,
+    /// The connector in use.
+    pub connector: Option<String>,
+    /// The mode on the wire, as the driver read it back.
+    pub mode: Option<Modeline>,
+    /// The line rate of `mode`, in millihertz.
+    pub line_rate_mhz: Option<u64>,
+    /// The field rate of `mode`, in millihertz.
+    pub field_rate_mhz: Option<u64>,
+    /// The pixel clock of the DPI read back from `debugfs` (Pi 3 and 4).
+    pub clock: Option<ClockReadBack>,
+    /// Why the clock was not read, on a Pi 3 or 4 board run.
+    pub clock_error: Option<String>,
+    /// The last kernel log line of `rp1-dpi` (Pi 5 board run).
+    pub rp1_dpi: Option<String>,
+    /// Why the kernel log was not read, on a Pi 5 board run.
+    pub kernel_log_error: Option<String>,
+}
+
+/// The boot include in [`OutputReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct IncludeReport {
+    /// The text of the file.
+    pub text: String,
+    /// The SHA-256 of the text, in lower-case hex.
+    pub sha256: String,
+}
+
+/// The start checks of a board choice in [`OutputReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct BoardChecks {
+    /// The board of the choice, as the file names it.
+    pub board: String,
+    /// `None` when the checks passed, else the refusal.
+    pub refusal: Option<String>,
+    /// The entry of the capability table that the checks took.
+    pub caps_entry: Option<String>,
+    /// The DPI node of the live device tree.
+    pub dpi_node: Option<String>,
+    /// The GPIO pins of the pin group of the DPI node.
+    pub pins: Vec<u32>,
+    /// The media bus format code of the panel.
+    pub bus_format: Option<u32>,
+}
+
+/// A pixel clock read back in [`OutputReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ClockReadBack {
+    /// The rate of the clock, in hertz.
+    pub rate_hz: u64,
+    /// The parent of the clock; empty for a clock with no parent.
+    pub parent: String,
+}
+
 /// The data of [`Reply::SettingsGet`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingValue {
@@ -331,6 +400,7 @@ impl Reply {
             Self::SettingsGet(_) => "settings_get",
             Self::SettingsSet(_) => "settings_set",
             Self::LogTail(_) => "log_tail",
+            Self::Output(_) => "output",
         }
     }
 }

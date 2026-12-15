@@ -19,9 +19,9 @@ mod tcp;
 mod transport;
 
 pub use command::{
-    ClockStepArgs, Command, InputScriptArgs, InputSendArgs, LogTailArgs, ScreenshotArgs,
-    ScriptedInput, SessionLaunchArgs, SessionState, SettingLevel, SettingsGetArgs, SettingsSetArgs,
-    Stage, TRIGGER_AXES_VERSION, WaitArgs, WaitCondition,
+    ClockStepArgs, Command, InputScriptArgs, InputSendArgs, LogTailArgs, OUTPUT_VERSION,
+    ScreenshotArgs, ScriptedInput, SessionLaunchArgs, SessionState, SettingLevel, SettingsGetArgs,
+    SettingsSetArgs, Stage, TRIGGER_AXES_VERSION, WaitArgs, WaitCondition,
 };
 pub use envelope::{
     CodecError, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, Refusal, Request, Response, decode_request,
@@ -30,10 +30,10 @@ pub use envelope::{
 pub use error::{ErrorBody, ErrorCode};
 pub use line::{LineRead, MAX_REQUEST_LINE_BYTES, MAX_RESPONSE_LINE_BYTES, read_line};
 pub use reply::{
-    CANVAS_SIZE_VERSION, CanvasSize, FIELDS_MISSED_VERSION, FrameReached, GPU_TIMES_VERSION,
-    GpuStats, HelloReply, InputQueued, LATE_PACING_VERSION, LogLines, Reply, Screenshot,
-    ScriptQueued, SessionStatus, SettingValue, SettingWritten, Stats, UiRow, UiTree, Verdict,
-    VideoState,
+    BoardChecks, CANVAS_SIZE_VERSION, CanvasSize, ClockReadBack, FIELDS_MISSED_VERSION,
+    FrameReached, GPU_TIMES_VERSION, GpuStats, HelloReply, IncludeReport, InputQueued,
+    LATE_PACING_VERSION, LogLines, OutputReport, Reply, Screenshot, ScriptQueued, SessionStatus,
+    SettingValue, SettingWritten, Stats, UiRow, UiTree, Verdict, VideoState,
 };
 pub use server::{Handler, ServeError, dispatch, handle_line, serve_lines};
 #[cfg(feature = "control")]

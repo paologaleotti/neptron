@@ -22,7 +22,7 @@ fn serve(input: &[u8], handler: &mut FixedHandler) -> Vec<Response> {
 
 fn request_line(id: u64, command: Command) -> Vec<u8> {
     encode_request(&Request {
-        version: 1,
+        version: Command::first_version(command.name()),
         id,
         command,
     })
@@ -44,7 +44,7 @@ fn hello_names_the_protocol_and_the_server() {
     let Reply::Hello(hello) = reply else {
         panic!("{reply:?}")
     };
-    assert_eq!(hello.protocol, 6);
+    assert_eq!(hello.protocol, 7);
     assert_eq!(hello.server, "empty");
 }
 
@@ -215,13 +215,13 @@ fn a_write_failure_ends_the_connection_with_an_error() {
 #[test]
 fn a_hello_of_a_newer_client_learns_the_versions_the_server_speaks() {
     let responses = serve(
-        br#"{"v":7,"id":1,"cmd":"hello"}"#,
+        br#"{"v":8,"id":1,"cmd":"hello"}"#,
         &mut FixedHandler::default(),
     );
-    assert_eq!(responses[0].version, 6);
+    assert_eq!(responses[0].version, 7);
     let error = responses[0].outcome.as_ref().unwrap_err();
     assert_eq!(error.code, ErrorCode::UnsupportedVersion);
-    assert_eq!((error.min_version, error.max_version), (Some(1), Some(6)));
+    assert_eq!((error.min_version, error.max_version), (Some(1), Some(7)));
 }
 
 #[test]

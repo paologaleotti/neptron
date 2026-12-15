@@ -4,7 +4,7 @@
 use neptron_ipc::{CanvasSize, GpuStats};
 use neptron_ipc::{
     ClockStepArgs, ErrorBody, ErrorCode, FrameReached, Handler, InputQueued, InputScriptArgs,
-    InputSendArgs, LogLines, LogTailArgs, Screenshot, ScreenshotArgs, ScriptQueued,
+    InputSendArgs, LogLines, LogTailArgs, OutputReport, Screenshot, ScreenshotArgs, ScriptQueued,
     SessionLaunchArgs, SessionState, SessionStatus, SettingValue, SettingWritten, SettingsGetArgs,
     SettingsSetArgs, Stats, UiTree, VideoState, WaitArgs, WaitCondition,
 };
@@ -137,6 +137,23 @@ impl Handler for FixedHandler {
         Ok(SettingWritten {
             key: args.key,
             level: args.level,
+        })
+    }
+
+    fn output(&mut self) -> Result<OutputReport, ErrorBody> {
+        Ok(OutputReport {
+            model: "pi4".into(),
+            include: None,
+            board: None,
+            card: Some("card1".into()),
+            connector: Some("HDMI-A-1".into()),
+            mode: None,
+            line_rate_mhz: None,
+            field_rate_mhz: None,
+            clock: None,
+            clock_error: None,
+            rp1_dpi: None,
+            kernel_log_error: None,
         })
     }
 

@@ -37,6 +37,10 @@ pub enum Command {
     SettingsSet(SettingsSetArgs),
     /// Reads the most recent log lines.
     LogTail(LogTailArgs),
+    /// Reads the video output of the run: the machine, the include, the
+    /// start checks of a board, the connector, the mode on the wire and
+    /// the pixel clock. From [`OUTPUT_VERSION`].
+    Output,
 }
 
 /// Arguments of [`Command::Screenshot`].
@@ -204,6 +208,9 @@ pub struct LogTailArgs {
 /// `r2_analog` to `input_send` and `input_script` (ADR 0024).
 pub const TRIGGER_AXES_VERSION: u32 = 5;
 
+/// The protocol version that added [`Command::Output`] (ADR 0036).
+pub const OUTPUT_VERSION: u32 = 7;
+
 impl Command {
     /// True when the command names a control of
     /// [`TRIGGER_AXES_VERSION`], which an older request cannot hold.
@@ -232,7 +239,14 @@ impl Command {
         "settings_get",
         "settings_set",
         "log_tail",
+        "output",
     ];
+
+    /// The first protocol version that has the command named `name`: 1 for
+    /// every command of the first version.
+    pub fn first_version(name: &str) -> u32 {
+        if name == "output" { OUTPUT_VERSION } else { 1 }
+    }
 
     /// The wire name of the command, the value of the `cmd` key.
     pub fn name(&self) -> &'static str {
@@ -251,6 +265,7 @@ impl Command {
             Self::SettingsGet(_) => "settings_get",
             Self::SettingsSet(_) => "settings_set",
             Self::LogTail(_) => "log_tail",
+            Self::Output => "output",
         }
     }
 }

@@ -3,15 +3,15 @@
 
 use neptron_ipc::{
     ClockStepArgs, CodecError, Command, ErrorBody, ErrorCode, FrameReached, MIN_PROTOCOL_VERSION,
-    PROTOCOL_VERSION, Refusal, Reply, Request, Response, TRIGGER_AXES_VERSION, decode_request,
-    decode_response, encode_request, encode_response,
+    OUTPUT_VERSION, PROTOCOL_VERSION, Refusal, Reply, Request, Response, TRIGGER_AXES_VERSION,
+    decode_request, decode_response, encode_request, encode_response,
 };
 
 use crate::messages::{commands, replies};
 
 #[test]
 fn an_unsupported_version_error_line_carries_the_range() {
-    let r = refusal(r#"{"v":7,"id":3,"cmd":"hello"}"#);
+    let r = refusal(r#"{"v":8,"id":3,"cmd":"hello"}"#);
     let line = encode_response(&Response {
         version: r.version,
         id: r.id,
@@ -21,9 +21,9 @@ fn an_unsupported_version_error_line_carries_the_range() {
     assert_eq!(
         String::from_utf8(line).unwrap(),
         concat!(
-            r#"{"v":6,"id":3,"error":{"code":"unsupported_version","#,
-            r#""message":"version 7 is not served; this server speaks 1 to 6","#,
-            r#""min_version":1,"max_version":6}}"#,
+            r#"{"v":7,"id":3,"error":{"code":"unsupported_version","#,
+            r#""message":"version 8 is not served; this server speaks 1 to 7","#,
+            r#""min_version":1,"max_version":7}}"#,
             "\n"
         )
     );
@@ -63,20 +63,21 @@ fn refusal(line: &str) -> Refusal {
 }
 
 #[test]
-fn the_protocol_version_is_six() {
-    assert_eq!(PROTOCOL_VERSION, 6);
+fn the_protocol_version_is_seven() {
+    assert_eq!(PROTOCOL_VERSION, 7);
     assert_eq!(MIN_PROTOCOL_VERSION, 1);
 }
 
 #[test]
 fn every_request_line_is_pinned_and_round_trips() {
     for (command, json) in commands() {
+        let version = Command::first_version(command.name());
         let request = Request {
-            version: 1,
+            version,
             id: 42,
             command,
         };
-        let line = format!(r#"{{"v":1,"id":42,{}"#, &json[1..]) + "\n";
+        let line = format!(r#"{{"v":{version},"id":42,{}"#, &json[1..]) + "\n";
         assert_eq!(
             String::from_utf8(encode_request(&request).unwrap()).unwrap(),
             line
@@ -332,4 +333,35 @@ fn the_trigger_axes_need_version_5() {
         decode_request(old.as_bytes()).is_ok(),
         "the older controls stay"
     );
+}
+
+/// Every command has a first version that the server speaks, and every
+/// sample command round trips at it: a command added in a later version
+/// cannot miss its version.
+#[test]
+fn every_command_has_a_first_version_the_server_speaks() {
+    for name in Command::NAMES {
+        let first = Command::first_version(name);
+        assert!(
+            (MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&first),
+            "{name}: {first}"
+        );
+    }
+    let sampled: Vec<&str> = commands().iter().map(|(c, _)| c.name()).collect();
+    assert_eq!(sampled, Command::NAMES, "one sample per command, in order");
+}
+
+#[test]
+fn output_is_a_command_from_version_7() {
+    for v in MIN_PROTOCOL_VERSION..OUTPUT_VERSION {
+        let r = refusal(&format!(r#"{{"v":{v},"id":9,"cmd":"output"}}"#));
+        assert_eq!(r.error.code, ErrorCode::UnknownCommand, "{v}");
+        assert_eq!(r.version, v);
+        assert_eq!(r.id, Some(9));
+        assert!(r.error.message.contains("version 7"), "{}", r.error.message);
+    }
+    let line = format!(r#"{{"v":{OUTPUT_VERSION},"id":9,"cmd":"output"}}"#);
+    let request = decode_request(line.as_bytes()).expect("version 7 has it");
+    assert_eq!(request.command, Command::Output);
+    assert_eq!(OUTPUT_VERSION, 7);
 }
