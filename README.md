@@ -55,7 +55,7 @@ The NEPTRON source is licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0
 - `crates/neptron-ui/assets/fonts/spleen` (the Spleen font) and the glyph table generated from it, `crates/neptron-ui/src/font/spleen_6x12.rs`: BSD-2-Clause (ADR 0004).
 - `tests/roms`: the NES test ROM `240pee.nes`, GPL-2.0-or-later. `tests/roms/README.md` names its source. No image contains it.
 - `tools/kms-spike`: `(MIT OR Apache-2.0) AND GPL-2.0-or-later`.
-- `os/board/rpi/patches/linux` (the patch of the Raspberry Pi kernel): GPL-2.0-only, the licence of the Linux kernel that it changes. The text of the GNU General Public License, version 2, is in `data/monitors/LICENSE`.
+- `os/board/rpi/patches/linux` (the patch of the Raspberry Pi kernel) and `os/board/rpi/overlays` (the device tree overlay for the pins of an RGB board): GPL-2.0-only, the licence of the Linux kernel that they change or build on. The text of the GNU General Public License, version 2, is in `data/monitors/LICENSE`.
 
 The `neptron` and `neptronctl` binaries link Switchres, so they are distributed under GPL-3.0-or-later ([LICENSE-GPL-3.0](LICENSE-GPL-3.0), ADR 0002). `neptron-launch` links no Switchres code and stays `MIT OR Apache-2.0`.
 
