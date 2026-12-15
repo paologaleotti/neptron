@@ -26,7 +26,7 @@ Results recorded: none on the CRT.
 
 ### Safety rules for the 750s
 
-The frontend falls back to its safe default when it has no settings, after two failed boots, and on blind recovery. The safe default is the EDID profile when the monitor gives EDID, and else `generic_15` (15 kHz). A 15 kHz signal is out of range for the 750s. It is deliberate on an unknown display, but do not send it to this monitor.
+The frontend falls back to its safe default when it has no settings, after two failed boots, and on blind recovery. The safe default is the EDID profile when the monitor gives EDID. With no usable EDID and no Screen type it is no signal (`docs/spec/tube-choice.md`); with `generic_15` or `arcade_15` named it is 15 kHz. A 15 kHz signal is out of range for the 750s: do not name a 15 kHz Screen type on this monitor. Through the bridge (a converter), the EDID profile opens the boot prompt at the first boot of the place, and its revert gives no signal.
 
 - Do the check "Find the VGA connector" first. Its result decides the rest:
   - **EDID**: the `edid` file of the connector is not empty. The safe default is the EDID profile, and every check below can run.
@@ -263,10 +263,21 @@ Run these with the real frontend path (`KmsDisplay::from_env` from the launcher)
 Each check is `needs-hardware`. `docs/spec/display-guard.md` describes the rules.
 
 - [ ] With EDID through the bridge, no settings file. Do: boot. Expect: the EDID profile with no prompt and no notice. Record: the mode.
-- [ ] No EDID, `pc_31_120` written in `global.toml`. Do not run this check on the 750s: with no answer the guard reverts to the 15 kHz safe start, which this monitor does not take (see the safety rules above). The revert of an unanswered prompt is checked on the 15 kHz TV and in the tier 2 tests. Write "skipped: 31 kHz monitor".
+- [ ] No EDID, `pc_31_120` written in `global.toml`. Do: boot and press nothing. Expect: the boot prompt shows the preset; with no answer the output goes off (no signal, ADR 0027) with the tone, and `global.toml` still names `pc_31_120`. Record: what the monitor shows.
 - [ ] No EDID, `pc_31_120` written. Do: boot, press Right, then Accept within the window. Expect: Keep is taken at once (no wait after the press), no "Display change undone" notice, and the next boot has no prompt. Record: the notices.
-- [ ] Blind recovery on this monitor, with EDID only (with no EDID the safe default is 15 kHz: skip it and write "skipped: no EDID"). Do: hold Select and Start for 5 s. Expect: the safe default with the tone; in Settings, Display, the row "Keep this picture" ends safe mode. Record: what the monitor shows.
+- [ ] Blind recovery on this monitor, with EDID only (with no EDID and `auto` the output stays off: skip it and write "skipped: no EDID"). Do: hold Select and Start for 5 s. Expect: the safe default with the tone; in Settings, Display, the row "Keep this picture" ends safe mode. Record: what the monitor shows.
 - [ ] A named 15 kHz preset with an analog EDID of a PC monitor: `arcade_15` written in `global.toml`, and a VGA EDID emulator (or a KVM) that reports 30 to 70 kHz in front of a PC CRT, never in front of a 15 kHz tube. Do: boot and press nothing; then boot again; then hold Select and Start for 5 s. Expect: the boot prompt, then the 15 kHz safe start (out of range on the PC CRT); `global.toml` names `generic_15`, not `auto`; the next boot and the recovery send 15 kHz too. Record: the line rate of each mode in the log of the frontend.
+
+### An unknown tube gets no signal (T152)
+
+`docs/spec/tube-choice.md` describes the rules. Each check is `needs-hardware`. Keep a hand on the power switch of the monitor.
+
+- [ ] A 31 kHz PC monitor with its DDC pins cut (or a VGA cable with no pin 12 and 15), `auto`. Do: boot. Expect: no signal, one beep, and the log line "display: no Screen type is set ..."; `neptronctl video state` names `auto@no_screen_type`. Then write `monitor = "pc_31_120"` under `[display]` in `neptron.toml` and boot. Expect: the boot prompt; Keep. Record: the log lines.
+- [ ] A DP-to-VGA converter with a PC CRT (the bench SyncMaster 750s), `auto`. Do: boot twice. Expect: the first boot opens the prompt; Keep; the next boot opens none. Record: the `subconnector` value, the profile id and the lowest pixel clock (25 MHz or more) of the log.
+- [ ] The same converter with no monitor EDID (an RTD2166 that sends its own EDID, or a monitor with no EDID). Do: boot with `auto`. Expect: the output stays off. Record: what `status`, `subconnector` and `edid` read.
+- [ ] A KVM switch between the PC and the CRT, `auto`. Do: boot. Expect: the lowest line rate of the profile is 30 kHz or more. Record: the EDID that the KVM gives, the profile id and its ranges. A KVM can keep the EDID of a PC monitor on a native VGA port too: never put a 15 kHz tube behind a KVM with `auto`; name its Screen type.
+- [ ] A KVM switch with a PC CRT that gives an EDID, `auto`, on the native VGA port. Do: boot on the PC CRT, switch the KVM to a second PC CRT with no EDID (never a 15 kHz tube), and hold Select and Start for 5 s. Expect: no signal and the tone, with no prompt; the log names the probe at the recovery. Record: the log lines.
+- [ ] A 15 kHz tube with `generic_15` named. Do: boot. Expect: the same picture as before T152, with no new step. Record: the mode.
 
 ### The bridge is a CRT output (C08)
 
@@ -321,9 +332,9 @@ Each check is `needs-hardware`.
 Each check is `needs-hardware`.
 
 - [ ] An HDMI panel on the first boot of a new image. Expect: its native mode with no prompt and no notice. Record: the mode.
-- [ ] The same panel switched on 30 s after power-on. Expect: when the kernel read the EDID at boot, the native mode when the panel wakes, with no revert. With no EDID at boot the display is not trusted, and the 15 kHz safe start applies. Record: which case, and what the panel shows.
+- [ ] The same panel switched on 30 s after power-on. Expect: when the kernel read the EDID at boot, the native mode when the panel wakes, with no revert. With no EDID at boot the display is not trusted, and with `auto` the output stays off with the tone until the panel gives its EDID (a hot plug) or the Screen type is set. Record: which case, and what the panel shows.
 - [ ] Blind recovery on the panel. Expect: the panel mode again, with the tone. Record: the mode.
-- [ ] A hotplug within one run: boot on the trusted panel, then unplug it and plug a CRT (or an adapter with a CRT) into the same connector while the frontend runs. Expect: the panel mode stays on the wire, because the run handles no hot plug; then hold Select and Start for 5 s: the blind recovery reads the display again and sends the safe default of the CRT (the 15 kHz safe start with no EDID), not the panel mode. The next boot reads the new display. Record: the mode on the wire before and after the recovery, the `display:` line of the log, and what the CRT shows, with a hand on its power switch.
+- [ ] A hotplug within one run: boot on the trusted panel, then unplug it and plug a CRT (or an adapter with a CRT) into the same connector while the frontend runs. Expect: the panel mode stays on the wire, because the run handles no hot plug; then hold Select and Start for 5 s: the blind recovery reads the display again and sends the safe default of the CRT (no signal with no EDID and `auto`), not the panel mode. The next boot reads the new display. Record: the mode on the wire before and after the recovery, the `display:` line of the log, and what the CRT shows, with a hand on its power switch.
 
 ### C11 findings of the first hardware session
 
