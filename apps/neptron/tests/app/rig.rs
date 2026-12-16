@@ -20,6 +20,10 @@ use neptron_testkit::preset::CAPS_LOW_CLOCK;
 use neptron_testkit::{AudioOptions, FakeAudio, FakeDisplay, ScriptedInput, SimClock};
 use neptron_types::Control;
 
+/// The version of every run of the rig. It is not the version of the
+/// package, so a new release changes no golden picture.
+pub const RIG_VERSION: &str = "0.0.0-test";
+
 /// A run of the frontend on the fakes.
 pub type TestShell = Shell<FakeDisplay, FakeAudio, RigInput, SimClock>;
 
@@ -440,6 +444,7 @@ impl Rig {
             video: Some(video),
             tones: self.tones.clone(),
             video_output: None,
+            version: RIG_VERSION,
         };
         let rule = match next.as_ref().and_then(|n| n.game.as_ref()) {
             Some(_) => PortRule::Game,

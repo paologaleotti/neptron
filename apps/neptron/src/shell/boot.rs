@@ -539,6 +539,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         let screensaver =
             super::screensaver::Screensaver::new(now_ns, config.screensaver_timeout_ns());
         let beeper = crate::beep::Beeper::new(runtime.tones.clone());
+        let snap = empty_snapshot(runtime.version);
         let mut shell = Shell {
             paths,
             config,
@@ -555,7 +556,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             ui: UiFrame::new(),
             canvas: SceneCanvas::new(),
             spare_canvas: None,
-            snap: Snapshot::default(),
+            snap,
             nav: Navigator::new(),
             actions: Vec::with_capacity(16),
             events: Vec::with_capacity(256),
@@ -1034,6 +1035,14 @@ fn launch<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone
         saves_inside_said: false,
         restored_said: false,
     })
+}
+
+/// The snapshot before the first frame: empty, with the version for the
+/// home title.
+fn empty_snapshot(version: &'static str) -> Snapshot {
+    let mut snap = Snapshot::default();
+    snap.version = version;
+    snap
 }
 
 #[cfg(test)]

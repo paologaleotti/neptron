@@ -1059,10 +1059,15 @@ pub(super) fn window(source: GameSource, first: usize, total: usize, count: usiz
     GameWindow::new(source, first, total, rows)
 }
 
+/// The version in the home title of the scenes: fixed, so a new version
+/// of the workspace changes no golden.
+pub(super) const SCENE_VERSION: &str = "0.2.0";
+
 /// A snapshot with the fixture systems.
 pub(super) fn with_systems() -> Snapshot {
     Snapshot {
         systems: systems(),
+        version: SCENE_VERSION,
         ..Snapshot::default()
     }
 }

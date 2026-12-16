@@ -127,6 +127,9 @@ pub struct Snapshot {
     /// at the start of that update. An action that ends the run gives no
     /// answer.
     pub action_done: Vec<ActionId>,
+    /// The version of NEPTRON, such as `0.2.0`: the home title shows it in
+    /// the dim colour after the name. Empty shows the name alone.
+    pub version: &'static str,
 }
 
 /// A window of rows of one game list: `rows[0]` is the game at index

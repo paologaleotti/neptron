@@ -165,6 +165,10 @@ pub struct Runtime {
     /// `output`. `None`: a run with no connector of its own, such as a
     /// desktop window.
     pub video_output: Option<crate::output_report::StartOutput>,
+    /// The version of NEPTRON for the home title: [`crate::VERSION`] in a
+    /// product run. A test gives a fixed one, so a new release changes no
+    /// golden picture.
+    pub version: &'static str,
 }
 
 /// How a run ends.

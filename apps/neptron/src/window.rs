@@ -107,6 +107,8 @@ pub fn run(options: &Options, taken: Taken, quit: Arc<AtomicBool>, log: LogLines
         // A desktop run has no hold at power-on and plays no PC speaker.
         tones: None,
         video_output: None,
+
+        version: neptron::VERSION,
     };
     let devices = Devices {
         display,

@@ -3,13 +3,14 @@
 
 use core::fmt::Write;
 
+use crate::font;
 use crate::frame::UiFrame;
 use crate::geom::Rect;
 use crate::icons::Icon;
 use crate::input::UiAction;
 use crate::metrics::Metrics;
 use crate::snapshot::{GameSource, Level, Snapshot};
-use crate::text::StackText;
+use crate::text::{self, Align, StackText};
 use crate::theme::Theme;
 use crate::widgets::{LabelRule, List, ListEvent, ListItem};
 
@@ -24,6 +25,11 @@ use super::router::{Nav, Target};
 /// so the share lists them all, and the text does not grow with each new
 /// system. The folder names are those of the system definitions.
 pub(super) const NO_GAMES: &str = "No games yet.\n\nCopy your games into the roms folder of the share partition. It has a folder for each system, for example roms/snes for SNES games and roms/arcade for arcade sets.\n\nPlain files and .zip files both work. The games show here when the scan finds them.";
+
+/// The title of the home screen, before the version.
+const TITLE: &str = "NEPTRON";
+/// The mark before the version in the title: `NEPTRON v0.2.0`.
+const VERSION_PREFIX: &str = "v";
 
 /// The rows whose game count is formatted in one frame. The content area
 /// shows at most 15 rows of the smallest row height.
@@ -104,7 +110,8 @@ impl Home {
         metrics: &Metrics,
         frame: &mut UiFrame,
     ) {
-        chrome::frame(frame, theme, metrics, "NEPTRON", "", "Accept: open", "");
+        let layout = chrome::frame(frame, theme, metrics, TITLE, "", "Accept: open", "");
+        draw_version(frame, theme, &layout, snap.version);
         if snap.systems.is_empty() {
             let text = Rect::new(
                 metrics.content.x,
@@ -150,6 +157,31 @@ impl Home {
                 ..ListItem::page(row.map_or("", |r| label(snap, r)))
             }
         });
+    }
+}
+
+/// Draws `version` in the dim colour after the title, one space apart.
+/// It is no fault when a version is too long for the band: it is
+/// shortened.
+fn draw_version(frame: &mut UiFrame, theme: &Theme, layout: &Layout, version: &str) {
+    if version.is_empty() {
+        return;
+    }
+    let title = chrome::padded(layout.title, theme);
+    let mut skip = font::text_width(TITLE).saturating_add(font::ADVANCE);
+    // The prefix and the version are two draws, so the frame makes no
+    // string of its own.
+    for part in [VERSION_PREFIX, version] {
+        let x = i32::try_from(i64::from(title.x) + i64::from(skip)).unwrap_or(i32::MAX);
+        let rect = Rect::new(x, title.y, title.w.saturating_sub(skip), title.h);
+        text::draw_short(
+            &mut frame.scene,
+            rect,
+            Align::Left,
+            theme.colors.text_dim,
+            part,
+        );
+        skip = skip.saturating_add(font::text_width(part));
     }
 }
 

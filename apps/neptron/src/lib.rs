@@ -73,6 +73,10 @@ pub use shell::{BootError, Booted, ControlInput, Devices, MENU_SOURCE, Outcome, 
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::PadRoster;
 
+/// The version of NEPTRON, as Cargo gives it (`0.2.0-dev` for a development
+/// build): the backends give it to the run ([`Runtime::version`]).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// Runs frames until the run ends, and serves the control protocol
 /// between them.
 pub fn run<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone>(

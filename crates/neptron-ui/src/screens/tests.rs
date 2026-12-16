@@ -4080,3 +4080,46 @@ fn an_option_that_loses_its_question_or_goes_away_closes_it() {
     assert_eq!(run.intents(), []);
     assert_eq!(run.screen(), "options");
 }
+
+#[test]
+fn the_home_title_shows_the_version_in_dim_after_one_space() {
+    let theme = Theme::default();
+    let mut run = Run::new();
+    let mut snap = with_systems();
+    snap.version = "0.2.0-dev";
+    run.step(&snap, &[]);
+    let scene = &run.frame.scene;
+    let texts: Vec<(i32, i32, crate::geom::Color, &str)> = scene
+        .commands()
+        .iter()
+        .filter_map(|c| match *c {
+            crate::DrawCommand::Text { x, y, color, span } => Some((x, y, color, scene.text(span))),
+            _ => None,
+        })
+        .collect();
+    let find = |want: &str| texts.iter().find(|t| t.3 == want).copied();
+    let name = find("NEPTRON").expect("the title");
+    let mark = find("v").expect("the mark of the version");
+    let version = find("0.2.0-dev").expect("the version");
+    let advance = crate::font::ADVANCE as i32;
+    assert_eq!(mark.0, name.0 + 8 * advance, "one space after NEPTRON");
+    assert_eq!(version.0, mark.0 + advance);
+    assert_eq!((mark.1, version.1), (name.1, name.1));
+    assert_eq!(
+        (mark.2, version.2),
+        (theme.colors.text_dim, theme.colors.text_dim)
+    );
+    assert_eq!(
+        title(&run),
+        ("NEPTRON", None),
+        "the tree row does not change"
+    );
+
+    snap.version = "";
+    run.step(&snap, &[]);
+    let scene = &run.frame.scene;
+    assert!(!scene.commands().iter().any(|c| matches!(
+        *c,
+        crate::DrawCommand::Text { span, .. } if scene.text(span) == "v"
+    )));
+}

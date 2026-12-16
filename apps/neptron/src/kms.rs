@@ -734,6 +734,8 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
         video: Some(run_video),
         tones: Some(tone_source(paths)),
         video_output: Some(output_start),
+
+        version: neptron::VERSION,
     };
     let (mut input, held_down) = listener.into_parts();
     if !hold_spent {
