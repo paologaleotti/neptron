@@ -6,6 +6,7 @@ use neptron_input::{
     Prompt, RosterEntry,
 };
 use neptron_types::Control;
+use neptron_ui::icons::Icon;
 use neptron_ui::snapshot::{ActionId, MenuItem, PageId, SettingKey, SettingValue, SettingsPage};
 
 use crate::pages::{ACTION_KEY_BASE, fit_name, pad_note};
@@ -111,9 +112,14 @@ pub fn pad_page_rows(
 ) -> SettingsPage {
     let port = port_of_page(page).unwrap_or_default();
     let present = entry.filter(|e| e.present);
-    let name = present.map_or_else(|| "None".to_owned(), |e| fit_name(&e.pad.name, 33));
+    // The row holds 42 characters after the room of its icon, with a scroll
+    // bar: `Controller`, one space and the name.
+    let name = present.map_or_else(|| "None".to_owned(), |e| fit_name(&e.pad.name, 31));
     let kind = present.map_or_else(String::new, |e| layout_text(e.map));
-    let mut rows = vec![text(60, PAD_LABEL, &name), text(61, LAYOUT_LABEL, &kind)];
+    let mut rows = vec![
+        text(60, PAD_LABEL, &name).with_icon(Icon::Input),
+        text(61, LAYOUT_LABEL, &kind).with_icon(Icon::Layout),
+    ];
     let reason = match (present, in_game, writable) {
         (None, _, _) => Some(NO_CONTROLLER),
         (Some(_), true, _) => Some(NOT_IN_GAME),
@@ -124,12 +130,14 @@ pub fn pad_page_rows(
         62,
         MAP_BUTTONS_LABEL,
         ActionId(MAP_BUTTONS_FIRST + u32::from(port)),
-    );
+    )
+    .with_icon(Icon::MapButtons);
     let reset = action(
         63,
         RESET_LAYOUT_LABEL,
         ActionId(RESET_LAYOUT_FIRST + u32::from(port)),
     )
+    .with_icon(Icon::Undo)
     .with_confirm(
         "Reset the layout?",
         "Your layout of this model is removed. The default layout comes back.",

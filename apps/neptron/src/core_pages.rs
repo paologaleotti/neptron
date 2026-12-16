@@ -3,6 +3,7 @@
 //! system, and what a launch logs about the values. The texts of a row come
 //! from the core file; the values from the settings and the defaults.
 
+use neptron_library::arcade::NEO_GEO_BIOS_OPTION;
 use neptron_library::{
     Catalog, CoreDef, InternalResolution, MachineClass, Offers, ShownOption, ShownValue, SystemDef,
 };
@@ -12,6 +13,7 @@ use neptron_settings::{
     Resolved, Source, Value, internal_resolution_scale,
 };
 use neptron_types::{MonitorKind, ScanlineMode};
+use neptron_ui::icons::Icon;
 use neptron_ui::screens::SYSTEMS_PAGE;
 use neptron_ui::snapshot::{
     ChoiceOption, Level as UiLevel, MenuItem, PageId, Scopes, SettingKey, SettingValue,
@@ -275,7 +277,8 @@ pub fn systems_page(catalog: &Catalog, machine: MachineClass) -> SettingsPage {
                     &system.name,
                     SettingValue::Page(PageId(SYSTEM_PAGE_FIRST + n)),
                 )
-                .with_opens_at(UiLevel::System),
+                .with_opens_at(UiLevel::System)
+                .with_icon(Icon::System),
             )
         })
         .collect();
@@ -393,7 +396,7 @@ fn controller_row(
     if core.pad_device.is_none() {
         item = item.unavailable(PAD_NOT_FOR_SYSTEM);
     }
-    item
+    item.with_icon(Icon::Joystick)
 }
 
 /// The Game options page of the running game of `system`: the Internal
@@ -485,7 +488,8 @@ pub fn game_options_row(shown: bool) -> MenuItem {
         SettingKey(ACTION_KEY_BASE + GAME_OPTIONS_ROW),
         GAME_OPTIONS_LABEL,
         SettingValue::Page(GAME_OPTIONS_PAGE),
-    );
+    )
+    .with_icon(Icon::Options);
     if shown {
         item
     } else {
@@ -531,7 +535,8 @@ fn resolution_row(
         RESOLUTION_LABEL,
         SettingValue::Choice { index, options },
     )
-    .with_help(RESOLUTION_HELP);
+    .with_help(RESOLUTION_HELP)
+    .with_icon(Icon::Resolution);
     item.source = match resolved.map(|r| r.source) {
         Some(Source::Game) => UiLevel::Game,
         Some(Source::System) => UiLevel::System,
@@ -601,7 +606,13 @@ fn option_row(
             ChoiceOption::new(&v.label).with_help(help)
         })
         .collect();
-    let mut item = MenuItem::new(key, &shown.label, SettingValue::Choice { index, options });
+    let icon = if listed.key == NEO_GEO_BIOS_OPTION {
+        Icon::File
+    } else {
+        Icon::Options
+    };
+    let mut item =
+        MenuItem::new(key, &shown.label, SettingValue::Choice { index, options }).with_icon(icon);
     item.source = source;
     item.live = shown.apply == neptron_library::Apply::Live;
     item

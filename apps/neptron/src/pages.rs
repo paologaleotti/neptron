@@ -17,6 +17,7 @@ use neptron_settings::{
 use neptron_types::{ScanlineMode, TvStandard};
 use neptron_ui::Value as UiValue;
 use neptron_ui::font::has_glyph;
+use neptron_ui::icons::Icon;
 use neptron_ui::screens::{
     ADVANCED_PAGE, AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
     POSITION_GAME_PAGE, POSITION_MONITOR_PAGE, POSITION_SYSTEM_PAGE, QUICK_MENU_PAGE, QUIT_GAME,
@@ -320,14 +321,14 @@ pub fn pad_note(map: MapKind) -> Option<&'static str> {
 /// and the core does not read it.
 pub const EXTRA_PAD_LABEL: &str = "Extra controller";
 
-/// The characters that a row of a settings list holds with a scroll bar:
-/// the label, one space and the text. A pad name is cut to fit, so the row
-/// is never clipped.
-const ROW_MAX_CHARS: usize = 44;
+/// The characters that a row of a settings list holds with a scroll bar,
+/// after the room of its icon: the label, one space and the text. A pad
+/// name is cut to fit, so the row is never clipped.
+const ROW_MAX_CHARS: usize = 42;
 
 /// The characters of a row that opens a page, with a scroll bar: the arrow
 /// takes the room of one more.
-const LINK_ROW_MAX_CHARS: usize = 43;
+const LINK_ROW_MAX_CHARS: usize = 41;
 
 /// The rows of the audio panel, written at the global level.
 pub const AUDIO_KEYS: [&str; 2] = [AUDIO_VOLUME, AUDIO_OUTPUT];
@@ -826,9 +827,9 @@ pub fn display_page(config: &Config, names: Names<'_>, in_game: bool) -> Setting
             })
         })
         .collect();
-    rows.push(page_row(0, GRID_LABEL, GRID_PAGE));
+    rows.push(page_row(0, GRID_LABEL, GRID_PAGE, Icon::Grid));
     rows.push(position_row(
-        page_row(19, POSITION_LABEL, POSITION_MONITOR_PAGE),
+        page_row(19, POSITION_LABEL, POSITION_MONITOR_PAGE, Icon::Position),
         names.class,
     ));
     SettingsPage::new(DISPLAY_PAGE, "Display", rows)
@@ -941,9 +942,9 @@ pub fn safe_mode_rows(phase: Phase) -> Vec<MenuItem> {
     let Phase::Safe(reason) = phase else {
         return Vec::new();
     };
-    let mut rows = vec![action(9, KEEP_PICTURE_LABEL, KEEP_PICTURE)];
+    let mut rows = vec![action(9, KEEP_PICTURE_LABEL, KEEP_PICTURE, Icon::Ok)];
     if reason == SafeReason::FailedBoots {
-        rows.push(action(10, TRY_SETTINGS_LABEL, TRY_SETTINGS));
+        rows.push(action(10, TRY_SETTINGS_LABEL, TRY_SETTINGS, Icon::Restart));
     }
     rows
 }
@@ -965,7 +966,7 @@ pub fn input_page(config: &Config, names: Names<'_>, roster: &Roster) -> Setting
         let label = port_label(port);
         rows.push(match roster.get(port) {
             Some(entry) => pad_row(PLAYER_ROW_FIRST + n - 1, port, entry, &label),
-            None => text_row(PLAYER_ROW_FIRST + n - 1, &label, NO_PAD),
+            None => text_row(PLAYER_ROW_FIRST + n - 1, &label, NO_PAD, Icon::Input),
         });
     }
     let extra = (PLAYER_PORTS..neptron_input::MAX_PORTS)
@@ -973,7 +974,7 @@ pub fn input_page(config: &Config, names: Names<'_>, roster: &Roster) -> Setting
     for ((port, entry), n) in extra.zip(EXTRA_ROW_FIRST..) {
         rows.push(pad_row(n, port, entry, EXTRA_PAD_LABEL));
     }
-    rows.push(text_row(28, KEYBOARD_LABEL, "Player 1"));
+    rows.push(text_row(28, KEYBOARD_LABEL, "Player 1", Icon::Keyboard));
     rows.extend(
         INPUT_KEYS
             .iter()
@@ -995,8 +996,13 @@ pub fn port_label(port: u8) -> String {
 /// The row of the pad on `port`: a present pad opens its page, an away
 /// pad is an information row.
 fn pad_row(n: u32, port: u8, entry: &RosterEntry, label: &str) -> MenuItem {
+    let icon = if port < PLAYER_PORTS {
+        Icon::Input
+    } else {
+        Icon::ExtraPad
+    };
     if !entry.present {
-        return text_row(n, label, &pad_text(entry, label, ROW_MAX_CHARS));
+        return text_row(n, label, &pad_text(entry, label, ROW_MAX_CHARS), icon);
     }
     MenuItem::new(
         SettingKey(ACTION_KEY_BASE + n),
@@ -1006,6 +1012,7 @@ fn pad_row(n: u32, port: u8, entry: &RosterEntry, label: &str) -> MenuItem {
             text: pad_text(entry, label, LINK_ROW_MAX_CHARS),
         },
     )
+    .with_icon(icon)
 }
 
 /// The key of the row of the Input panel that shows the pad on `port` of
@@ -1067,7 +1074,10 @@ pub(crate) fn fit_name(name: &str, room: usize) -> String {
         return shown.into_iter().collect();
     }
     let keep = room.saturating_sub(3);
-    shown[..keep].iter().chain(['.'; 3].iter()).collect()
+    let kept: String = shown[..keep].iter().collect();
+    // A space before the mark reads as a word cut off: `Gamepad...`, not
+    // `Gamepad ...`.
+    format!("{}...", kept.trim_end())
 }
 
 /// The rows of the first page of the quick menu: resume, the volume of the
@@ -1084,7 +1094,7 @@ pub fn quick_menu_page(
     pad: Option<&str>,
     game_options: bool,
 ) -> SettingsPage {
-    let mut rows = vec![action(1, RESUME_LABEL, RESUME)];
+    let mut rows = vec![action(1, RESUME_LABEL, RESUME, Icon::Resume)];
     rows.extend(
         QUICK_MENU_KEYS
             .iter()
@@ -1092,16 +1102,21 @@ pub fn quick_menu_page(
     );
     rows.extend(controller_row(config, names, pad));
     rows.push(crate::core_pages::game_options_row(game_options));
-    rows.push(page_row(2, PICTURE_PAGE_LABEL, VIDEO_PAGE));
+    rows.push(page_row(
+        2,
+        PICTURE_PAGE_LABEL,
+        VIDEO_PAGE,
+        Icon::PictureStyle,
+    ));
     rows.push(position_row(
-        page_row(20, POSITION_LABEL, POSITION_CHOICE_PAGE),
+        page_row(20, POSITION_LABEL, POSITION_CHOICE_PAGE, Icon::Position),
         names.class,
     ));
     if discs.is_some_and(|d| d.count >= 2) {
-        rows.push(page_row(9, DISC_LABEL, DISC_PAGE));
+        rows.push(page_row(9, DISC_LABEL, DISC_PAGE, Icon::Disc));
     }
-    rows.push(page_row(5, SETTINGS_LABEL, SETTINGS_PAGE));
-    rows.push(action(3, QUIT_LABEL, QUIT_GAME));
+    rows.push(page_row(5, SETTINGS_LABEL, SETTINGS_PAGE, Icon::Settings));
+    rows.push(action(3, QUIT_LABEL, QUIT_GAME, Icon::Quit));
     SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", rows)
 }
 
@@ -1126,9 +1141,11 @@ fn controller_row(config: &Config, names: Names<'_>, pad: Option<&str>) -> Optio
 /// and during a game.
 pub fn rescan_row(scanning: bool, in_game: bool) -> MenuItem {
     match (scanning, in_game) {
-        (_, true) => action(4, RESCAN_LABEL, RESCAN_GAMES).unavailable(RESCAN_IN_GAME),
-        (true, false) => action(4, RESCAN_LABEL, RESCAN_GAMES).unavailable(SCANNING_REASON),
-        (false, false) => action(4, RESCAN_LABEL, RESCAN_GAMES),
+        (_, true) => action(4, RESCAN_LABEL, RESCAN_GAMES, Icon::Scan).unavailable(RESCAN_IN_GAME),
+        (true, false) => {
+            action(4, RESCAN_LABEL, RESCAN_GAMES, Icon::Scan).unavailable(SCANNING_REASON)
+        }
+        (false, false) => action(4, RESCAN_LABEL, RESCAN_GAMES, Icon::Scan),
     }
 }
 
@@ -1159,21 +1176,21 @@ pub fn system_page(
         (true, true) => Some(POWER_IN_GAME),
         (true, false) => None,
     };
-    let bios_row = page_row(10, BIOS_FILES_LABEL, BIOS_PAGE);
+    let bios_row = page_row(10, BIOS_FILES_LABEL, BIOS_PAGE, Icon::File);
     let rows = [
-        action(6, REBOOT_LABEL, REBOOT).with_confirm(
+        action(6, REBOOT_LABEL, REBOOT, Icon::Restart).with_confirm(
             "Restart NEPTRON?",
             "Settings and saves are written first. Then the machine starts again.",
             "Restarting...",
         ),
-        action(7, SHUT_DOWN_LABEL, POWER_OFF).with_confirm(
+        action(7, SHUT_DOWN_LABEL, POWER_OFF, Icon::Power).with_confirm(
             "Shut down NEPTRON?",
             "Settings and saves are written first. Then the machine turns off.",
             "Shutting down...",
         ),
     ];
     let format_row = offer.map(|offer| {
-        action(8, FORMAT_SHARE_LABEL, FORMAT_SHARE).with_confirm(
+        action(8, FORMAT_SHARE_LABEL, FORMAT_SHARE, Icon::Format).with_confirm(
             "Format the share partition?",
             format!(
                 "NEPTRON finds no file system it can read on the partition for games ({}). Formatting it erases everything on it.",
@@ -1187,7 +1204,7 @@ pub fn system_page(
         (None, FormatRow::Written) => row.unavailable(FORMAT_NEXT_RESTART),
         _ => row,
     });
-    let advanced_row = page_row(29, ADVANCED_LABEL, ADVANCED_PAGE);
+    let advanced_row = page_row(29, ADVANCED_LABEL, ADVANCED_PAGE, Icon::Advanced);
     let rows = std::iter::once(bios_row)
         .chain(rows.into_iter().chain(format_row).map(|row| match reason {
             Some(reason) => row.unavailable(reason),
@@ -1230,8 +1247,10 @@ pub fn network_page(
     name: &NameInfo,
 ) -> SettingsPage {
     let mut rows = match info {
-        None => vec![text_row(11, ADDRESS_LABEL, ADDRESS_READING)],
-        Some(NetworkInfo::Unknown { .. }) => vec![text_row(11, ADDRESS_LABEL, ADDRESS_NOT_KNOWN)],
+        None => vec![text_row(11, ADDRESS_LABEL, ADDRESS_READING, Icon::Port)],
+        Some(NetworkInfo::Unknown { .. }) => {
+            vec![text_row(11, ADDRESS_LABEL, ADDRESS_NOT_KNOWN, Icon::Port)]
+        }
         Some(NetworkInfo::Known { status, share_on }) => {
             let mut rows: Vec<MenuItem> = status
                 .addresses
@@ -1243,10 +1262,11 @@ pub fn network_page(
                         format!("{ADDRESS_LABEL} {}", a.port),
                         SettingValue::Text(a.ipv4.to_string()),
                     )
+                    .with_icon(Icon::Port)
                 })
                 .collect();
             if rows.is_empty() {
-                rows.push(text_row(11, ADDRESS_LABEL, NO_ADDRESS));
+                rows.push(text_row(11, ADDRESS_LABEL, NO_ADDRESS, Icon::Port));
             }
             rows.extend(name_rows(config, names, name));
             // mDNS runs only with the share on: the share script starts
@@ -1262,23 +1282,34 @@ pub fn network_page(
                 .map(|a| a.ipv4.to_string())
                 .or_else(|| mdns.clone());
             if let Some(name) = &status.host_name {
-                rows.push(text_row(12, NAME_IN_USE_LABEL, name));
+                rows.push(text_row(12, NAME_IN_USE_LABEL, name, Icon::Name));
             }
             if let Some(mdns) = &mdns {
-                rows.push(text_row(13, LOCAL_NAME_LABEL, mdns));
+                rows.push(text_row(13, LOCAL_NAME_LABEL, mdns, Icon::Name));
             }
             rows.push(text_row(
                 14,
                 SHARE_LABEL,
                 if *share_on { "On" } else { "Off" },
+                Icon::Share,
             ));
             if *share_on {
                 if let Some(target) = &target {
-                    rows.push(text_row(15, WINDOWS_LABEL, &format!("\\\\{target}\\share")));
-                    rows.push(text_row(16, UNIX_LABEL, &format!("smb://{target}/share")));
+                    rows.push(text_row(
+                        15,
+                        WINDOWS_LABEL,
+                        &format!("\\\\{target}\\share"),
+                        Icon::Computer,
+                    ));
+                    rows.push(text_row(
+                        16,
+                        UNIX_LABEL,
+                        &format!("smb://{target}/share"),
+                        Icon::Computer,
+                    ));
                 }
-                rows.push(text_row(17, SHARE_USER_LABEL, SHARE_ACCOUNT));
-                rows.push(text_row(18, SHARE_PASSWORD_LABEL, SHARE_ACCOUNT));
+                rows.push(text_row(17, SHARE_USER_LABEL, SHARE_ACCOUNT, Icon::User));
+                rows.push(text_row(18, SHARE_PASSWORD_LABEL, SHARE_ACCOUNT, Icon::Key));
             }
             rows
         }
@@ -1343,10 +1374,15 @@ fn name_rows(config: &Config, names: Names<'_>, name: &NameInfo) -> Vec<MenuItem
         let setting = neptron_platform::name_setting(Some(config.text(NETWORK_NAME).as_str()));
         let next = neptron_platform::name_in_use(&setting, &record.automatic);
         if next != record.name {
-            rows.push(text_row(19, NEXT_NAME_LABEL, next.as_str()));
+            rows.push(text_row(19, NEXT_NAME_LABEL, next.as_str(), Icon::Name));
         }
         if name.conflict {
-            rows.push(text_row(20, NAME_WARNING_LABEL, NAME_CONFLICT_TEXT));
+            rows.push(text_row(
+                20,
+                NAME_WARNING_LABEL,
+                NAME_CONFLICT_TEXT,
+                Icon::Warning,
+            ));
         }
     }
     rows
@@ -1413,8 +1449,8 @@ pub fn position_choice_page() -> SettingsPage {
         POSITION_CHOICE_PAGE,
         POSITION_LABEL,
         vec![
-            page_row(21, "This game", POSITION_GAME_PAGE),
-            page_row(22, "This system", POSITION_SYSTEM_PAGE),
+            page_row(21, "This game", POSITION_GAME_PAGE, Icon::Game),
+            page_row(22, "This system", POSITION_SYSTEM_PAGE, Icon::System),
         ],
     )
 }
@@ -1466,9 +1502,9 @@ pub fn disc_of_action(id: ActionId) -> Option<u32> {
 /// section 3). `None` before the first survey of the run.
 pub fn bios_page(survey: Option<&BiosSurvey>) -> SettingsPage {
     let rows = match survey {
-        None => vec![text_row(0x300, BIOS_FILES_LABEL, BIOS_READING)],
+        None => vec![bios_note(BIOS_READING)],
         Some(survey) if survey.systems().is_empty() && survey.boards().is_empty() => {
-            vec![text_row(0x300, BIOS_FILES_LABEL, NO_BIOS_NEEDED)]
+            vec![bios_note(NO_BIOS_NEEDED)]
         }
         Some(survey) => {
             let files = survey.systems().iter().flat_map(|system| {
@@ -1494,6 +1530,16 @@ pub fn bios_page(survey: Option<&BiosSurvey>) -> SettingsPage {
         }
     };
     SettingsPage::new(BIOS_PAGE, BIOS_FILES_LABEL, rows)
+}
+
+/// The one row of the BIOS files page before a survey or with nothing to
+/// list. The page is a data list: its rows have no icon.
+fn bios_note(text: &str) -> MenuItem {
+    MenuItem::new(
+        SettingKey(ACTION_KEY_BASE + 0x300),
+        BIOS_FILES_LABEL,
+        SettingValue::Text(text.to_owned()),
+    )
 }
 
 /// The value of the row of a BIOS set: its state and the zip name.
@@ -1599,7 +1645,8 @@ pub fn disc_page(discs: DiscState, numbers: &[u8]) -> SettingsPage {
                 SettingKey(LIST_KEY_BASE + i),
                 format!("{DISC_LABEL} {number}"),
                 SettingValue::Action(ActionId(DISC_ACTION_FIRST + i)),
-            );
+            )
+            .with_icon(Icon::Disc);
             if i == discs.index {
                 row.unavailable(IN_THE_DRIVE)
             } else {
@@ -1782,6 +1829,7 @@ fn row(config: &Config, names: Names<'_>, key: &str, view: View) -> Option<MenuI
     {
         item = item.unavailable(ONLY_WITH_PAL);
     }
+    item.icon = crate::menu_icons::setting_icon(key);
     Some(item)
 }
 
@@ -2195,29 +2243,32 @@ pub fn game_row(config: &Config, names: Names<'_>, key: &str) -> Option<MenuItem
 
 /// A row that opens `page`. Its key is an action key, as for an action
 /// row: it holds no setting.
-fn page_row(n: u32, label: &str, page: PageId) -> MenuItem {
+fn page_row(n: u32, label: &str, page: PageId, icon: Icon) -> MenuItem {
     MenuItem::new(
         SettingKey(ACTION_KEY_BASE + n),
         label,
         SettingValue::Page(page),
     )
+    .with_icon(icon)
 }
 
 /// An information row. Its key is an action key: it holds no setting.
-fn text_row(n: u32, label: &str, text: &str) -> MenuItem {
+fn text_row(n: u32, label: &str, text: &str, icon: Icon) -> MenuItem {
     MenuItem::new(
         SettingKey(ACTION_KEY_BASE + n),
         label,
         SettingValue::Text(text.to_owned()),
     )
+    .with_icon(icon)
 }
 
-fn action(n: u32, label: &str, id: ActionId) -> MenuItem {
+fn action(n: u32, label: &str, id: ActionId, icon: Icon) -> MenuItem {
     MenuItem::new(
         SettingKey(ACTION_KEY_BASE + n),
         label,
         SettingValue::Action(id),
     )
+    .with_icon(icon)
 }
 
 #[cfg(test)]
@@ -4448,6 +4499,21 @@ mod tests {
         );
         assert_eq!(rows[6], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
         assert_eq!(rows[7], ("Quit game", &SettingValue::Action(QUIT_GAME)));
+        let icons: Vec<_> = page.rows.iter().map(|r| r.icon).collect();
+        assert_eq!(
+            icons,
+            [
+                Icon::Resume,
+                Icon::Volume,
+                Icon::Joystick,
+                Icon::Options,
+                Icon::PictureStyle,
+                Icon::Position,
+                Icon::Settings,
+                Icon::Quit,
+            ]
+            .map(Some)
+        );
         let keys: Vec<_> = page.rows.iter().map(|r| r.key).collect();
         let mut unique = keys.clone();
         unique.sort();
@@ -4813,7 +4879,7 @@ mod tests {
             pairs(&[
                 ("Player 1", "USB Joystick (custom)"),
                 ("Player 2", "USB Joystick (away)"),
-                ("Player 3", "A Very Long Gamepad Na... (custom)"),
+                ("Player 3", "A Very Long Gamepad... (custom)"),
             ])
         );
         for (label, text) in &rows[..3] {
@@ -4858,9 +4924,9 @@ mod tests {
                 ("Player 1", "8BitDo Pad"),
                 ("Player 2", "USB Joystick (generic)"),
                 ("Player 3", "USB Joystick (away)"),
-                ("Player 4", "A Very Long Gamepad N... (generic)"),
+                ("Player 4", "A Very Long Gamepad... (generic)"),
                 ("Extra controller", "USB Gamepad (generic)"),
-                ("Extra controller", "Generic USB J... (generic)"),
+                ("Extra controller", "Generic USB... (generic)"),
             ])
         );
         for (label, text) in &rows[..6] {
@@ -4940,9 +5006,9 @@ mod tests {
         roster.set(1, Some(pad_entry(long, false))).expect("a port");
         roster.set(4, Some(pad_entry(long, true))).expect("a port");
         let rows = input_rows(&roster);
-        assert_eq!(rows[0].1, "A Very Long Gamepad Name From A...");
-        assert_eq!(rows[1].1, "A Very Long Gamepad Name ... (away)");
-        assert_eq!(rows[4].1, "A Very Long Gamepad Nam...");
+        assert_eq!(rows[0].1, "A Very Long Gamepad Name From...");
+        assert_eq!(rows[1].1, "A Very Long Gamepad Nam... (away)");
+        assert_eq!(rows[4].1, "A Very Long Gamepad N...");
         for (label, text) in [&rows[0], &rows[4]] {
             assert!(
                 label.chars().count() + 1 + text.chars().count() <= LINK_ROW_MAX_CHARS,

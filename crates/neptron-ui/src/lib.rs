@@ -17,6 +17,7 @@ pub mod font;
 mod frame;
 mod geom;
 pub mod golden;
+pub mod icons;
 mod input;
 mod intent;
 pub mod metrics;

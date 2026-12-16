@@ -25,6 +25,7 @@ use super::picture_scenes::{
 };
 use super::router::Screen;
 use super::row_help;
+use super::scene_icons::{fill_icons, scene_page};
 use super::{
     ADVANCED_PAGE, AUDIO_PAGE, DISPLAY_PAGE, GRID_PAGE, INPUT_PAGE, LIBRARY_PAGE, NETWORK_PAGE,
     POSITION_GAME_PAGE, POSITION_MONITOR_PAGE, POSITION_SYSTEM_PAGE, QUICK_MENU_PAGE, QUIT_GAME,
@@ -943,7 +944,7 @@ fn state_page(frame: &mut UiFrame, theme: &Theme, form: Form, save: bool) {
         2,
         MenuItem::new(SettingKey(0x0600), label, SettingValue::Page(page)),
     );
-    snap.settings = SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", rows);
+    snap.settings = scene_page(QUICK_MENU_PAGE, "Quick menu", rows);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &[], frame);
     screens.update(
@@ -956,6 +957,7 @@ fn state_page(frame: &mut UiFrame, theme: &Theme, form: Form, save: bool) {
         ],
         frame,
     );
+    // A slot is a data row: the app gives it no icon.
     snap.settings = SettingsPage::new(page, label, state_rows(save));
     screens.update(&snap, &[], frame);
     screens.update(&snap, &[UiAction::Down], frame);
@@ -974,7 +976,7 @@ fn load_state(frame: &mut UiFrame, theme: &Theme, form: Form) {
 /// The fixture systems with the Machine panel in the snapshot.
 pub(super) fn with_system(reason: Option<&str>) -> Snapshot {
     let mut snap = with_systems();
-    snap.settings = SettingsPage::new(SYSTEM_PAGE, "Machine", system_rows(reason));
+    snap.settings = scene_page(SYSTEM_PAGE, "Machine", system_rows(reason));
     snap
 }
 
@@ -1508,7 +1510,7 @@ pub(super) fn with_display() -> Snapshot {
         ProfileEntry::new(ProfileId(3), "vesa_480"),
     ];
     snap.active_profile = Some(ProfileId(2));
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", display_rows(Scopes::ALL));
+    snap.settings = scene_page(DISPLAY_PAGE, "Display", display_rows(Scopes::ALL));
     snap
 }
 
@@ -1541,6 +1543,7 @@ fn display_safe_mode(frame: &mut UiFrame, theme: &Theme, form: Form) {
             SettingValue::Action(TRY_SETTINGS),
         ),
     ]));
+    fill_icons(&mut snap.settings);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_DISPLAY, frame);
     screens.update(&snap, &[UiAction::Down; 32], frame);
@@ -1697,7 +1700,7 @@ fn with_display_tv() -> Snapshot {
     let mut snap = with_systems();
     snap.display =
         Some(DisplayInfo::new("Composite-1", "PAL 60 240p 60.05 Hz").monitor("Composite TV"));
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", display_tv_rows(PAL_60_OPTION));
+    snap.settings = scene_page(DISPLAY_PAGE, "Display", display_tv_rows(PAL_60_OPTION));
     snap
 }
 
@@ -1707,7 +1710,7 @@ fn with_display_tv_pal() -> Snapshot {
     let mut snap = with_systems();
     snap.display =
         Some(DisplayInfo::new("Composite-1", "PAL 288p 50.08 Hz").monitor("Composite TV"));
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", display_tv_rows(PAL_OPTION));
+    snap.settings = scene_page(DISPLAY_PAGE, "Display", display_tv_rows(PAL_OPTION));
     snap
 }
 
@@ -1771,7 +1774,7 @@ fn library_scanning(frame: &mut UiFrame, theme: &Theme, form: Form) {
         SettingValue::Action(crate::snapshot::ActionId(1)),
     )
     .unavailable("Scanning...");
-    snap.settings = SettingsPage::new(LIBRARY_PAGE, "Library", vec![scanning]);
+    snap.settings = scene_page(LIBRARY_PAGE, "Library", vec![scanning]);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_LIBRARY, frame);
     screens.update(&snap, &[], frame);
@@ -1837,6 +1840,7 @@ fn with_format_offer() -> Snapshot {
             "Formatting at the next start...",
         ),
     );
+    fill_icons(&mut snap.settings);
     snap
 }
 
@@ -1904,7 +1908,7 @@ fn bios_files_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<Men
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_SYSTEM, frame);
     screens.update(&snap, &[UiAction::Accept], frame);
-    snap.settings = SettingsPage::new(BIOS_FILES_PAGE, "BIOS files", rows);
+    snap.settings = scene_page(BIOS_FILES_PAGE, "BIOS files", rows);
     screens.update(&snap, &[], frame);
 }
 
@@ -1946,7 +1950,7 @@ fn advanced_with(frame: &mut UiFrame, theme: &Theme, form: Form) -> (Snapshot, S
         ],
         frame,
     );
-    snap.settings = SettingsPage::new(ADVANCED_PAGE, "Advanced", vec![screen_buffer_row(0)]);
+    snap.settings = scene_page(ADVANCED_PAGE, "Advanced", vec![screen_buffer_row(0)]);
     screens.update(&snap, &[], frame);
     (snap, screens)
 }
@@ -1971,7 +1975,7 @@ fn bios_files_missing(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_SYSTEM, frame);
     screens.update(&snap, &[UiAction::Accept], frame);
-    snap.settings = SettingsPage::new(BIOS_FILES_PAGE, "BIOS files", bios_rows());
+    snap.settings = scene_page(BIOS_FILES_PAGE, "BIOS files", bios_rows());
     screens.update(&snap, &[UiAction::Down], frame);
 }
 
@@ -2027,7 +2031,7 @@ fn board_missing_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_SYSTEM, frame);
     screens.update(&snap, &[UiAction::Accept], frame);
-    snap.settings = SettingsPage::new(BIOS_FILES_PAGE, "BIOS files", rows);
+    snap.settings = scene_page(BIOS_FILES_PAGE, "BIOS files", rows);
     screens.update(&snap, &[UiAction::Down, UiAction::Down], frame);
 }
 
@@ -2046,6 +2050,7 @@ pub(super) fn in_disc_game() -> Snapshot {
     let mut snap = in_game();
     let disc = MenuItem::new(SettingKey(15), "Disc", SettingValue::Page(DISC_PAGE));
     snap.settings.rows.insert(3, disc);
+    fill_icons(&mut snap.settings);
     snap
 }
 
@@ -2098,7 +2103,7 @@ fn disc(frame: &mut UiFrame, theme: &Theme, form: Form) {
             }
         })
         .collect();
-    snap.settings = SettingsPage::new(DISC_PAGE, "Disc", rows);
+    snap.settings = scene_page(DISC_PAGE, "Disc", rows);
     screens.update(&snap, &[], frame);
     screens.update(&snap, &[UiAction::Down], frame);
 }
@@ -2204,7 +2209,7 @@ pub(super) fn input_rows(players: [&str; 4], extra: &[&str]) -> Vec<MenuItem> {
 /// The Input panel with `rows`, the focus on the first row.
 fn input_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<MenuItem>) {
     let mut snap = with_systems();
-    snap.settings = SettingsPage::new(INPUT_PAGE, "Input", rows);
+    snap.settings = scene_page(INPUT_PAGE, "Input", rows);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_INPUT, frame);
     screens.update(&snap, &[], frame);
@@ -2213,16 +2218,17 @@ fn input_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<MenuItem
 /// Four players, player 1 with a layout of the player, player 2 away in a
 /// game, player 3 with the generic layout, and a fifth pad with the
 /// generic layout. A present pad opens its page, so its row has the arrow.
-/// The longest names the app keeps: 34 characters on a row with the
-/// arrow, 35 with ` (away)` (28 before it), 24 before ` (generic)` and
-/// 25 before ` (custom)`. An Extra controller row has 8 characters less.
+/// The longest names the app keeps after the room of the icon: 32
+/// characters on a row with the arrow, 33 with ` (away)` (26 before it),
+/// 22 before ` (generic)` and 23 before ` (custom)`. An Extra controller
+/// row has 8 characters less.
 fn input(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let rows = input_rows(
         [
             "Arcade Stick (custom)",
-            "Nintendo Switch Pro Contr... (away)",
+            "Nintendo Switch Pro Con... (away)",
             "USB Joystick (generic)",
-            "8BitDo SN30 Pro+ Bluetooth Gamep...",
+            "8BitDo SN30 Pro+ Bluetooth Ga...",
         ],
         &["USB Gamepad (generic)"],
     );
@@ -2276,7 +2282,7 @@ pub(super) fn pad_page_rows() -> Vec<MenuItem> {
 /// The page of a controller, opened from its row on the Input panel.
 fn pad_page(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut snap = with_systems();
-    snap.settings = SettingsPage::new(
+    snap.settings = scene_page(
         INPUT_PAGE,
         "Input",
         input_rows(["Arcade Stick (custom)", "None", "None", "None"], &[]),
@@ -2284,7 +2290,7 @@ fn pad_page(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_INPUT, frame);
     screens.update(&snap, &[UiAction::Accept], frame);
-    snap.settings = SettingsPage::new(PageId(PAD_PAGE_FIRST + 41), "Player 1", pad_page_rows());
+    snap.settings = scene_page(PageId(PAD_PAGE_FIRST + 41), "Player 1", pad_page_rows());
     screens.update(&snap, &[], frame);
     screens.update(&snap, &[UiAction::Down, UiAction::Down], frame);
 }
@@ -2446,7 +2452,7 @@ pub(super) fn network_rows_named(
 /// The Network panel with `rows`, the focus on the first row.
 fn network_with(frame: &mut UiFrame, theme: &Theme, form: Form, rows: Vec<MenuItem>) {
     let mut snap = with_systems();
-    snap.settings = SettingsPage::new(NETWORK_PAGE, "Network", rows);
+    snap.settings = scene_page(NETWORK_PAGE, "Network", rows);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_NETWORK, frame);
     screens.update(&snap, &[], frame);
@@ -2801,14 +2807,14 @@ pub(super) fn video_rows() -> Vec<MenuItem> {
 
 /// The video page of the quick menu.
 pub(super) fn video_page() -> SettingsPage {
-    SettingsPage::new(VIDEO_PAGE, "Picture", video_rows())
+    scene_page(VIDEO_PAGE, "Picture", video_rows())
 }
 
 /// A snapshot of a running game with the first page of the quick menu.
 pub(super) fn in_game() -> Snapshot {
     let mut snap = with_display();
     snap.session = Some(SessionInfo::new(GameId(1), "Astro Racer"));
-    snap.settings = SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", quick_rows());
+    snap.settings = scene_page(QUICK_MENU_PAGE, "Quick menu", quick_rows());
     snap
 }
 
@@ -2996,6 +3002,7 @@ fn position_monitor(frame: &mut UiFrame, theme: &Theme, form: Form) {
         )
         .with_help(row_help::SCREEN_POSITION),
     );
+    fill_icons(&mut snap.settings);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_DISPLAY, frame);
     let to_position = [
@@ -3031,6 +3038,7 @@ fn position_in_game(
         3,
         MenuItem::new(SettingKey(13), "Picture position", SettingValue::Page(page)),
     );
+    fill_icons(&mut snap.settings);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &[], frame);
     let to_position = [
@@ -3121,7 +3129,7 @@ pub(super) fn audio_rows() -> Vec<MenuItem> {
 /// A snapshot with the fixture systems and the audio page.
 pub(super) fn with_audio() -> Snapshot {
     let mut snap = with_systems();
-    snap.settings = SettingsPage::new(AUDIO_PAGE, "Audio", audio_rows());
+    snap.settings = scene_page(AUDIO_PAGE, "Audio", audio_rows());
     snap
 }
 
@@ -3146,6 +3154,7 @@ fn quick_menu_volume(frame: &mut UiFrame, theme: &Theme, form: Form) {
     if let Some(volume) = snap.settings.rows.iter_mut().find(|r| r.key == VOLUME) {
         *volume = volume_row(60, Level::System, Scopes::ALL);
     }
+    fill_icons(&mut snap.settings);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &[], frame);
     screens.update(&snap, &[UiAction::Menu, UiAction::Down], frame);

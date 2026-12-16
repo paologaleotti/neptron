@@ -3,6 +3,7 @@ use core::cell::Cell;
 use crate::font;
 use crate::frame::UiFrame;
 use crate::geom::Rect;
+use crate::icons::{self, ICON_ADVANCE_PX, Icon};
 use crate::input::UiAction;
 use crate::text::{self, Align};
 use crate::theme::Theme;
@@ -39,6 +40,8 @@ pub struct ListItem<'a> {
     /// of an option: it shows in the accent colour, apart from the dim
     /// reason of a row that is not available.
     pub accent_detail: bool,
+    /// The icon before the label, in a list made with [`List::with_icons`].
+    pub icon: Option<Icon>,
 }
 
 /// What one action did to a [`List`].
@@ -91,6 +94,8 @@ pub struct List {
     labels: LabelRule,
     /// True when a row can have more than one line.
     tall_rows: bool,
+    /// True when every row keeps the room of an icon before its label.
+    icons: bool,
 }
 
 /// The rows in view of a list of some length.
@@ -110,6 +115,15 @@ impl<'a> ListItem<'a> {
             enabled: true,
             kind: RowKind::Action,
             accent_detail: false,
+            icon: None,
+        }
+    }
+
+    /// The same row, with `icon` before its label.
+    pub fn with_icon(self, icon: Icon) -> Self {
+        Self {
+            icon: Some(icon),
+            ..self
         }
     }
 
@@ -135,7 +149,15 @@ impl List {
             shown: Cell::new(0),
             labels: LabelRule::Cut,
             tall_rows: false,
+            icons: false,
         }
+    }
+
+    /// The same list, in which every row keeps the room of an icon before
+    /// its label, and a row with an icon draws it.
+    pub fn with_icons(mut self) -> Self {
+        self.icons = true;
+        self
     }
 
     /// The same list with the rule `labels` for a label wider than its row.
@@ -312,7 +334,7 @@ impl List {
             return 1;
         }
         let row = self.row_rect(0, 1, scrolls);
-        let label_w = Columns::of(row, theme, entry).label.w;
+        let label_w = Columns::of(row, theme, entry, self.icons).label.w;
         if font::text_width(entry.label) > label_w {
             MAX_ROW_LINES
         } else {
@@ -341,7 +363,11 @@ impl List {
             theme.colors.text_dim
         };
         let first = Rect::new(row.x, row.y, row.w, self.row_height_px.min(row.h));
-        let columns = Columns::of(first, theme, entry);
+        let columns = Columns::of(first, theme, entry, self.icons);
+        if let Some(icon) = entry.icon.filter(|_| self.icons) {
+            let glyph_top = add(first.y, first.h.saturating_sub(font::GLYPH_HEIGHT) / 2);
+            icons::draw(&mut frame.scene, icon, columns.padded.x, glyph_top, color);
+        }
         if columns.arrow {
             let arrow_color = if focused {
                 color
@@ -471,7 +497,8 @@ impl List {
 }
 
 /// The columns of the first line of a row: the row less its padding, the
-/// arrow, the detail and the label.
+/// arrow, the detail and the label. With `icons` the label starts after the
+/// room of an icon.
 struct Columns {
     padded: Rect,
     arrow: bool,
@@ -480,7 +507,7 @@ struct Columns {
 }
 
 impl Columns {
-    fn of(row: Rect, theme: &Theme, entry: &ListItem<'_>) -> Self {
+    fn of(row: Rect, theme: &Theme, entry: &ListItem<'_>, icons: bool) -> Self {
         let padded = Rect::new(
             add(row.x, theme.padding_px()),
             row.y,
@@ -503,10 +530,11 @@ impl Columns {
             .map_or(0, |d| font::text_width(d).min(inner.w / 2));
         let detail = Rect::new(add(inner.x, inner.w - detail_w), inner.y, detail_w, inner.h);
         let gap = if detail_w > 0 { font::ADVANCE } else { 0 };
+        let icon_w = if icons { ICON_ADVANCE_PX } else { 0 };
         let label = Rect::new(
-            inner.x,
+            add(inner.x, icon_w),
             inner.y,
-            inner.w.saturating_sub(detail_w + gap),
+            inner.w.saturating_sub(detail_w + gap + icon_w),
             inner.h,
         );
         Self {

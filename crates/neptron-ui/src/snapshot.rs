@@ -2,6 +2,8 @@
 //! the settings schema and the session state into these types, so a change
 //! inside those crates cannot break a screen.
 
+use crate::icons::Icon;
+
 /// The number of a system, given by the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SystemId(pub u32);
@@ -237,6 +239,9 @@ pub struct MenuItem {
     /// A text of an action row in its value column, such as the date of a
     /// save state. `None` shows the label alone.
     pub note: Option<String>,
+    /// The icon before the label. A page in which a row has an icon keeps
+    /// the room of an icon on every row, so the labels line up.
+    pub icon: Option<Icon>,
 }
 
 /// The picture of a settings row: XRGB8888 pixels, rows first.
@@ -678,7 +683,14 @@ impl MenuItem {
             help: String::new(),
             picture: None,
             note: None,
+            icon: None,
         }
+    }
+
+    /// The same row, with `icon` before its label.
+    pub fn with_icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
     }
 
     /// The same action row, with `note` in its value column.

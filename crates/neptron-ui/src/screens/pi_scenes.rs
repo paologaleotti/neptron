@@ -9,11 +9,12 @@ use crate::input::UiAction;
 use crate::metrics::Form;
 use crate::snapshot::{
     ChoiceOption, DisplayInfo, Level, MenuItem, Notice, NoticeId, NoticeKind, Scopes, SettingKey,
-    SettingValue, SettingsPage, Snapshot,
+    SettingValue, Snapshot,
 };
 use crate::theme::Theme;
 
 use super::picture_scenes::{SceneDisplay, settings_modes, settings_rates};
+use super::scene_icons::scene_page;
 use super::scenes::{
     MONITOR, OUTPUT, PAL_60_OPTION, REFRESH, STYLE, TO_DISPLAY, TV_STANDARD, choice,
     display_tv_rows, notice_over_list, setting, with_helps, with_systems,
@@ -246,6 +247,7 @@ pub(super) fn display_pi4_board_interlace(frame: &mut UiFrame, theme: &Theme, fo
         snap.settings.rows[at] = output_row(LONGEST_ENTRY);
         snap.settings.rows.insert(at + 1, interlace_row());
     }
+    super::scene_icons::fill_icons(&mut snap.settings);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_DISPLAY, frame);
     screens.update(&snap, &[UiAction::Down], frame);
@@ -262,6 +264,7 @@ pub(super) fn display_pi4_board_screen_type(frame: &mut UiFrame, theme: &Theme, 
         snap.settings.rows[at] = output_row(FIRST_BOARD_ENTRY);
         snap.settings.rows.insert(at + 1, interlace_row());
     }
+    super::scene_icons::fill_icons(&mut snap.settings);
     if let Some(row) = snap.settings.rows.iter_mut().find(|r| r.key == MONITOR) {
         let options = texts::BOARD_15_SCREEN_TYPES
             .iter()
@@ -431,7 +434,7 @@ pub(super) fn display_tv_secam_pi5(frame: &mut UiFrame, theme: &Theme, form: For
             *secam = secam.clone().unavailable(texts::NOT_ON_BOARD);
         }
     }
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", with_helps(rows));
+    snap.settings = scene_page(DISPLAY_PAGE, "Display", with_helps(rows));
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_DISPLAY, frame);
     screens.update(
@@ -634,7 +637,7 @@ fn with_display_pi4() -> Snapshot {
         ),
         MenuItem::new(SettingKey(5), "Grid pattern", SettingValue::Page(GRID_PAGE)),
     ];
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", with_helps(rows));
+    snap.settings = scene_page(DISPLAY_PAGE, "Display", with_helps(rows));
     snap
 }
 
@@ -648,7 +651,7 @@ fn with_display_pi4_composite() -> Snapshot {
     if let Some(row) = rows.iter_mut().find(|r| r.key == OUTPUT) {
         *row = output_row(COMPOSITE_ENTRY);
     }
-    snap.settings = SettingsPage::new(DISPLAY_PAGE, "Display", with_helps(rows));
+    snap.settings = scene_page(DISPLAY_PAGE, "Display", with_helps(rows));
     snap
 }
 

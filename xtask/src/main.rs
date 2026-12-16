@@ -71,6 +71,7 @@ commands:
                        development window, show test modes and inject a
                        key (needs a display and SDL3)
   font                 generate the UI glyph table from the vendored BDF font
+  icons                generate the UI icon table from its source grids
   shot <scene>         render one UI scene to target/ui/shot, at 1x and 4x
   gallery              render every UI scene onto target/ui/gallery.png
   golden [--bless] [scene...]
@@ -244,6 +245,7 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
             Ok(ExitCode::SUCCESS)
         }
         "font" => Ok(ui::font(&rest)?),
+        "icons" => Ok(ui::icons(&rest)?),
         "shot" => Ok(ui::shot(&rest)?),
         "gallery" => Ok(ui::gallery(&rest)?),
         "golden" => Ok(ui::golden(&rest)?),

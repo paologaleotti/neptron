@@ -8,10 +8,11 @@ use crate::input::UiAction;
 use crate::metrics::Form;
 use crate::snapshot::{
     ChoiceOption, Level, MenuItem, Notice, NoticeId, NoticeKind, PageId, Scopes, SettingKey,
-    SettingValue, SettingsPage, Snapshot,
+    SettingValue, Snapshot,
 };
 use crate::theme::Theme;
 
+use super::scene_icons::scene_page;
 use super::scenes::{TO_SYSTEMS, in_game, quick_rows, with_systems};
 use super::{QUICK_MENU_PAGE, SYSTEMS_PAGE, Screens};
 
@@ -45,7 +46,7 @@ pub(super) fn with_systems_panel() -> Snapshot {
         )
         .with_opens_at(Level::System)
     };
-    snap.settings = SettingsPage::new(
+    snap.settings = scene_page(
         SYSTEMS_PAGE,
         "Systems",
         vec![
@@ -136,7 +137,7 @@ pub(super) fn system_page(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_SYSTEMS, frame);
     screens.update(&snap, &[UiAction::Accept], frame);
-    snap.settings = SettingsPage::new(NEO_GEO_PAGE, "Neo Geo", neo_geo_rows());
+    snap.settings = scene_page(NEO_GEO_PAGE, "Neo Geo", neo_geo_rows());
     screens.update(&snap, &[], frame);
     screens.update(&snap, &[UiAction::Down], frame);
 }
@@ -153,7 +154,7 @@ fn game_options_of(frame: &mut UiFrame, theme: &Theme, form: Form) -> (Screens, 
             SettingValue::Page(GAME_OPTIONS_PAGE),
         ),
     );
-    snap.settings = SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", rows);
+    snap.settings = scene_page(QUICK_MENU_PAGE, "Quick menu", rows);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &[], frame);
     screens.update(
@@ -166,7 +167,7 @@ fn game_options_of(frame: &mut UiFrame, theme: &Theme, form: Form) -> (Screens, 
         ],
         frame,
     );
-    snap.settings = SettingsPage::new(GAME_OPTIONS_PAGE, "Game options", game_option_rows());
+    snap.settings = scene_page(GAME_OPTIONS_PAGE, "Game options", game_option_rows());
     screens.update(&snap, &[], frame);
     (screens, snap)
 }
@@ -195,7 +196,7 @@ pub(super) fn restart_notice_of(id: NoticeId) -> Notice {
 
 /// The page of the PlayStation under the Systems panel, as the app numbers
 /// it.
-const PLAYSTATION_PAGE: PageId = PageId(0x0301);
+pub(super) const PLAYSTATION_PAGE: PageId = PageId(0x0301);
 
 /// The Internal resolution row of the Game options page.
 const GAME_RESOLUTION: SettingKey = SettingKey(0x0002_FFFF);
@@ -301,7 +302,7 @@ pub(super) fn resolution_system_page(frame: &mut UiFrame, theme: &Theme, form: F
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_SYSTEMS, frame);
     screens.update(&snap, &[UiAction::Down, UiAction::Accept], frame);
-    snap.settings = SettingsPage::new(PLAYSTATION_PAGE, "PlayStation", playstation_rows());
+    snap.settings = scene_page(PLAYSTATION_PAGE, "PlayStation", playstation_rows());
     screens.update(&snap, &[], frame);
     screens.update(&snap, &[UiAction::Down], frame);
 }
@@ -324,7 +325,7 @@ fn resolution_game_options_of(
         SYSTEM_SCOPES,
     )];
     rows.extend(game_option_rows());
-    snap.settings = SettingsPage::new(GAME_OPTIONS_PAGE, "Game options", rows);
+    snap.settings = scene_page(GAME_OPTIONS_PAGE, "Game options", rows);
     (screens, snap)
 }
 

@@ -1,6 +1,7 @@
 use crate::font;
 use crate::frame::UiFrame;
 use crate::geom::Rect;
+use crate::icons::{self, ICON_ADVANCE_PX, ICON_CHARS};
 use crate::input::UiAction;
 use crate::intent::{Intent, Value};
 use crate::metrics::RowShape;
@@ -79,6 +80,9 @@ pub(crate) const SOURCE_CHARS: usize = 7;
 /// The characters of a row of one line right of its label: the source, a
 /// space, the value between its two arrows, and a space before them.
 pub(crate) const COLUMNS_CHARS: usize = SOURCE_CHARS + 1 + VALUE_CHARS + 2 + 1;
+/// The characters of a row of one line other than its label: the room of
+/// an icon and [`COLUMNS_CHARS`].
+pub(crate) const FIXED_CHARS: usize = ICON_CHARS as usize + COLUMNS_CHARS;
 /// The indent of the source on the second line of a stacked row, in
 /// characters.
 const STACKED_INDENT_CHARS: usize = 2;
@@ -204,10 +208,11 @@ impl SettingsList {
     /// Draws the visible rows.
     pub fn draw(&self, frame: &mut UiFrame, theme: &Theme, items: &[MenuItem]) {
         let len = items.len();
+        let icons = items.iter().any(|item| item.icon.is_some());
         let lines = |i: usize, scrolls: bool| {
             items
                 .get(i)
-                .map_or(1, |item| self.item_lines(theme, item, scrolls))
+                .map_or(1, |item| self.item_lines(theme, item, scrolls, icons))
         };
         let view = self.list.view(len, &lines);
         let line_px = self.list.line_px();
@@ -216,18 +221,17 @@ impl SettingsList {
             if let Some(item) = items.get(index) {
                 let focused = index == view.cursor;
                 let kind = self.kind(item);
-                if row_lines > 1 {
-                    draw_tall_row(
-                        frame,
-                        theme,
-                        row,
-                        line_px,
-                        item,
-                        (kind, focused),
-                        self.labels,
-                    );
+                let look = Look {
+                    kind,
+                    focused,
+                    labels: self.labels,
+                    icons,
+                };
+                let beside = self.shape == RowShape::OneLine && keeps_columns(item);
+                if row_lines > 1 && !beside {
+                    draw_tall_row(frame, theme, row, line_px, item, look);
                 } else {
-                    draw_row(frame, theme, row, item, kind, focused, self.labels);
+                    draw_row(frame, theme, row, line_px, item, look);
                 }
             }
             shown += 1;
@@ -239,9 +243,9 @@ impl SettingsList {
     /// or label and text, do not fit one line, and for a row with columns
     /// whose label is wider than its column, unless such a label is
     /// shortened by its rule.
-    fn item_lines(&self, theme: &Theme, item: &MenuItem, scrolls: bool) -> u32 {
+    fn item_lines(&self, theme: &Theme, item: &MenuItem, scrolls: bool, icons: bool) -> u32 {
         let row = self.list.row_rect(0, 1, scrolls);
-        let (padded, inner) = columns(row, theme);
+        let (padded, inner) = columns(row, theme, icons);
         let fits = |text: &str, room: Rect| {
             let need = if text.is_empty() {
                 font::text_width(&item.label)
@@ -273,12 +277,24 @@ impl SettingsList {
     }
 }
 
-/// A row without its padding, and that less the arrow column.
-fn columns(row: Rect, theme: &Theme) -> (Rect, Rect) {
+/// How one row is drawn: what accept does on it, its focus, the rule of
+/// its label, and whether the rows of its list keep the room of an icon.
+#[derive(Clone, Copy)]
+struct Look {
+    kind: RowKind,
+    focused: bool,
+    labels: LabelRule,
+    icons: bool,
+}
+
+/// A row without its padding, and that less the arrow column. With
+/// `icons` both start after the room of an icon.
+fn columns(row: Rect, theme: &Theme, icons: bool) -> (Rect, Rect) {
+    let icon_w = if icons { ICON_ADVANCE_PX } else { 0 };
     let padded = Rect::new(
-        add(row.x, theme.padding_px()),
+        add(row.x, theme.padding_px() + icon_w),
         row.y,
-        row.w.saturating_sub(2 * theme.padding_px()),
+        row.w.saturating_sub(2 * theme.padding_px() + icon_w),
         row.h,
     );
     let inner = Rect::new(
@@ -307,14 +323,20 @@ fn draw_tall_row(
     row: Rect,
     line_px: u32,
     item: &MenuItem,
-    (kind, focused): (RowKind, bool),
-    labels: LabelRule,
+    look: Look,
 ) {
+    let Look {
+        kind,
+        focused,
+        labels,
+        ..
+    } = look;
     let (color, dim) = row_colors(frame, theme, row, item, kind, focused);
     let first = Rect::new(row.x, row.y, row.w, line_px);
     let second = Rect::new(row.x, add(row.y, line_px), row.w, line_px);
-    let (_, inner1) = columns(first, theme);
-    let (padded2, inner2) = columns(second, theme);
+    let (_, inner1) = columns(first, theme, look.icons);
+    let (padded2, inner2) = columns(second, theme, false);
+    draw_icon(frame, theme, first, item, label_color(item, color, dim));
     let indent = font::char_count_width(STACKED_INDENT_CHARS);
     let after_indent = |r: Rect| Rect::new(add(r.x, indent), r.y, r.w.saturating_sub(indent), r.h);
     let label = |frame: &mut UiFrame, color| {
@@ -322,7 +344,7 @@ fn draw_tall_row(
     };
     let arrow = |frame: &mut UiFrame, line: Rect| {
         if kind == RowKind::Page {
-            let (padded, _) = columns(line, theme);
+            let (padded, _) = columns(line, theme, false);
             draw_arrow(&mut frame.scene, padded, if focused { color } else { dim });
         }
     };
@@ -480,14 +502,41 @@ fn draw_row(
     frame: &mut UiFrame,
     theme: &Theme,
     row: Rect,
+    line_px: u32,
     item: &MenuItem,
-    kind: RowKind,
-    focused: bool,
-    labels: LabelRule,
+    look: Look,
 ) {
+    let Look {
+        kind,
+        focused,
+        labels,
+        icons,
+    } = look;
     let arrows = focused && kind == RowKind::Value;
     let (color, dim) = row_colors(frame, theme, row, item, kind, focused);
-    let (padded, inner) = columns(row, theme);
+    let line = Rect::new(row.x, row.y, row.w, line_px.min(row.h));
+    let (padded, inner) = columns(line, theme, icons);
+    draw_icon(frame, theme, line, item, label_color(item, color, dim));
+    let label = |frame: &mut UiFrame, color| {
+        if row.h > line.h {
+            text::draw_lines(
+                &mut frame.scene,
+                label_column(inner),
+                MAX_ROW_LINES,
+                line.h,
+                color,
+                &item.label,
+            )
+        } else {
+            draw_label(
+                &mut frame.scene,
+                label_column(inner),
+                color,
+                &item.label,
+                labels,
+            )
+        }
+    };
     if kind == RowKind::Page {
         let arrow_color = if focused { color } else { dim };
         draw_arrow(&mut frame.scene, padded, arrow_color);
@@ -537,18 +586,12 @@ fn draw_row(
     if let Some(reason) = &item.unavailable {
         let reason_box = Rect::new(
             add(inner.x, inner.w.saturating_sub(columns_w - advance)),
-            row.y,
+            line.y,
             columns_w - advance,
-            row.h,
+            line.h,
         );
         let reason_clipped = text::draw_in(&mut frame.scene, reason_box, Align::Right, dim, reason);
-        let label_clipped = draw_label(
-            &mut frame.scene,
-            label_column(inner),
-            dim,
-            &item.label,
-            labels,
-        );
+        let label_clipped = label(frame, dim);
         push(
             frame,
             item,
@@ -561,7 +604,7 @@ fn draw_row(
         return;
     }
     let source_x = add(inner.x, inner.w.saturating_sub(source_w));
-    let source_box = Rect::new(source_x, row.y, source_w, row.h);
+    let source_box = Rect::new(source_x, line.y, source_w, line.h);
     text::draw_in(
         &mut frame.scene,
         source_box,
@@ -571,24 +614,18 @@ fn draw_row(
     );
 
     let value_x = add(inner.x, inner.w.saturating_sub(columns_w - advance));
-    let value_box = Rect::new(add(value_x, advance), row.y, value_w, row.h);
+    let value_box = Rect::new(add(value_x, advance), line.y, value_w, line.h);
     let mut buf = StackText::<32>::new();
     let value = text::value_text(&item.value, &mut buf);
     let value_clipped = text::draw_in(&mut frame.scene, value_box, Align::Center, color, value);
     if arrows {
-        let left = Rect::new(value_x, row.y, advance, row.h);
-        let right = Rect::new(add(value_x, advance + value_w), row.y, advance, row.h);
+        let left = Rect::new(value_x, line.y, advance, line.h);
+        let right = Rect::new(add(value_x, advance + value_w), line.y, advance, line.h);
         text::draw_in(&mut frame.scene, left, Align::Left, color, "<");
         text::draw_in(&mut frame.scene, right, Align::Left, color, ">");
     }
 
-    let label_clipped = draw_label(
-        &mut frame.scene,
-        label_column(inner),
-        color,
-        &item.label,
-        labels,
-    );
+    let label_clipped = label(frame, color);
     push(
         frame,
         item,
@@ -598,6 +635,44 @@ fn draw_row(
         focused,
         label_clipped || value_clipped,
     );
+}
+
+/// True for a row whose label wraps on a row of one line while its value
+/// or its reason keeps its columns on the first line: a row with a value,
+/// and a row that is not available.
+fn keeps_columns(item: &MenuItem) -> bool {
+    item.unavailable.is_some()
+        || matches!(
+            item.value,
+            SettingValue::Toggle(_) | SettingValue::Number { .. } | SettingValue::Choice { .. }
+        )
+}
+
+/// The colour of the label of `item`: dim on a row that is not available,
+/// as the reason in its value column.
+fn label_color(
+    item: &MenuItem,
+    color: crate::geom::Color,
+    dim: crate::geom::Color,
+) -> crate::geom::Color {
+    if item.is_enabled() { color } else { dim }
+}
+
+/// Draws the icon of `item`, if it has one, before the label on the first
+/// line `line` of its row, in the colour of the label.
+fn draw_icon(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    line: Rect,
+    item: &MenuItem,
+    color: crate::geom::Color,
+) {
+    let Some(icon) = item.icon else {
+        return;
+    };
+    let (padded, _) = columns(line, theme, false);
+    let glyph_top = add(line.y, line.h.saturating_sub(font::GLYPH_HEIGHT) / 2);
+    icons::draw(&mut frame.scene, icon, padded.x, glyph_top, color);
 }
 
 /// Draws the label of a row of one line in `rect` by the rule `labels`.
@@ -847,6 +922,7 @@ mod tests {
             help: String::new(),
             picture: None,
             note: None,
+            icon: None,
         }
     }
 
@@ -1604,7 +1680,7 @@ mod tests {
     }
 
     #[test]
-    fn a_label_wider_than_its_column_stacks_its_row_on_a_list_of_one_line_rows() {
+    fn a_label_wider_than_its_column_wraps_beside_its_value_on_a_list_of_one_line_rows() {
         let mut items = items();
         items[1].label = "60 Hz games on a PAL TV".into();
         items[2].label = "60 Hz games on a PAL TV".into();
@@ -1625,9 +1701,42 @@ mod tests {
         assert!(frame.tree.rows().all(|r| !r.clipped));
         let t = texts(&frame);
         assert!(
-            t.iter().any(|&(_, y, s)| s == "Only with PAL" && y == 48),
-            "{t:?}"
+            t.iter().any(|&(_, y, s)| s == "4 px" && y == 12),
+            "the value on the first line: {t:?}"
         );
+        assert!(
+            t.iter().any(|&(_, y, s)| s == "Only with PAL" && y == 36),
+            "the reason on the first line: {t:?}"
+        );
+        for (first, second) in [(12, 24), (36, 48)] {
+            let head = t
+                .iter()
+                .find(|&&(x, y, _)| x == 20 && y == first)
+                .expect("the first line of the label");
+            let tail = t
+                .iter()
+                .find(|&&(x, y, _)| x == 20 && y == second)
+                .expect("the second line of the label, under the first");
+            assert_eq!(format!("{} {}", head.2, tail.2), "60 Hz games on a PAL TV");
+        }
+    }
+
+    #[test]
+    fn a_wrapped_label_starts_both_lines_after_the_icon() {
+        let mut items = items();
+        for item in &mut items {
+            item.icon = Some(crate::icons::Icon::Options);
+        }
+        items[0].label = "Screen orientation of the cabinet".into();
+        let l = SettingsList::new(Rect::new(16, 0, 288, 120), 12).with_labels(LabelRule::Wrap);
+        let mut frame = UiFrame::new();
+        l.draw(&mut frame, &Theme::default(), &items);
+        let t = texts(&frame);
+        let x = 20 + ICON_ADVANCE_PX as i32;
+        assert!(t.iter().any(|&(tx, y, _)| tx == x && y == 0), "{t:?}");
+        assert!(t.iter().any(|&(tx, y, _)| tx == x && y == 12), "{t:?}");
+        assert!(t.iter().any(|&(_, y, s)| s == "Off" && y == 0), "{t:?}");
+        assert!(frame.tree.rows().all(|r| !r.clipped));
     }
 
     #[test]

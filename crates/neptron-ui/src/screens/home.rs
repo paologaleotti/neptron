@@ -5,6 +5,7 @@ use core::fmt::Write;
 
 use crate::frame::UiFrame;
 use crate::geom::Rect;
+use crate::icons::Icon;
 use crate::input::UiAction;
 use crate::metrics::Metrics;
 use crate::snapshot::{GameSource, Level, Snapshot};
@@ -54,9 +55,11 @@ impl Home {
         let (list_box, list) = chrome::rows_box(content, theme, chrome::box_rows(content, theme));
         let (alone_box, alone) = chrome::rows_box_bottom(content, theme, 1);
         Self {
-            list: List::new(list, row).with_labels(LabelRule::Wrap),
+            list: List::new(list, row)
+                .with_labels(LabelRule::Wrap)
+                .with_icons(),
             list_box,
-            alone: List::new(alone, row),
+            alone: List::new(alone, row).with_icons(),
             alone_box,
         }
     }
@@ -118,7 +121,7 @@ impl Home {
             );
             chrome::boxed(frame, theme, self.alone_box);
             self.alone.draw(frame, theme, 1, |_| {
-                ListItem::page(label(snap, Row::Settings))
+                ListItem::page(label(snap, Row::Settings)).with_icon(Icon::Settings)
             });
             return;
         }
@@ -139,10 +142,12 @@ impl Home {
                 .and_then(|slot| counts.get(slot))
                 .map(StackText::as_str)
                 .filter(|s| !s.is_empty());
+            let row = row(snap, i);
             ListItem {
                 accent_detail: false,
                 detail,
-                ..ListItem::page(row(snap, i).map_or("", |r| label(snap, r)))
+                icon: row.map(icon),
+                ..ListItem::page(row.map_or("", |r| label(snap, r)))
             }
         });
     }
@@ -166,6 +171,16 @@ fn row(snap: &Snapshot, index: usize) -> Option<Row> {
         Some(1) => Some(Row::Recents),
         Some(2) => Some(Row::Settings),
         Some(_) => None,
+    }
+}
+
+/// The icon of a row: one shared icon for every system.
+fn icon(row: Row) -> Icon {
+    match row {
+        Row::System(_) => Icon::System,
+        Row::Favourites => Icon::Favourite,
+        Row::Recents => Icon::Recent,
+        Row::Settings => Icon::Settings,
     }
 }
 

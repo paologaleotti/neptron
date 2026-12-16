@@ -212,6 +212,77 @@ fn every_row_of_every_real_page_has_a_help_line_or_is_named_as_one_with_none() {
     }
 }
 
+/// The rows of a pad page with an icon. Its other rows list the buttons
+/// of the pad: data, with no icon.
+const PAD_PAGE_ICON_ROWS: [&str; 4] = [
+    crate::pad_page::PAD_LABEL,
+    crate::pad_page::LAYOUT_LABEL,
+    crate::pad_page::MAP_BUTTONS_LABEL,
+    crate::pad_page::RESET_LAYOUT_LABEL,
+];
+
+/// True for a row that has no icon on purpose: the placeholder of a Systems
+/// panel with no system, and a button row of a pad page. The BIOS files
+/// page, the slot pages and the option lists of a pick have no icons, and
+/// [`real_pages`] builds none of them.
+fn has_no_icon(page: &SettingsPage, row: &neptron_ui::snapshot::MenuItem) -> bool {
+    let pad_page = page.page.and_then(crate::pad_page::port_of_page).is_some();
+    row.label == NONE_YET || (pad_page && !PAD_PAGE_ICON_ROWS.contains(&row.label.as_str()))
+}
+
+#[test]
+fn every_row_of_every_real_page_has_an_icon_but_the_data_rows() {
+    for page in real_pages() {
+        for row in &page.rows {
+            assert_eq!(
+                row.icon.is_some(),
+                !has_no_icon(&page, row),
+                "{:?} {}",
+                page.page,
+                row.label
+            );
+        }
+    }
+}
+
+/// The labels of the icon table of the scene fixtures that no page of the
+/// test builds: the BIOS option of the Neo Geo core, which the test catalog
+/// does not have, and the row after a load of a state.
+const FIXTURE_LABELS_OFF_THE_REAL_PAGES: [&str; 2] = ["BIOS", "Undo load"];
+
+#[test]
+fn the_scene_fixtures_give_each_row_the_icon_of_the_real_row() {
+    let mut pages = real_pages();
+    pages.push(crate::pages::position_choice_page());
+    let (presets, detected) = (Presets::default(), Detected::default());
+    let name = NameInfo {
+        record: None,
+        conflict: false,
+    };
+    pages.push(network_page(
+        &config(),
+        names(&presets, &detected, DisplayClass::Crt),
+        None,
+        &name,
+    ));
+    let rows = || pages.iter().flat_map(|page| page.rows.iter());
+    for row in rows() {
+        if let Some(icon) = neptron_ui::screens::fixture_row_icon(&row.label) {
+            assert_eq!(row.icon, Some(icon), "{}", row.label);
+        }
+    }
+    let missing: Vec<&str> = neptron_ui::screens::fixture_row_labels()
+        .filter(|label| {
+            !rows().any(|row| row.label == *label)
+                && !FIXTURE_LABELS_OFF_THE_REAL_PAGES.contains(label)
+        })
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "the fixtures give these labels an icon, and no real page has them: {missing:?}"
+    );
+}
+
 #[test]
 fn every_line_of_the_help_table_is_on_a_real_page() {
     let config = config();

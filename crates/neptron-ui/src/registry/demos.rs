@@ -2,6 +2,7 @@
 
 use crate::frame::UiFrame;
 use crate::geom::Rect;
+use crate::icons::{self, ICON_ADVANCE_PX, Icon};
 use crate::metrics::{Form, Metrics};
 use crate::snapshot::{
     ActionId, ChoiceOption, Level, MenuItem, PageId, Scopes, SettingKey, SettingValue,
@@ -47,7 +48,15 @@ pub(super) static SCENES: &[SceneDef] = &[
         build: font,
         forms: LANDSCAPE,
     },
+    SceneDef {
+        name: "icons/pack",
+        build: icon_pack,
+        forms: LANDSCAPE,
+    },
 ];
+
+/// The icons on one line of the icon scene.
+const ICONS_PER_LINE: usize = 13;
 
 const HEADER_HEIGHT_PX: u32 = 16;
 
@@ -134,6 +143,7 @@ fn list(frame: &mut UiFrame, theme: &Theme, form: Form) {
             detail,
             enabled: i != 2,
             kind: crate::tree::RowKind::Action,
+            icon: None,
         }
     });
 }
@@ -156,6 +166,7 @@ fn setting(key: u32, label: &str, value: SettingValue, source: Level) -> MenuIte
         help: String::new(),
         picture: None,
         note: None,
+        icon: None,
     }
 }
 
@@ -308,5 +319,34 @@ fn font(frame: &mut UiFrame, theme: &Theme, form: Form) {
             focused: false,
             clipped,
         });
+    }
+}
+
+/// Every icon at 1x, in the order of the source file: each line of icons
+/// on the panel colour in the text colour, then the same line on the focus
+/// bar in the focus text colour.
+fn icon_pack(frame: &mut UiFrame, theme: &Theme, form: Form) {
+    let metrics = header(frame, theme, form, "icons/pack", "Icons");
+    let area = content(&metrics);
+    let row_px = theme.row_height_px();
+    let line_w = ICON_ADVANCE_PX * ICONS_PER_LINE as u32 + 2 * theme.padding_px();
+    for (line, chunk) in Icon::all().chunks(ICONS_PER_LINE).enumerate() {
+        let top = area.y + 4 + (line as i32) * (2 * row_px as i32 + 4);
+        for (band, (fill, ink)) in [
+            (theme.colors.panel, theme.colors.text),
+            (theme.colors.focus, theme.colors.focus_text),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = top + (band as i32) * row_px as i32;
+            frame.scene.rect(Rect::new(area.x, y, line_w, row_px), fill);
+            let glyph_top = y + (row_px.saturating_sub(crate::font::GLYPH_HEIGHT) / 2) as i32;
+            for (i, icon) in chunk.iter().enumerate() {
+                let x =
+                    area.x + theme.padding_px() as i32 + 1 + (i as u32 * ICON_ADVANCE_PX) as i32;
+                icons::draw(&mut frame.scene, *icon, x, glyph_top, ink);
+            }
+        }
     }
 }

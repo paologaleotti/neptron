@@ -12,6 +12,7 @@ use neptron_session::{
     StatesOff,
 };
 use neptron_settings::GAME_RESUME_ON_START;
+use neptron_ui::icons::Icon;
 use neptron_ui::snapshot::{
     ActionId, MenuItem, NoticeKind, PageId, RowPicture, SettingKey, SettingValue, SettingsPage,
 };
@@ -205,16 +206,29 @@ pub fn quick_rows(
     states: Option<&StateSlots>,
     off: Option<StatesOff>,
 ) -> Vec<MenuItem> {
-    let page = |n: u32, label: &str, page: PageId, help: &str| {
+    let page = |n: u32, label: &str, page: PageId, help: &str, icon: Icon| {
         MenuItem::new(
             SettingKey(ACTION_KEY_BASE + n),
             label,
             SettingValue::Page(page),
         )
         .with_help(help)
+        .with_icon(icon)
     };
-    let mut save = page(SAVE_ROW, SAVE_STATE_LABEL, SAVE_STATE_PAGE, SAVE_STATE_HELP);
-    let mut load = page(LOAD_ROW, LOAD_STATE_LABEL, LOAD_STATE_PAGE, LOAD_STATE_HELP);
+    let mut save = page(
+        SAVE_ROW,
+        SAVE_STATE_LABEL,
+        SAVE_STATE_PAGE,
+        SAVE_STATE_HELP,
+        Icon::Save,
+    );
+    let mut load = page(
+        LOAD_ROW,
+        LOAD_STATE_LABEL,
+        LOAD_STATE_PAGE,
+        LOAD_STATE_HELP,
+        Icon::Load,
+    );
     match off {
         Some(StatesOff::NotForThisGame) => {
             save = save.unavailable(NOT_FOR_THIS_GAME);
@@ -237,7 +251,8 @@ pub fn quick_rows(
                 UNDO_LOAD_LABEL,
                 SettingValue::Action(UNDO_LOAD),
             )
-            .with_help(UNDO_LOAD_HELP),
+            .with_help(UNDO_LOAD_HELP)
+            .with_icon(Icon::Undo),
         );
     }
     rows.extend(

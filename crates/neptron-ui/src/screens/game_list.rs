@@ -286,6 +286,7 @@ impl GameList {
                     detail: Some(badge(game)).filter(|b| !b.is_empty()),
                     enabled: true,
                     kind: RowKind::Action,
+                    icon: None,
                 },
                 None => ListItem {
                     accent_detail: false,
@@ -293,6 +294,7 @@ impl GameList {
                     detail: None,
                     enabled: false,
                     kind: RowKind::Action,
+                    icon: None,
                 },
             });
         self.draw_title_panel(snap, theme, frame);

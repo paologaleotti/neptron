@@ -242,6 +242,9 @@ mod tests {
 
                 let len = rng.count();
                 let mut list = List::new(rng.rect(), rng.u32());
+                if rng.below(2) == 0 {
+                    list = list.with_icons();
+                }
                 for _ in 0..4 {
                     list.handle(rng.action(), len);
                 }
@@ -251,6 +254,7 @@ mod tests {
                     detail: Some("detail text"),
                     enabled: true,
                     kind: crate::tree::RowKind::Page,
+                    icon: Some(crate::icons::Icon::Settings),
                 });
 
                 let items: Vec<MenuItem> = (0..rng.below(6))
@@ -267,6 +271,7 @@ mod tests {
                         help: String::new(),
                         picture: None,
                         note: None,
+                        icon: (k % 2 == 0).then_some(crate::icons::Icon::Options),
                     })
                     .collect();
                 let mut settings = SettingsList::new(rng.rect(), rng.u32());

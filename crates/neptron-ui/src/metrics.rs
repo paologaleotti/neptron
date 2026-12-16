@@ -55,7 +55,7 @@ pub enum RowShape {
 
 /// The fewest characters of the label column of a settings row of one
 /// line. A narrower line stacks the row.
-pub const LABEL_CHARS_MIN: u32 = 18;
+pub const LABEL_CHARS_MIN: u32 = 17;
 
 /// The numbers of a layout, computed once from the form and the theme.
 /// Every rectangle is in canvas pixels and lies inside the canvas.
@@ -209,7 +209,7 @@ impl Metrics {
         let label_px = box_text_px.saturating_sub(
             ARROW_COLUMN_PX
                 + SCROLLBAR_WIDTH_PX
-                + font::char_count_width(settings_list::COLUMNS_CHARS),
+                + font::char_count_width(settings_list::FIXED_CHARS),
         );
         let settings_row = if chars(label_px) >= LABEL_CHARS_MIN {
             RowShape::OneLine

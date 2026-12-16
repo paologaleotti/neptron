@@ -26,6 +26,7 @@ mod position;
 mod quick_menu;
 mod router;
 pub mod row_help;
+mod scene_icons;
 mod scenes;
 pub use pi_scenes::pi_texts;
 pub use picture_scenes::{PICTURE_MODE_TEXTS, REFRESH_RATE_TEXTS, picture_texts};
@@ -37,7 +38,9 @@ mod tests;
 
 pub use quick_menu::MAX_CHANGES;
 pub use router::{MAX_DEPTH, Screens};
+pub use scene_icons::{fixture_row_icon, fixture_row_labels};
 
+use crate::icons::Icon;
 use crate::registry::SceneDef;
 use crate::snapshot::{ActionId, PageId};
 
@@ -146,6 +149,8 @@ pub struct Panel {
     pub page: PageId,
     /// The help line of the row: what the panel holds.
     pub help: &'static str,
+    /// The icon of the row.
+    pub icon: Icon,
 }
 
 /// The rows of the Settings page, in display order. A new panel is one
@@ -156,36 +161,43 @@ pub static SETTINGS_PANELS: &[Panel] = &[
         label: "Display",
         page: DISPLAY_PAGE,
         help: row_help::DISPLAY_PANEL,
+        icon: Icon::Display,
     },
     Panel {
         label: "Audio",
         page: AUDIO_PAGE,
         help: row_help::AUDIO_PANEL,
+        icon: Icon::Audio,
     },
     Panel {
         label: "Input",
         page: INPUT_PAGE,
         help: row_help::INPUT_PANEL,
+        icon: Icon::Input,
     },
     Panel {
         label: "Systems",
         page: SYSTEMS_PAGE,
         help: row_help::SYSTEMS_PANEL,
+        icon: Icon::System,
     },
     Panel {
         label: "Library",
         page: LIBRARY_PAGE,
         help: row_help::LIBRARY_PANEL,
+        icon: Icon::Library,
     },
     Panel {
         label: "Network",
         page: NETWORK_PAGE,
         help: row_help::NETWORK_PANEL,
+        icon: Icon::Network,
     },
     Panel {
         label: "Machine",
         page: SYSTEM_PAGE,
         help: row_help::MACHINE_PANEL,
+        icon: Icon::Machine,
     },
 ];
 

@@ -272,6 +272,7 @@ impl Options {
                 detail: detail.filter(|d| !d.is_empty()),
                 enabled: option.is_some_and(ChoiceOption::is_enabled),
                 kind: RowKind::Action,
+                icon: None,
             }
         });
         self.draw_mark(frame, theme, index, options);

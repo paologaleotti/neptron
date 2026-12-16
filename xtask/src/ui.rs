@@ -1,9 +1,11 @@
 //! The UI commands of xtask. `cargo xtask font` generates the glyph table
-//! of `neptron-ui` from the vendored BDF font. `shot`, `gallery` and
+//! of `neptron-ui` from the vendored BDF font, and `cargo xtask icons` its
+//! icon table from the source grids. `shot`, `gallery` and
 //! `golden` render the scenes of the `neptron-ui` registry to look at them
 //! and to compare them with their golden images.
 
 mod font;
+mod icons;
 mod image;
 
 use std::io;
@@ -65,6 +67,14 @@ pub enum UiError {
         /// What is wrong.
         source: font::BdfError,
     },
+    /// The source grids of the icons cannot be converted.
+    #[error("{path}: {source}")]
+    Icons {
+        /// The source file.
+        path: PathBuf,
+        /// What is wrong.
+        source: icons::IconError,
+    },
     /// The repository cannot be found.
     #[error(transparent)]
     Repo(#[from] crate::repo::RepoError),
@@ -81,6 +91,20 @@ pub fn font(args: &[&str]) -> Result<ExitCode, UiError> {
     let path = root.join(font::OUT);
     write(&path, table.as_bytes())?;
     println!("{} (from {})", path.display(), font::BDF);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `cargo xtask icons`: writes the icon table of `neptron-ui` from
+/// its source grids.
+pub fn icons(args: &[&str]) -> Result<ExitCode, UiError> {
+    if !args.is_empty() {
+        return Err(UiError::Usage("cargo xtask icons"));
+    }
+    let root = Repo::discover()?.root;
+    let table = icons::generate_from(&root)?;
+    let path = root.join(icons::OUT);
+    write(&path, table.as_bytes())?;
+    println!("{} (from {})", path.display(), icons::SOURCE);
     Ok(ExitCode::SUCCESS)
 }
 

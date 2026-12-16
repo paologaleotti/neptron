@@ -31,7 +31,9 @@ impl SettingsMenu {
         let (list_box, list, help_box, help) = help_layout(content, theme);
         Self {
             label,
-            list: List::new(list, theme.row_height_px()).with_labels(LabelRule::Wrap),
+            list: List::new(list, theme.row_height_px())
+                .with_labels(LabelRule::Wrap)
+                .with_icons(),
             list_box,
             help_box,
             help,
@@ -83,7 +85,9 @@ impl SettingsMenu {
         chrome::frame_path(frame, theme, metrics, path, "", HINT_OPEN, "Back: return");
         chrome::boxed(frame, theme, self.list_box);
         self.list.draw(frame, theme, SETTINGS_PANELS.len(), |i| {
-            ListItem::page(SETTINGS_PANELS.get(i).map_or("", |p| p.label))
+            SETTINGS_PANELS.get(i).map_or(ListItem::page(""), |p| {
+                ListItem::page(p.label).with_icon(p.icon)
+            })
         });
         chrome::boxed(frame, theme, self.help_box);
         let help = SETTINGS_PANELS

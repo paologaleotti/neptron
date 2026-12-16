@@ -30,6 +30,7 @@ pub mod heartbeat;
 pub mod library;
 pub mod logbook;
 pub mod machine;
+pub mod menu_icons;
 pub mod nav;
 pub mod network;
 pub mod notices;
