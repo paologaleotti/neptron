@@ -170,10 +170,12 @@ The first page of the quick menu (`QUICK_MENU_PAGE`, written at the game level):
 | Row | Kind | What it does |
 | --- | --- | --- |
 | `Resume` | action | Leaves the menu, through the keep prompt after a change |
+| `Quit game` | action | Ends the game at once, with no confirm question; after a change, the keep prompt comes first |
 | `Volume` | value | The volume of the game, Left and Right step 5 |
 | `Picture` | page | Opens `VIDEO_PAGE` |
 | `Settings` | page | Opens the Settings page: Display, Audio, Input, Library, Network and System, at the global level |
-| `Quit game` | action | Ends the game, through the keep prompt after a change |
+
+The app adds rows to this page. The full order is in `docs/spec/menu-icons.md`, "The quick menu order": Resume, Quit game, Save state, Load state, Undo load, Volume, Controller type, Game options, Picture, Picture position, Disc, Continue next time, Settings. A row that a game does not have is absent.
 
 `VIDEO_PAGE` (written at the game level): the video block, then `Game rotation` (`docs/spec/tate.md`, section 9.2), `Picture shape` (on a TV only), `Picture style`, `Refresh rate`, `Scanlines` and `Scanline strength`. The vertical games and the panel scale are expert keys of the settings files, and the menus do not show them. The options of Picture style and Refresh rate come from one decision of the policy (`offer`), which greys an option the display does not give (`docs/spec/video-policy-cases.md`, section 8).
 

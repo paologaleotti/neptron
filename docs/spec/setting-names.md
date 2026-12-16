@@ -8,7 +8,7 @@ This spec gives the names that the player reads in the settings: the row labels,
 
 | Part | Limit | Source |
 | --- | --- | --- |
-| Label of a settings row on one line | 19 characters. A longer label makes the row two lines tall. Portrait always stacks. | `metrics.rs` (`LABEL_CHARS_MIN` = 18), `settings_list.rs` (`COLUMNS_CHARS` = 25) |
+| Label of a settings row on one line | 17 characters after the icon of the row (2 characters). A longer label wraps on to a second line; the value stays on the first line. Portrait always stacks. | `metrics.rs` (`LABEL_CHARS_MIN` = 17), `settings_list.rs` (`FIXED_CHARS` = 27: the icon and `COLUMNS_CHARS` = 25) |
 | Value of a row | 14 characters (`VALUE_CHARS`). A longer option needs a short form (`ChoiceOption::with_short`). | `settings_list.rs` |
 | Source column | 7 characters (`SOURCE_CHARS`). | `settings_list.rs`, `metrics.rs` |
 | Name of a fact in the info box of the Display panel | 13 characters, the space included (`FIELD_NAME_CHARS`). | `chrome.rs` |
