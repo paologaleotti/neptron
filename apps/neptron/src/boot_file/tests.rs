@@ -317,7 +317,11 @@ fn commented_keys_read_inline_choices_and_value_rows_but_no_prose() {
 #[test]
 fn the_shipped_files_set_nothing_until_a_line_is_uncommented() {
     for (name, file, keys) in [
-        ("rpi", PI_FILE, &["tv", "tv_width", "orientation"][..]),
+        (
+            "rpi",
+            PI_FILE,
+            &["tv", "tv_width", "monitor", "orientation"][..],
+        ),
         ("pc", PC_FILE, &["monitor", "orientation"][..]),
     ] {
         let decision = decide_text(file, None);
@@ -334,8 +338,31 @@ fn the_shipped_files_set_nothing_until_a_line_is_uncommented() {
         let found = commented_keys(file);
         let names: Vec<&str> = found.iter().map(|(_, key, _)| key.as_str()).collect();
         assert_eq!(names, keys, "{name}");
+        let monitor = found.iter().find(|(_, key, _)| key == "monitor");
+        assert_eq!(
+            monitor.map(|(_, _, choices)| choices.as_slice()),
+            Some(SCREEN_TYPE_ROWS.map(str::to_owned).as_slice()),
+            "{name}"
+        );
     }
 }
+
+/// The value rows of `[display] monitor` in each shipped file, in order:
+/// every row is read, and no prose line is read as a row.
+const SCREEN_TYPE_ROWS: [&str; 12] = [
+    "generic_15",
+    "arcade_15",
+    "arcade_25",
+    "arcade_31",
+    "arcade_15_31",
+    "arcade_15_25_31",
+    "pc_31_120",
+    "pc_70_120",
+    "ntsc",
+    "pal",
+    "flat",
+    "auto",
+];
 
 #[test]
 fn each_commented_key_and_its_choices_are_accepted_by_the_schema() {

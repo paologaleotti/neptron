@@ -151,32 +151,17 @@ So the update asks the owner of a 15 kHz tube with `auto` to set the Screen type
 
 ### 11.1 The comment of `[display]` in the shipped `neptron.toml`
 
-The files are `os/board/pc/neptron.toml` and `os/board/rpi/neptron.toml` (the Pi file keeps its board lines above this text). The text:
+The files are `os/board/pc/neptron.toml` and `os/board/rpi/neptron.toml`. Each file has one source text, and a test holds the file byte for byte to it: the PC text is in `video-output.md` 2.7 ("The text of the PC"), and the Pi text is in `rgb-boards.md` 11.5 ("The text of the Pi with the boards"). This section gives no second copy.
 
-```toml
-[display]
-# monitor = "auto"
-#   The Screen type: the kind of monitor on the video output. Set it when
-#   the monitor gives no EDID: most TVs, arcade monitors and old monitors
-#   give none, and many adapters, cables and KVM switches lose it.
-#   With "auto" and no EDID, NEPTRON sends no signal and beeps once at
-#   each start, so that a wrong line rate cannot harm the monitor.
-#   generic_15       a 15 kHz TV or arcade monitor (RGB, SCART)
-#   arcade_15        a 15 kHz arcade monitor
-#   arcade_25        a 25 kHz arcade monitor
-#   arcade_31        a 31 kHz arcade monitor
-#   arcade_15_31     a 15 and 31 kHz arcade monitor
-#   arcade_15_25_31  a 15, 25 and 31 kHz arcade monitor (tri-sync)
-#   pc_31_120        a 31 kHz PC monitor (VGA, 640x480)
-#   pc_70_120        a PC monitor of 30 to 70 kHz
-#   ntsc, pal        a TV by its standard (15 kHz)
-#   flat             an LCD in the modes that its EDID lists
-#   auto             the EDID decides; with no EDID: no signal
-#   A KVM switch can keep the EDID of a PC monitor: with a 15 kHz tube,
-#   always set the Screen type. "auto" is for a monitor wired straight
-#   to the machine.
-# orientation = "0"   # 0 | 90 | 180 | 270
-```
+The `monitor` line of `[display]` in both files:
+
+- It says what the Screen type is, and when to set it: when the monitor gives no EDID.
+- It says that with `auto` and no usable EDID, NEPTRON sends no signal and beeps once at each start.
+- It lists the values, one row each: `generic_15`, `arcade_15`, `arcade_25`, `arcade_31`, `arcade_15_31`, `arcade_15_25_31`, `pc_31_120`, `pc_70_120`, `ntsc`, `pal`, `flat` and `auto`. Each value other than `flat` and `auto` is a preset in `data/monitors`.
+- It gives the KVM note: a KVM switch can keep the EDID of a PC monitor, so a 15 kHz tube always needs the Screen type.
+- The Pi file also says that the composite output uses `tv`, and that with a board the `monitor` line of `[video]` gives the class (rows 27 and 28 of the table, `screen_type_for`). The Pi file keeps its lines of `tv` and `tv_width`.
+
+The test `each_commented_key_and_its_choices_are_accepted_by_the_schema` reads each value row and checks it against the schema and the presets. The prose lines between the key and its rows name no value.
 
 ### 11.2 Text for the manual and the website
 

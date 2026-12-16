@@ -580,7 +580,7 @@ The confirm and the first-run notice say how to get back: "No picture? Hold Sele
 
 ### 11.5 The shipped Pi `neptron.toml`
 
-The `[video]` comment lists the board values in the order of the menu, and a `monitor` example that says it goes only with `vga666` or `rgb-dual`, and as `15khz` with `pi2scart` and `rgb-pi`. A test holds the file byte for byte to the text of the spec of the work package that changes it.
+The `[video]` comment lists the board values in the order of the menu, and a `monitor` example that says it goes only with `vga666` or `rgb-dual`, and as `15khz` with `pi2scart` and `rgb-pi`. The `[display]` comment explains the Screen type (`tube-choice.md` 11.1): with a board, the `monitor` line of `[video]` gives its class. A test holds the file byte for byte to the text of the spec of the work package that changes it.
 
 The text of the Pi with the boards (W5). It replaces the text of the Pi in `video-output.md` 2.7, which has no board:
 
@@ -617,6 +617,30 @@ The text of the Pi with the boards (W5). It replaces the text of the Pi in `vide
 [display]
 # tv       = "auto"     # auto (NTSC) | ntsc | ntsc_j | ntsc_443 | pal_60 | pal_m | pal | pal_n | secam | mono_60 | mono_50
 # tv_width = "aspect"   # aspect | integer | fill
+# monitor  = "auto"
+#   The Screen type: the kind of monitor on the video output. Set it when
+#   the monitor gives no EDID: most TVs, arcade monitors and old monitors
+#   give none, and many adapters, cables and KVM switches lose it.
+#   With "auto" and no EDID, NEPTRON sends no signal and beeps once at
+#   each start, so that a wrong line rate cannot harm the monitor.
+#   generic_15       a 15 kHz TV or arcade monitor (RGB, SCART)
+#   arcade_15        a 15 kHz arcade monitor
+#   arcade_25        a 25 kHz arcade monitor
+#   arcade_31        a 31 kHz arcade monitor
+#   arcade_15_31     a 15 and 31 kHz arcade monitor
+#   arcade_15_25_31  a 15, 25 and 31 kHz arcade monitor (tri-sync)
+#   pc_31_120        a 31 kHz PC monitor (VGA, 640x480)
+#   pc_70_120        a PC monitor of 30 to 70 kHz
+#   ntsc             a TV with the NTSC standard (15 kHz)
+#   pal              a TV with the PAL standard (15 kHz)
+#   flat             an LCD in the modes that its EDID lists
+#   auto             the EDID decides. With no EDID: no signal
+#   A KVM switch can keep the EDID of a PC monitor: with a 15 kHz tube,
+#   always set the Screen type. "auto" is for a monitor wired straight
+#   to the machine.
+#   The composite output is a TV: it uses tv, not the Screen type.
+#   With a board, the monitor line of [video] gives the class. A
+#   Screen type of another class is not used.
 # orientation = "0"     # 0 | 90 | 180 | 270
 ```
 
