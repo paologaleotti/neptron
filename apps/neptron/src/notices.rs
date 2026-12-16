@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub const VERTICAL_INTERLACED: &str = "vertical_interlaced";
 
 /// The text of [`VERTICAL_INTERLACED`].
-pub const VERTICAL_INTERLACED_TEXT: &str = "This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Picture in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Screen orientation turns the menus and the games for a screen on its side.";
+pub const VERTICAL_INTERLACED_TEXT: &str = "This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Picture in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Orientation turns the menus and the games for a screen on its side.";
 
 /// The notice of a horizontal game across a turned screen that shows
 /// interlaced, with every pixel exact, on a 15 kHz CRT or a TV.

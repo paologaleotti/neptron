@@ -17,7 +17,7 @@ The owner decided on 2026-11-19 (OP-107) and on 2026-11-24. They bind this spec:
 
 The owner decided on 2026-11-25, in the settings package:
 
-- The options of Screen orientation carry the word and the degrees: "Yoko (0)", "Tate left (90)", "Yoko flipped (180)", "Tate right (270)". The help lines stay (section 9.1).
+- The options of Orientation carry the word and the degrees: "Yoko (0)", "Tate left (90)", "Yoko flipped (180)", "Tate right (270)". The help lines stay (section 9.1).
 - A change of the screen orientation has no keep prompt. It applies at once and is stored. Reason: the menu stays readable and usable in every orientation, so a wrong pick cannot lock the user out (section 9.1).
 - Game rotation Auto shows every game upright to the viewer on the current screen: a vertical game fills a turned screen, a horizontal game shows across it, small (section 4).
 - The menu takes the portrait layout at once after the change, with no restart (`docs/spec/ui-layout.md`, section 6.6).
@@ -258,13 +258,13 @@ The screensaver draws in the canvas, so it bounces in the turned frame: the wall
 ### 7.4 Notices
 
 - **A horizontal game on a turned screen** (the owner's notice). When `S` is 90 or 270 and the game is across with the override at Auto (or at the game's own orientation), the app adds its text to the picture notice (`apps/neptron/src/shell/picture.rs`) once at each start of the game, at the first picture: "This game is horizontal. It shows small on a turned screen." The notice shows in the quick menu, not over the game, as every picture notice. A later picture notice of the same start (after a change of the picture mode) does not repeat it. Decision: Owner, 2026-11-24 (T7): in the picture notice at each start, as the other picture notices. Decision: Owner, 2026-11-25: the text as written here, in the quick menu, once at each start of the game. No new `NoticeReason`: the policy does not know the screen orientation, and the app does.
-- **The one-time notice of an interlaced picture across the lines** (`VERTICAL_INTERLACED` in `apps/neptron/src/notices.rs`). It fires when a picture across the lines gets the interlaced rung on a 15 kHz CRT or a TV. Its last sentence changes, because TATE now exists: "Settings > Display > Screen orientation turns the menus and the games for a screen on its side." A second id, `horizontal_interlaced`, has its own text for a horizontal game across a turned screen: "This is a horizontal game on a turned screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Picture in the quick menu, shows the whole picture as large as the screen allows, with no flicker." Both are one-time notices in `state/config/notices.toml`. The ids only grow.
+- **The one-time notice of an interlaced picture across the lines** (`VERTICAL_INTERLACED` in `apps/neptron/src/notices.rs`). It fires when a picture across the lines gets the interlaced rung on a 15 kHz CRT or a TV. Its last sentence changes, because TATE now exists: "Settings > Display > Orientation turns the menus and the games for a screen on its side." A second id, `horizontal_interlaced`, has its own text for a horizontal game across a turned screen: "This is a horizontal game on a turned screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Picture in the quick menu, shows the whole picture as large as the screen allows, with no flicker." Both are one-time notices in `state/config/notices.toml`. The ids only grow.
 
 ### 7.5 The boot, the guard and the first setup
 
 - The screen orientation is a global setting. The app reads it before the first frame, so the first picture of a boot (the boot prompt of the display guard, or the menu) is already turned.
 - At the first boot the setting is 0 ("Yoko (0)"). A user with a turned screen sees the boot prompt and the menu on their side. Two ways set it:
-  1. The menu, sideways, once: Settings > Display > Screen orientation. The text is readable with the head turned, and the directions are those of the upright canvas (section 8).
+  1. The menu, sideways, once: Settings > Display > Orientation. The text is readable with the head turned, and the directions are those of the upright canvas (section 8).
   2. Before the first boot: `neptron.toml` on the boot partition, `[display]` `orientation = "90"`. The boot file imports any global key of the schema (`docs/spec/raspberry-pi.md`, "`neptron.toml` on the boot partition"). The image files get a commented line (`# orientation = "0"   # 0 | 90 | 180 | 270`). The files are in `os/board/*/neptron.toml`, outside the paths of N01: package 8 asks the orchestrator to add them. Decision: Owner, 2026-11-24: the first setup of a turned cabinet is these two ways. A first-boot screen that asks which way is up (four texts, one upright along each edge) is later work (`docs/spec/ui-layout.md`, D7).
 - The display guard does not change. It judges the signal, and the orientation does not change what a monitor takes: the menu mode of a turned screen goes through the policy and the validator as every mode does. Safe mode, the blind recovery and a reverted boot prompt keep the orientation (Decision: Owner, 2026-11-24, T5): the safe picture is the safe signal, and a turned cabinet needs its turned menu most of all in safe mode.
 - A wrong orientation is no lockout (Decision: Owner, 2026-11-25). The orientation never changes the menu mode (section 6.5), and every mode still goes through the validator. The menu is drawn whole in every orientation: at worst it is sideways or upside down for the player, and Up on the stick moves up in the canvas. The player reads it with the head turned, moves to the same row and picks again. `neptron.toml` on the boot partition sets the value too.
@@ -280,12 +280,12 @@ The screensaver draws in the canvas, so it bounces in the turned frame: the wall
 
 Two new keys, at the end of the schema (the key list is append-only). Their choices are strings, so a later value is appended.
 
-### 9.1 Screen orientation
+### 9.1 Orientation
 
 | Field | Value |
 | --- | --- |
 | Key | `display.orientation` |
-| Label | Screen orientation |
+| Label | Orientation |
 | Kind | choice: `0`, `90`, `180`, `270` (default `0`) |
 | Levels | global (`Levels::GLOBAL`) |
 | Live | yes |
@@ -305,7 +305,7 @@ Two new keys, at the end of the schema (the key list is append-only). Their choi
 
 **No keep prompt.** Decision: Owner, 2026-11-25, in place of the keep prompt of T5: a change of the screen orientation applies at once and is stored at the global level. The menu takes the form of the new orientation in the next frame, with no restart (`docs/spec/ui-layout.md`, section 6.6). Reason: the menu stays readable and usable in every orientation, so a wrong pick cannot lock the user out (section 7.5). A wrong pick (90 for a screen turned right) shows the menu upside down; the player picks again on the same row.
 
-Decision: Owner, 2026-11-24 (T6): the Screen orientation row is disabled during a game, with the reason "Not during a game", the rule of the rescan row. A turn of the screen in a game would replan the game and the menu at once, and a player turns a cabinet's monitor with the machine in the menus.
+Decision: Owner, 2026-11-24 (T6): the Orientation row is disabled during a game, with the reason "Not during a game", the rule of the rescan row. A turn of the screen in a game would replan the game and the menu at once, and a player turns a cabinet's monitor with the machine in the menus.
 
 ### 9.2 Game orientation
 
@@ -417,9 +417,9 @@ The owner accepted the design on 2026-11-24: "ok yes to all, start the work pack
 | T3 | The turned menu on a 15 kHz CRT and a TV | Decision: Owner, 2026-11-24: a portrait layout, never squeezed, never interlaced. The menu is the portrait canvas at the menu mode of a screen at 0: 240p, 1:1 (section 6.3) |
 | T4 | The quick menu over a game at 240 or 288 lines on a turned screen | Decision: Owner, 2026-11-24: a portrait layout, never squeezed, never interlaced. No mode change; the portrait canvas is 1:1 over a game at 240 lines, and full size over a horizontal game shown across (section 7.2) |
 | T5 | The keep prompt of the screen orientation | Decision: Owner, 2026-11-24: the display guard, safe mode and the blind recovery keep the orientation. Changed by the owner on 2026-11-25: no keep prompt; a change applies at once and is stored (section 9.1) |
-| T6 | Screen orientation in a game | Decision: Owner, 2026-11-24. The row is disabled during a game: "Not during a game" |
+| T6 | Orientation in a game | Decision: Owner, 2026-11-24. The row is disabled during a game: "Not during a game" |
 | T7 | The notice of a horizontal game on a turned screen | Decision: Owner, 2026-11-24. In the picture notice at each start; a second one-time notice for its interlaced case. Changed by the owner on 2026-11-25: the text "This game is horizontal. It shows small on a turned screen.", in the quick menu, once at each start (section 7.4) |
-| T8 | The texts | Decision: Owner, 2026-11-24. The labels and help lines of sections 7.4, 9.1 and 9.2 as written. Changed by the owner on 2026-11-25: the option labels of Screen orientation carry the word and the degrees (section 9.1) |
+| T8 | The texts | Decision: Owner, 2026-11-24. The labels and help lines of sections 7.4, 9.1 and 9.2 as written. Changed by the owner on 2026-11-25: the option labels of Orientation carry the word and the degrees (section 9.1) |
 
 ## 14. The design notes of the arcade spec
 

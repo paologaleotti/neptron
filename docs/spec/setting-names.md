@@ -64,7 +64,7 @@ Each settings row has a help line in the help box under the rows of its page. A 
 | Monitor profile | **Screen type** | `Auto` (detail: EDID name and mode), `Flat panel`, then the presets (see below) | What screen is connected. NEPTRON sends only modes it can show. |
 | TV standard | same | `Auto` (detail `NTSC (60 Hz)`), the standards unchanged | The colour and line system of the TV. |
 | 60 Hz games on a PAL TV | **60 Hz games** | `60 Hz`, `50 Hz` | What a 60 Hz game gets on a PAL TV. |
-| Screen orientation | same | `Yoko (0)`, `Tate left (90)`, `Yoko flipped (180)`, `Tate right (270)`; short `Yoko flip 180` | How the screen stands. The menus and the games turn with it. |
+| Screen orientation | **Orientation** | `Yoko (0)`, `Tate left (90)`, `Yoko flipped (180)`, `Tate right (270)`; short `Yoko flip 180` | How the screen stands. The menus and the games turn with it. |
 | TV picture width | **Picture shape** | `Console shape`, `Whole steps`, `Full width`, each with a help line | How wide the game is on a TV. |
 | Picture mode | **Picture style** | `Auto`, `Sharp lines`, `Game speed`, `Fit`, `Native`, `2x`, `3x`, `4x` | How the game is sized: exact lines, game speed or full screen. |
 | Refresh rate | same | same | How many pictures a second the screen gets. |

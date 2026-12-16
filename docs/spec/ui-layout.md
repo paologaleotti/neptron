@@ -259,7 +259,7 @@ Change: `game_title_lines` from `Metrics`; the list rect from `Metrics`; the tit
   |   All                  HDMI-A-1 >|
   | ~Screen type                     |
   |          ~Not used on a flat panel
-  |[Screen orientation              ]|
+  |[Orientation                     ]|
   |[  All               Turned left >]|
   | Picture style                    |
   |   Default                  Auto >|
@@ -428,7 +428,7 @@ Every string literal of `apps/neptron/src` and `crates/neptron-ui/src` (tests ex
 | "Accept: revert" with "Right, then Accept: keep" (14 + 24) | Hint band of the keep prompt and the mapping review | Two-line hint band (rule 1) |
 | "Nintendo Entertainment System" with a count (29 + 5 to 10) | Title band of the game list; home row with its count | Two-line title band; a home row of two lines |
 | "Address" with "None (no cable or no network)" (9 + 29) | Information row of the Network page | Stacked row (rule 2) |
-| Every setting label with its value and source, for example "Screen orientation" "Turned right" "global" (18 + 12 + 7) | Settings rows | Stacked row (rule 2) |
+| Every setting label with its value and source, for example "Orientation" "Turned right" "global" (11 + 12 + 7) | Settings rows | Stacked row (rule 2) |
 | "Not used on a flat panel" (24), "Not during a game" (17), "Needs the launcher" (18) | The reason of a disabled settings row | Line 2 of a stacked row: up to 30 characters, they fit |
 | "Mode 768x448p 30.05 kHz 60.099 Hz 2x exact" (43) | Video block | One fact per line |
 | "Astro Racer > Settings > Display > Picture style" (48) | Breadcrumb | `breadcrumb::fit`, as today (rule 3) |
@@ -701,7 +701,7 @@ The owner answered on 2026-11-24: "Yes to all", to the recommendations below. Th
 | D4 | A band whose two texts do not fit one line (hint band, title band) | Two lines: the left text on line 1, the right text on line 2, right-aligned |
 | D5 | The safe margins in portrait | 5 % of each axis, as today: 12 px at the sides, 16 px at the top and the bottom (34 characters) |
 | D6 | The UI over a game with fewer lines or samples than the canvas | The soft placement, `SharpBilinear`, in every orientation, also on a normal screen (section 6.4.1) |
-| D7 | The first setup of a turned cabinet | The menu shows sideways once, until Screen orientation is set, or `orientation` in `neptron.toml` before the first boot. A first-boot screen that asks which way is up (four texts, one upright along each edge, each naming a direction to press; no input for 10 s keeps Normal) is later work: it needs text drawn in four turns and a new screen in the boot path |
+| D7 | The first setup of a turned cabinet | The menu shows sideways once, until Orientation is set, or `orientation` in `neptron.toml` before the first boot. A first-boot screen that asks which way is up (four texts, one upright along each edge, each naming a direction to press; no input for 10 s keeps Normal) is later work: it needs text drawn in four turns and a new screen in the boot path |
 | D8 | The portrait goldens | The 36 scenes of section 9.2, and the automatic fit check on all 78 scenes in both forms |
 
 ## 15. Tests that the design asks for (summary)

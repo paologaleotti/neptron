@@ -71,7 +71,7 @@ const LABEL_ICONS: &[(&str, Icon)] = &[
     ("Screen type", Icon::ScreenType),
     ("TV standard", Icon::TvStandard),
     ("60 Hz games", Icon::RefreshRate),
-    ("Screen orientation", Icon::Orientation),
+    ("Orientation", Icon::Orientation),
     ("Picture shape", Icon::PictureShape),
     ("Picture style", Icon::PictureStyle),
     ("Refresh rate", Icon::RefreshRate),

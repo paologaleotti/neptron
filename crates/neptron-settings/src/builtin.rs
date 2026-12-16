@@ -478,7 +478,7 @@ static BUILTIN: [Entry; 28] = [
     },
     Entry {
         key: DISPLAY_ORIENTATION,
-        label: "Screen orientation",
+        label: "Orientation",
         kind: Kind::Choice {
             choices: SCREEN_ORIENTATIONS,
             default: "0",
@@ -960,7 +960,7 @@ mod tests {
         let schema = Schema::builtin();
         let screen = schema.get(DISPLAY_ORIENTATION).unwrap();
         assert_eq!(screen.levels, Levels::GLOBAL);
-        assert_eq!(screen.label, "Screen orientation");
+        assert_eq!(screen.label, "Orientation");
         let game = schema.get(DISPLAY_ROTATION).unwrap();
         assert_eq!(game.levels, Levels::new(true, false, false));
         assert_eq!(game.label, "Game rotation");

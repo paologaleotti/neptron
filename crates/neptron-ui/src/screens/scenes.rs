@@ -1443,7 +1443,7 @@ pub(super) fn with_helps(rows: Vec<MenuItem>) -> Vec<MenuItem> {
                 "Screen type" => row_help::SCREEN_TYPE,
                 "TV standard" => row_help::TV_STANDARD,
                 "60 Hz games" => row_help::SIXTY_HZ_GAMES,
-                "Screen orientation" => row_help::SCREEN_ORIENTATION,
+                "Orientation" => row_help::ORIENTATION,
                 "Picture shape" => row_help::PICTURE_SHAPE,
                 "Picture style" => row_help::PICTURE_STYLE,
                 "Refresh rate" => row_help::REFRESH_RATE,

@@ -88,7 +88,7 @@ The app gives each row its icon. A setting row gets it from one table by setting
 | Screen type | `screen_type` |
 | TV standard | `tv_standard` |
 | 60 Hz games | `refresh_rate` |
-| Screen orientation | `orientation` |
+| Orientation | `orientation` |
 | Picture shape | `picture_shape` |
 | Picture style | `picture_style` |
 | Refresh rate | `refresh_rate` |

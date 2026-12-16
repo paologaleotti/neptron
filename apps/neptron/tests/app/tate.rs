@@ -12,7 +12,7 @@ use neptron::NextRun;
 use neptron::notices::{
     HORIZONTAL_INTERLACED_TEXT, HORIZONTAL_ON_TURNED_SCREEN_TEXT, VERTICAL_INTERLACED_TEXT,
 };
-use neptron::pages::ORIENTATION_IN_GAME;
+use neptron::pages::{GRID_LABEL, ORIENTATION_IN_GAME, POSITION_LABEL};
 use neptron_testkit::preset::validated_mode;
 use neptron_types::{Control, MonitorKind, Orientation, Rotation};
 
@@ -27,6 +27,9 @@ const DISPLAYS: [Option<&str>; 4] = [
     Some("pc_31_120"),
     None,
 ];
+
+/// The rows of the Display page that open a page and edit no setting.
+const PAGE_ROWS: [&str; 2] = [GRID_LABEL, POSITION_LABEL];
 
 /// The option label of each screen orientation, as the menu shows it.
 fn label(screen: Rotation) -> &'static str {
@@ -192,11 +195,7 @@ fn at_each_screen_orientation_the_menu_turns_and_every_mode_is_valid() {
         open_display(&mut rig);
         rig.focus("Screen type");
         rig.tap(&[Control::Down]);
-        assert_eq!(
-            rig.focused().as_deref(),
-            Some("Screen orientation"),
-            "{what}"
-        );
+        assert_eq!(rig.focused().as_deref(), Some("Orientation"), "{what}");
         rig.tap(&[Control::Up]);
         assert_eq!(rig.focused().as_deref(), Some("Screen type"), "{what}");
         rig.finish();
@@ -221,12 +220,12 @@ fn at_each_screen_orientation_the_menu_turns_and_every_mode_is_valid() {
         assert_eq!(rig.screen(), "quick-menu", "{what}");
         assert_eq!(canvas(&mut rig), (w, h), "{what}: the quick menu");
         open_display(&mut rig);
-        rig.focus("Screen orientation");
+        rig.focus("Orientation");
         let row = rig
             .tree()
             .rows
             .into_iter()
-            .find(|r| r.label == "Screen orientation")
+            .find(|r| r.label == "Orientation")
             .expect("the row");
         assert_eq!(row.value.as_deref(), Some(ORIENTATION_IN_GAME), "{what}");
         rig.tap(&[Control::A]);
@@ -252,7 +251,7 @@ fn a_change_of_the_screen_orientation_applies_at_once_and_is_stored() {
             let modes_before = rig.display.mode_calls().len();
             for screen in [Rotation::R90, Rotation::R180, Rotation::R270, Rotation::R0] {
                 let what = format!("{display:?} to {}", screen.degrees());
-                rig.focus("Screen orientation");
+                rig.focus("Orientation");
                 rig.tap(&[Control::A]);
                 assert_eq!(rig.screen(), "options", "{what}");
                 rig.focus(label(screen));
@@ -260,17 +259,13 @@ fn a_change_of_the_screen_orientation_applies_at_once_and_is_stored() {
                 rig.frames(1);
                 assert!(rig.shell().guard().pending().is_none(), "{what}: no prompt");
                 assert_eq!(rig.screen(), "display", "{what}");
-                assert_eq!(
-                    rig.focused().as_deref(),
-                    Some("Screen orientation"),
-                    "{what}"
-                );
+                assert_eq!(rig.focused().as_deref(), Some("Orientation"), "{what}");
                 assert_eq!(canvas(&mut rig), canvas_at(screen), "{what}");
                 let row = rig
                     .tree()
                     .rows
                     .into_iter()
-                    .find(|r| r.label == "Screen orientation")
+                    .find(|r| r.label == "Orientation")
                     .expect("the row");
                 assert!(!row.clipped, "{what}: {row:?}");
                 let last = rig.display.frames().last().expect("a frame").scene;
@@ -283,17 +278,9 @@ fn a_change_of_the_screen_orientation_applies_at_once_and_is_stored() {
                 assert_eq!(rig.shell().config().orientation().screen, screen, "{what}");
                 // Down still moves to the next row in the new form.
                 rig.tap(&[Control::Down]);
-                assert_ne!(
-                    rig.focused().as_deref(),
-                    Some("Screen orientation"),
-                    "{what}"
-                );
+                assert_ne!(rig.focused().as_deref(), Some("Orientation"), "{what}");
                 rig.tap(&[Control::Up]);
-                assert_eq!(
-                    rig.focused().as_deref(),
-                    Some("Screen orientation"),
-                    "{what}"
-                );
+                assert_eq!(rig.focused().as_deref(), Some("Orientation"), "{what}");
             }
             // The menu mode is the same at every orientation.
             assert_eq!(
@@ -378,6 +365,40 @@ fn the_game_orientation_of_the_video_page_turns_the_running_game() {
             game_file.contains("rotation = \"90\""),
             "the game file: {game_file}"
         );
+    });
+}
+
+#[test]
+#[ignore = "tier 2"]
+fn the_orientation_row_and_every_other_display_row_take_one_line_in_landscape() {
+    let name = test_name(
+        module_path!(),
+        "the_orientation_row_and_every_other_display_row_take_one_line_in_landscape",
+    );
+    in_child(&name, |dir| {
+        let mut rig = Rig::new(dir);
+        boot_list(&mut rig);
+        assert_eq!(canvas(&mut rig), (320, 240));
+        open_display(&mut rig);
+        rig.focus("Video output");
+        let mut heights = std::collections::BTreeMap::new();
+        for _ in 0..32 {
+            let rows = rig.tree().rows.into_iter();
+            for row in rows.filter(|r| r.setting.is_some() || PAGE_ROWS.contains(&r.label.as_str()))
+            {
+                heights.insert(row.label, row.bounds.h);
+            }
+            let before = rig.focused();
+            rig.tap(&[Control::Down]);
+            let now = rig.focused();
+            if now == before || now.as_deref() == Some("Video output") {
+                break;
+            }
+        }
+        let line = heights["Video output"];
+        assert_eq!(heights.get("Orientation"), Some(&line), "{heights:?}");
+        assert!(heights.values().all(|h| *h == line), "{heights:?}");
+        rig.finish();
     });
 }
 

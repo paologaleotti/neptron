@@ -282,7 +282,7 @@ pub const DISPLAY_KEYS: [&str; 14] = [
 /// stored, with no keep prompt.
 pub const ORIENTATION_KEYS: [&str; 2] = [DISPLAY_ORIENTATION, DISPLAY_ROTATION];
 
-/// The reason that the Screen orientation row is disabled in a game: a
+/// The reason that the Orientation row is disabled in a game: a
 /// turn would plan the game and the menu again at once.
 pub const ORIENTATION_IN_GAME: &str = "Not during a game";
 
@@ -806,7 +806,7 @@ enum View {
     Game,
 }
 
-/// The rows of the display panel. In a game the Screen orientation row is
+/// The rows of the display panel. In a game the Orientation row is
 /// disabled.
 pub fn display_page(config: &Config, names: Names<'_>, in_game: bool) -> SettingsPage {
     let mut rows: Vec<MenuItem> = DISPLAY_KEYS
@@ -2981,7 +2981,7 @@ mod tests {
             [
                 "Video output",
                 "Screen type",
-                "Screen orientation",
+                "Orientation",
                 "Picture style"
             ]
         );
@@ -4556,7 +4556,7 @@ mod tests {
                 "Screen type",
                 "TV standard",
                 "60 Hz games",
-                "Screen orientation",
+                "Orientation",
                 "Picture shape",
                 "Picture style",
                 "Refresh rate",

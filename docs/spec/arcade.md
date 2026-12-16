@@ -566,7 +566,7 @@ Since the picture mode (`docs/spec/video-policy-cases.md`, section 8), this key 
 
 The first time a vertical game gets the interlaced rung on a 15 kHz CRT or a TV with `display.vertical = exact`, the frontend shows this notice once (`VERTICAL_INTERLACED_TEXT` in `apps/neptron/src/notices.rs`):
 
-> This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Picture in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Screen orientation turns the menus and the games for a screen on its side.
+> This is a vertical game on a horizontal screen. It shows interlaced, with every pixel exact. Picture style Fit, in Settings > Display or in Picture in the quick menu, shows the whole picture as large as the screen allows, with no flicker. Settings > Display > Orientation turns the menus and the games for a screen on its side.
 
 The frontend keeps the notices already shown in `state/config/notices.toml` (open point A4). The writer thread of `apps/neptron/src/outbox.rs`, which does every file write of the frame loop, writes it as temp file, fsync, rename; the frame thread only sends the job. The menu process reads the file at boot with the settings. A deleted file shows the notice again and loses nothing.
 
@@ -663,7 +663,7 @@ What the game gets (`PadMask` in `neptron-session`), on each port of the core:
 
 TATE is a screen turned on its side. It gives a vertical game its native mode: DoDonPachi as 320x240 at 57.55 Hz, 240p, every pixel exact, no flicker. This is the best picture a CRT can give a vertical game, and a strong reason for a vertical cabinet. It needs the UI turned too, so it is a separate task: the first task after version 0.1 (OP-107).
 
-The owner decided the shape of TATE on 2026-11-19 (OP-107). [`tate.md`](tate.md) is the spec: the decisions, the turn of every case, the mode policy, the turned UI, the input, the settings and the work packages. ADR 0020 records the turned UI canvas in `Scene`. The design notes of this section moved to that spec, section 14, each with its outcome. The player sets "Screen orientation" in Settings > Display (`display.orientation`) and "Game rotation" in Picture in the quick menu (`display.rotation`, at the game level only).
+The owner decided the shape of TATE on 2026-11-19 (OP-107). [`tate.md`](tate.md) is the spec: the decisions, the turn of every case, the mode policy, the turned UI, the input, the settings and the work packages. ADR 0020 records the turned UI canvas in `Scene`. The design notes of this section moved to that spec, section 14, each with its outcome. The player sets "Orientation" in Settings > Display (`display.orientation`) and "Game rotation" in Picture in the quick menu (`display.rotation`, at the game level only).
 
 ### The results on a turned screen
 

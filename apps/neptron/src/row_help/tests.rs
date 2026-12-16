@@ -246,6 +246,39 @@ fn every_row_of_every_real_page_has_an_icon_but_the_data_rows() {
     }
 }
 
+/// The landscape label column holds [`LABEL_CHARS_MIN`] characters of the
+/// fixed-width font, so a label of that length or less takes one line.
+/// The rows of safe mode are not rows of the page itself: `Try my settings
+/// again` wraps there by design.
+#[test]
+fn every_label_of_the_display_page_fits_one_line_in_landscape() {
+    use neptron_ui::metrics::LABEL_CHARS_MIN;
+    let safe: Vec<String> = safe_mode_rows(Phase::Safe(SafeReason::FailedBoots))
+        .into_iter()
+        .map(|row| row.label)
+        .collect();
+    let pages: Vec<_> = real_pages()
+        .into_iter()
+        .filter(|page| page.is_for(neptron_ui::screens::DISPLAY_PAGE))
+        .collect();
+    assert!(!pages.is_empty());
+    for page in &pages {
+        for row in page.rows.iter().filter(|row| !safe.contains(&row.label)) {
+            assert!(
+                row.label.chars().count() <= LABEL_CHARS_MIN as usize,
+                "{:?} wraps beside the icon",
+                row.label
+            );
+        }
+    }
+    assert!(
+        pages
+            .iter()
+            .flat_map(|page| &page.rows)
+            .any(|row| row.label == "Orientation")
+    );
+}
+
 /// The labels of the icon table of the scene fixtures that no page of the
 /// test builds: the BIOS option of the Neo Geo core, which the test catalog
 /// does not have, and the row after a load of a state.

@@ -89,7 +89,7 @@ pub const HELPS: [(On, Row, &str); 64] = [
     (
         On::Page(DISPLAY_PAGE),
         Row::Setting(DISPLAY_ORIENTATION),
-        help::SCREEN_ORIENTATION,
+        help::ORIENTATION,
     ),
     (
         On::Page(DISPLAY_PAGE),

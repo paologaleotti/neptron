@@ -17,8 +17,8 @@ pub const SCREEN_TYPE: &str = "What screen is connected. NEPTRON sends only mode
 pub const TV_STANDARD: &str = "The colour and line system of the TV.";
 /// Display panel: 60 Hz games.
 pub const SIXTY_HZ_GAMES: &str = "What a 60 Hz game gets on a PAL TV.";
-/// Display panel: Screen orientation.
-pub const SCREEN_ORIENTATION: &str = "How the screen stands. The menus and the games turn with it.";
+/// Display panel: Orientation.
+pub const ORIENTATION: &str = "How the screen stands. The menus and the games turn with it.";
 /// Display panel and the Picture page: Picture shape.
 pub const PICTURE_SHAPE: &str = "How wide the game is on a TV.";
 /// Display panel and the Picture page: Picture style.
@@ -148,7 +148,7 @@ pub const ALL: [&str; 63] = [
     SCREEN_TYPE,
     TV_STANDARD,
     SIXTY_HZ_GAMES,
-    SCREEN_ORIENTATION,
+    ORIENTATION,
     PICTURE_SHAPE,
     PICTURE_STYLE,
     REFRESH_RATE,
