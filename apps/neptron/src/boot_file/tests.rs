@@ -209,28 +209,55 @@ fn a_file_with_comments_only_stores_its_hash() {
 }
 
 /// The commented key lines of the `[display]` section of a shipped
-/// file: the line with its `# ` removed, the key, and the choices that its
-/// comment names.
+/// file: the setting (the line with its `# ` and its comment removed), the
+/// key, and its choices. A key line with a comment after the value takes
+/// the choices that the comment names. A key line with no comment takes
+/// the value rows below it (see [`value_row`]); its prose lines name no
+/// choice.
 fn commented_keys(file: &str) -> Vec<(String, String, Vec<String>)> {
+    let mut out: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut in_display = false;
-    file.lines()
-        .filter(|line| {
-            if line.starts_with('[') {
-                in_display = *line == "[display]";
-            }
-            in_display
-        })
-        .filter_map(|line| {
-            let line = line.strip_prefix("# ")?;
-            let (key, _) = line.split_once('=')?;
-            let (setting, comment) = line.split_once('#')?;
-            Some((
-                setting.trim().to_owned(),
+    let mut rows_of_last = false;
+    for line in file.lines() {
+        if line.starts_with('[') {
+            in_display = line == "[display]";
+            rows_of_last = false;
+            continue;
+        }
+        if !in_display {
+            continue;
+        }
+        if let Some((key, value)) = line
+            .strip_prefix("# ")
+            .and_then(|rest| rest.split_once('='))
+            .filter(|(key, _)| !key.trim().is_empty() && !key.trim().contains(' '))
+        {
+            let (value, comment) = value.split_once('#').unwrap_or((value, ""));
+            rows_of_last = comment.is_empty();
+            out.push((
+                format!("{} = {}", key.trim(), value.trim()),
                 key.trim().to_owned(),
-                choices(comment),
-            ))
-        })
-        .collect()
+                if rows_of_last {
+                    Vec::new()
+                } else {
+                    choices(comment)
+                },
+            ));
+        } else if rows_of_last && let (Some(value), Some(last)) = (value_row(line), out.last_mut())
+        {
+            last.2.push(value.to_owned());
+        }
+    }
+    out
+}
+
+/// The value of a value row: `#   value  help`, the value in the first
+/// column after `#   ` and at least two spaces before its help. A prose
+/// line has one space after its first word, so it is no row.
+fn value_row(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("#   ")?;
+    let (value, help) = rest.split_once(' ')?;
+    (!value.is_empty() && help.starts_with(' ')).then_some(value)
 }
 
 /// The values a comment names: the first word of each `|` part, or the
@@ -252,6 +279,39 @@ fn choices(comment: &str) -> Vec<String> {
         }
     }
     out
+}
+
+#[test]
+fn commented_keys_read_inline_choices_and_value_rows_but_no_prose() {
+    let file = "[video]\n# output = \"auto\"\n#   auto        x\n\n[display]\n\
+        # tv = \"auto\"   # auto | pal\n\
+        # monitor = \"auto\"\n\
+        #   The Screen type: a line of prose = no key.\n\
+        #   generic_15  a 15 kHz monitor\n\
+        #   With \"auto\" and no EDID: no signal\n\
+        #   auto        the EDID decides\n\
+        # orientation = \"0\"   # 0 | 90\n";
+    let strings = |items: &[&str]| items.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        commented_keys(file),
+        vec![
+            (
+                "tv = \"auto\"".to_owned(),
+                "tv".to_owned(),
+                strings(&["auto", "pal"])
+            ),
+            (
+                "monitor = \"auto\"".to_owned(),
+                "monitor".to_owned(),
+                strings(&["generic_15", "auto"])
+            ),
+            (
+                "orientation = \"0\"".to_owned(),
+                "orientation".to_owned(),
+                strings(&["0", "90"])
+            ),
+        ]
+    );
 }
 
 #[test]
@@ -303,7 +363,10 @@ fn each_commented_key_and_its_choices_are_accepted_by_the_schema() {
                     "{key} = {choice}: {:?}",
                     decision.problems
                 );
-                if key == "monitor" && choice != "auto" {
+                if key == "monitor"
+                    && choice != crate::display::AUTO
+                    && choice != crate::display::FLAT
+                {
                     assert!(
                         monitors.join(format!("{choice}.toml")).is_file(),
                         "no profile {choice}"
