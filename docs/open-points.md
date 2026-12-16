@@ -1598,3 +1598,48 @@ The state column is one line. The full entry below is the reference.
 - Default: yes. A larger difference gives the speed alert as on every output.
 - Where: section 5.5 of `docs/spec/rgb-boards.md` (steps 8 and 11), ADR 0035 decision 6, `crates/neptron-modeline/src/grid.rs`.
 - How to change: change `match_mhz` and `edge_match_mhz`.
+
+### OP-164: Does a 15 kHz picture that an install with `auto` kept before count as a chosen Screen type?
+
+- Raised by: T152 (2026-12-16)
+- Status: open
+- Question: Does a 15 kHz picture that an install with `auto` kept before count as a chosen Screen type?
+- Default: no. Such an install gets no signal until the Screen type is set, because nobody may have seen that picture on this monitor.
+- Where: section 9 of `docs/spec/tube-choice.md`, `Detected::usable_last_known_good` in `apps/neptron/src/display.rs`.
+- How to change: let `usable_last_known_good` take any entry with `auto`.
+
+### OP-165: Does a digital connector with no EDID (an HDMI or DP display whose EDID read fails) get no signal?
+
+- Raised by: T152 (2026-12-16)
+- Status: open
+- Question: Does a digital connector with no EDID (an HDMI or DP display whose EDID read fails) get no signal?
+- Default: yes. The output can be an adapter to a tube. The picture comes when the EDID reads.
+- Where: rule 4.1 and row 19 of `docs/spec/tube-choice.md`.
+- How to change: give such a connector the 15 kHz safe start again.
+
+### OP-166: Does an EDID of version 1.0 to 1.2 count when its first descriptor is not a detailed timing?
+
+- Raised by: T152 (2026-12-16)
+- Status: open
+- Question: Does an EDID of version 1.0 to 1.2 count when its first descriptor is not a detailed timing?
+- Default: no. With no timing, the range cannot be checked against the monitor's own mode.
+- Where: section 5.2 of `docs/spec/tube-choice.md`, `crates/neptron-platform/src/edid.rs`.
+- How to change: allow it for revisions 0 to 2 and skip the check of section 5.4.
+
+### OP-167: Does NEPTRON read the DisplayPort branch data of a DP-to-VGA converter?
+
+- Raised by: T152 (2026-12-16)
+- Status: open
+- Question: Does NEPTRON read the DisplayPort branch data of a DP-to-VGA converter?
+- Default: no. Every converter is unknown: a 25 MHz lowest pixel clock and the maximum of the EDID. Task T154 holds the work.
+- Where: section 7 of `docs/spec/tube-choice.md`.
+- How to change: do T154.
+
+### OP-168: Does a `DPI` connector with no declared board get no signal with `auto`?
+
+- Raised by: T152 (2026-12-16)
+- Status: open
+- Question: Does a `DPI` connector with no declared board get no signal with `auto`?
+- Default: yes.
+- Where: section 10 of `docs/spec/tube-choice.md`.
+- How to change: give it `generic_15`.
