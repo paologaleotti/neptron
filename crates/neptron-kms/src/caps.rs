@@ -1,9 +1,13 @@
 use neptron_types::GpuCaps;
 
-/// `caps` with its highest pixel clock and its largest mode lowered to
-/// those of `limit`, never raised. The other values stay.
+/// `caps` narrowed to `limit`: its highest pixel clock and its largest
+/// mode lowered to those of `limit`, and its lowest pixel clock raised to
+/// that of `limit`, never the other way. The floor of a converter path
+/// (an analog port behind a digital connector) holds after the open in
+/// this way. The other values stay.
 pub fn lowered_caps(caps: &GpuCaps, limit: &GpuCaps) -> GpuCaps {
     GpuCaps {
+        pclock_min_hz: caps.pclock_min_hz.max(limit.pclock_min_hz),
         pclock_max_hz: caps.pclock_max_hz.min(limit.pclock_max_hz),
         max_width: caps.max_width.min(limit.max_width),
         max_height: caps.max_height.min(limit.max_height),
@@ -49,5 +53,22 @@ mod tests {
             ..DIGITAL
         };
         assert_eq!(lowered_caps(&DIGITAL, &high), DIGITAL);
+    }
+
+    /// The caps of an analog output with a low clock floor, narrowed to
+    /// the policy caps of a converter path: the floor of 25 MHz holds, so
+    /// the validator refuses a mode under it.
+    #[test]
+    fn the_floor_of_a_converter_holds() {
+        let opened = GpuCaps {
+            pclock_min_hz: 1,
+            ..DIGITAL
+        };
+        let converter = GpuCaps {
+            pclock_min_hz: 25_000_000,
+            ..opened
+        };
+        assert_eq!(lowered_caps(&opened, &converter).pclock_min_hz, 25_000_000);
+        assert_eq!(lowered_caps(&converter, &opened).pclock_min_hz, 25_000_000);
     }
 }
