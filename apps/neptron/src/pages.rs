@@ -1080,13 +1080,14 @@ pub(crate) fn fit_name(name: &str, room: usize) -> String {
     format!("{}...", kept.trim_end())
 }
 
-/// The rows of the first page of the quick menu: resume, the volume of the
-/// game, the Controller of the game, the video page, the Disc page for a
-/// game whose core holds two discs or more (`discs`), the Settings page and
-/// quit. `pad` is the name of the analog pad of the core; with none the
-/// Controller row is disabled. `game_options` says whether the core shows
-/// an option on the system of the game; with none the Game options row is
-/// disabled.
+/// The rows of the first page of the quick menu: resume, quit, the volume
+/// of the game, the Controller of the game, the video page, the Disc page
+/// for a game whose core holds two discs or more (`discs`) and the Settings
+/// page. The shell puts the save state rows after quit
+/// ([`crate::state_pages::place_quick_rows`]). `pad` is the name of the
+/// analog pad of the core; with none the Controller row is disabled.
+/// `game_options` says whether the core shows an option on the system of
+/// the game; with none the Game options row is disabled.
 pub fn quick_menu_page(
     config: &Config,
     names: Names<'_>,
@@ -1094,7 +1095,10 @@ pub fn quick_menu_page(
     pad: Option<&str>,
     game_options: bool,
 ) -> SettingsPage {
-    let mut rows = vec![action(1, RESUME_LABEL, RESUME, Icon::Resume)];
+    let mut rows = vec![
+        action(1, RESUME_LABEL, RESUME, Icon::Resume),
+        action(3, QUIT_LABEL, QUIT_GAME, Icon::Quit),
+    ];
     rows.extend(
         QUICK_MENU_KEYS
             .iter()
@@ -1116,7 +1120,6 @@ pub fn quick_menu_page(
         rows.push(page_row(9, DISC_LABEL, DISC_PAGE, Icon::Disc));
     }
     rows.push(page_row(5, SETTINGS_LABEL, SETTINGS_PAGE, Icon::Settings));
-    rows.push(action(3, QUIT_LABEL, QUIT_GAME, Icon::Quit));
     SettingsPage::new(QUICK_MENU_PAGE, "Quick menu", rows)
 }
 
@@ -1413,7 +1416,7 @@ pub const KEYBOARD_LABEL: &str = "Keyboard";
 /// The label of the quick menu row that goes back to the game.
 pub const RESUME_LABEL: &str = "Resume";
 /// The label of the quick menu row that opens the Settings page. The shell
-/// puts the state rows before it.
+/// puts the Continue next time row before it.
 pub const SETTINGS_LABEL: &str = "Settings";
 /// The label of the quick menu row that ends the game.
 pub const QUIT_LABEL: &str = "Quit game";
@@ -4478,39 +4481,39 @@ mod tests {
             .collect();
         assert_eq!(rows.len(), 8);
         assert_eq!(rows[0], ("Resume", &SettingValue::Action(RESUME)));
-        assert_eq!(rows[1].0, "Volume");
-        assert!(page.rows[1].scopes.game, "the volume of the game");
-        assert_eq!(rows[2].0, PAD_TYPE_LABEL);
+        assert_eq!(rows[1], ("Quit game", &SettingValue::Action(QUIT_GAME)));
+        assert_eq!(rows[2].0, "Volume");
+        assert!(page.rows[2].scopes.game, "the volume of the game");
+        assert_eq!(rows[3].0, PAD_TYPE_LABEL);
         assert_eq!(
-            rows[3],
+            rows[4],
             (
                 crate::core_pages::GAME_OPTIONS_LABEL,
                 &SettingValue::Page(crate::core_pages::GAME_OPTIONS_PAGE)
             )
         );
         assert_eq!(
-            page.rows[3].unavailable.as_deref(),
+            page.rows[4].unavailable.as_deref(),
             Some(crate::core_pages::NONE_FOR_SYSTEM)
         );
-        assert_eq!(rows[4], ("Picture", &SettingValue::Page(VIDEO_PAGE)));
+        assert_eq!(rows[5], ("Picture", &SettingValue::Page(VIDEO_PAGE)));
         assert_eq!(
-            rows[5],
+            rows[6],
             (POSITION_LABEL, &SettingValue::Page(POSITION_CHOICE_PAGE))
         );
-        assert_eq!(rows[6], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
-        assert_eq!(rows[7], ("Quit game", &SettingValue::Action(QUIT_GAME)));
+        assert_eq!(rows[7], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
         let icons: Vec<_> = page.rows.iter().map(|r| r.icon).collect();
         assert_eq!(
             icons,
             [
                 Icon::Resume,
+                Icon::Quit,
                 Icon::Volume,
                 Icon::Joystick,
                 Icon::Options,
                 Icon::PictureStyle,
                 Icon::Position,
                 Icon::Settings,
-                Icon::Quit,
             ]
             .map(Some)
         );
@@ -5310,17 +5313,17 @@ mod tests {
             labels,
             [
                 "Resume",
+                "Quit game",
                 "Volume",
                 "Controller type",
                 crate::core_pages::GAME_OPTIONS_LABEL,
                 "Picture",
                 POSITION_LABEL,
                 "Disc",
-                "Settings",
-                "Quit game"
+                "Settings"
             ]
         );
-        assert_eq!(page.rows[6].value, SettingValue::Page(DISC_PAGE));
+        assert_eq!(page.rows[7].value, SettingValue::Page(DISC_PAGE));
     }
 
     #[test]

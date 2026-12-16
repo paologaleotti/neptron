@@ -217,12 +217,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     Stage::List(_) | Stage::Ended => (None, Some(StatesOff::NotForThisGame)),
                 };
                 let rows = state_pages::quick_rows(&self.config, names, states, off);
-                let at = page
-                    .rows
-                    .iter()
-                    .position(|r| r.label == pages::SETTINGS_LABEL)
-                    .unwrap_or(page.rows.len());
-                page.rows.splice(at..at, rows);
+                state_pages::place_quick_rows(&mut page, rows);
                 page
             }
             state_pages::SAVE_STATE_PAGE | state_pages::LOAD_STATE_PAGE => {

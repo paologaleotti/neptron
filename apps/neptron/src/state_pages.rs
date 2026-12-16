@@ -13,6 +13,7 @@ use neptron_session::{
 };
 use neptron_settings::GAME_RESUME_ON_START;
 use neptron_ui::icons::Icon;
+use neptron_ui::screens::{QUIT_GAME, SETTINGS_PAGE};
 use neptron_ui::snapshot::{
     ActionId, MenuItem, NoticeKind, PageId, RowPicture, SettingKey, SettingValue, SettingsPage,
 };
@@ -197,6 +198,16 @@ pub fn now_s() -> u64 {
     if now >= CLOCK_KNOWN_AFTER_S { now } else { 0 }
 }
 
+/// The rows of the save states in the quick menu, and the row that
+/// continues the game at the next start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuickRows {
+    /// Save state, Load state, and Undo load while a load can be undone.
+    pub states: Vec<MenuItem>,
+    /// Continue next time at the game level, when the display shows it.
+    pub resume_on_start: Option<MenuItem>,
+}
+
 /// The rows of the quick menu: Save state, Load state, Undo load while a
 /// load can be undone, and Continue next time at the game level. `states` is
 /// `None` for a game with no states.
@@ -205,7 +216,7 @@ pub fn quick_rows(
     names: Names<'_>,
     states: Option<&StateSlots>,
     off: Option<StatesOff>,
-) -> Vec<MenuItem> {
+) -> QuickRows {
     let page = |n: u32, label: &str, page: PageId, help: &str, icon: Icon| {
         MenuItem::new(
             SettingKey(ACTION_KEY_BASE + n),
@@ -255,11 +266,30 @@ pub fn quick_rows(
             .with_icon(Icon::Undo),
         );
     }
-    rows.extend(
-        crate::pages::game_row(config, names, GAME_RESUME_ON_START)
+    QuickRows {
+        states: rows,
+        resume_on_start: crate::pages::game_row(config, names, GAME_RESUME_ON_START)
             .map(|r| r.with_help(RESUME_HELP)),
-    );
-    rows
+    }
+}
+
+/// Puts `rows` into the first page of the quick menu: the save state rows
+/// after Quit game, and Continue next time before Settings. A page with no
+/// such row gets them at its end.
+pub fn place_quick_rows(page: &mut SettingsPage, rows: QuickRows) {
+    let after_quit = page
+        .rows
+        .iter()
+        .position(|r| r.value == SettingValue::Action(QUIT_GAME))
+        .map_or(page.rows.len(), |at| at + 1);
+    page.rows.splice(after_quit..after_quit, rows.states);
+    let before_settings = page
+        .rows
+        .iter()
+        .position(|r| r.value == SettingValue::Page(SETTINGS_PAGE))
+        .unwrap_or(page.rows.len());
+    page.rows
+        .splice(before_settings..before_settings, rows.resume_on_start);
 }
 
 /// The slot list of the Save state page (`save`) or of the Load state
@@ -518,6 +548,88 @@ pub fn resume_notice(outcome: &ResumeOutcome) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn labelled(label: &str, value: SettingValue) -> MenuItem {
+        MenuItem::new(SettingKey(0), label, value)
+    }
+
+    fn text(label: &str) -> MenuItem {
+        labelled(label, SettingValue::Text(String::new()))
+    }
+
+    fn rows_of(states: &[&str], resume: Option<&str>) -> QuickRows {
+        QuickRows {
+            states: states.iter().map(|l| text(l)).collect(),
+            resume_on_start: resume.map(text),
+        }
+    }
+
+    fn labels(page: &SettingsPage) -> Vec<&str> {
+        page.rows.iter().map(|r| r.label.as_str()).collect()
+    }
+
+    #[test]
+    fn the_states_follow_quit_and_continue_comes_before_settings() {
+        let mut page = SettingsPage::new(
+            neptron_ui::screens::QUICK_MENU_PAGE,
+            "Quick menu",
+            vec![
+                labelled("Resume", SettingValue::Action(neptron_ui::screens::RESUME)),
+                labelled("Quit game", SettingValue::Action(QUIT_GAME)),
+                text("Volume"),
+                text("Disc"),
+                labelled("Settings", SettingValue::Page(SETTINGS_PAGE)),
+            ],
+        );
+        place_quick_rows(
+            &mut page,
+            rows_of(
+                &["Save state", "Load state", "Undo load"],
+                Some("Continue next time"),
+            ),
+        );
+        assert_eq!(
+            labels(&page),
+            [
+                "Resume",
+                "Quit game",
+                "Save state",
+                "Load state",
+                "Undo load",
+                "Volume",
+                "Disc",
+                "Continue next time",
+                "Settings",
+            ]
+        );
+    }
+
+    #[test]
+    fn absent_rows_stay_absent_and_a_page_with_no_anchor_gets_them_at_its_end() {
+        let mut page = SettingsPage::new(
+            neptron_ui::screens::QUICK_MENU_PAGE,
+            "Quick menu",
+            vec![
+                labelled("Quit game", SettingValue::Action(QUIT_GAME)),
+                labelled("Settings", SettingValue::Page(SETTINGS_PAGE)),
+            ],
+        );
+        place_quick_rows(&mut page, rows_of(&[], None));
+        assert_eq!(labels(&page), ["Quit game", "Settings"]);
+        let mut bare = SettingsPage::new(
+            neptron_ui::screens::QUICK_MENU_PAGE,
+            "Quick menu",
+            vec![text("Volume")],
+        );
+        place_quick_rows(
+            &mut bare,
+            rows_of(&["Save state"], Some("Continue next time")),
+        );
+        assert_eq!(
+            labels(&bare),
+            ["Volume", "Save state", "Continue next time"]
+        );
+    }
 
     #[test]
     fn dates_are_utc_and_short() {

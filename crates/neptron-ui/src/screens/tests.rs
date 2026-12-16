@@ -1028,7 +1028,7 @@ fn menu_opens_the_quick_menu_over_the_game_and_back_resumes() {
 #[test]
 fn quit_stops_the_game_and_the_list_comes_back() {
     let (mut run, mut snap) = quick_menu();
-    run.step(&snap, &[Up, Down, Down, Down, Down]);
+    run.step(&snap, &[Up, Down]);
     assert_eq!(run.focused(), Some("Quit game"));
     run.step(&snap, &[Accept]);
     assert_eq!(run.intents(), [Intent::QuitGame]);
@@ -1189,7 +1189,7 @@ fn back_in_the_prompt_returns_to_the_quick_menu() {
     assert!(run.intents().is_empty());
     assert_eq!(run.screen(), "quick-menu");
     assert_eq!(run.focused(), Some("Picture"));
-    run.step(&snap, &[Down, Down, Accept]);
+    run.step(&snap, &[Up, Up, Accept]);
     assert_eq!(run.screen(), "quick-menu/keep");
     run.step(&snap, &[Accept]);
     assert_eq!(run.intents(), [Intent::QuitGame]);
@@ -1219,7 +1219,7 @@ fn a_reset_leaves_nothing_to_keep() {
 #[test]
 fn the_display_panel_opens_from_the_quick_menu_and_returns_to_it() {
     let (mut run, mut snap) = quick_menu();
-    run.step(&snap, &[Down, Down, Down, Accept]);
+    run.step(&snap, &[Down, Down, Down, Down, Accept]);
     assert_eq!(run.screen(), "settings");
     assert!(run.intents().is_empty(), "the UI shows the Settings page");
     run.step(&snap, &[Accept]);
@@ -1269,7 +1269,7 @@ fn the_grid_pattern_opens_from_the_display_panel_and_the_quick_menu() {
     {
         row.value = crate::snapshot::SettingValue::Page(super::GRID_PAGE);
     }
-    run.step(&snap, &[Down, Down, Down, Accept]);
+    run.step(&snap, &[Down, Down, Down, Down, Accept]);
     assert_eq!(run.screen(), "pattern/grid");
     assert!(run.screens.shows_ui());
     run.step(&snap, &[Accept]);
@@ -1306,9 +1306,13 @@ fn a_static_screen_allocates_nothing_after_its_first_frame() {
         (&confirm, &TO_DISPLAY, "confirm"),
         (&noticed, &[], "notice"),
         (&quick, &[Menu], "quick-menu"),
-        (&quick, &[Menu, Down, Down, Down, Accept], "settings"),
+        (&quick, &[Menu, Down, Down, Down, Down, Accept], "settings"),
         (&video, &TO_VIDEO, "quick-menu/video"),
-        (&video, &[Menu, Down, Down, Down, Accept, Down], "settings"),
+        (
+            &video,
+            &[Menu, Down, Down, Down, Down, Accept, Down],
+            "settings",
+        ),
         (&video, &TO_GAME_DISPLAY, "display"),
         (
             &with_display(),
@@ -1676,10 +1680,10 @@ fn the_hint_follows_the_focused_row_of_the_quick_menu() {
     let (mut run, snap) = quick_menu();
     let expected = [
         ("Resume", "Accept: choose"),
+        ("Quit game", "Accept: choose"),
         ("Volume", "Left/Right: change"),
         ("Picture", "Accept: open"),
         ("Settings", "Accept: open"),
-        ("Quit game", "Accept: choose"),
     ];
     for (row, hint) in expected {
         assert_eq!(run.focused(), Some(row));
@@ -1758,7 +1762,7 @@ fn the_options_of_a_sub_page_wait_for_it_and_their_change_can_move() {
 #[test]
 fn back_after_a_quit_request_gives_the_quick_menu_back() {
     let (mut run, snap) = quick_menu();
-    run.step(&snap, &[Down, Down, Down, Down, Accept]);
+    run.step(&snap, &[Down, Accept]);
     assert_eq!(run.intents(), [Intent::QuitGame]);
     run.step(&snap, &[Up, Accept]);
     assert!(
@@ -2248,7 +2252,7 @@ fn the_largest_skin_keeps_the_rows_in_their_box() {
             run.step(&snap, &[Down]);
         }
         let first = snap.clone();
-        run.step(&snap, &[Up, Up, Accept]);
+        run.step(&snap, &[Up, Accept]);
         snap.settings = video_page();
         run.step(&snap, &[]);
         assert_eq!(run.screen(), "quick-menu/video");
@@ -2375,7 +2379,7 @@ fn the_quick_menu_volume_writes_the_game_level_at_once() {
         *volume = volume_row(60, Level::System, crate::snapshot::Scopes::ALL);
     }
     run.step(&snap, &[]);
-    run.step(&snap, &[Menu, Down]);
+    run.step(&snap, &[Menu, Down, Down]);
     assert_eq!(run.focused(), Some("Volume"));
     run.step(&snap, &[Left]);
     assert_eq!(
@@ -2413,7 +2417,7 @@ fn back_closes_one_level_and_gives_the_focus_back_to_its_row() {
     let (mut run, first) = quick_menu();
     let mut display = first.clone();
     display.settings = with_display().settings;
-    run.step(&first, &[Down, Down, Down, Accept, Accept]);
+    run.step(&first, &[Down, Down, Down, Down, Accept, Accept]);
     run.step(&display, &[Down, Down, Accept]);
     assert_eq!(run.screen(), "options");
     run.step(&display, &[Back]);
@@ -2480,7 +2484,7 @@ fn the_title_band_shows_where_the_player_is() {
     assert_eq!(title(&run), ("Astro Racer", None));
     let mut display = first.clone();
     display.settings = with_display().settings;
-    run.step(&first, &[Down, Down, Down, Accept, Accept]);
+    run.step(&first, &[Down, Down, Down, Down, Accept, Accept]);
     run.step(&display, &[Down, Accept]);
     assert_eq!(
         title(&run),
@@ -2501,7 +2505,7 @@ fn a_long_breadcrumb_keeps_its_end_and_the_tree_keeps_it_whole() {
     assert_eq!(whole, Some(super::scenes::LONG_TITLE));
     assert!(run.frame.tree.rows().all(|r| !r.clipped));
 
-    run.step(&snap, &[Down, Down, Accept]);
+    run.step(&snap, &[Down, Down, Down, Accept]);
     snap.settings = super::scenes::video_page();
     run.step(&snap, &[Down, Accept]);
     let (shown, whole) = title(&run);
@@ -2532,7 +2536,7 @@ fn a_global_panel_opened_after_a_change_does_not_forget_it() {
     // The volume of the game, then Settings > Audio, which holds the volume
     // at the global level.
     let (mut run, first) = quick_menu();
-    run.step(&first, &[Down, Left]);
+    run.step(&first, &[Down, Down, Left]);
     assert_eq!(run.intents(), [volume_75(Level::Game)]);
     let first = with_volume(&first, 75, Level::Game);
     run.step(&first, &[Down, Down, Accept, Down, Accept]);
@@ -2561,7 +2565,7 @@ fn a_global_panel_opened_after_a_change_does_not_forget_it() {
 #[test]
 fn a_stale_page_in_the_snapshot_does_not_forget_a_change() {
     let (mut run, first) = quick_menu();
-    run.step(&first, &[Down, Left]);
+    run.step(&first, &[Down, Down, Left]);
     let first = with_volume(&first, 75, Level::Game);
     run.step(&first, &[Down, Down, Accept, Down, Accept]);
     let mut audio = with_audio();
@@ -2574,7 +2578,7 @@ fn a_stale_page_in_the_snapshot_does_not_forget_a_change() {
 #[test]
 fn a_change_and_back_in_one_frame_asks_where_to_keep_it() {
     let (mut run, first) = quick_menu();
-    run.step(&first, &[Down, Left, Back]);
+    run.step(&first, &[Down, Down, Left, Back]);
     assert_eq!(run.intents(), [volume_75(Level::Game)]);
     assert_eq!(
         run.screen(),
@@ -2588,7 +2592,7 @@ fn a_change_and_back_in_one_frame_asks_where_to_keep_it() {
 #[test]
 fn a_change_taken_back_while_the_prompt_is_open_is_not_moved() {
     let (mut run, first) = quick_menu();
-    run.step(&first, &[Down, Left]);
+    run.step(&first, &[Down, Down, Left]);
     let applied = with_volume(&first, 75, Level::Game);
     run.step(&applied, &[Back]);
     assert_eq!(run.screen(), "quick-menu/keep");
@@ -3631,7 +3635,7 @@ fn a_change_of_form_keeps_the_screen_and_its_cursor_on_every_screen_kind() {
     let mut run = Run::new();
     let mut snap = in_game();
     run.step(&snap, &[]);
-    run.step(&snap, &[Menu, Down]);
+    run.step(&snap, &[Menu, Down, Down]);
     assert_eq!(run.screen(), "quick-menu");
     turn_and_back(&mut run, &snap);
     run.step(&snap, &[Down, Accept]);

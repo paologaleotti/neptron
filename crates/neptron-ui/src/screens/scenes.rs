@@ -981,8 +981,9 @@ pub(super) fn with_system(reason: Option<&str>) -> Snapshot {
 }
 
 /// The path from a running game to the video page of the quick menu.
-pub(super) const TO_VIDEO: [UiAction; 4] = [
+pub(super) const TO_VIDEO: [UiAction; 5] = [
     UiAction::Menu,
+    UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Accept,
@@ -990,8 +991,9 @@ pub(super) const TO_VIDEO: [UiAction; 4] = [
 
 /// The path from a running game to the display panel, through the
 /// Settings page of the quick menu.
-pub(super) const TO_GAME_DISPLAY: [UiAction; 6] = [
+pub(super) const TO_GAME_DISPLAY: [UiAction; 7] = [
     UiAction::Menu,
+    UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
@@ -2049,7 +2051,7 @@ fn bios_files_none(frame: &mut UiFrame, theme: &Theme, form: Form) {
 pub(super) fn in_disc_game() -> Snapshot {
     let mut snap = in_game();
     let disc = MenuItem::new(SettingKey(15), "Disc", SettingValue::Page(DISC_PAGE));
-    snap.settings.rows.insert(3, disc);
+    snap.settings.rows.insert(4, disc);
     fill_icons(&mut snap.settings);
     snap
 }
@@ -2064,6 +2066,7 @@ fn quick_menu_disc(frame: &mut UiFrame, theme: &Theme, form: Form) {
         &snap,
         &[
             UiAction::Menu,
+            UiAction::Down,
             UiAction::Down,
             UiAction::Down,
             UiAction::Down,
@@ -2082,6 +2085,7 @@ fn disc(frame: &mut UiFrame, theme: &Theme, form: Form) {
         &snap,
         &[
             UiAction::Menu,
+            UiAction::Down,
             UiAction::Down,
             UiAction::Down,
             UiAction::Down,
@@ -2787,10 +2791,10 @@ pub(super) fn quick_rows() -> Vec<MenuItem> {
     let page = |key, label, id| MenuItem::new(key, label, SettingValue::Page(id));
     vec![
         action(10, "Resume", RESUME),
+        action(12, "Quit game", QUIT_GAME),
         volume_row(80, Level::Default, Scopes::ALL),
         page(VIDEO_ROW, "Picture", VIDEO_PAGE),
         page(SETTINGS_ROW, "Settings", SETTINGS_PAGE),
-        action(12, "Quit game", QUIT_GAME),
     ]
 }
 
@@ -2825,7 +2829,12 @@ fn quick_menu(frame: &mut UiFrame, theme: &Theme, form: Form) {
     screens.update(&snap, &[], frame);
     screens.update(
         &snap,
-        &[UiAction::Menu, UiAction::Down, UiAction::Down],
+        &[
+            UiAction::Menu,
+            UiAction::Down,
+            UiAction::Down,
+            UiAction::Down,
+        ],
         frame,
     );
 }
@@ -3035,7 +3044,7 @@ fn position_in_game(
 ) {
     let mut snap = in_game();
     snap.settings.rows.insert(
-        3,
+        4,
         MenuItem::new(SettingKey(13), "Picture position", SettingValue::Page(page)),
     );
     fill_icons(&mut snap.settings);
@@ -3043,6 +3052,7 @@ fn position_in_game(
     screens.update(&snap, &[], frame);
     let to_position = [
         UiAction::Menu,
+        UiAction::Down,
         UiAction::Down,
         UiAction::Down,
         UiAction::Down,
@@ -3157,7 +3167,11 @@ fn quick_menu_volume(frame: &mut UiFrame, theme: &Theme, form: Form) {
     fill_icons(&mut snap.settings);
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &[], frame);
-    screens.update(&snap, &[UiAction::Menu, UiAction::Down], frame);
+    screens.update(
+        &snap,
+        &[UiAction::Menu, UiAction::Down, UiAction::Down],
+        frame,
+    );
 }
 
 #[cfg(test)]

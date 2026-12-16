@@ -131,9 +131,10 @@ fn real_pages() -> Vec<SettingsPage> {
             tray_open: false,
         });
         let mut quick = quick_menu_page(&config, names, discs, Some("DualShock"), true);
-        quick
-            .rows
-            .extend(crate::state_pages::quick_rows(&config, names, None, None));
+        crate::state_pages::place_quick_rows(
+            &mut quick,
+            crate::state_pages::quick_rows(&config, names, None, None),
+        );
         pages.push(quick);
     }
     let names = names(&presets, &detected, DisplayClass::Crt);
