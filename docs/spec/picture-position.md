@@ -71,11 +71,11 @@ The keys are expert keys of the schema: no plain row shows them, and the "Pictur
 
 ## 4. The screens
 
-**Settings > Display.** A row "Picture position" after "Grid pattern". It opens the position screen at the global level, on the grid pattern (the grid, the border, the centre cross and the corner marks of `pattern/grid`). On a flat panel the row is disabled.
+**Settings > Display.** A row "Picture position" after "Grid pattern". It opens the position screen at the global level, on the grid pattern (`pattern/grid` with no caption). The centre plate of the pattern shows only when it does not overlap the caption box of the screen. On a flat panel the row is disabled.
 
 **Quick menu.** A row "Picture position" after "Video". It opens a choice "This game" or "This system", then the position screen at that level on the game picture: the UI frame holds only the rows of the caption box (`Screens::ui_band`, `SceneInputs::ui_band`), so the game shows around it. The core is paused, as under every page of the quick menu, and each press shows on the paused picture. A and B go back to the choice. On a flat panel the row is disabled.
 
-**The position screen.** One caption box, the width of the safe area, just above the corner marks at its bottom, four lines:
+**The position screen.** One caption box, the width of the safe area, its bottom 16 px above the bottom of the safe area, so the dashed frame of the safe area stays in sight under it, four lines:
 
 | Line | Text |
 | --- | --- |
