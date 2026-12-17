@@ -590,7 +590,7 @@ impl Screens {
             }
             Some(Screen::Grid) => {
                 out.tree.set_screen("pattern/grid");
-                pattern::draw(out, metrics);
+                pattern::draw(out, metrics, snap.display.as_ref());
             }
             Some(Screen::Position(position)) => {
                 out.tree.set_screen(POSITION_SCREEN);

@@ -2985,8 +2985,16 @@ fn display_video(frame: &mut UiFrame, theme: &Theme, form: Form) {
     screens.update(&snap, &[UiAction::Down, UiAction::Down], frame);
 }
 
+/// The display snapshot with a 15 kHz mode on screen, as the app gives it,
+/// for the plate of the grid pattern.
+fn with_live_mode() -> Snapshot {
+    let mut snap = with_display();
+    snap.display = Some(DisplayInfo::new("DPI-1", "320x240p 60.00 Hz").line_rate("15.73 kHz"));
+    snap
+}
+
 fn grid(frame: &mut UiFrame, theme: &Theme, form: Form) {
-    let snap = with_display();
+    let snap = with_live_mode();
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &TO_DISPLAY, frame);
     let to_grid = [
@@ -3006,7 +3014,7 @@ pub(super) const POSITION_ROW: SettingKey = SettingKey(0x0001_0010);
 /// The picture position of the monitor on the grid pattern, as the app
 /// shows it after three presses right, one up and two wider.
 fn position_monitor(frame: &mut UiFrame, theme: &Theme, form: Form) {
-    let mut snap = with_display();
+    let mut snap = with_live_mode();
     snap.settings.rows.insert(
         5,
         MenuItem::new(

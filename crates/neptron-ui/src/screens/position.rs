@@ -26,6 +26,11 @@ use super::router::Nav;
 const CAPTION_LINES: u32 = 4;
 /// Space around the text of the caption box, in pixels.
 const CAPTION_PAD_PX: u32 = 2;
+/// The room between the caption box and the bottom of the safe area, in
+/// pixels. On the grid pattern the dashed frame of the safe area shows in
+/// it, so the player sees the bottom edge of the safe area while moving
+/// the picture.
+const CAPTION_LIFT_PX: u32 = 16;
 
 const HELP_MOVE_WIDTH: &str = "D-pad: move  L/R: width";
 const HELP_MOVE: &str = "D-pad: move";
@@ -96,10 +101,10 @@ impl Position {
     }
 
     pub(super) fn draw(self, snap: &Snapshot, metrics: &Metrics, frame: &mut UiFrame) {
-        if self.scope == PictureScope::Monitor {
-            pattern::draw_pattern(frame, metrics);
-        }
         let rect = caption_rect(metrics);
+        if self.scope == PictureScope::Monitor {
+            pattern::draw_pattern(frame, metrics, snap.display.as_ref(), Some(rect));
+        }
         frame.scene.rect(rect, Color::BLACK);
         let mut values = String::new();
         let help = match self.values(snap) {
@@ -123,12 +128,12 @@ impl Position {
     }
 }
 
-/// The caption box: the width of the safe area, just above the corner
-/// marks at its bottom, so the marks of the pattern stay in sight.
+/// The caption box: the width of the safe area, its bottom
+/// [`CAPTION_LIFT_PX`] above the bottom of the safe area.
 fn caption_rect(metrics: &Metrics) -> Rect {
     let safe = metrics.safe;
     let height = CAPTION_LINES * (crate::font::GLYPH_HEIGHT + 1) + 2 * CAPTION_PAD_PX;
-    let bottom = safe.bottom() - i64::from(pattern::MARK_ARM_PX);
+    let bottom = safe.bottom() - i64::from(CAPTION_LIFT_PX);
     let y = (bottom - i64::from(height)) as i32;
     Rect::new(safe.x, y, safe.w, height)
 }

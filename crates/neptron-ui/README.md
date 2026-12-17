@@ -157,7 +157,7 @@ A notice shows as a dialog with one button, oldest first. Accept or back sends `
 
 ### The grid pattern
 
-The grid pattern draws fixed pixels that do not follow the skin; `src/screens/pattern.rs` lists them. Accept or back closes it.
+The grid pattern draws fixed pixels that do not follow the skin; `src/screens/pattern.rs` lists them. Accept or back closes it. Its centre plate shows the mode and the line rate of `DisplayInfo` in the snapshot (`mode`, `line_rate`), the texts that the app makes; the UI formats no number. The picture position screen of the monitor draws the same pattern under its caption box.
 
 ### Look
 

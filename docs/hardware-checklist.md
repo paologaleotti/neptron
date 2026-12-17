@@ -1691,3 +1691,15 @@ The lines of `docs/spec/rgb-boards.md` 12.3. Run a line on one model and record 
 - [ ] `needs-hardware` **I1, 480i and 576i on a 15 kHz tube.** Do: set the Interlace row to On. Start a game that draws 480 lines (an NTSC PlayStation game at its high-resolution screen, such as a 640x480 menu), then a game that draws more than 288 lines on PAL (a PAL PlayStation game at its high-resolution screen), and run `neptronctl output` in each. Look at small text and thin horizontal lines from 30 cm, still and while they move up or down. Expect: the mode in the JSON line is interlaced, with the line and field rates of the table of spec 8.5 within 1 Hz and 0.01 Hz; text and thin lines are steady, with no vertical jump. Two fields in the wrong order show as jagged, doubled edges on text and as edges that comb when the picture moves: report it. Record: the TV, its standard, the games, a photo of the text and the JSON lines.
 - [ ] `needs-hardware` **I2, the way back from interlace.** Do: with interlace on, go to the menu and run `neptronctl output`; then set the Interlace row to Off and open the same game. Expect: the menu mode is progressive (no `interlace` in the mode), and the game gets a progressive mode with no restart. Record: the JSON lines.
 - [ ] `needs-hardware` **I3, 480i through a scaler.** Only if a scaler or a line doubler is at hand. Do: the I1 picture through it. Expect: recorded only, not a pass condition. Record: the stair as seen.
+
+## The grid pattern (T157)
+
+The checks of the grid pattern (`crates/neptron-ui/src/screens/pattern.rs`) that only a real screen can prove. The goldens and the unit tests prove the pixels; a tube shows the shape and the overscan.
+
+- [ ] `needs-hardware` **The grid pattern on a 15 kHz CRT.** PC with a 15 kHz display (section 4) or a Pi 3 on composite (section 6), at 0 degrees and, if the tube can turn, at 90 degrees.
+  - Do: Settings, Display, Grid pattern. Set the geometry of the tube with its own controls until the large circle is round. Measure with a ruler the width and the height of the large circle and of each small circle.
+  - Expect: the large circle is round: its width and its height differ by 2 % or less when the tube shows the canvas at 4:3. The four small circles are round and the same size. The grid is dim but visible on every cell. The plate shows `NEPTRON`, the mode on screen as the Display page shows it (for example `320x240p 60.00 Hz`) and the line rate (for example `15.73 kHz`), and the monitor's display, if it has one, gives the same line rate within 0.1 kHz. The cyan dashed frame (5 %) and the amber frame (10 %) are visible or not as the overscan of the tube decides.
+  - Record: a photo of the pattern; the width and the height of the large circle; which of the white border, the cyan frame and the amber frame are visible on each side.
+- [ ] `needs-hardware` **The grid pattern on a 31 kHz CRT.** PC i3-6100T with the VGA CRT (section 1), `pc_31_120`.
+  - Do and Expect: as on a 15 kHz CRT, with the line rate of the mode (about `31.47 kHz`).
+  - Record: as on a 15 kHz CRT.

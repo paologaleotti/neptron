@@ -135,3 +135,31 @@ fn the_caption_shows_the_title_the_values_and_the_limit() {
         assert_eq!(Position::new(PictureScope::Monitor).band(&metrics), None);
     }
 }
+
+#[test]
+fn the_monitor_screen_shows_the_plate_of_the_pattern_clear_of_its_box() {
+    for form in [Form::Landscape, Form::Portrait] {
+        let metrics = Metrics::of(form, &Theme::default());
+        let mut snap = snap_with(Some(values(PictureScope::Monitor, Some(2), false)));
+        snap.display = Some(
+            crate::snapshot::DisplayInfo::new("DPI-1", "320x240p 60.00 Hz").line_rate("15.73 kHz"),
+        );
+        let mut frame = UiFrame::new();
+        Position::new(PictureScope::Monitor).draw(&snap, &metrics, &mut frame);
+        assert_eq!(
+            labels(&frame),
+            [
+                "NEPTRON",
+                "320x240p 60.00 Hz",
+                "15.73 kHz",
+                "Picture position: this screen",
+                "H +3  V -1  Width +2",
+                "D-pad: move  L/R: width",
+                "A: store  B: back  X: reset",
+            ],
+            "{form:?}"
+        );
+        let report = crate::fit::check(&frame, &metrics);
+        assert!(report.faults.is_empty(), "{form:?}: {:?}", report.faults);
+    }
+}
