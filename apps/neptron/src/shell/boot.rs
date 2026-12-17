@@ -261,7 +261,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         // show: only a list run gathers them, and so records them.
         let mut display_notices = Vec::new();
         if game.is_none() {
-            display_notices = detected.display_notices();
+            display_notices = detected.display_notices(&presets, &setting);
             if let Some(e) = &start.wanted_error {
                 display_notices.push(detected.wanted_error_notice(e, &setting));
             }

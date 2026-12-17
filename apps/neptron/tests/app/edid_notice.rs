@@ -77,6 +77,15 @@ pub(crate) fn notices_with(rig: &mut Rig, part: &str) -> usize {
         .count()
 }
 
+/// The lines of the log of the run that hold `part`.
+pub(crate) fn log_lines_with(rig: &mut Rig, part: &str) -> usize {
+    rig.shell()
+        .log_lines(400)
+        .iter()
+        .filter(|l| l.contains(part))
+        .count()
+}
+
 /// The new boot of a power cycle: the RAM run folder starts empty.
 pub(crate) fn power_cycle(rig: &Rig) {
     // A run folder that is not there yet is already empty.
@@ -104,7 +113,26 @@ fn the_notice_of_an_edid_with_no_profile_shows_once_per_boot() {
         |dir| {
             let mut rig = dp_rig(dir, "VGA", "auto");
             let edid = "EDID of DP-3";
-            assert_eq!(run_and_count(&mut rig, None, edid), 1, "the first run");
+            rig.boot(None);
+            rig.frames(4);
+            let texts: Vec<String> = rig
+                .shell()
+                .snapshot()
+                .notices
+                .iter()
+                .map(|n| n.text.clone())
+                .filter(|t| t.contains(edid))
+                .collect();
+            assert_eq!(
+                texts,
+                [
+                    "The EDID of DP-3 is not usable and no Screen type is set, so the output is off. Set the Screen type: [display] monitor in neptron.toml."
+                ],
+                "the first run"
+            );
+            let reasons = log_lines_with(&mut rig, "display: the EDID of DP-3 gives no profile");
+            assert_eq!(reasons, 1, "the log has the reason");
+            rig.finish();
             assert_eq!(
                 run_and_count(&mut rig, Some(a_game()), edid),
                 0,
@@ -277,6 +305,163 @@ fn the_notice_of_a_screen_type_that_is_not_installed_shows_once_per_boot() {
             );
             power_cycle(&rig);
             assert_eq!(run_and_count(&mut rig, None, gone), 1, "a new boot");
+        },
+    );
+}
+
+/// A chosen Screen type is the authority: an EDID that gives no profile
+/// narrows nothing, so no notice shows, in no run of the boot and on no
+/// page. The log has the reason once per boot. One process holds one
+/// core, so each subconnector has its own test.
+#[test]
+#[ignore = "tier 2"]
+fn a_chosen_screen_type_shows_no_notice_for_an_edid_with_no_profile() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_chosen_screen_type_shows_no_notice_for_an_edid_with_no_profile",
+        ),
+        |dir| no_notice_with_a_chosen_screen_type(dir, "VGA", 1),
+    );
+}
+
+/// [`a_chosen_screen_type_shows_no_notice_for_an_edid_with_no_profile`]
+/// on a DP whose subconnector reads `Unknown`: a flat panel by its class,
+/// so the EDID gives a profile and no log line.
+#[test]
+#[ignore = "tier 2"]
+fn a_chosen_screen_type_on_an_unknown_subconnector_shows_no_notice() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_chosen_screen_type_on_an_unknown_subconnector_shows_no_notice",
+        ),
+        |dir| no_notice_with_a_chosen_screen_type(dir, "Unknown", 0),
+    );
+}
+
+/// The runs of a boot with `pc_31_120` on `DP-3` with `subconnector` and a
+/// digital EDID show no notice; the first run logs `reason_lines` lines of
+/// the reason, the later runs none.
+fn no_notice_with_a_chosen_screen_type(dir: &Path, subconnector: &str, reason_lines: usize) {
+    let mut rig = dp_rig(dir, subconnector, "pc_31_120");
+    let what = format!("subconnector {subconnector}");
+    rig.boot(None);
+    rig.frames(4);
+    if rig.shell().guard().pending().is_some() {
+        rig.keep();
+    }
+    rig.frames(4);
+    assert_eq!(notices_with(&mut rig, "EDID"), 0, "{what}: the first run");
+    assert_eq!(
+        log_lines_with(&mut rig, "display: the EDID of DP-3 gives no profile"),
+        reason_lines,
+        "{what}: the log of the first run"
+    );
+    if reason_lines > 0 {
+        assert_eq!(
+            log_lines_with(&mut rig, "the Screen type pc_31_120 is used"),
+            1,
+            "{what}: the log names the Screen type"
+        );
+    }
+    for _ in 0..3 {
+        rig.focus("Settings");
+        rig.tap(&[Control::A]);
+        rig.tap(&[Control::B]);
+    }
+    assert_eq!(notices_with(&mut rig, "EDID"), 0, "{what}: the pages");
+    rig.finish();
+    for (next, step) in [
+        (Some(a_game()), "a game"),
+        (Some(back_to_the_list()), "a return to the list"),
+        (None, "a restart of the launcher"),
+    ] {
+        let game = next.as_ref().is_some_and(|n| n.game.is_some());
+        rig.boot(next);
+        rig.frames(4);
+        if game {
+            rig.open_menu();
+        }
+        assert_eq!(notices_with(&mut rig, "EDID"), 0, "{what}: {step}");
+        assert_eq!(
+            log_lines_with(&mut rig, "display: the EDID of DP-3 gives no profile"),
+            0,
+            "{what}: {step}, the log said it in this boot"
+        );
+        rig.finish();
+    }
+}
+
+/// The notice of an EDID depends on the Screen type: a run with a preset
+/// writes the log line only, and a later run of the boot with `auto`
+/// still shows the notice.
+#[test]
+#[ignore = "tier 2"]
+fn a_change_to_auto_in_the_boot_shows_the_notice() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_change_to_auto_in_the_boot_shows_the_notice",
+        ),
+        |dir| {
+            let mut rig = dp_rig(dir, "VGA", "pc_31_120");
+            assert_eq!(
+                run_and_count(&mut rig, None, "EDID of DP-3"),
+                0,
+                "the preset"
+            );
+            write_monitor(&rig, "auto");
+            assert_eq!(
+                run_and_count(&mut rig, Some(back_to_the_list()), "EDID of DP-3"),
+                1,
+                "auto in the same boot"
+            );
+            assert_eq!(
+                run_and_count(&mut rig, Some(back_to_the_list()), "EDID of DP-3"),
+                0,
+                "auto again"
+            );
+        },
+    );
+}
+
+/// Row 31 of the decision table: a DP that reads `unknown` is a converter
+/// path, so its digital EDID gives no profile. With `auto` the output is
+/// off, with one notice in the boot.
+#[test]
+#[ignore = "tier 2"]
+fn a_dp_that_reads_unknown_with_a_digital_edid_gives_no_signal() {
+    in_child(
+        &test_name(
+            module_path!(),
+            "a_dp_that_reads_unknown_with_a_digital_edid_gives_no_signal",
+        ),
+        |dir| {
+            let mut rig = Rig::new(dir);
+            rig.output = "DP-3".to_owned();
+            sysfs_with_dp(&rig.paths.sysfs, PANEL_1080P);
+            std::fs::write(
+                rig.paths.sysfs.join("class/drm/card0-DP-3/status"),
+                "unknown\n",
+            )
+            .expect("the status");
+            write_monitor(&rig, "auto");
+            rig.boot(None);
+            rig.frames(4);
+            assert!(
+                rig.shell().guard().active().monitor.gives_no_signal(),
+                "{:?}",
+                rig.shell().guard().active().monitor.profile().id
+            );
+            assert!(rig.shell().guard().pending().is_none(), "no prompt");
+            assert_eq!(notices_with(&mut rig, "EDID of DP-3"), 1, "the first run");
+            rig.finish();
+            assert_eq!(
+                run_and_count(&mut rig, Some(back_to_the_list()), "EDID of DP-3"),
+                0,
+                "a return to the list"
+            );
         },
     );
 }

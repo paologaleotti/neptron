@@ -502,15 +502,44 @@ impl Detected {
         }
     }
 
-    /// The notices of this detection, each with its cause.
-    pub fn display_notices(&self) -> Vec<DisplayNotice> {
-        let refused = self.edid_refused.iter().map(|r| DisplayNotice {
-            cause: format!("edid_no_profile:{}:{:016x}", r.connector, r.edid_hash),
-            log: None,
-            text: Some(format!(
-                "The EDID of {} gives no profile ({}); the safe start is used.",
+    /// The notices of this detection under `setting`, the Screen type of
+    /// the run, each with its cause.
+    ///
+    /// An EDID that gives no profile is a notice only with no chosen
+    /// Screen type (`auto` or a name that no preset has): a chosen preset
+    /// is the authority and the EDID only narrows it, `flat` takes the
+    /// panel modes of the EDID or gives its own notice with none, and a TV
+    /// output takes `display.tv`. Then the log alone gets the reason. The
+    /// cause holds which of the two it is, so a change of the Screen type
+    /// in the boot shows the notice.
+    pub fn display_notices(&self, presets: &Presets, setting: &str) -> Vec<DisplayNotice> {
+        let refused = self.edid_refused.iter().map(|r| {
+            let cause = format!("edid_no_profile:{}:{:016x}", r.connector, r.edid_hash);
+            let reason = format!(
+                "display: the EDID of {} gives no profile ({})",
                 r.connector, r.error
-            )),
+            );
+            let chosen = if self.is_tv() {
+                Some("the TV output uses display.tv".to_owned())
+            } else if setting == FLAT && self.panel.is_none() {
+                Some("the Screen type flat is set, with no panel modes".to_owned())
+            } else if setting == FLAT || presets.get(setting).is_some() {
+                Some(format!("the Screen type {setting} is used"))
+            } else {
+                None
+            };
+            match chosen {
+                Some(chosen) => DisplayNotice {
+                    cause: format!("{cause}:log"),
+                    log: Some(format!("{reason}; {chosen}")),
+                    text: None,
+                },
+                None => DisplayNotice {
+                    cause: format!("{cause}:notice"),
+                    log: Some(reason),
+                    text: Some(edid_refused_text(&r.connector, self.no_wire)),
+                },
+            }
         });
         let fit = self.notices.iter().map(|text| DisplayNotice {
             cause: format!("panel_fit:{text}"),
@@ -971,6 +1000,21 @@ impl Detected {
             Some((w.max(m.hactive), h.max(m.vactive)))
         })
     }
+}
+
+/// The end of a display notice when the output is off, with what to do.
+const OFF_TEXT: &str = "the output is off. Set the Screen type: [display] monitor in neptron.toml.";
+
+/// The end of a display notice when the 15 kHz safe start is used.
+const SAFE_START_TEXT: &str =
+    "the 15 kHz safe start is used. Set the Screen type in Settings > Display.";
+
+/// The notice of an EDID of `connector` that gives no profile, with no
+/// chosen Screen type: on a physical output the output is off, and a run
+/// that drives no wire (`no_wire`) uses the 15 kHz safe start.
+fn edid_refused_text(connector: &str, no_wire: bool) -> String {
+    let end = if no_wire { SAFE_START_TEXT } else { OFF_TEXT };
+    format!("The EDID of {connector} is not usable and no Screen type is set, so {end}")
 }
 
 /// Whether a connector whose `TV mode` property offers `tv` (`None`: no

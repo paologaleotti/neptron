@@ -45,7 +45,7 @@ flowchart TD
     E -->|"no"| P["FlatPanel<br/>output kind Digital"]
 ```
 
-A `Crt` gets the profile of `profile_from_edid` (one range from the EDID range limits, id `edid_<manufacturer>_<product>`). A CRT whose EDID is digital (a DAC with its own EDID) gives no CRT profile, so the run uses the safe start. A `FlatPanel` gets the profile of `panel_profile_from_edid`: the progressive modes the EDID lists, preferred mode first, id `panel_<manufacturer>_<product>`.
+A `Crt` gets the profile of `profile_from_edid` (one range from the EDID range limits, id `edid_<manufacturer>_<product>`). A CRT whose EDID is digital (a DAC with its own EDID) gives no CRT profile, so the EDID is not usable: a chosen Screen type decides, and with `auto` a physical output gets no signal (`auto@no_screen_type`). A converter path (an analog subconnector, an analog EDID on a digital connector, or a `DP` that reads `unknown`) is a CRT whatever the EDID says. A `FlatPanel` gets the profile of `panel_profile_from_edid`: the progressive modes the EDID lists, preferred mode first, id `panel_<manufacturer>_<product>`.
 
 ### The monitor of `display.monitor` (`Detected::monitor`)
 
@@ -53,12 +53,12 @@ A `Crt` gets the profile of `profile_from_edid` (one range from the EDID range l
 flowchart TD
     S["display.monitor"] -->|"auto"| A["EDID profile of the output"]
     A -->|"there"| AE["Monitor::Edid<br/>CRT range or panel modes"]
-    A -->|"none"| G["Preset generic_15"]
+    A -->|"none"| G["No signal auto@no_screen_type<br/>generic_15 on a run with no wire"]
     S -->|"flat"| F["Panel profile of the EDID<br/>whatever its class"]
-    F -->|"none"| FE["MonitorError::NoPanel<br/>safe default, notice"]
+    F -->|"none"| FE["MonitorError::NoPanel<br/>safe default, notice once per boot"]
     F -->|"there"| FP["Monitor::Edid panel"]
     S -->|"preset id"| P["Preset of data/monitors"]
-    P -->|"not installed"| PU["MonitorError::Unknown<br/>safe default, notice"]
+    P -->|"not installed"| PU["MonitorError::Unknown<br/>safe default, notice once per boot"]
     P -->|"found"| PP["Monitor::Profile"]
     G -->|"no generic_15 preset"| NS["MonitorError::NoSafeProfile"]
 ```
@@ -160,7 +160,7 @@ So, for a display that is not trusted by its class, the prompt appears on the fi
 | A VGA (or other analog) connector with no EDID and `display.output` = `auto` | No picture from the frontend. The log line starts with "neptron: cannot open the display:" and carries the `ChoiceError` text "no connected display found; an analog connector that reports no EDID is used only when the settings name it; the connectors are: {available}". The frontend waits up to 15 s for a connector that qualifies, then exits with code 69. The run reaches no `Guard::boot`, so no boot is counted. The launcher restarts the frontend after 1 s, with no backoff. | Write `display.output` (for example `VGA-1`) in `state/config/global.toml`. |
 | `display.output` names a connector that does not exist | No picture. The log line carries "no connector is named {name}; the connectors are: {available}". | Fix `display.output` in `global.toml`. |
 | No EDID and no `generic_15` preset in `data/monitors` | No picture. Log: "neptron: the frontend cannot start: no safe monitor profile: no EDID and no generic_15 preset in the monitor folder". | Restore the preset (it is on the image). |
-| The EDID of the named output is broken or gives no profile | Notice "The EDID of {connector} gives no profile ({e}); the safe start is used." `auto` gives `generic_15`. | Set a preset in `display.monitor`. |
+| The EDID of the named output is broken or gives no profile | With a chosen Screen type, `flat`, or a TV output: no notice; the log line "display: the EDID of {connector} gives no profile ({e}); the Screen type {setting} is used" (`flat` with no panel profile: "...; the Screen type flat is set, with no panel modes", and the notice of `flat` with no panel modes below). With `auto` or a name with no preset: that log line with no end, and the notice "The EDID of {connector} is not usable and no Screen type is set, so the output is off. Set the Screen type: [display] monitor in neptron.toml." (on a run with no wire: "... so the 15 kHz safe start is used. Set the Screen type in Settings > Display."). Each notice of the display shows one time per boot (`run/display-notices.toml`), not in each run. | Set the Screen type in `display.monitor`. |
 | A DAC that shows its own digital EDID, with a CRT behind it, on a connected digital connector with no analog subconnector | It is taken for a flat panel. With `display.monitor` = `auto` it is trusted and driven as a panel with no prompt. A converter path (an analog subconnector, or a `DP` that reads `unknown`) is analog whatever its EDID says: its digital EDID builds no profile, and `auto` gives no signal. | Set a CRT preset in `display.monitor`. A preset always wins. |
 | A panel above the GPU limits | Notice "The panel's native mode ... is above what this system sends (...). It runs at ...". | None needed. The panel scales. |
 | The settings files are damaged | A warning notice per file. The setting falls back to the level below. | Fix or delete the file. |

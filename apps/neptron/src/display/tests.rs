@@ -216,7 +216,7 @@ fn auto_and_the_safe_start_of_each_display() {
             "pc_31_120@no_signal".to_owned()
         };
         assert_eq!(named.monitor.profile().id, expected, "{what} with a preset");
-        let notices = detected.display_notices();
+        let notices = detected.display_notices(&presets(), AUTO);
         assert_eq!(
             notices.is_empty(),
             !matches!(
@@ -2502,7 +2502,7 @@ fn a_display_notice_has_a_stable_cause() {
         let p = platform(vec![connector("DP-3", "DP", Some(edid))]);
         let detected = Detected::of(&p, "DP-3", Some("VGA"));
         detected
-            .display_notices()
+            .display_notices(&presets(), AUTO)
             .into_iter()
             .map(|n| n.cause)
             .collect::<Vec<_>>()
@@ -2511,11 +2511,26 @@ fn a_display_notice_has_a_stable_cause() {
     assert_eq!(
         first,
         [format!(
-            "edid_no_profile:DP-3:{:016x}",
+            "edid_no_profile:DP-3:{:016x}:notice",
             fnv1a_64(PANEL_1080P)
         )]
     );
     assert_eq!(causes(PANEL_1080P), first, "the same display again");
+    // A preset makes the log line only, under another cause, so a change
+    // to `auto` in the boot still shows the notice.
+    let p = platform(vec![connector("DP-3", "DP", Some(PANEL_1080P))]);
+    let named = Detected::of(&p, "DP-3", Some("VGA"))
+        .display_notices(&shipped_presets(), "pc_31_120")
+        .into_iter()
+        .map(|n| n.cause)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        named,
+        [format!(
+            "edid_no_profile:DP-3:{:016x}:log",
+            fnv1a_64(PANEL_1080P)
+        )]
+    );
     let mut other = PANEL_1080P.to_vec();
     other[0x0C] ^= 0x5A;
     let sum = other[..127].iter().fold(0_u8, |s, b| s.wrapping_add(*b));
@@ -2525,8 +2540,95 @@ fn a_display_notice_has_a_stable_cause() {
     let p = platform(vec![connector("DP-1", "DP", Some(PANEL_2160P))]);
     let mut panel = Detected::of(&p, "DP-1", None);
     panel.fit_to(&UNKNOWN_GPU_CAPS);
-    let notices = panel.display_notices();
+    let notices = panel.display_notices(&presets(), AUTO);
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].cause, format!("panel_fit:{}", panel.notices[0]));
     assert_eq!(notices[0].text.as_deref(), Some(panel.notices[0].as_str()));
+}
+
+/// An EDID with no profile is a notice only with no chosen Screen type.
+/// A chosen preset, `flat` (with or without panel modes, as `flat` with
+/// none gives the notice of `NoPanel`) and a TV output give the log line
+/// alone. The
+/// text says what happens: the output is off on a wire, the safe start on
+/// a run with no wire. Each text fits the notice box.
+#[test]
+fn an_edid_with_no_profile_is_a_notice_only_with_no_screen_type() {
+    let presets = shipped_presets();
+    let p = platform(vec![connector("DP-3", "DP", Some(PANEL_1080P))]);
+    let wire = Detected::of(&p, "DP-3", Some("VGA")).with_wire(true);
+    let reason = "display: the EDID of DP-3 gives no profile (EDID of edid_npt_1080 describes a digital input, not an analog CRT)";
+    for (detected, setting, log, text) in [
+        (
+            wire.clone(),
+            "pc_31_120",
+            format!("{reason}; the Screen type pc_31_120 is used"),
+            None,
+        ),
+        (
+            wire.clone(),
+            "generic_15",
+            format!("{reason}; the Screen type generic_15 is used"),
+            None,
+        ),
+        (
+            wire.clone(),
+            FLAT,
+            format!("{reason}; the Screen type flat is used"),
+            None,
+        ),
+        (
+            wire.clone().with_tv(Some(vec![TvStandard::Ntsc])),
+            AUTO,
+            format!("{reason}; the TV output uses display.tv"),
+            None,
+        ),
+        (
+            Detected {
+                panel: None,
+                ..wire.clone()
+            },
+            FLAT,
+            format!("{reason}; the Screen type flat is set, with no panel modes"),
+            None,
+        ),
+        (
+            wire.clone(),
+            AUTO,
+            reason.to_owned(),
+            Some(
+                "The EDID of DP-3 is not usable and no Screen type is set, so the output is off. Set the Screen type: [display] monitor in neptron.toml.",
+            ),
+        ),
+        (
+            wire.clone(),
+            "gone",
+            reason.to_owned(),
+            Some(
+                "The EDID of DP-3 is not usable and no Screen type is set, so the output is off. Set the Screen type: [display] monitor in neptron.toml.",
+            ),
+        ),
+        (
+            wire.clone().with_wire(false),
+            AUTO,
+            reason.to_owned(),
+            Some(
+                "The EDID of DP-3 is not usable and no Screen type is set, so the 15 kHz safe start is used. Set the Screen type in Settings > Display.",
+            ),
+        ),
+    ] {
+        let notices = detected.display_notices(&presets, setting);
+        assert_eq!(notices.len(), 1, "{setting}: {notices:?}");
+        assert_eq!(notices[0].log.as_deref(), Some(log.as_str()), "{setting}");
+        assert_eq!(notices[0].text.as_deref(), text, "{setting}");
+    }
+    let long = "a-connector-of-20-ch";
+    assert_eq!(long.chars().count(), 20);
+    for no_wire in [false, true] {
+        let text = edid_refused_text(long, no_wire);
+        assert!(
+            text.chars().count() <= crate::video_start::NOTICE_MAX_CHARS,
+            "{text}"
+        );
+    }
 }

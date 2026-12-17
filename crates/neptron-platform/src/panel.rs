@@ -57,7 +57,7 @@ pub const ANALOG_SUBCONNECTORS: [&str; 2] = ["VGA", "DVI-A"];
 /// The rule, in order:
 ///
 /// 1. An EDID that does not pass the checks of [`listed_modes`] gives an
-///    error: the caller has no EDID and uses its safe start.
+///    error: the caller has no usable EDID.
 /// 2. An analog input (byte 0x14, bit 7 clear) is a CRT, on any connector:
 ///    an active DP-to-VGA or HDMI-to-VGA adapter passes the EDID of the
 ///    monitor behind it.
@@ -70,7 +70,9 @@ pub const ANALOG_SUBCONNECTORS: [&str; 2] = ["VGA", "DVI-A"];
 ///    detailed timing, the preferred mode.
 ///
 /// A CRT with a digital EDID passes no CRT profile
-/// ([`ProfileError::NotAnalog`]), so the caller uses its safe start.
+/// ([`ProfileError::NotAnalog`]), so the caller has no usable EDID: a
+/// chosen monitor profile decides, and with none the output gets no
+/// signal.
 ///
 /// # Errors
 ///
