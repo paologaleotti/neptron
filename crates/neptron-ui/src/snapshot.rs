@@ -414,6 +414,9 @@ pub struct DisplayInfo {
     pub output: String,
     /// The mode as the player reads it, for example `320x240 59.92 Hz`.
     pub mode: String,
+    /// The line rate of the mode, for example `15.73 kHz`; empty when no
+    /// mode is known.
+    pub line_rate: String,
     /// The name of the monitor when it is not one of the profiles (a
     /// monitor of its EDID, for example `NPT FHD 24`); empty otherwise.
     pub monitor: String,
@@ -843,8 +846,15 @@ impl DisplayInfo {
         Self {
             output: output.into(),
             mode: mode.into(),
+            line_rate: String::new(),
             monitor: String::new(),
         }
+    }
+
+    /// The same with the line rate of the mode.
+    pub fn line_rate(mut self, text: impl Into<String>) -> Self {
+        self.line_rate = text.into();
+        self
     }
 
     /// The same with the name of a monitor that is not one of the

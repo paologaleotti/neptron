@@ -14,7 +14,7 @@ mod mapping;
 mod pair;
 
 pub use pair::PAIR_WRITE_LOG;
-pub use view::CONFIRM_TEXT;
+pub use view::{CONFIRM_TEXT, line_rate_text};
 mod picture;
 mod position;
 mod protocol;

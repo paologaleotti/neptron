@@ -99,6 +99,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
         if let Some(display) = &mut self.snap.display {
             display.mode = text;
+            display.line_rate = read_back.map(|m| line_rate_text(&m)).unwrap_or_default();
         }
         self.refresh_profile();
     }
@@ -459,6 +460,16 @@ pub fn mode_line(mode: &Modeline, standard: Option<TvStandard>) -> String {
     format!("{size} {}.{:02} Hz", rate / 1000, rate % 1000 / 10)
 }
 
+/// The line rate of `mode` in kHz with two decimals, rounded to the
+/// nearest 10 Hz: `15.73 kHz`.
+pub fn line_rate_text(mode: &Modeline) -> String {
+    let hundredths = (mode.line_rate_mhz() + MHZ_PER_HUNDREDTH_KHZ / 2) / MHZ_PER_HUNDREDTH_KHZ;
+    format!("{}.{:02} kHz", hundredths / 100, hundredths % 100)
+}
+
+/// One hundredth of a kilohertz, in millihertz.
+const MHZ_PER_HUNDREDTH_KHZ: u64 = 10_000;
+
 /// Copies the status text into the snapshot. Equal text is not written,
 /// and new text goes into the strings that are there, so a steady frame
 /// allocates nothing.
@@ -513,6 +524,18 @@ mod tests {
         assert_eq!(unlisted_monitor_name(&crt("generic_15")), "Generic 15 kHz");
         assert_eq!(unlisted_monitor_name(&crt("pc_70_120")), "PC 31 to 70 kHz");
         assert_eq!(unlisted_monitor_name(&crt("d9200")), "d9200");
+    }
+
+    #[test]
+    fn the_line_rate_has_two_decimals_rounded_to_ten_hertz() {
+        let mut mode = TV_525_240P;
+        assert_eq!(mode.line_rate_mhz(), 15_734_266);
+        assert_eq!(line_rate_text(&mode), "15.73 kHz");
+        mode.pclock_hz *= 2;
+        assert_eq!(line_rate_text(&mode), "31.47 kHz");
+        mode.pclock_hz = 15_625 * u32::from(mode.htotal) - 1;
+        assert_eq!(line_rate_text(&mode), "15.62 kHz", "15.624999 kHz");
+        assert_eq!(line_rate_text(&TV_625_288P), "15.63 kHz");
     }
 
     #[test]
