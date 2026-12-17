@@ -1696,12 +1696,11 @@ status = "merged"
 id = "T158"
 wave = 17
 release = "0.2"
-name = "No false EDID warning and full colour on a VGA monitor: with a chosen Screen type, an EDID that gives no profile shows no notice, a notice shows one time and not at each menu, and an analog output always sends the full RGB range (0 to 255); found on the SyncMaster 750s through the DP-to-VGA converter of the bench PC."
+name = "No false EDID warning on a VGA monitor: with a chosen Screen type, an EDID that gives no profile shows no notice, a notice shows one time per boot and not at each menu, and a converter path is analog whatever its EDID says; found on the SyncMaster 750s through the DP-to-VGA converter of the bench PC."
 owns = ["apps/neptron", "crates/neptron-kms", "crates/neptron-platform", "crates/neptron-video", "crates/neptron-testkit", "docs/spec", "docs/hardware-checklist.md"]
 needs = ["T152"]
 gate = "T2"
-status = "in_progress"
-priority = 1
+status = "merged"
 
 [[task]]
 id = "T159"
@@ -1711,5 +1710,36 @@ name = "A dialog cannot be cancelled by a wrong button: in a dialog with choices
 owns = ["apps/neptron", "crates/neptron-ui", "crates/neptron-testkit", "docs/spec", "docs/flows", "docs/hardware-checklist.md"]
 needs = ["T153"]
 gate = "T2"
-status = "in_progress"
+status = "merged"
+
+[[task]]
+id = "T160"
+wave = 17
+release = "0.2"
+name = "Full colour on a VGA monitor: an analog output always sends the full RGB range (0 to 255) with 8 bits per colour, and NEPTRON sets an identity gamma, so no driver default can make the picture dull; found on the SyncMaster 750s through the DP-to-VGA converter of the bench PC."
+owns = ["crates/neptron-kms", "crates/neptron-platform", "crates/neptron-video", "crates/neptron-testkit", "apps/neptron", "docs/spec", "docs/hardware-checklist.md"]
+needs = ["T158"]
+gate = "T3"
+status = "pending"
+priority = 1
+
+[[task]]
+id = "T161"
+wave = 17
+release = "0.2"
+name = "A way back from the question Keep the changes: the prompt of the quick menu (This game, System, All games) gets a choice that returns to the quick menu, so a Quit game pressed by mistake can be cancelled; and the owner decides if Back gives the old layout back in the timed review of a pad mapping, as it reverts in Keep this picture."
+owns = ["crates/neptron-ui", "apps/neptron", "docs/spec", "docs/flows"]
+needs = ["T159"]
+gate = "T2"
+status = "pending"
 priority = 2
+
+[[task]]
+id = "T162"
+wave = 17
+release = "later"
+name = "A notice of the display after a hot plug shows at once: a cause found by a hot plug or a blind recovery during a run shows its notice in that run, not only at the next start of the game list."
+owns = ["apps/neptron", "docs/spec"]
+needs = ["T158"]
+gate = "T2"
+status = "pending"
