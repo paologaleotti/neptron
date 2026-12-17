@@ -602,6 +602,10 @@ Results recorded:
   - Do: open `Settings > Input`, the row of the known pad, `Map buttons`. Swap A and B in the answers, and keep.
   - Expect: the page shows `Yours`, and A and B are swapped in the menus and in a game. The gamepad is read by the raw indices of its joystick: every other button stays where its answer put it. `Reset to default` brings the standard layout back at once.
   - Record: the pad, and the binding of each control on its page before and after.
+- [ ] `needs-hardware` **No dialog takes the wrong button.**
+  - Do: on a real pad with Accept and Back swapped (a remap of A and B, or its review), open each dialog with a choice: the review `Keep this layout?`, a confirm of `Restart`, the keep prompt of the quick menu, a notice with `Set up this controller`. Press the physical button that is now Back in each.
+  - Expect: no dialog is cancelled or confirmed by the wrong button. Back does nothing in a dialog with two buttons or more; only Accept chooses, on the focused button, and the focus starts on the safe choice. A notice with `OK` alone closes on either button. The review still gives the old layout back at the end of its 15 s with no answer. `Keep this picture?` stays as before: Back reverts there.
+  - Record: the pad, the dialogs tried, and what each press did.
 - [ ] `needs-hardware` **A trigger that rests at full travel.**
   - Do: map a pad whose triggers report their rest at one end of an axis. Press each trigger at its prompt.
   - Expect: L2 and R2 read `Axis N + (from its end)` on the page, a released trigger is never down, and no prompt moves on by itself.
