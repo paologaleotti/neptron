@@ -1,7 +1,8 @@
 //! `cargo xtask os boot-check`: the tier T3 gate of the image. It boots the
 //! image in QEMU as a PC boots it, waits until the frontend shows the game
 //! list, takes the `vkms` writeback picture of the display, and compares it
-//! with the golden image, byte for byte. It records the boot time.
+//! with the golden image, byte for byte outside the version in the home
+//! title ([`version_area`]). It records the boot time.
 //!
 //! On x86-64 the firmware (BIOS or UEFI) boots the USB disk image through
 //! GRUB. On aarch64 QEMU loads the kernel of the test image directly.
@@ -15,6 +16,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use neptron_ui::golden::Image;
+use neptron_ui::{Form, Metrics, Rect, Size, Theme, font};
 
 use super::host::{self, Accel, Cache, MachineLock};
 use super::qemu::{self, Boot, Firmware, GuestJob, QemuPlan};
@@ -46,6 +48,50 @@ pub const SCREEN_LINE: &str = "screen home uptime ";
 pub const FIRST_FRAME_LINE: &str = "frame 1 uptime ";
 /// The disk image of the x86-64 target in the images directory.
 pub const X86_64_DISK: &str = "neptron-x86_64.img";
+/// The most characters of the version text in the home title, with its
+/// `v`, that the comparison leaves out: `v10.20.30-beta.4`.
+pub const VERSION_TEXT_CHARS_MAX: u32 = 16;
+/// The text of the home title before the version.
+pub const HOME_TITLE: &str = "NEPTRON";
+/// The form of the menu in the guest: `vkms` gives a landscape output.
+pub const GUEST_FORM: Form = Form::Landscape;
+
+/// The area of the canvas where the home screen draws its version: after
+/// the title and one space, in the title band, [`VERSION_TEXT_CHARS_MAX`]
+/// glyphs wide at most, with the default theme of the image. The version changes at each release, so the
+/// comparison leaves this area out and the golden image stays valid.
+pub fn version_area() -> Rect {
+    let theme = Theme::default();
+    let band = Metrics::of(GUEST_FORM, &theme).title_band;
+    let pad = theme.padding_px();
+    let skip = font::text_width(HOME_TITLE).saturating_add(font::ADVANCE);
+    let room = band.w.saturating_sub(2 * pad).saturating_sub(skip);
+    let x = i64::from(band.x) + i64::from(pad) + i64::from(skip);
+    Rect::new(
+        i32::try_from(x).unwrap_or(i32::MAX),
+        band.y,
+        (VERSION_TEXT_CHARS_MAX * font::ADVANCE).min(room),
+        band.h,
+    )
+}
+
+/// `area` of a canvas of `canvas` size on a picture of `width` x `height`
+/// pixels. The output scales the menu canvas by an integer on each axis,
+/// so a picture that is not such a multiple gives `None`, and the
+/// comparison then leaves nothing out.
+pub fn picture_area(area: Rect, canvas: Size, width: u32, height: u32) -> Option<Rect> {
+    let (cw, ch) = (canvas.width(), canvas.height());
+    if cw == 0 || ch == 0 || !width.is_multiple_of(cw) || !height.is_multiple_of(ch) {
+        return None;
+    }
+    let (sx, sy) = (width / cw, height / ch);
+    Some(Rect::new(
+        area.x.checked_mul(i32::try_from(sx).ok()?)?,
+        area.y.checked_mul(i32::try_from(sy).ok()?)?,
+        area.w.checked_mul(sx)?,
+        area.h.checked_mul(sy)?,
+    ))
+}
 
 /// The arguments of `os boot-check`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -635,7 +681,7 @@ pub enum Verdict {
     BadPicture(String),
     /// No golden image exists yet.
     NoGolden,
-    /// The picture equals the golden image.
+    /// The picture equals the golden image outside the version area.
     Same {
         /// The size of the picture.
         width: u32,
@@ -662,7 +708,9 @@ impl Verdict {
                 format!("no golden image at {GOLDEN}; look at the picture, then run with --bless")
             }
             Self::Same { width, height } => {
-                format!("the writeback picture ({width}x{height}) equals the golden image")
+                format!(
+                    "the writeback picture ({width}x{height}) equals the golden image outside the version in the title"
+                )
             }
             Self::Differs(diff) => {
                 format!("the writeback picture differs from the golden image: {diff}")
@@ -710,6 +758,7 @@ fn judge(
     };
     let expected = Image::from_ppm(&expected)
         .map_err(|e| OsError::Usage(format!("{}: {e}", golden.display())))?;
+    let (expected, actual) = without_version(&expected, &actual)?;
     Ok(match expected.diff(&actual) {
         None => Verdict::Same {
             width: actual.width(),
@@ -722,6 +771,41 @@ fn judge(
             Verdict::Differs(diff.to_string())
         }
     })
+}
+
+/// Both pictures with the [`version_area`] filled black, when they have the
+/// same size and that size is an integer multiple of the canvas; else the
+/// pictures as they are, which then differ in size.
+fn without_version(expected: &Image, actual: &Image) -> Result<(Image, Image), OsError> {
+    let (width, height) = (expected.width(), expected.height());
+    let same_size = (width, height) == (actual.width(), actual.height());
+    let area = if same_size {
+        picture_area(version_area(), GUEST_FORM.size(), width, height)
+    } else {
+        None
+    };
+    match area {
+        Some(area) => Ok((blacked(expected, area)?, blacked(actual, area)?)),
+        None => Ok((expected.clone(), actual.clone())),
+    }
+}
+
+/// `image` with `area` filled black.
+fn blacked(image: &Image, area: Rect) -> Result<Image, OsError> {
+    let width = image.width();
+    let mut rgb = image.rgb().to_vec();
+    let x0 = u32::try_from(area.x).unwrap_or(0).min(width);
+    let x1 = x0.saturating_add(area.w).min(width);
+    let y0 = u32::try_from(area.y).unwrap_or(0).min(image.height());
+    let y1 = y0.saturating_add(area.h).min(image.height());
+    for y in y0..y1 {
+        let row = (y as usize) * (width as usize) * 3;
+        let span = row + (x0 as usize) * 3..row + (x1 as usize) * 3;
+        rgb[span].fill(0);
+    }
+    let mut ppm = format!("P6\n{width} {}\n255\n", image.height()).into_bytes();
+    ppm.extend_from_slice(&rgb);
+    Image::from_ppm(&ppm).map_err(|e| OsError::Usage(format!("the masked picture: {e}")))
 }
 
 struct Report<'a> {
@@ -1661,6 +1745,140 @@ mod tests {
             )
         );
         assert_eq!(c[1].0, PathBuf::from("/usr/share/qemu/edk2-x86_64-code.fd"));
+    }
+
+    /// A black picture of the size of the golden: the landscape canvas
+    /// scaled 4 times across and once down.
+    fn black_picture() -> Image {
+        let (w, h) = (1280_u32, 240_u32);
+        let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+        ppm.resize(ppm.len() + (w * h * 3) as usize, 0);
+        Image::from_ppm(&ppm).unwrap()
+    }
+
+    /// `image` with the pixel at `(x, y)` white.
+    fn with_pixel(image: &Image, x: i64, y: i64) -> Image {
+        let (w, h) = (image.width(), image.height());
+        let mut rgb = image.rgb().to_vec();
+        let at = (usize::try_from(y).unwrap() * w as usize + usize::try_from(x).unwrap()) * 3;
+        rgb[at..at + 3].fill(0xff);
+        let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+        ppm.extend_from_slice(&rgb);
+        Image::from_ppm(&ppm).unwrap()
+    }
+
+    fn masked_diff(expected: &Image, actual: &Image) -> bool {
+        let (expected, actual) = without_version(expected, actual).unwrap();
+        expected.diff(&actual).is_some()
+    }
+
+    #[test]
+    fn a_difference_in_the_version_area_passes_and_one_pixel_outside_fails() {
+        let golden = black_picture();
+        let area = picture_area(
+            version_area(),
+            GUEST_FORM.size(),
+            golden.width(),
+            golden.height(),
+        )
+        .unwrap();
+        let (x0, y0) = (i64::from(area.x), i64::from(area.y));
+        let (x1, y1) = (x0 + i64::from(area.w) - 1, y0 + i64::from(area.h) - 1);
+        for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+            let actual = with_pixel(&golden, x, y);
+            assert!(!masked_diff(&golden, &actual), "inside at {x},{y}");
+        }
+        for (x, y) in [(x0 - 1, y0), (x1 + 1, y0), (x0, y0 - 1), (x0, y1 + 1)] {
+            let actual = with_pixel(&golden, x, y);
+            assert!(masked_diff(&golden, &actual), "outside at {x},{y}");
+        }
+        assert!(masked_diff(&golden, &with_pixel(&golden, 0, 0)));
+    }
+
+    #[test]
+    fn a_picture_that_is_no_multiple_of_the_canvas_is_compared_whole() {
+        let size = GUEST_FORM.size();
+        assert_eq!(picture_area(version_area(), size, 1281, 240), None);
+        assert_eq!(picture_area(version_area(), size, 1280, 250), None);
+        let area = version_area();
+        assert_eq!(
+            picture_area(area, size, 640, 480),
+            Some(Rect::new(area.x * 2, area.y * 2, area.w * 2, area.h * 2))
+        );
+    }
+
+    /// The home screen of the guest form and theme with `version`.
+    fn home(version: &'static str) -> Image {
+        let mut screens = neptron_ui::screens::Screens::with_form(Theme::default(), GUEST_FORM);
+        let mut snap = neptron_ui::Snapshot::default();
+        snap.version = version;
+        let mut frame = neptron_ui::UiFrame::new();
+        screens.update(&snap, &[], &mut frame);
+        let mut canvas = neptron_ui::CpuCanvas::with_size(GUEST_FORM.size());
+        frame.render(&mut canvas);
+        Image::from_canvas(&canvas)
+    }
+
+    /// The area is where the home screen draws the version: every pixel
+    /// that a version changes is inside it, the longest version fills it
+    /// to its last glyph, and it stays in the title band. A change of the
+    /// title or its layout moves the version out of the area and fails
+    /// here, so the area cannot hide a real fault.
+    #[test]
+    fn the_version_area_is_where_the_home_screen_draws_the_version() {
+        let area = version_area();
+        let band = Metrics::of(GUEST_FORM, &Theme::default()).title_band;
+        assert!(area.x >= band.x && area.y >= band.y, "{area:?} in {band:?}");
+        assert!(
+            i64::from(area.x) + i64::from(area.w) <= i64::from(band.x) + i64::from(band.w)
+                && area.y + area.h as i32 <= band.y + band.h as i32,
+            "{area:?} in {band:?}"
+        );
+        let longest = "10.20.30-beta.4";
+        assert_eq!(longest.len() + 1, VERSION_TEXT_CHARS_MAX as usize);
+        let none = home("");
+        for version in ["0.2.0-dev", "1.0.0", longest] {
+            let Some(neptron_ui::golden::Diff::Pixels { bounds, .. }) = none.diff(&home(version))
+            else {
+                panic!("{version} changes no pixel of the home screen");
+            };
+            assert!(
+                bounds.x >= area.x
+                    && bounds.y >= area.y
+                    && bounds.x + bounds.w as i32 <= area.x + area.w as i32
+                    && bounds.y + bounds.h as i32 <= area.y + area.h as i32,
+                "{version}: {bounds:?} is not in {area:?}"
+            );
+            if version == longest {
+                assert!(
+                    bounds.x + bounds.w as i32 > area.x + (area.w - font::ADVANCE) as i32,
+                    "the area is wider than the longest version: {bounds:?} in {area:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_golden_image_is_a_multiple_of_the_canvas() {
+        let golden = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join(GOLDEN),
+        )
+        .unwrap();
+        let golden = Image::from_ppm(&golden).unwrap();
+        assert!(
+            picture_area(
+                version_area(),
+                GUEST_FORM.size(),
+                golden.width(),
+                golden.height()
+            )
+            .is_some(),
+            "{}x{}",
+            golden.width(),
+            golden.height()
+        );
     }
 
     #[test]
