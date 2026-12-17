@@ -47,6 +47,15 @@ const FAKES: &[(&str, &str)] = &[
     ("logger", "exit 0"),
 ];
 
+/// The tools of the host that the script runs and that change nothing
+/// outside the test folder. The script runs with only these and the fakes
+/// on its path: a host tool in a shared folder such as `/usr/sbin` (a
+/// real `fsck.fat` on Linux) would change the result on that host only.
+const BASE_TOOLS: [&str; 4] = ["cat", "mkdir", "readlink", "rm"];
+
+/// The folders where a base tool of the host is.
+const HOST_TOOL_DIRS: [&str; 2] = ["/usr/bin", "/bin"];
+
 /// One boot folder with partition 2 as the root and partition 1 as the
 /// boot partition, and the fakes.
 struct Run {
@@ -62,6 +71,15 @@ impl Run {
         let run = Run { dir };
         for (name, body) in FAKES {
             fake_command::install(&run.path("bin").join(name), &format!("#!/bin/sh\n{body}\n"));
+        }
+        std::fs::create_dir_all(run.path("tools")).unwrap();
+        for name in BASE_TOOLS {
+            let host = HOST_TOOL_DIRS
+                .iter()
+                .map(|dir| Path::new(dir).join(name))
+                .find(|path| path.is_file())
+                .unwrap_or_else(|| panic!("{name} is in none of {HOST_TOOL_DIRS:?}"));
+            std::os::unix::fs::symlink(host, run.path("tools").join(name)).unwrap();
         }
         for part in ["sda1", "sda2"] {
             let dir = run.path("sys/devices/blk/sda").join(part);
@@ -103,12 +121,14 @@ impl Run {
         }
         // A file that is not there is the state wanted.
         let _ = std::fs::remove_file(self.path("log"));
-        // Only the fakes and the base tools: no fsck.fat of the host.
         let path = format!(
-            "{}:/usr/bin:/bin:/usr/sbin:/sbin",
-            self.path("bin").display()
+            "{}:{}",
+            self.path("bin").display(),
+            self.path("tools").display()
         );
-        let out = Command::new("sh")
+        // An absolute path: the child's PATH, which holds no shell, is
+        // the one that names the program.
+        let out = Command::new("/bin/sh")
             .arg(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("../os")
@@ -125,6 +145,7 @@ impl Run {
         Outcome {
             ok: out.status.success(),
             console: String::from_utf8_lossy(&out.stdout).into_owned(),
+            errors: String::from_utf8_lossy(&out.stderr).into_owned(),
             log: std::fs::read_to_string(self.path("log")).unwrap_or_default(),
         }
     }
@@ -141,6 +162,7 @@ impl Drop for Run {
 struct Outcome {
     ok: bool,
     console: String,
+    errors: String,
     log: String,
 }
 
@@ -155,6 +177,35 @@ impl Outcome {
             .position(|l| l.starts_with(prefix))
             .unwrap_or_else(|| panic!("no {prefix}: {self:#?}"))
     }
+}
+
+/// The path of the script holds the fakes and the base tools only, so no
+/// tool of the host, also one in `/usr/sbin`, changes the result.
+#[test]
+fn the_script_sees_only_the_fakes_and_the_base_tools() {
+    let run = Run::new("hermetic");
+    let mut names: Vec<String> = ["bin", "tools"]
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(run.path(dir)).unwrap())
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let mut expected: Vec<String> = FAKES
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(BASE_TOOLS)
+        .map(str::to_owned)
+        .collect();
+    expected.sort();
+    assert_eq!(names, expected);
+    run.put("neptron.toml.tmp", "cut");
+    let out = run.boot(false, &[]);
+    assert!(out.ok, "{out:#?}");
+    assert!(
+        out.console.contains("no fsck.fat checks the partition"),
+        "{out:#?}"
+    );
+    assert_eq!(out.errors, "", "every tool the script runs is there");
 }
 
 #[test]
