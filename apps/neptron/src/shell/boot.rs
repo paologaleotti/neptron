@@ -263,7 +263,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         if game.is_none() {
             display_notices = detected.display_notices(&presets, &setting);
             if let Some(e) = &start.wanted_error {
-                display_notices.push(detected.wanted_error_notice(e, &setting));
+                display_notices.push(detected.wanted_error_notice(e, &setting, &safe.monitor));
             }
         }
         let display_seen = DisplaySeen::of(&paths, display_notices, &mut found);
@@ -1108,6 +1108,41 @@ fn empty_snapshot(version: &'static str) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The setting schema keeps a Screen type name short, so only a test
+    /// can give a notice text that `fit_notice` cuts.
+    #[test]
+    fn a_cut_notice_of_the_display_logs_its_whole_text_once_per_boot() {
+        let root =
+            std::env::temp_dir().join(format!("neptron-display-seen-{}", std::process::id()));
+        let paths = Paths {
+            run: root.join("run"),
+            ..Paths::image()
+        };
+        std::fs::create_dir_all(&paths.run).expect("the run folder");
+        let id = "x".repeat(300);
+        let notice = Detected::default().wanted_error_notice(
+            &MonitorError::Unknown(id.clone()),
+            &id,
+            &neptron_video::Monitor::no_screen_type(&id),
+        );
+        let whole = format!("\"{id}\" is not installed");
+        let run = || {
+            let mut found = Found { issues: Vec::new() };
+            let seen = DisplaySeen::of(&paths, vec![notice.clone()], &mut found);
+            assert_eq!(seen.record(), None, "the record is written");
+            let texts: Vec<String> = found.issues.into_iter().map(|(_, t)| t).collect();
+            let lines = seen.log.iter().filter(|l| l.contains(&whole)).count();
+            (texts, lines)
+        };
+        let (texts, lines) = run();
+        assert_eq!(texts.len(), 1, "{texts:?}");
+        assert!(texts[0].ends_with("See the log."), "{}", texts[0]);
+        assert!(!texts[0].contains(&whole), "{}", texts[0]);
+        assert_eq!(lines, 1, "the log has the whole text");
+        assert_eq!(run(), (Vec::new(), 0), "a later run of the boot");
+        std::fs::remove_dir_all(&root).expect("the test folder");
+    }
 
     fn core(text: &str) -> CoreDef {
         let systems = [neptron_library::Source {

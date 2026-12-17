@@ -292,7 +292,24 @@ fn the_notice_of_a_screen_type_that_is_not_installed_shows_once_per_boot() {
             let mut rig = Rig::new(dir);
             write_monitor(&rig, "gone");
             let gone = "\"gone\"";
-            assert_eq!(run_and_count(&mut rig, None, gone), 1, "the first run");
+            rig.boot(None);
+            rig.frames(4);
+            let texts: Vec<String> = rig
+                .shell()
+                .snapshot()
+                .notices
+                .iter()
+                .map(|n| n.text.clone())
+                .filter(|t| t.contains(gone))
+                .collect();
+            assert_eq!(
+                texts,
+                [
+                    "The Screen type \"gone\" is not installed, so the 15 kHz safe start is used. Set the Screen type in Settings > Display."
+                ],
+                "the first run, with no wire"
+            );
+            rig.finish();
             assert_eq!(
                 run_and_count(&mut rig, Some(back_to_the_list()), gone),
                 0,

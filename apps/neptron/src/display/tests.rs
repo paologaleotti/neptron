@@ -2632,3 +2632,66 @@ fn an_edid_with_no_profile_is_a_notice_only_with_no_screen_type() {
         );
     }
 }
+
+/// The notice of a Screen type that gives no monitor says what the run
+/// uses in its place, and fits the notice box: a cut text ends in "See
+/// the log.", and the log gets the whole text. A TV standard keeps its
+/// text.
+#[test]
+fn the_notice_of_a_screen_type_says_what_the_run_uses() {
+    let presets = shipped_presets();
+    let detected = Detected::default();
+    let gone = MonitorError::Unknown("gone".to_owned());
+    let edid = vga_edid_monitor();
+    for (error, safe, text) in [
+        (
+            &gone,
+            Monitor::no_screen_type("gone"),
+            "The Screen type \"gone\" is not installed, so the output is off. Set the Screen type: [display] monitor in neptron.toml.",
+        ),
+        (
+            &gone,
+            Monitor::Profile(presets.get(SAFE_START_PROFILE).expect("the preset").clone()),
+            "The Screen type \"gone\" is not installed, so the 15 kHz safe start is used. Set the Screen type in Settings > Display.",
+        ),
+        (
+            &MonitorError::NoPanel,
+            edid.clone(),
+            "The Screen type flat needs a display that lists its modes, so the profile of the EDID is used. Set the Screen type in Settings > Display.",
+        ),
+        (
+            &MonitorError::TvStandard("secam".to_owned()),
+            Monitor::Profile(TvStandard::Ntsc.profile()),
+            "the TV standard \"secam\" is not offered by this output; the safe default is used",
+        ),
+    ] {
+        let notice = detected.wanted_error_notice(error, "gone", &safe);
+        assert_eq!(notice.text.as_deref(), Some(text));
+        assert_eq!(notice.cause, format!("monitor_error:gone:{error}"));
+        assert_eq!(notice.log, None);
+    }
+    let id = "x".repeat(300);
+    let long = MonitorError::Unknown(id.clone());
+    let notice = detected.wanted_error_notice(&long, &id, &Monitor::no_screen_type(&id));
+    let text = notice.text.expect("a text");
+    assert!(
+        text.chars().count() <= crate::video_start::NOTICE_MAX_CHARS,
+        "{text}"
+    );
+    assert!(text.ends_with("See the log."), "{text}");
+    assert_eq!(
+        notice.log,
+        Some(format!(
+            "display: The Screen type \"{id}\" is not installed, so the output is off. Set the Screen type: [display] monitor in neptron.toml."
+        )),
+        "the log keeps the whole text"
+    );
+}
+
+/// The monitor of the analog EDID of a VGA CRT.
+fn vga_edid_monitor() -> Monitor {
+    let p = platform(vec![connector("VGA-1", "VGA", Some(CRT_ANALOG))]);
+    Detected::of(&p, "VGA-1", None)
+        .monitor(AUTO, &presets())
+        .expect("the EDID")
+}

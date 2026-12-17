@@ -493,12 +493,33 @@ impl Detected {
     }
 
     /// The notice of `error`, the error of the monitor that `setting`
-    /// names, with its cause.
-    pub fn wanted_error_notice(&self, error: &MonitorError, setting: &str) -> DisplayNotice {
+    /// names, with its cause. `safe` is the monitor that the run uses in
+    /// its place: the text says what it is and what to do.
+    pub fn wanted_error_notice(
+        &self,
+        error: &MonitorError,
+        setting: &str,
+        safe: &Monitor,
+    ) -> DisplayNotice {
+        let start = match error {
+            MonitorError::Unknown(id) => Some(format!("The Screen type \"{id}\" is not installed")),
+            MonitorError::NoPanel => {
+                Some("The Screen type flat needs a display that lists its modes".to_owned())
+            }
+            MonitorError::TvStandard(_)
+            | MonitorError::NoTvStandard
+            | MonitorError::NoScreenType
+            | MonitorError::NoSafeProfile => None,
+        };
+        let full = match (start, outcome_text(safe)) {
+            (Some(start), Some(end)) => format!("{start}, so {end}"),
+            _ => error.to_string(),
+        };
+        let text = crate::video_start::fit_notice(&full);
         DisplayNotice {
             cause: format!("monitor_error:{setting}:{error}"),
-            log: None,
-            text: Some(error.to_string()),
+            log: (text != full).then(|| format!("display: {full}")),
+            text: Some(text),
         }
     }
 
@@ -1008,6 +1029,24 @@ const OFF_TEXT: &str = "the output is off. Set the Screen type: [display] monito
 /// The end of a display notice when the 15 kHz safe start is used.
 const SAFE_START_TEXT: &str =
     "the 15 kHz safe start is used. Set the Screen type in Settings > Display.";
+
+/// The end of a display notice when the profile of the EDID is used.
+const EDID_TEXT: &str =
+    "the profile of the EDID is used. Set the Screen type in Settings > Display.";
+
+/// The end of a display notice for `monitor`, the monitor that the run
+/// uses: `None` for a monitor that no text names.
+fn outcome_text(monitor: &Monitor) -> Option<&'static str> {
+    if monitor.gives_no_signal() {
+        Some(OFF_TEXT)
+    } else if matches!(monitor, Monitor::Edid(_)) {
+        Some(EDID_TEXT)
+    } else if monitor.profile().id == SAFE_START_PROFILE {
+        Some(SAFE_START_TEXT)
+    } else {
+        None
+    }
+}
 
 /// The notice of an EDID of `connector` that gives no profile, with no
 /// chosen Screen type: on a physical output the output is off, and a run
