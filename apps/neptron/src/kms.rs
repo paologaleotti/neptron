@@ -464,14 +464,13 @@ pub fn run(options: &Options, taken: Taken, stop: Arc<AtomicBool>, log: LogLines
         machine,
         notice: start_notice,
     } = opening;
-    // Before the display opens, the subconnector is not known: the class
-    // here only orders the connectors, and the boot reads the class again
-    // for the connector in use.
-    let detected = Detected::read_on(
+    // Before the display opens, the subconnector is not known and no probe
+    // has run: the class here only orders the connectors and sizes the
+    // buffers, and the boot reads the class again for the connector in use.
+    let detected = Detected::read_before_probe(
         &paths.sysfs,
         card.as_deref(),
         output.as_deref().unwrap_or(AUTO),
-        None,
     );
     // The buffers are made once, at the size of the largest mode the caps
     // allow, so the boot cuts the panel's modes to them.

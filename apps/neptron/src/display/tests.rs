@@ -1990,6 +1990,14 @@ fn the_decision_table_of_the_tube_choice() {
         },
         None,
     );
+    let dp_unknown_digital = detected_on(
+        Connector {
+            status: ConnectorStatus::Unknown,
+            ..connector("DP-1", "DP", Some(PANEL_1080P))
+        },
+        None,
+    );
+    let dp_vga_digital = detected_on(connector("DP-3", "DP", Some(PANEL_1080P)), Some("VGA"));
     let virtual_one = detected_on(connector("Virtual-1", "Virtual", None), None);
     let edid_240p = digital_240p(true);
     let dp_vga_240p = detected_on(connector("DP-1", "DP", Some(&edid_240p)), Some("VGA"));
@@ -2314,6 +2322,26 @@ fn the_decision_table_of_the_tube_choice() {
             true,
             NoScreenType,
         ),
+        row(
+            31,
+            dp_unknown_digital,
+            AUTO,
+            none(),
+            Boot,
+            NoScreenType,
+            false,
+            NoScreenType,
+        ),
+        row(
+            32,
+            dp_vga_digital,
+            "pc_31_120",
+            none(),
+            Boot,
+            Id("pc_31_120"),
+            true,
+            NoSignal,
+        ),
     ];
     for r in rows {
         let what = format!("row {} ({})", r.row, r.setting);
@@ -2333,6 +2361,8 @@ fn the_decision_table_of_the_tube_choice() {
             );
         }
         if d.converter {
+            assert_eq!(d.output, OutputKind::Analog, "{what}, the output kind");
+            assert!(!d.trusts(r.setting), "{what}, a converter is never trusted");
             let caps = d.policy_caps(&UNKNOWN_GPU_CAPS);
             assert!(caps.pclock_min_hz >= CONVERTER_PCLOCK_MIN_HZ, "{what}");
             assert!(
@@ -2402,4 +2432,62 @@ fn the_setting_of_a_display_with_no_screen_type_is_the_one_it_was_made_for() {
         assert!(monitor.lacks_screen_type());
         assert_eq!(detected.monitor_setting(&monitor), setting);
     }
+}
+
+/// Before the open every DP reads `unknown`. A DP panel that reads
+/// `connected` after the probe keeps its digital caps, its buffers and
+/// its native mode in the first run, with no panel-fit notice. A DP that
+/// still reads `unknown` after the probe is a converter path: analog, no
+/// profile from its digital EDID (row 31), and caps no wider than the
+/// analog caps with the converter floor.
+#[test]
+fn a_dp_that_is_not_probed_yet_is_classed_by_its_edid_until_the_probe() {
+    let with_status = |status| {
+        hd_530(vec![Connector {
+            status,
+            ..connector("DP-1", "DP", Some(PANEL_2160P_RB))
+        }])
+    };
+    let before = Detected::of_before_probe(&with_status(ConnectorStatus::Unknown), None, "DP-1");
+    assert_eq!(before.output, OutputKind::Digital, "classed by its EDID");
+    assert!(before.converter, "the floor of a converter until the probe");
+    let opened = before.backend_caps(AUTO);
+    assert_eq!(
+        (opened.pclock_max_hz, opened.max_width, opened.max_height),
+        (533_250_000, 3840, 2160),
+        "the buffers hold the native mode"
+    );
+    assert!(opened.pclock_min_hz >= CONVERTER_PCLOCK_MIN_HZ);
+
+    let mut panel = Detected::of_on(&with_status(ConnectorStatus::Connected), None, "DP-1", None);
+    assert_eq!(panel.output, OutputKind::Digital);
+    assert_eq!(
+        panel.policy_caps(&opened),
+        opened,
+        "the caps of the open stay"
+    );
+    panel.fit_to(&panel.policy_caps(&opened));
+    assert_eq!(panel.auto_text(), "NPT UHD DP  3840x2160 59.99 Hz");
+    assert!(panel.notices.is_empty(), "{:?}", panel.notices);
+    assert!(panel.trusts(AUTO));
+
+    let still =
+        Detected::of_on(&with_status(ConnectorStatus::Unknown), None, "DP-1", None).with_wire(true);
+    assert!(still.converter);
+    assert_eq!(still.output, OutputKind::Analog, "row 31");
+    assert_eq!(still.edid, None, "row 31");
+    assert!(!still.trusts(AUTO));
+    let limit = still.policy_caps(&opened);
+    assert!(limit.pclock_min_hz >= CONVERTER_PCLOCK_MIN_HZ);
+    assert!(limit.pclock_max_hz <= 165_000_000, "{limit:?}");
+    assert!(
+        limit.max_width <= 1920 && limit.max_height <= 1200,
+        "{limit:?}"
+    );
+    let safe = still.safe(&shipped_presets(), AUTO).expect("safe");
+    assert!(
+        safe.monitor.lacks_screen_type(),
+        "{:?}",
+        safe.monitor.profile().id
+    );
 }

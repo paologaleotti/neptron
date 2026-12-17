@@ -6,7 +6,7 @@ use std::path::Path;
 use neptron_platform::{
     ANALOG_CONNECTOR_KINDS, ANALOG_SUBCONNECTORS, Connector, ConnectorStatus, DisplayClass,
     EdidProfile, Matrix, Platform, caps_without_entry, display_class, listed_modes,
-    panel_profile_on_wire, profile_for_display,
+    panel_profile_on_wire, profile_for_display, profile_from_edid,
 };
 use neptron_types::{GpuCaps, Modeline, MonitorKind, OutputKind, TvStandard};
 use neptron_video::{
@@ -226,6 +226,39 @@ impl Detected {
         output: &str,
         subconnector: Option<&str>,
     ) -> Self {
+        Self::detect(platform, card, output, subconnector, true)
+    }
+
+    /// [`of_on`](Self::of_on) before the display opens, for the caps and
+    /// the buffers of the open. No probe has run yet, so every `DP`
+    /// connector reads `unknown`: such a connector gets the floor of a
+    /// converter, but its display is classed by its EDID, as a probed
+    /// connector is. The read after the open applies the whole rule, and
+    /// the open narrows its caps to the policy caps of that read before
+    /// any mode is set.
+    pub fn of_before_probe(platform: &Platform, card: Option<&str>, output: &str) -> Self {
+        Self::detect(platform, card, output, None, false)
+    }
+
+    /// [`of_before_probe`](Self::of_before_probe) of the platform under
+    /// `sysfs`, as [`read_on`](Self::read_on) reads it.
+    pub fn read_before_probe(sysfs: &Path, card: Option<&str>, output: &str) -> Self {
+        // A root that cannot be read classes the output as one with no
+        // connector, which is a physical output.
+        let platform = neptron_platform::detect(sysfs).unwrap_or_default();
+        Self::of_before_probe(&platform, card, output)
+    }
+
+    /// [`of_on`](Self::of_on), with `probed` false before the probe of
+    /// the open: a `DP` that reads `unknown` is then no proof of a
+    /// converter for the class of its display.
+    fn detect(
+        platform: &Platform,
+        card: Option<&str>,
+        output: &str,
+        subconnector: Option<&str>,
+        probed: bool,
+    ) -> Self {
         let connected: Vec<_> = platform
             .connectors
             .iter()
@@ -236,10 +269,12 @@ impl Detected {
         let named = platform.connector(card, output);
         let mut notices = Vec::new();
         let (source, edid) = match named {
-            Some(c) => (Some(c), profile_of(c, subconnector, &mut notices)),
+            Some(c) => (Some(c), profile_of(c, subconnector, probed, &mut notices)),
             None if output == AUTO => connected
                 .iter()
-                .find_map(|c| profile_of(c, None, &mut Vec::new()).map(|p| (Some(*c), Some(p))))
+                .find_map(|c| {
+                    profile_of(c, None, probed, &mut Vec::new()).map(|p| (Some(*c), Some(p)))
+                })
                 .unwrap_or((None, None)),
             None => (None, None),
         };
@@ -263,12 +298,21 @@ impl Detected {
                     .caps_for_output(g, kind, OutputKind::Digital),
             )
         });
-        let output = source
-            .and_then(|c| {
-                let sub = if Some(c) == named { subconnector } else { None };
-                display_class(&c.kind, sub, c.edid.as_deref()?).ok()
-            })
-            .map_or(OutputKind::Analog, DisplayClass::output_kind);
+        let driven = named.or(source);
+        let converter = driven.is_some_and(|c| {
+            let sub = if Some(c) == named { subconnector } else { None };
+            ends_in_converter(c, sub)
+        });
+        let output = if converter && probed {
+            OutputKind::Analog
+        } else {
+            source
+                .and_then(|c| {
+                    let sub = if Some(c) == named { subconnector } else { None };
+                    display_class(&c.kind, sub, c.edid.as_deref()?).ok()
+                })
+                .map_or(OutputKind::Analog, DisplayClass::output_kind)
+        };
         let edid_hash = named
             .and_then(|c| c.edid.as_deref())
             .filter(|e| !e.is_empty())
@@ -276,12 +320,7 @@ impl Detected {
         let rp1_composite = named
             .and_then(|c| platform.gpu_of(c))
             .is_some_and(|g| g.driver.as_deref() == Some(RP1_COMPOSITE_DRIVER));
-        let driven = named.or(source);
         let no_wire = driven.is_some_and(|c| c.kind == VIRTUAL_CONNECTOR_KIND);
-        let converter = driven.is_some_and(|c| {
-            let sub = if Some(c) == named { subconnector } else { None };
-            ends_in_converter(c, sub)
-        });
         // The wire decides the floor, not the input bit of the EDID: a
         // digital EDID read through a converter or on a VGA pin can list
         // 15 kHz modes that reach a deflection.
@@ -897,14 +936,23 @@ pub fn tv_setting(monitor: &Monitor) -> Option<&'static str> {
 }
 
 /// The profile of the EDID of `connector`, or `None` with a notice when
-/// its EDID gives none.
+/// its EDID gives none. `probed` is false before the probe of the open
+/// ([`Detected::of_before_probe`]).
 fn profile_of(
     connector: &Connector,
     subconnector: Option<&str>,
+    probed: bool,
     notices: &mut Vec<String>,
 ) -> Option<EdidProfile> {
     let edid = connector.edid.as_deref()?;
-    profile_for_display(&connector.kind, subconnector, edid)
+    // A converter path is analog whatever the input bit of its EDID says:
+    // a DP that reads `unknown` has no subconnector that shows the DAC.
+    let profile = if probed && ends_in_converter(connector, subconnector) {
+        profile_from_edid(edid)
+    } else {
+        profile_for_display(&connector.kind, subconnector, edid)
+    };
+    profile
         .map_err(|e| {
             notices.push(format!(
                 "The EDID of {} gives no profile ({e}); the safe start is used.",
