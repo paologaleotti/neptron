@@ -20,6 +20,7 @@ mod core_options;
 mod crawler;
 mod discs;
 mod dpi_guard;
+mod edid_notice;
 mod end_to_end;
 mod faults;
 mod generic_pads;

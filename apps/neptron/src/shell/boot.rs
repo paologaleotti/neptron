@@ -29,7 +29,7 @@ use neptron_video::{
 use super::{ControlInput, Devices, GameStage, ListStage, Runtime, Shell, Stage};
 use crate::bios_offers::{BiosOffers, GameSets};
 use crate::config::{Config, GameContext};
-use crate::display::{Detected, MonitorError};
+use crate::display::{Detected, DisplayNotice, MonitorError};
 use crate::display_watch::DisplayWatch;
 use crate::game_files::{self, GameFiles};
 use crate::heartbeat::PROMPT_HUNG_NOTICE;
@@ -222,7 +222,6 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         .with_place(place.clone())
         .with_wire(runtime.drives_wire);
         detected.fit_to(devices.display.caps());
-        found.warn_all(detected.notices.iter().cloned());
         let here = record::Place {
             output: runtime.output.clone(),
             monitor: detected.identity(),
@@ -258,9 +257,16 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 config.monitor()
             ));
         }
-        if let Some(e) = start.wanted_error {
-            found.warn(e.to_string());
+        // A game run can end with no quick menu, so its notices may never
+        // show: only a list run gathers them, and so records them.
+        let mut display_notices = Vec::new();
+        if game.is_none() {
+            display_notices = detected.display_notices();
+            if let Some(e) = &start.wanted_error {
+                display_notices.push(detected.wanted_error_notice(e, &setting));
+            }
         }
+        let display_seen = DisplaySeen::of(&paths, display_notices, &mut found);
         let monitor = start.wanted;
         let no_screen_type = monitor.lacks_screen_type();
         // Only a new boot beeps for a start on no signal: a relaunch
@@ -630,6 +636,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         for line in game_log {
             shell.log(line);
         }
+        for line in &display_seen.log {
+            shell.log(line.clone());
+        }
         // A relaunch is a run of the same boot: its first run showed the
         // problems already.
         if next.is_none() {
@@ -708,6 +717,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
         for (kind, text) in found.issues {
             shell.notice(kind, text);
+        }
+        // Only now: a boot that stops before its notices are in the run
+        // must not hide them from the next run.
+        if let Some(line) = display_seen.record() {
+            shell.log(line);
         }
         Ok(Booted::Ready(Box::new(shell)))
     }
@@ -830,6 +844,52 @@ fn load_presets(dir: &Path, found: &mut Found) -> Presets {
             found.warn(e.to_string());
             Presets::default()
         }
+    }
+}
+
+/// The notices of the display that this run is the first of its boot to
+/// give, and the record of their causes, which the end of the boot
+/// writes. Each run of a boot detects the display again: a notice at
+/// every game launch and every return to the list would only repeat it.
+struct DisplaySeen {
+    /// The lines for the log.
+    log: Vec<String>,
+    /// The record file in the run folder.
+    path: PathBuf,
+    /// The record with the causes of this run; `None` when it holds no
+    /// new cause.
+    shown: Option<ShownNotices>,
+}
+
+impl DisplaySeen {
+    /// Puts the notices of `notices` whose cause no earlier run of this
+    /// boot showed into `found`.
+    fn of(paths: &Paths, notices: Vec<DisplayNotice>, found: &mut Found) -> Self {
+        let path = paths.display_notices();
+        let (mut shown, issue) =
+            ShownNotices::load_as(&path, "the notices of the display show again in this boot");
+        let mut log: Vec<String> = issue.map(|i| format!("display: {i}")).into_iter().collect();
+        let fresh = shown.first_times(notices, |n| n.cause.as_str());
+        let shown = (!fresh.is_empty()).then_some(shown);
+        for notice in fresh {
+            log.extend(notice.log);
+            found.warn_all(notice.text);
+        }
+        Self { log, path, shown }
+    }
+
+    /// Writes the record, and gives the line for the log when the write
+    /// fails.
+    fn record(&self) -> Option<String> {
+        let shown = self.shown.as_ref()?;
+        crate::atomic::write(&self.path, shown.to_text().as_bytes())
+            .err()
+            .map(|e| {
+                format!(
+                    "display: cannot write {}: {e}; the notices of the display show again in the next run",
+                    self.path.display()
+                )
+            })
     }
 }
 

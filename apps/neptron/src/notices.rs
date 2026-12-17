@@ -1,11 +1,14 @@
 //! The notices that the frontend shows only once: the ids of those shown
 //! already, in `state/config/notices.toml`. Also the text of the notice of
-//! a horizontal game on a turned screen, which shows at each start.
+//! a horizontal game on a turned screen, which shows at each start. The
+//! same list, in the RAM run folder, holds the causes of the notices of
+//! the display that a run of this boot showed (`Paths::display_notices`).
 //!
-//! The file is not user data: a deleted or damaged file shows the notices
+//! Neither file is user data: a deleted or damaged file shows the notices
 //! again and loses nothing, so a bad file reads as an empty list and never
-//! stops the boot. The writer thread writes it with the write rule of user
-//! data (temp file, fsync, rename).
+//! stops the boot. Both are written with the write rule of user data
+//! (temp file, fsync, rename): `notices.toml` by the writer thread, the
+//! list of the display by the boot of a run, before its first frame.
 
 use serde::{Deserialize, Serialize};
 
@@ -91,20 +94,42 @@ impl ShownNotices {
     /// The list in the text of a notices file. A text that does not parse,
     /// or a later format, gives the empty list and the reason.
     pub fn parse(text: &str) -> (Self, Option<String>) {
+        Self::parse_as(text, "the notices file", "the one-time notices show again")
+    }
+
+    /// [`parse`](Self::parse) for the file `file`, whose reason ends in
+    /// `then`.
+    fn parse_as(text: &str, file: &str, then: &str) -> (Self, Option<String>) {
         match toml::from_str::<File>(text) {
-            Ok(file) if file.format == FORMAT => (Self { ids: file.shown }, None),
-            Ok(file) => (
+            Ok(file_read) if file_read.format == FORMAT => (
+                Self {
+                    ids: file_read.shown,
+                },
+                None,
+            ),
+            Ok(file_read) => (
                 Self::default(),
                 Some(format!(
-                    "the notices file has format {}, not {FORMAT}; the one-time notices show again",
-                    file.format
+                    "{file} has format {}, not {FORMAT}; {then}",
+                    file_read.format
                 )),
             ),
             Err(e) => (
                 Self::default(),
-                Some(format!(
-                    "the notices file does not parse ({e}); the one-time notices show again"
-                )),
+                Some(format!("{file} does not parse ({e}); {then}")),
+            ),
+        }
+    }
+
+    /// The list of the file at `path`, as [`load`](Self::load) gives it,
+    /// with a reason that names `path` and ends in `then`.
+    pub fn load_as(path: &std::path::Path, then: &str) -> (Self, Option<String>) {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse_as(&text, &path.display().to_string(), then),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Self::default(), None),
+            Err(e) => (
+                Self::default(),
+                Some(format!("cannot read {}: {e}; {then}", path.display())),
             ),
         }
     }
@@ -134,6 +159,16 @@ impl ShownNotices {
         }
         self.ids.push(id.to_owned());
         true
+    }
+
+    /// The items of `items` whose key, by `key`, this list does not hold
+    /// yet, in their order. Each such key is recorded, so an item of the
+    /// same key comes back only once.
+    pub fn first_times<T>(&mut self, items: Vec<T>, key: impl Fn(&T) -> &str) -> Vec<T> {
+        items
+            .into_iter()
+            .filter(|item| self.insert(key(item)))
+            .collect()
     }
 
     /// The text of the file.
@@ -184,6 +219,48 @@ mod tests {
         let text = shown.to_text();
         assert!(text.starts_with("format = 1\n"), "{text}");
         assert_eq!(ShownNotices::parse(&text), (shown, None));
+    }
+
+    #[test]
+    fn a_bad_list_of_the_display_names_its_file() {
+        let dir =
+            std::env::temp_dir().join(format!("neptron-notices-display-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the folder");
+        let path = dir.join("display-notices.toml");
+        std::fs::write(&path, "format = 2\n").expect("the file");
+        let (shown, issue) = ShownNotices::load_as(&path, "they show again");
+        assert_eq!(shown, ShownNotices::default());
+        assert_eq!(
+            issue,
+            Some(format!(
+                "{} has format 2, not 1; they show again",
+                path.display()
+            ))
+        );
+        std::fs::write(&path, "shown = 3").expect("the file");
+        let (_, issue) = ShownNotices::load_as(&path, "they show again");
+        let issue = issue.expect("an issue");
+        assert!(
+            issue.starts_with(&format!("{} does not parse (", path.display())),
+            "{issue}"
+        );
+        // The folder is a temp folder of this test; a leftover is harmless.
+        let _ = std::fs::remove_dir_all(&dir);
+        let missing = dir.join("gone.toml");
+        assert_eq!(
+            ShownNotices::load_as(&missing, "x"),
+            (ShownNotices::default(), None)
+        );
+    }
+
+    #[test]
+    fn first_times_gives_each_key_once() {
+        let mut shown = ShownNotices::default();
+        assert!(shown.insert("a"));
+        let items = vec![("a", 1), ("b", 2), ("b", 3), ("c", 4)];
+        assert_eq!(shown.first_times(items, |i| i.0), [("b", 2), ("c", 4)]);
+        assert!(shown.first_times(vec![("c", 5)], |i| i.0).is_empty());
+        assert!(shown.contains("b") && shown.contains("c"));
     }
 
     #[test]

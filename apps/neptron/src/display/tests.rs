@@ -216,14 +216,14 @@ fn auto_and_the_safe_start_of_each_display() {
             "pc_31_120@no_signal".to_owned()
         };
         assert_eq!(named.monitor.profile().id, expected, "{what} with a preset");
+        let notices = detected.display_notices();
         assert_eq!(
-            detected.notices.is_empty(),
+            notices.is_empty(),
             !matches!(
                 what,
                 "broken EDID" | "DP to VGA with a digital EDID" | "4K DisplayPort panel"
             ),
-            "{what}: {:?}",
-            detected.notices
+            "{what}: {notices:?}"
         );
     }
 }
@@ -2490,4 +2490,43 @@ fn a_dp_that_is_not_probed_yet_is_classed_by_its_edid_until_the_probe() {
         "{:?}",
         safe.monitor.profile().id
     );
+}
+
+/// The cause of the notice of an EDID with no profile names the connector
+/// and the monitor: a second detection of the same display gives the same
+/// cause, another monitor of the same model another one. The cause of a
+/// panel fit is its text.
+#[test]
+fn a_display_notice_has_a_stable_cause() {
+    let causes = |edid: &[u8]| {
+        let p = platform(vec![connector("DP-3", "DP", Some(edid))]);
+        let detected = Detected::of(&p, "DP-3", Some("VGA"));
+        detected
+            .display_notices()
+            .into_iter()
+            .map(|n| n.cause)
+            .collect::<Vec<_>>()
+    };
+    let first = causes(PANEL_1080P);
+    assert_eq!(
+        first,
+        [format!(
+            "edid_no_profile:DP-3:{:016x}",
+            fnv1a_64(PANEL_1080P)
+        )]
+    );
+    assert_eq!(causes(PANEL_1080P), first, "the same display again");
+    let mut other = PANEL_1080P.to_vec();
+    other[0x0C] ^= 0x5A;
+    let sum = other[..127].iter().fold(0_u8, |s, b| s.wrapping_add(*b));
+    other[127] = 0_u8.wrapping_sub(sum);
+    assert_ne!(causes(&other), first, "another monitor of the model");
+
+    let p = platform(vec![connector("DP-1", "DP", Some(PANEL_2160P))]);
+    let mut panel = Detected::of(&p, "DP-1", None);
+    panel.fit_to(&UNKNOWN_GPU_CAPS);
+    let notices = panel.display_notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].cause, format!("panel_fit:{}", panel.notices[0]));
+    assert_eq!(notices[0].text.as_deref(), Some(panel.notices[0].as_str()));
 }

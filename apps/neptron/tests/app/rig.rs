@@ -125,6 +125,9 @@ pub struct Rig {
     pub output: String,
     /// The card of the output the runtime reports.
     pub card: Option<String>,
+    /// The `subconnector` property of the output, as the KMS backend reads
+    /// it after the open.
+    pub subconnector: Option<String>,
     /// The TV standards the runtime reports for the output, as the `TV
     /// mode` property of its connector gives them.
     pub tv_standards: Option<Vec<neptron_types::TvStandard>>,
@@ -327,6 +330,7 @@ impl Rig {
             notices: Vec::new(),
             output: "fake-1".to_owned(),
             card: None,
+            subconnector: None,
             tv_standards: None,
             probe: None,
             display: FakeDisplay::new(clock.clone(), CAPS_LOW_CLOCK),
@@ -428,7 +432,7 @@ impl Rig {
             log: None,
             output: self.output.clone(),
             card: self.card.clone(),
-            subconnector: None,
+            subconnector: self.subconnector.clone(),
             drives_wire: self.drives_wire(),
             probe: self.probe.take(),
             tv_standards: self.tv_standards.clone(),

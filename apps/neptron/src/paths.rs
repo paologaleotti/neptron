@@ -204,6 +204,13 @@ impl Paths {
         self.run.join("safe-notice-shown")
     }
 
+    /// `run/display-notices.toml`: the causes of the notices of the
+    /// display that a run of this power cycle showed. The run folder is a
+    /// RAM folder, so a new power cycle shows them again.
+    pub fn display_notices(&self) -> PathBuf {
+        self.run.join("display-notices.toml")
+    }
+
     /// `run/pad-notes.toml`: the pads whose notices this power cycle
     /// showed, and the pads the silent pad rule has checked. The run folder
     /// is a RAM folder, so a new power cycle has none.

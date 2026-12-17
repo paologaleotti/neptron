@@ -5,7 +5,7 @@ use std::path::Path;
 
 use neptron_platform::{
     ANALOG_CONNECTOR_KINDS, ANALOG_SUBCONNECTORS, Connector, ConnectorStatus, DisplayClass,
-    EdidProfile, Matrix, Platform, caps_without_entry, display_class, listed_modes,
+    EdidProfile, Matrix, Platform, ProfileError, caps_without_entry, display_class, listed_modes,
     panel_profile_on_wire, profile_for_display, profile_from_edid,
 };
 use neptron_types::{GpuCaps, Modeline, MonitorKind, OutputKind, TvStandard};
@@ -135,9 +135,11 @@ pub struct Detected {
     /// The capabilities of that output as a digital link: `caps` with the
     /// digital limits of the table (`Matrix::caps_for_output`).
     pub digital_caps: Option<GpuCaps>,
-    /// What the player must know about the detection: a panel mode above
-    /// the limits, an EDID that gives no profile.
+    /// What the player must know about the fit of a flat panel: a panel
+    /// mode above the limits, a panel with no mode that fits.
     pub notices: Vec<String>,
+    /// The EDID of the named output that gives no profile, and why.
+    pub edid_refused: Option<EdidRefused>,
     /// The FNV-1a 64 hash of the EDID of the named output, the connector
     /// the backend drives. `None` when it reports no EDID.
     pub edid_hash: Option<u64>,
@@ -164,6 +166,31 @@ pub struct Detected {
     /// analog subconnector, with a display that gives an analog EDID, or a
     /// `DP` connector that reads `unknown`.
     pub converter: bool,
+}
+
+/// An EDID of the named output that gives no profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EdidRefused {
+    /// The name of the connector, `DP-3`.
+    pub connector: String,
+    /// The FNV-1a 64 hash of the EDID, which names the monitor.
+    pub edid_hash: u64,
+    /// Why the EDID gives no profile.
+    pub error: ProfileError,
+}
+
+/// A notice of the detection with its cause. Each run of a boot detects
+/// the display again, so the owner of the run shows a notice only for a
+/// cause that no earlier run of the boot showed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisplayNotice {
+    /// What makes the notice: the same display gives the same cause in
+    /// every run of a boot, another monitor gives another cause.
+    pub cause: String,
+    /// A line for the log only.
+    pub log: Option<String>,
+    /// The notice for the player, which the log also gets.
+    pub text: Option<String>,
 }
 
 /// The driver of the composite output of the RP1 of a Raspberry Pi 5.
@@ -209,8 +236,8 @@ impl Detected {
     /// output with no EDID is often `unknown`, and it must never get the
     /// profile of another display. A name that no connector has gives no
     /// EDID. Only `auto` takes the first connected display that gives a
-    /// profile. An EDID that gives no profile is skipped, with a notice
-    /// when it is the EDID of the named output.
+    /// profile. An EDID that gives no profile is skipped; for the named
+    /// output, [`Self::edid_refused`] says why.
     pub fn of(platform: &Platform, output: &str, subconnector: Option<&str>) -> Self {
         Self::of_on(platform, None, output, subconnector)
     }
@@ -267,13 +294,22 @@ impl Detected {
             })
             .collect();
         let named = platform.connector(card, output);
-        let mut notices = Vec::new();
+        let mut edid_refused = None;
         let (source, edid) = match named {
-            Some(c) => (Some(c), profile_of(c, subconnector, probed, &mut notices)),
+            Some(c) => (
+                Some(c),
+                profile_of(c, subconnector, probed).unwrap_or_else(|refused| {
+                    edid_refused = Some(refused);
+                    None
+                }),
+            ),
             None if output == AUTO => connected
                 .iter()
                 .find_map(|c| {
-                    profile_of(c, None, probed, &mut Vec::new()).map(|p| (Some(*c), Some(p)))
+                    profile_of(c, None, probed)
+                        .ok()
+                        .flatten()
+                        .map(|p| (Some(*c), Some(p)))
                 })
                 .unwrap_or((None, None)),
             None => (None, None),
@@ -335,7 +371,8 @@ impl Detected {
             caps,
             output,
             digital_caps,
-            notices,
+            notices: Vec::new(),
+            edid_refused,
             edid_hash,
             tv: None,
             rp1_composite,
@@ -453,6 +490,34 @@ impl Detected {
         }
         notices.dedup();
         self.notices.extend(notices);
+    }
+
+    /// The notice of `error`, the error of the monitor that `setting`
+    /// names, with its cause.
+    pub fn wanted_error_notice(&self, error: &MonitorError, setting: &str) -> DisplayNotice {
+        DisplayNotice {
+            cause: format!("monitor_error:{setting}:{error}"),
+            log: None,
+            text: Some(error.to_string()),
+        }
+    }
+
+    /// The notices of this detection, each with its cause.
+    pub fn display_notices(&self) -> Vec<DisplayNotice> {
+        let refused = self.edid_refused.iter().map(|r| DisplayNotice {
+            cause: format!("edid_no_profile:{}:{:016x}", r.connector, r.edid_hash),
+            log: None,
+            text: Some(format!(
+                "The EDID of {} gives no profile ({}); the safe start is used.",
+                r.connector, r.error
+            )),
+        });
+        let fit = self.notices.iter().map(|text| DisplayNotice {
+            cause: format!("panel_fit:{text}"),
+            log: None,
+            text: Some(text.clone()),
+        });
+        refused.chain(fit).collect()
     }
 
     /// The safe default for the detected output, with the picture mode
@@ -935,16 +1000,17 @@ pub fn tv_setting(monitor: &Monitor) -> Option<&'static str> {
     }
 }
 
-/// The profile of the EDID of `connector`, or `None` with a notice when
-/// its EDID gives none. `probed` is false before the probe of the open
-/// ([`Detected::of_before_probe`]).
+/// The profile of the EDID of `connector`: `None` with no EDID, and why
+/// when its EDID gives none. `probed` is false before the probe of the
+/// open ([`Detected::of_before_probe`]).
 fn profile_of(
     connector: &Connector,
     subconnector: Option<&str>,
     probed: bool,
-    notices: &mut Vec<String>,
-) -> Option<EdidProfile> {
-    let edid = connector.edid.as_deref()?;
+) -> Result<Option<EdidProfile>, EdidRefused> {
+    let Some(edid) = connector.edid.as_deref() else {
+        return Ok(None);
+    };
     // A converter path is analog whatever the input bit of its EDID says:
     // a DP that reads `unknown` has no subconnector that shows the DAC.
     let profile = if probed && ends_in_converter(connector, subconnector) {
@@ -952,14 +1018,11 @@ fn profile_of(
     } else {
         profile_for_display(&connector.kind, subconnector, edid)
     };
-    profile
-        .map_err(|e| {
-            notices.push(format!(
-                "The EDID of {} gives no profile ({e}); the safe start is used.",
-                connector.name
-            ));
-        })
-        .ok()
+    profile.map(Some).map_err(|error| EdidRefused {
+        connector: connector.name.clone(),
+        edid_hash: fnv1a_64(edid),
+        error,
+    })
 }
 
 /// Whether `connector`, with the `subconnector` property `subconnector`,
