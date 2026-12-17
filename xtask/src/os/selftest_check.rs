@@ -21,6 +21,13 @@ use crate::repo::Repo;
 pub const PROFILES: [(&str, usize); 2] = [("pc_31_120", 4), ("generic_15", 4)];
 /// The driver of the guest's display.
 pub const GUEST_DRIVER: &str = "vkms";
+
+/// The `report_version` that `neptronctl selftest video` of the same tree
+/// writes (`REPORT_VERSION` of its `selftest::report`). The check wants
+/// exactly this version: the image and this check come from one tree, so
+/// another version is a stale image or a stale check. xtask does not
+/// depend on the app crate, so a test reads the constant from its source.
+pub const REPORT_VERSION: u64 = 3;
 /// The text that the refused run must give on standard error.
 pub const REFUSAL_TEXT: &str = "the confirmation names \\\"not_";
 /// The display time of each mode in the guest, in seconds: enough flips
@@ -230,7 +237,13 @@ pub fn check_report(report: &Value, expected_modes: usize) -> Vec<String> {
             failures.push(what.to_owned());
         }
     };
-    expect(report["report_version"] == 2, "report_version is not 2");
+    let version = &report["report_version"];
+    expect(
+        *version == REPORT_VERSION,
+        &format!(
+            "report_version is {version}, not {REPORT_VERSION}, the version neptronctl of this tree writes"
+        ),
+    );
     expect(
         report["display"]["driver"] == GUEST_DRIVER,
         "the display driver is not vkms",
@@ -340,7 +353,7 @@ mod tests {
     fn good_report() -> Value {
         let mode = json!({"pclock_hz": 25_000_000, "hactive": 640});
         json!({
-            "report_version": 2,
+            "report_version": REPORT_VERSION,
             "dry_run": false,
             "display": {"driver": "vkms"},
             "families": [{"family": "480p", "result": "planned"}, {"family": "2x", "result": "same_as"}],
@@ -443,8 +456,16 @@ mod tests {
     fn a_report_fails_on_each_broken_field() {
         assert_eq!(check_report(&good_report(), 1), Vec::<String>::new());
         type Breaks = fn(&mut Value);
-        let cases: [(&str, Breaks); 9] = [
-            ("report_version", |r| r["report_version"] = json!(1)),
+        let cases: [(&str, Breaks); 11] = [
+            ("report_version is 1, not 3", |r| {
+                r["report_version"] = json!(1)
+            }),
+            ("report_version is 2, not 3", |r| {
+                r["report_version"] = json!(2)
+            }),
+            ("report_version is 4, not 3", |r| {
+                r["report_version"] = json!(4)
+            }),
             ("not vkms", |r| r["display"]["driver"] = json!("i915")),
             ("dry run", |r| r["dry_run"] = json!(true)),
             ("did not finish", |r| r["state"] = json!("stopped")),
@@ -469,6 +490,21 @@ mod tests {
                 "{what}: {failures:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_check_wants_the_version_neptronctl_writes() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../apps/neptronctl/src/selftest/report.rs"),
+        )
+        .unwrap();
+        assert!(
+            source.contains(&format!(
+                "pub const REPORT_VERSION: u32 = {REPORT_VERSION};"
+            )),
+            "REPORT_VERSION of neptronctl is not {REPORT_VERSION}"
+        );
     }
 
     #[test]
