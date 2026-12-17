@@ -23,7 +23,7 @@ use crate::widgets::{
 };
 
 use super::chrome::{self, Layout};
-use super::overlays::draw_dialog;
+use super::overlays::{choice_hints, draw_dialog};
 use super::page::{CONFIRM_ACTION_SCREEN, Crumb, GO, WORKING_SCREEN};
 use super::router::Nav;
 
@@ -417,5 +417,5 @@ fn draw_question(
         tone: DialogTone::Normal,
     };
     draw_dialog(&asking.dialog, &content, &[], theme, metrics, frame);
-    chrome::hints(frame, theme, metrics, "Accept: choose", "Back: cancel");
+    choice_hints(frame, theme, metrics);
 }

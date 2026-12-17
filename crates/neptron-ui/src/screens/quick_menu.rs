@@ -12,7 +12,7 @@ use crate::theme::Theme;
 use crate::widgets::{Dialog, DialogContent, DialogEvent, DialogTone};
 
 use super::chrome::{self, Layout};
-use super::overlays::draw_dialog;
+use super::overlays::{choice_hints, draw_dialog};
 use super::page::{Page, PageEvent};
 use super::router::Nav;
 use super::{KEEP_SCREEN, QUICK_MENU_PAGE, QUIT_GAME, RESUME};
@@ -210,7 +210,7 @@ impl QuickMenu {
             };
             let waiting = KEEP_LEVELS.map(|level| waits(snap, level));
             draw_dialog(dialog, &content, &waiting, theme, metrics, frame);
-            chrome::hints(frame, theme, metrics, "Accept: choose", "Back: cancel");
+            choice_hints(frame, theme, metrics);
         }
     }
 

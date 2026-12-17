@@ -16,7 +16,7 @@ use crate::widgets::{Dialog, DialogContent, DialogEvent, DialogTone, SettingsEve
 
 use super::RESERVED_ID_MIN;
 use super::chrome;
-use super::overlays::draw_dialog;
+use super::overlays::{choice_hints, draw_dialog};
 use super::router::{Nav, Target};
 
 /// The longest part of a breadcrumb that a screen keeps, in bytes. A row
@@ -323,7 +323,7 @@ impl Page {
             tone: DialogTone::Normal,
         };
         draw_dialog(&asking.dialog, &content, &[], theme, metrics, frame);
-        chrome::hints(frame, theme, metrics, "Accept: choose", "Back: cancel");
+        choice_hints(frame, theme, metrics);
     }
 
     /// Shows the help box while a row of the page in `snap` has a help

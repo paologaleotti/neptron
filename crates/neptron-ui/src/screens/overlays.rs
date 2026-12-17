@@ -251,7 +251,7 @@ impl Notices {
             tone,
         };
         draw_dialog(&self.dialog, &content, &[], theme, metrics, frame);
-        chrome::hints(frame, theme, metrics, "Accept: choose", "Back: cancel");
+        choice_hints(frame, theme, metrics);
     }
 
     /// Remembers a dismissed notice. When the set is full, every id in it
@@ -279,6 +279,12 @@ fn buttons(pending: &PendingConfirm) -> &'static [&'static str] {
     } else {
         &CONFIRM_BUTTONS
     }
+}
+
+/// The footer of a dialog with two buttons or more: the hint of accept
+/// alone, because back does nothing there.
+pub(super) fn choice_hints(frame: &mut UiFrame, theme: &Theme, metrics: &Metrics) {
+    chrome::hints(frame, theme, metrics, "Accept: choose", "");
 }
 
 /// Draws a dialog with a ring of background colour around it, so its frame

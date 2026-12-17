@@ -1677,7 +1677,7 @@ fn a_dialog_shows_its_own_hints() {
 
     let (mut run, snap) = force_60_and_back();
     run.step(&snap, &[Back]);
-    assert_eq!(hints(&run), ["Accept: choose", "Back: cancel"]);
+    assert_eq!(hints(&run), ["Accept: choose"]);
 }
 
 #[test]
@@ -2952,7 +2952,7 @@ fn a_confirm_question_opens_with_the_focus_on_cancel_and_sends_nothing() {
             "Shut down"
         ]
     );
-    assert_eq!(hints(&run), ["Accept: choose", "Back: cancel"]);
+    assert_eq!(hints(&run), ["Accept: choose"]);
     // Accept on Cancel closes the question with no intent.
     run.step(&snap, &[Accept]);
     assert_eq!(run.intents(), []);
@@ -3998,7 +3998,7 @@ fn an_option_with_a_question_asks_it_with_the_focus_on_cancel() {
             "HDMI-A-1"
         ]
     );
-    assert_eq!(hints(&run), ["Accept: choose", "Back: cancel"]);
+    assert_eq!(hints(&run), ["Accept: choose"]);
     run.step(&snap, &[Accept]);
     assert_eq!(run.intents(), []);
     assert_eq!((run.screen(), run.focused()), ("options", Some("HDMI-A-1")));
@@ -4317,6 +4317,13 @@ fn every_dialog_opens_on_its_safe_choice_and_back_never_chooses() {
             "{name}: {labels:?}"
         );
         assert_eq!(run.focused(), Some(case.safe), "{name}: the focus at open");
+        if case.back == BackRule::Nothing {
+            let shown = hints(&run);
+            assert!(
+                shown.iter().all(|h| !h.contains("Back")),
+                "{name}: no hint of back in {shown:?}"
+            );
+        }
         assert_eq!(
             case.back == BackRule::AsAccept,
             labels.len() == 1,
