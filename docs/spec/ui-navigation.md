@@ -97,9 +97,24 @@ Back closes the screen on top and nothing else. The screen under it keeps its cu
 
 A page whose rows are not in the snapshot yet takes only Back. An up, down or accept in that frame would clamp the cursor to an empty list and lose the row the player came from.
 
+## Back in a dialog
+
+A player who maps a pad can have Accept and Back swapped. So Back must never choose in a dialog. One rule holds for every dialog, in the menus and in the quick menu during a game. The dialog widget (`Dialog::handle`) holds it, and no screen reads Back for a dialog:
+
+| Dialog | Accept | Back | Left and Right | Menu |
+| --- | --- | --- | --- | --- |
+| Two buttons or more | acts on the focused button | does nothing: no close, no cancel, no move of the focus | move the focus | does nothing |
+| One button (`OK`, or `Cancel` or `Revert` alone) | closes it, as the button does | closes it, as the button does | do nothing | does nothing |
+| No button (the box after a confirm) | does nothing | closes it | do nothing | does nothing |
+
+- The focus starts on the first button, and the first button is the safe choice: the one that changes nothing or that gives the old state back (`Cancel`, `Later`, `Revert`, `This game`). A dialog has no way to open with the focus on another button.
+- The footer of a dialog with two buttons or more shows only the hint of Accept (`Accept: choose`). It shows no hint of Back.
+- A timed dialog keeps its timer: with no answer, the old state comes back.
+- One named policy of the widget, `Dialog::reverting`, lets Back choose the safe button at once, at any focus. Only the confirm dialog of a display change uses it: `Keep this picture?` (also the boot prompt and the 60 Hz prompt of a PAL TV). `docs/spec/display-guard.md` and `docs/spec/raspberry-pi.md` give Back the meaning "revert now" there, so Back reverts at once, as Accept on `Revert` does. The focus starts on `Revert`, and only Right, then Accept, keeps. A swapped Back there gives the old picture back, which is the safe result.
+
 ## Footer hints
 
-The left hint follows the kind of the focused row (see the table above). A page with no rows loaded shows no left hint. The right hint: `Back: return` on every page below home and every quick menu sub page, `Back: resume` on the first page of the quick menu, `Back: cancel` in an option list. The game list, the dialogs, the notice and the keep prompt keep their hints.
+The left hint follows the kind of the focused row (see the table above). A page with no rows loaded shows no left hint. The right hint: `Back: return` on every page below home and every quick menu sub page, `Back: resume` on the first page of the quick menu, `Back: cancel` in an option list. The game list, the dialogs, the notice and the keep prompt keep their hints. A dialog shows no hint of Back when it has two buttons or more (see "Back in a dialog").
 
 ## Pages
 
@@ -158,9 +173,9 @@ Not in this panel yet: the version and a sleep timer.
 
 - The title is the question and the message says what happens. The buttons are `Cancel`, then the label of the row.
 - The focus starts on `Cancel`, so a blind press of accept cancels. Only right, then accept, sends the action of the row.
-- Back cancels. Accept on `Cancel` cancels. A cancel sends nothing, and the focus stays on the row.
+- Accept on `Cancel` cancels. Back does nothing (see "Back in a dialog"). A cancel sends nothing, and the focus stays on the row.
 - When the row is gone from the page, is disabled, or has no question any more, the dialog closes and sends nothing.
-- The hints are `Accept: choose` and `Back: cancel`. The tree holds the rows of the dialog only, under the screen id `confirm-action`.
+- The hint is `Accept: choose` alone. The tree holds the rows of the dialog only, under the screen id `confirm-action`.
 - After the confirm, a box with the label of the row as its title and the third text of the question (`Shutting down...`, `Restarting...`) replaces the dialog, with no buttons and no hints, under the screen id `confirm-action/working`. The app presents this frame once, through the normal present in the mode on screen, and ends the run; the launcher keeps it on the wire until init stops it. So a slow or failed shutdown never looks like a frozen dialog. The box takes only Back, which closes it, so a run that does not end leaves no box the player cannot close.
 
 ## The quick menu
@@ -224,8 +239,9 @@ Scenes: `screens/system` (the Machine panel), `screens/system-shutdown-confirm` 
 - The router: Back closes one level and gives the focus back to the row it came from, at every level, from home and from the quick menu; a page that is not loaded takes only Back; the footer hint of each kind.
 - The quick menu: a change on the video page is moved by the keep prompt; a change that the guard took back on the video page is not asked about; the hotkey case is a tier 2 test that exists.
 - The empty home: one `Settings` row of the kind `page`, which opens the Settings page; the scene `screens/home-empty` shows it.
-- The crawler (tier 2): every row that opens a screen has the kind `page`, every enabled `page` row opens a screen, Back from every screen returns to the screen under it with the focus on the row it came from. It finds the Machine panel and never accepts `Restart` or `Shut down`: accept opens their confirm question, and a confirm ends the run.
-- The confirm question: accept opens it with the focus on `Cancel`; accept on `Cancel`, and back, send nothing; right, then accept, sends the action once; a row that goes away or is disabled closes it.
+- The crawler (tier 2): every row that opens a screen has the kind `page`, every enabled `page` row opens a screen, Back from every screen returns to the screen under it with the focus on the row it came from. Every dialog it meets opens with the focus on its first button; it leaves a dialog with Accept on that button, never with Back. It finds the Machine panel and never accepts `Restart` or `Shut down`: accept opens their confirm question, and a confirm ends the run.
+- Back in a dialog: a table test over every kind of dialog (the focus at open, Back, Menu, Accept on the safe choice), which allows `Dialog::reverting` only for the picture confirm; a test over the scenes, which fails for a dialog screen that is not in the table; and a test that reads the source of each screen that holds a dialog, which fails for a new place that reads `UiAction::Back`.
+- The confirm question: accept opens it with the focus on `Cancel`; accept on `Cancel` sends nothing; back does nothing and keeps the focus; right, then accept, sends the action once; a row that goes away or is disabled closes it.
 - The Machine panel (tier 2): confirm `Restart` ends the run with `Outcome::Reboot`, confirm `Shut down` with `Outcome::PowerOff`, cancel changes nothing, and in a game both rows are disabled.
 - The format row (tier 2): an offer in `storage.toml` shows the row, and no offer hides it; confirm writes the request file with the numbers of the offer and ends the run with `Outcome::Reboot`; cancel writes nothing; in a game and with no power control the row is disabled. The crawler, with an offer, finds the row and never accepts it. Scenes `screens/system-format` (the panel with the row) and `screens/system-format-confirm` (its question, focus on `Cancel`).
 

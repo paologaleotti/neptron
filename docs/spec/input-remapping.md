@@ -106,7 +106,7 @@ A map with the minimum goes to a trial, as a change of picture does:
 - The dialog shows at once. The app gives the new map to the pad when the pad is neutral: until then the source still captures the pad, and the pad sends no UI action. A last step skipped by a hold ends with that input down. With the new map, that input could be A or B, and it would answer the dialog before the player sees it.
 - The player tests the new map on the dialog.
 - The dialog has `Cancel` (the focus) and `Keep`. Only right, then accept, keeps. So the trial checks the D-pad and accept of the new map.
-- Back, accept on `Cancel`, or `MAP_REVIEW_TIMEOUT_NS` (15 s) with no answer, gives the old map back. The dialog shows the time left. A review that cannot keep shows `Cancel` alone and closes at the same timeout.
+- Accept on `Cancel`, or `MAP_REVIEW_TIMEOUT_NS` (15 s) with no answer, gives the old map back. Back does nothing in the review, so a new map with A and B swapped can neither keep nor cancel by mistake (`docs/spec/ui-navigation.md`, "Back in a dialog"). The dialog shows the time left. A review that cannot keep shows `Cancel` alone, which Accept or Back closes, and closes at the same timeout.
 - `Keep` stores the map.
 
 ### The screen
@@ -131,7 +131,7 @@ Back: cancel                         Hold: skip
 
 - The UI draws what the snapshot gives (`Snapshot::pad_mapping`): the name of the pad, the prompt, the step and the number of steps, the note, the time left, and whether it is the trial. It decides nothing about the content.
 - Screen ids in the tree: `pad-mapping` and `pad-mapping/review`.
-- While it shows, every action goes to it: back sends `Intent::CancelPadMapping`; the other actions do nothing. In the trial, the dialog takes the actions as the confirm dialog does, and sends `Intent::KeepPadMapping` or `Intent::CancelPadMapping`.
+- While it shows, every action goes to it: back sends `Intent::CancelPadMapping`; the other actions do nothing. In the trial, the dialog takes the actions as every dialog with two buttons does (Back does nothing), and sends `Intent::KeepPadMapping` or `Intent::CancelPadMapping`.
 
 ## Where the map is stored
 
