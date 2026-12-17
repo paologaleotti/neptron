@@ -1711,5 +1711,5 @@ name = "A dialog cannot be cancelled by a wrong button: in a dialog with choices
 owns = ["apps/neptron", "crates/neptron-ui", "crates/neptron-testkit", "docs/spec", "docs/flows", "docs/hardware-checklist.md"]
 needs = ["T153"]
 gate = "T2"
-status = "pending"
+status = "in_progress"
 priority = 2
