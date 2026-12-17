@@ -31,13 +31,15 @@ Revert, timeout, the blind recovery and safe mode at such a place also end in no
 - **Screen type.** The value of `display.monitor` (the row "Screen type" of the Display page). On a GPIO video board, the screen type of the board answer (`RunVideo::screen_type`), which the user declares with the board.
 - **A chosen Screen type.** `display.monitor` names a preset that is installed (`Presets::get`). `auto`, `flat` and a name that no preset has are not a chosen line rate: `flat` chooses the panel path, not a line rate; a name with no preset is a typing error. The screen type of a declared board is a chosen Screen type.
 - **A physical output.** The connector that the backend drives is in sysfs, and its type is not `Virtual`. A `Virtual` connector (`vkms`, `virtio-gpu`, the other drivers of a virtual machine) has no wire, so no tube can be on it. A run that opened no DRM display (`Runtime::drives_wire` is false: the desktop window, a test backend with no display hardware) has no wire either. The decision comes from the backend of the run, never from a missing fact: on a KMS run, a missing card (the launcher can pass the device as a bare number), a connector that sysfs does not show and a sysfs that cannot be read all count as physical. That is the safe reading.
-- **A usable EDID.** The driven connector gives an EDID that builds a profile of its class (`profile_for_display`, with the rules of section 5): an analog EDID with a range at or above 30 kHz, or a digital EDID of a flat panel on a digital link. A digital EDID on an analog connector or behind an analog subconnector builds no profile, so it is not usable. A connector whose EDID builds no profile, or that gives none, has no usable EDID.
+- **A usable EDID.** The driven connector gives an EDID that builds a profile of its class (`profile_for_display`, with the rules of section 5): an analog EDID with a range at or above 30 kHz, or a digital EDID of a flat panel on a digital link. A digital EDID on an analog connector or behind an analog subconnector builds no profile, so it is not usable. On a converter path the EDID builds only a CRT profile (`profile_from_edid`), whatever its input bit says. A connector whose EDID builds no profile, or that gives none, has no usable EDID.
 - **A converter path.** The driven connector is a digital type (not one of `ANALOG_CONNECTOR_KINDS`, not `DVI-I`), and one of these holds:
   - its `subconnector` is `VGA` or `DVI-A`;
   - its display gives an analog EDID (byte 0x14, bit 7 clear): an HDMI-to-VGA or DP-to-VGA adapter that passes the EDID of the monitor;
   - it is a `DP` connector whose status is `unknown` (section 6).
 
   `DVI-I` with an analog EDID, `DVI-A` and `VGA` are native analog outputs, not converters: the DAC is in the GPU and the DDC lines go to the monitor.
+
+  A converter path is an analog path in every rule, whatever the EDID says: a digital EDID on it builds no CRT profile and is not usable (row 31), its output kind is analog, and its flat-panel profile for `flat` keeps only the modes at 30 kHz or more.
 
 ## 4. The rules
 
@@ -78,10 +80,10 @@ The parser of `neptron-kms` (`edid_base`, used for the class of a connector) tak
 
 - A `DisplayPort` connector whose `subconnector` is `VGA` or `DVI-A` is analog. The open reads the subconnector of every `DisplayPort` and `DVI-I` connector.
 - A digital connector whose display gives an analog EDID is analog.
-- A `DP` connector with the status `unknown` and no EDID is a converter path for `Detected`. The kernel has no fbdev emulation, so no probe runs before the frontend, and every connector reads `unknown` until the forced probe of the display open. So the display wait counts a digital connector that reads `unknown` as a display, `DP` included: a DP panel must not wait 15 s (`DISPLAY_WAIT_MAX_NS`) at each boot. The open then takes only a connector that reads `connected` after its probe (`neptron_kms::choose`). i915 keeps `unknown` for a VGA bridge whose monitor gives no EDID; the `subconnector` is `Unknown` then, because the kernel sets it only while the connector is `connected`. So the `auto` output never takes it. A user who drives such an output names it in `[video] output`. It then has no usable EDID and no Screen type, so rule 4.1 gives no signal until the Screen type is set. With a Screen type, the converter path applies, with its 25 MHz floor.
+- A `DP` connector with the status `unknown` is a converter path for `Detected`, whatever its EDID. Before the open no probe has run, so every `DP` reads `unknown`: the read before the open (`Detected::read_before_probe`, for the buffers and the caps of the open) gives such a connector the 25 MHz floor of a converter but classes its display by its EDID, as for a connector that is probed. The read after the open, with the probe done, applies the whole rule: a `DP` that still reads `unknown` is analog, and its digital EDID builds no profile (row 31). The caps of the open are then narrowed to the policy caps of that read before any mode is set. The kernel has no fbdev emulation, so no probe runs before the frontend, and every connector reads `unknown` until the forced probe of the display open. So the display wait counts a digital connector that reads `unknown` as a display, `DP` included: a DP panel must not wait 15 s (`DISPLAY_WAIT_MAX_NS`) at each boot. The open then takes only a connector that reads `connected` after its probe (`neptron_kms::choose`). i915 keeps `unknown` for a VGA bridge whose monitor gives no EDID; the `subconnector` is `Unknown` then, because the kernel sets it only while the connector is `connected`. So the `auto` output never takes it. A user who drives such an output names it in `[video] output`. It then has no usable EDID and no Screen type, so rule 4.1 gives no signal until the Screen type is set. With a Screen type, the converter path applies, with its 25 MHz floor.
 - An `HDMI-A` connector with the status `unknown` keeps the rule of before: it counts as connected in the display wait, and the forced probe of the open decides. HDMI has a hot plug pin, and a converter on it gives `connected` or an analog EDID.
 
-The output kind (`Detected::output`) was already analog for every converter path: the class of the display is CRT for an analog EDID or an analog subconnector, and an output with no EDID is analog.
+The output kind (`Detected::output`) is analog for every converter path, whatever the EDID says. On every other output the class of the display decides: CRT for an analog EDID or an analog subconnector, and an output with no EDID is analog.
 
 ## 7. The limits of a converter
 
@@ -126,6 +128,8 @@ Classes: **analog** is a native analog output (`VGA`, `DVI-A`, `DVI-I` with an a
 | 28 | board (`DPI`) | none | the board answer `31khz` | none | the screen type of the board | yes, at every boot until kept | no signal, tone |
 | 29 | virtual | none | `auto` | any | `generic_15` | no | `generic_15` |
 | 30 | converter | a digital EDID that lists 720x240 and 1440x240 (15 kHz) | `flat` | none | the panel modes of the EDID at 30 kHz or more | yes | no signal, tone |
+| 31 | converter (`DP`, `unknown`) | a digital EDID | `auto` | none | no signal, tone | no | (no signal) |
+| 32 | converter (`DP`, subconnector `VGA`) | a digital EDID (the converter claims a digital input) | `pc_31_120` | none | `pc_31_120`, floor 25 MHz | yes, at every boot until kept | no signal, tone |
 
 Rows 5, 6, 10, 16, 20 and 27 put a mode under 30 kHz on the wire. Each has a Screen type that the user chose (row 27: the user declares the board and its monitor answer). Row 29 has no wire. No other row sends a mode under 30 kHz. The table is the test `the_decision_table_of_the_tube_choice` in `apps/neptron/src/display/tests.rs`. It asserts the rule of this paragraph for every row.
 
@@ -182,6 +186,38 @@ With SSH: `neptronctl settings set display.monitor global generic_15`. The dialo
 
 The line of rule 4.4. The text comes from `MonitorError::NoScreenType`.
 
+### 11.4 An EDID that gives no profile
+
+The driven connector gives an EDID that builds no profile (`ProfileError`): a digital EDID on an analog path, an EDID that does not parse, a range under 30 kHz, a range that disagrees with its timings, a false 1.4.
+
+- **A chosen Screen type, `flat`, or a TV output.** No notice. The preset is the authority, and the EDID only narrows it (`bound::safe_for_preset`): an EDID with no profile narrows nothing, and the preset decides the modes. `flat` uses the panel modes of the EDID (rule 4.5); with no panel modes, the notice of 11.5 says so, and a second notice about the EDID would say that no Screen type is set, which is false. A TV output uses `display.tv`. The log gets one line with the reason, for support: `display: the EDID of DP-3 gives no profile (EDID of edid_sam_1057 describes a digital input, not an analog CRT); the Screen type pc_31_120 is used`.
+- **`auto` or a name that no preset has.** The log line with the reason, and one notice. Its text says what happens and what to do:
+  - on a physical output (rule 4.1, the output is off): "The EDID of DP-3 is not usable and no Screen type is set, so the output is off. Set the Screen type: [display] monitor in neptron.toml."
+  - on a run with no wire (rule 4.1, the 15 kHz safe start): "The EDID of DP-3 is not usable and no Screen type is set, so the 15 kHz safe start is used. Set the Screen type in Settings > Display."
+
+Each text has at most 200 characters (`NOTICE_MAX_CHARS`) for a connector name of up to 20 characters.
+
+### 11.5 A Screen type that the run cannot use
+
+The notice of a Screen type that gives no monitor (`MonitorError`, `GuardStart::wanted_error`) says what the run uses in its place, the safe default, and what to do:
+
+- `display.monitor` names no installed preset: "The Screen type "{id}" is not installed, so ..."
+- `flat` with no EDID that lists a mode: "The Screen type flat needs a display that lists its modes, so ..."
+
+The end of the text is one of:
+
+- the safe default gives no signal: "the output is off. Set the Screen type: [display] monitor in neptron.toml."
+- the 15 kHz safe start: "the 15 kHz safe start is used. Set the Screen type in Settings > Display."
+- the profile of the EDID: "the profile of the EDID is used. Set the Screen type in Settings > Display."
+
+A text over 200 characters (a long id) is cut by `fit_notice`: the notice ends in "See the log.", and the log gets the whole text, one time per boot. A TV standard that the output does not offer keeps its text: the TV safe default is a standard of the output.
+
+### 11.6 One time per boot
+
+The display gives its notices with a cause: the notice or the log line of 11.4 (the connector, the hash of its EDID, and `notice` or `log`), the notice of 11.5 (the setting and the error), and the notices of a flat panel that the system cannot drive at its native mode (the text of the notice). Each run of a boot detects the display again: the first run, each game launch, each return to the game list and a restart of the launcher. Only a run of the game list shows the notices of the display and writes their log lines, and only for a cause that no earlier run of this boot showed. A game run shows none and records none: the player can play a whole game with no quick menu, so a notice in it can go unseen, and the next list run shows it. The record of the causes is `run/display-notices.toml`, in the RAM run folder, so a new boot shows each notice again. Another monitor gives another EDID and so another cause: a later run of the boot shows its notice. A change of the Screen type in the boot, from a preset to `auto`, changes the cause of 11.4 from `log` to `notice`, so the notice shows.
+
+The list run records the causes only at the end of its boot, after the notices are in the run. A boot that stops before (an error after the detection) records nothing, so the next run shows the notices.
+
 ## 12. The code
 
 - **Decide in pure code.** `neptron-platform`: the EDID rules (section 5). `apps/neptron/src/display.rs`: `Detected` gets `no_wire` (a `Virtual` connector, or `Runtime::drives_wire` false through `Detected::with_wire`) and `converter`; `safe`, `monitor`, `usable_last_known_good`, `auto_text`, `policy_caps` and `backend_caps` take them. `Detected::guard_start` makes what the boot gives the guard. The blind recovery gives the guard the wanted configuration of the display read again. `neptron-video`: `Monitor::no_screen_type` and `Monitor::lacks_screen_type`; the guard opens no prompt for a wanted configuration that gives no signal, and none at the blind recovery on the no signal of rule 4.1; `Guard::set_wanted`. `neptron-kms`: the connector class, and `lowered_caps` keeps the floor.
@@ -198,6 +234,7 @@ The line of rule 4.4. The text comes from `MonitorError::NoScreenType`.
 - `apps/neptron` `Detected`: the decision table (section 8) as a table test; `auto`, `flat` and an unknown name with no EDID give no signal with the id `<setting>@no_screen_type`, and a revert writes the setting back; a `Virtual` connector and a run with no DRM display keep `generic_15`, and a KMS run with no card or no sysfs entry is physical; the decision table runs through the real guard (`Guard::boot`, `Guard::recover`, `Guard::replug`); a last known good with a flat-panel mode under 30 kHz or a TV profile is not used with no chosen Screen type; a converter path has the floor of 25 MHz; a 15 kHz last known good is not used with no chosen Screen type.
 - `neptron-kms`: `lowered_caps` raises the lowest clock to that of the limit.
 - `apps/neptron` app tests: a boot on a VGA output with no EDID and `auto` blanks the output, plays the tone once (200 ms of the 880 Hz square wave) and logs the line; a relaunch and a start after a hung prompt play no tone; the EDID lost behind a KVM switch with no hot plug event gives no signal at the blind recovery; with `generic_15` it shows the 15 kHz picture as before; a converter EDID opens the boot prompt and its revert blanks the output.
+- `apps/neptron` notices (11.4 to 11.6): a `DP` connector with the subconnector `VGA` or `Unknown` and a digital EDID, with `pc_31_120`, shows no notice in the first run, after several pages, in a game and after a return to the list; a change to `auto` in the boot shows the notice; with `auto` and an EDID that gives no profile, exactly one notice per boot, however many runs and pages; a new boot shows it again; a cause that first comes in a game run shows in the next list run; the notice of a panel that does not fit and the notice of a Screen type that is not installed show once per boot too; a boot that stops after the detection records no cause; a `DP` that reads `unknown` with a digital EDID and `auto` gives no signal and one notice (row 31). `Detected`: a DP panel that reads `unknown` before the open and `connected` after keeps its digital caps, its buffers and its native mode, with no panel-fit notice; a DP that reads `unknown` before and after the open stays row 31.
 
 ## 14. Lines for `docs/hardware-checklist.md`
 
@@ -206,6 +243,7 @@ The line of rule 4.4. The text comes from `MonitorError::NoScreenType`.
 - The same converter with no monitor EDID (an RTD2166 that sends its own EDID, or an EDID-less monitor): what `status`, `subconnector` and `edid` read; the output stays off with `auto`.
 - A KVM switch between the PC and the CRT, with `auto`: the EDID that the KVM gives, the profile id, and the lowest line rate (30 kHz or more).
 - A 15 kHz tube with `generic_15` named: the same picture as before T152, with no new step.
+- A monitor whose EDID arrives as digital through a DP-to-VGA converter (the bench SyncMaster 750s), with `pc_31_120`: no notice in the menus, after a game or after a restart; the log has the line of 11.4 one time per boot.
 
 ## 15. Questions for the owner
 
