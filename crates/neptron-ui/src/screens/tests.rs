@@ -875,8 +875,12 @@ fn a_notice_with_a_choice_starts_on_cancel() {
     assert_eq!(run.intents(), [Intent::DismissNotice(NoticeId(1))]);
     run.step(&snap, &[Right, Accept]);
     assert_eq!(run.intents(), [Intent::AcceptNotice(NoticeId(2))]);
-    // The next notice starts on Cancel again, also in the same frame.
+    // The next notice starts on Cancel again, also in the same frame, and
+    // Back does nothing in a notice with a choice.
     run.step(&snap, &[Right, Left, Back]);
+    assert_eq!(run.intents(), []);
+    assert_eq!(run.focused(), Some("Cancel"));
+    run.step(&snap, &[Accept]);
     assert_eq!(run.intents(), [Intent::DismissNotice(NoticeId(3))]);
     assert_eq!(run.screen(), "games");
 
@@ -1183,16 +1187,17 @@ fn a_waiting_level_of_the_keep_prompt_takes_no_choice() {
 }
 
 #[test]
-fn back_in_the_prompt_returns_to_the_quick_menu() {
+fn back_in_the_keep_prompt_does_nothing() {
     let (mut run, snap) = force_60_and_back();
-    run.step(&snap, &[Back, Back]);
+    run.step(&snap, &[Back, Back, Back]);
     assert!(run.intents().is_empty());
-    assert_eq!(run.screen(), "quick-menu");
-    assert_eq!(run.focused(), Some("Picture"));
-    run.step(&snap, &[Up, Up, Accept]);
     assert_eq!(run.screen(), "quick-menu/keep");
-    run.step(&snap, &[Accept]);
-    assert_eq!(run.intents(), [Intent::QuitGame]);
+    assert_eq!(run.focused(), Some("This game"));
+    run.step(&snap, &[Right, Back]);
+    assert!(run.intents().is_empty());
+    assert_eq!(run.focused(), Some("System"), "back keeps the focus");
+    run.step(&snap, &[Left, Accept]);
+    assert_eq!(run.intents(), [Intent::Resume]);
 }
 
 #[test]
@@ -2952,12 +2957,21 @@ fn a_confirm_question_opens_with_the_focus_on_cancel_and_sends_nothing() {
     run.step(&snap, &[Accept]);
     assert_eq!(run.intents(), []);
     assert_eq!((run.screen(), run.focused()), ("system", Some("Shut down")));
-    // Back closes it too, and does not leave the panel.
+    // Back does nothing: the question stays, with the focus where it was.
     run.step(&snap, &[Accept]);
     assert_eq!(run.screen(), "confirm-action");
     run.step(&snap, &[Back]);
     assert_eq!(run.intents(), []);
-    assert_eq!((run.screen(), run.focused()), ("system", Some("Shut down")));
+    assert_eq!(
+        (run.screen(), run.focused()),
+        ("confirm-action", Some("Cancel"))
+    );
+    run.step(&snap, &[Right, Back]);
+    assert_eq!(run.intents(), []);
+    assert_eq!(
+        (run.screen(), run.focused()),
+        ("confirm-action", Some("Shut down"))
+    );
 }
 
 #[test]
@@ -3348,7 +3362,10 @@ fn the_review_keeps_only_after_right_then_accept() {
     run.step(&snap, &[Right, Accept]);
     assert_eq!(run.intents(), [Intent::KeepPadMapping]);
     snap.pad_mapping = Some(mapping(3, review_stage(true)));
-    run.step(&snap, &[Back]);
+    run.step(&snap, &[Back, Right, Back]);
+    assert_eq!(run.intents(), [], "back neither keeps nor cancels");
+    assert_eq!(run.focused(), Some("Keep"));
+    run.step(&snap, &[Left, Accept]);
     assert_eq!(run.intents(), [Intent::CancelPadMapping]);
 }
 
@@ -3360,6 +3377,13 @@ fn a_review_that_cannot_keep_offers_cancel_alone() {
     run.step(&snap, &[Right, Accept]);
     assert_eq!(run.intents(), [Intent::CancelPadMapping]);
     assert!(!run.labels().contains(&"Keep"), "{:?}", run.labels());
+    snap.pad_mapping = Some(mapping(2, review_stage(false)));
+    run.step(&snap, &[Back]);
+    assert_eq!(
+        run.intents(),
+        [Intent::CancelPadMapping],
+        "back closes a dialog with one button"
+    );
 }
 
 #[test]
@@ -3982,7 +4006,10 @@ fn an_option_with_a_question_asks_it_with_the_focus_on_cancel() {
     assert_eq!(run.screen(), "confirm-action");
     run.step(&snap, &[Back]);
     assert_eq!(run.intents(), []);
-    assert_eq!((run.screen(), run.focused()), ("options", Some("HDMI-A-1")));
+    assert_eq!(
+        (run.screen(), run.focused()),
+        ("confirm-action", Some("Cancel"))
+    );
 }
 
 #[test]
@@ -4122,4 +4149,324 @@ fn the_home_title_shows_the_version_in_dim_after_one_space() {
         *c,
         crate::DrawCommand::Text { span, .. } if scene.text(span) == "v"
     )));
+}
+
+/// How back acts in a kind of dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BackRule {
+    /// Two buttons or more: back does nothing.
+    Nothing,
+    /// One button: back does what accept on it does.
+    AsAccept,
+    /// The confirm of a display change: back reverts at once.
+    Reverts,
+}
+
+/// One kind of dialog: how to open it, its safe choice, and what accept on
+/// the safe choice sends.
+struct DialogCase {
+    name: &'static str,
+    open: fn() -> (Run, Snapshot),
+    safe: &'static str,
+    back: BackRule,
+    accept: fn() -> Vec<Intent>,
+}
+
+fn open_system_question() -> (Run, Snapshot) {
+    let mut run = Run::new();
+    let snap = with_system(None);
+    run.step(&snap, &TO_SYSTEM);
+    run.step(&snap, &[Down, Down, Accept]);
+    (run, snap)
+}
+
+fn open_option_question() -> (Run, Snapshot) {
+    let mut run = Run::new();
+    let snap = with_asked_output();
+    run.step(&snap, &TO_DISPLAY);
+    run.step(&snap, &[Accept, Down, Accept]);
+    (run, snap)
+}
+
+fn open_keep_prompt() -> (Run, Snapshot) {
+    let (mut run, snap) = force_60_and_back();
+    run.step(&snap, &[Back]);
+    (run, snap)
+}
+
+fn open_notice(notice: Notice) -> (Run, Snapshot) {
+    let (mut run, mut snap) = snes_list();
+    snap.notices = vec![notice];
+    run.step(&snap, &[]);
+    (run, snap)
+}
+
+fn open_review(can_keep: bool) -> (Run, Snapshot) {
+    let mut run = Run::new();
+    let mut snap = with_systems();
+    snap.pad_mapping = Some(mapping(1, review_stage(can_keep)));
+    run.step(&snap, &[]);
+    (run, snap)
+}
+
+/// Every kind of dialog of the UI. A new kind joins this table, and the
+/// test over the scenes below fails for a dialog screen that is not here.
+const DIALOGS: &[DialogCase] = &[
+    DialogCase {
+        name: "confirm-action",
+        open: open_system_question,
+        safe: "Cancel",
+        back: BackRule::Nothing,
+        accept: Vec::new,
+    },
+    DialogCase {
+        name: "confirm-action (an option)",
+        open: open_option_question,
+        safe: "Cancel",
+        back: BackRule::Nothing,
+        accept: Vec::new,
+    },
+    DialogCase {
+        name: "quick-menu/keep",
+        open: open_keep_prompt,
+        safe: "This game",
+        back: BackRule::Nothing,
+        accept: || vec![Intent::Resume],
+    },
+    DialogCase {
+        name: "notice (a choice)",
+        open: || open_notice(notice(1, "Start anyway?").with_choice("Start")),
+        safe: "Cancel",
+        back: BackRule::Nothing,
+        accept: || vec![Intent::DismissNotice(NoticeId(1))],
+    },
+    DialogCase {
+        name: "notice (a choice named Later)",
+        open: || {
+            open_notice(
+                notice(1, "Restart the game now?")
+                    .with_cancel("Later")
+                    .with_choice("Restart"),
+            )
+        },
+        safe: "Later",
+        back: BackRule::Nothing,
+        accept: || vec![Intent::DismissNotice(NoticeId(1))],
+    },
+    DialogCase {
+        name: "notice",
+        open: || open_notice(notice(1, "The scan found 12 new games.")),
+        safe: "OK",
+        back: BackRule::AsAccept,
+        accept: || vec![Intent::DismissNotice(NoticeId(1))],
+    },
+    DialogCase {
+        name: "pad-mapping/review",
+        open: || open_review(true),
+        safe: "Cancel",
+        back: BackRule::Nothing,
+        accept: || vec![Intent::CancelPadMapping],
+    },
+    DialogCase {
+        name: "pad-mapping/review (cannot keep)",
+        open: || open_review(false),
+        safe: "Cancel",
+        back: BackRule::AsAccept,
+        accept: || vec![Intent::CancelPadMapping],
+    },
+    DialogCase {
+        name: "confirm",
+        open: || confirming(10 * SECOND_NS),
+        safe: "Revert",
+        back: BackRule::Reverts,
+        accept: || vec![Intent::RevertMode],
+    },
+    DialogCase {
+        name: "confirm (no time left)",
+        open: || confirming(0),
+        safe: "Revert",
+        back: BackRule::AsAccept,
+        accept: || vec![Intent::RevertMode],
+    },
+];
+
+/// The buttons of the dialog on screen, left to right.
+fn buttons(run: &Run) -> Vec<&str> {
+    run.frame
+        .tree
+        .rows()
+        .filter(|r| r.widget == crate::WidgetKind::Button)
+        .map(|r| r.label)
+        .collect()
+}
+
+#[test]
+fn every_dialog_opens_on_its_safe_choice_and_back_never_chooses() {
+    for case in DIALOGS {
+        let name = case.name;
+        assert!(
+            case.back != BackRule::Reverts || dialog_screen(name) == "confirm",
+            "{name}: only the confirm of a display change may use Dialog::reverting"
+        );
+        let (mut run, snap) = (case.open)();
+        let screen = run.screen();
+        let labels: Vec<String> = buttons(&run).into_iter().map(str::to_owned).collect();
+        assert_eq!(
+            labels.first().map(String::as_str),
+            Some(case.safe),
+            "{name}: {labels:?}"
+        );
+        assert_eq!(run.focused(), Some(case.safe), "{name}: the focus at open");
+        assert_eq!(
+            case.back == BackRule::AsAccept,
+            labels.len() == 1,
+            "{name}: one button and only one closes on back"
+        );
+        match case.back {
+            BackRule::Nothing => {
+                for focus in 0..labels.len() {
+                    run.step(&snap, &[Back, Back]);
+                    assert_eq!(run.intents(), [], "{name}: back on {focus}");
+                    assert_eq!(run.screen(), screen, "{name}: back on {focus}");
+                    assert_eq!(
+                        run.focused(),
+                        labels.get(focus).map(String::as_str),
+                        "{name}"
+                    );
+                    run.step(&snap, &[Right]);
+                }
+                let back_to_safe = vec![Left; labels.len()];
+                run.step(&snap, &back_to_safe);
+                assert_eq!(run.focused(), Some(case.safe), "{name}");
+            }
+            BackRule::AsAccept => {
+                let (mut other, snap) = (case.open)();
+                other.step(&snap, &[Back]);
+                assert_eq!(other.intents(), (case.accept)(), "{name}: back");
+            }
+            BackRule::Reverts => {
+                let (mut other, snap) = (case.open)();
+                other.step(&snap, &[Right, Back]);
+                assert_eq!(other.intents(), [Intent::RevertMode], "{name}: back");
+            }
+        }
+        for action in [Menu, Up, Down] {
+            run.step(&snap, &[action]);
+            assert_eq!(run.intents(), [], "{name}: {action:?}");
+            assert_eq!(run.focused(), Some(case.safe), "{name}: {action:?}");
+        }
+        run.step(&snap, &[Accept]);
+        assert_eq!(
+            run.intents(),
+            (case.accept)(),
+            "{name}: accept on the safe choice"
+        );
+    }
+}
+
+/// The screen id of each kind of dialog in [`DIALOGS`].
+fn dialog_screen(name: &str) -> &str {
+    name.split(' ').next().unwrap_or(name)
+}
+
+/// Every scene that shows a dialog shows a kind of [`DIALOGS`], with the
+/// safe choice of that kind as its first button. So a new dialog cannot
+/// come in without its row in the table, and the test above.
+#[test]
+fn every_dialog_of_the_scenes_is_in_the_table_with_its_safe_choice_first() {
+    let theme = Theme::default();
+    let mut frame = UiFrame::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for scene in crate::registry::scenes() {
+        // The template of the widget shows the widget alone, with no use.
+        if scene.name.starts_with("widgets/") {
+            continue;
+        }
+        frame.clear();
+        (scene.build)(&mut frame, &theme, crate::metrics::Form::Landscape);
+        let first = frame
+            .tree
+            .rows()
+            .find(|r| r.widget == crate::WidgetKind::Button)
+            .map(|r| r.label);
+        let Some(first) = first else {
+            continue;
+        };
+        let screen = frame.tree.screen();
+        let safe: Vec<&str> = DIALOGS
+            .iter()
+            .filter(|c| dialog_screen(c.name) == screen)
+            .map(|c| c.safe)
+            .collect();
+        assert!(
+            !safe.is_empty(),
+            "{}: the dialog screen {screen:?} is not in DIALOGS",
+            scene.name
+        );
+        assert!(
+            safe.contains(&first),
+            "{}: the first button {first:?} is no safe choice of {screen:?}",
+            scene.name
+        );
+        seen.insert(screen);
+    }
+    for case in DIALOGS {
+        assert!(
+            seen.contains(dialog_screen(case.name)),
+            "{}: no scene shows this kind of dialog",
+            case.name
+        );
+    }
+}
+
+/// The places that read `UiAction::Back` in each screen file that holds a
+/// [`crate::widgets::Dialog`], each for a state where no dialog takes the
+/// actions: the option list itself, a page with no rows, the prompt of the
+/// guided mapping, and the wait of the quick menu after `Quit game`. A new
+/// place fails this test: back in a dialog belongs to `Dialog::handle`.
+#[test]
+fn no_screen_reads_back_for_a_dialog() {
+    let expected = [
+        ("options.rs", 1),
+        ("overlays.rs", 0),
+        ("pad_mapping.rs", 1),
+        ("page.rs", 1),
+        ("quick_menu.rs", 1),
+    ];
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/screens");
+    let mut checked = Vec::new();
+    for entry in std::fs::read_dir(&dir).expect("the screens folder") {
+        let path = entry.expect("an entry").path();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        if !name.ends_with(".rs") || name == "tests.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).expect("a screen source");
+        assert!(
+            !source.contains("UiAction::*") && !source.contains("UiAction::{"),
+            "{name}: import UiAction, not its variants, so this test sees each back"
+        );
+        if !source.contains("Dialog") {
+            continue;
+        }
+        let places = source.matches("UiAction::Back").count();
+        let allowed = expected
+            .iter()
+            .find(|(file, _)| *file == name)
+            .map(|(_, count)| *count);
+        assert_eq!(
+            Some(places),
+            allowed,
+            "{name} holds a dialog and reads back in {places} places"
+        );
+        checked.push(name);
+    }
+    checked.sort();
+    let mut files: Vec<&str> = expected.iter().map(|(file, _)| *file).collect();
+    files.sort_unstable();
+    assert_eq!(checked, files);
 }

@@ -57,8 +57,8 @@ fn never_accept(label: &str) -> bool {
             .is_some_and(|n| n.parse::<u8>().is_ok())
 }
 
-/// Action rows that open a dialog over the screen, which back closes:
-/// the guided mapping of a controller.
+/// Action rows that open a screen with no arrow: the guided mapping of a
+/// controller.
 const OPENS_A_DIALOG: [&str; 1] = [neptron::pad_page::MAP_BUTTONS_LABEL];
 
 /// The deepest path from home or the quick menu.
@@ -172,7 +172,8 @@ fn on_a_turned_flat_panel_every_screen_and_every_setting_is_reachable_in_portrai
 
 /// The crawl never accepts an entry of an option list, so it lists the
 /// Output entries of a Pi 4 and changes nothing. The test then opens the
-/// question of one entry and leaves it with Back.
+/// question of one entry and leaves it on `Cancel`: back does nothing
+/// there.
 #[test]
 #[ignore = "tier 2"]
 fn on_a_pi_4_the_output_entries_and_their_question_are_found_and_never_accepted() {
@@ -241,7 +242,7 @@ fn on_a_pi_4_the_output_entries_and_their_question_are_found_and_never_accepted(
         rig.tap(&[Control::A]);
         assert_eq!(rig.screen(), "confirm-action");
         assert_eq!(rig.focused().as_deref(), Some("Cancel"));
-        rig.tap(&[Control::B]);
+        leave(&mut rig);
         assert_eq!(rig.screen(), "options");
         rig.frames(60);
         rig.finish();
@@ -640,7 +641,7 @@ fn crawl(rig: &mut Rig, found: &mut Found, depth: usize) {
                     );
                 }
                 crawl(rig, found, depth + 1);
-                rig.tap(&[Control::B]);
+                leave(rig);
                 assert_eq!(
                     rig.screen(),
                     screen,
@@ -664,6 +665,38 @@ fn crawl(rig: &mut Rig, found: &mut Found, depth: usize) {
     }
 }
 
+/// The buttons of the dialog on show, left to right, from the tree of the
+/// last frame. Empty when no dialog shows.
+fn dialog_buttons(rig: &mut Rig) -> Vec<String> {
+    rig.shell()
+        .ui()
+        .tree
+        .rows()
+        .filter(|r| r.widget == neptron_ui::WidgetKind::Button)
+        .map(|r| r.label.to_owned())
+        .collect()
+}
+
+/// Leaves the screen on show. A dialog with two buttons or more ignores
+/// back, so the crawl leaves it with accept on its first button, the safe
+/// choice, which has the focus; any other screen is left with back.
+fn leave(rig: &mut Rig) {
+    let buttons = dialog_buttons(rig);
+    if buttons.len() < 2 {
+        rig.tap(&[Control::B]);
+        return;
+    }
+    let screen = rig.screen();
+    rig.tap(&[Control::B]);
+    assert_eq!(rig.screen(), screen, "back left the dialog {screen}");
+    assert_eq!(
+        rig.focused().as_deref(),
+        buttons.first().map(String::as_str),
+        "{screen}: the focus is on the safe choice"
+    );
+    rig.tap(&[Control::A]);
+}
+
 /// Records the screen on show and its visible rows, and checks each row:
 /// inside the safe area of the canvas of the tree, not clipped, and
 /// disabled exactly where its setting does not apply. Returns the screen.
@@ -677,6 +710,14 @@ fn record(rig: &mut Rig, found: &mut Found) -> String {
     let safe = form.safe_area();
     let screen = tree.screen.clone();
     found.screens.insert(screen.clone());
+    let buttons = dialog_buttons(rig);
+    if let Some(safe) = buttons.first() {
+        assert_eq!(
+            tree.focused.as_deref(),
+            Some(safe.as_str()),
+            "{screen}: a dialog opens with the focus on its first button, the safe choice"
+        );
+    }
     for row in &tree.rows {
         found.labels.insert(row.label.clone());
         let b = row.bounds;

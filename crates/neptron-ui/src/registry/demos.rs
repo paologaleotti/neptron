@@ -3,6 +3,7 @@
 use crate::frame::UiFrame;
 use crate::geom::Rect;
 use crate::icons::{self, ICON_ADVANCE_PX, Icon};
+use crate::input::UiAction;
 use crate::metrics::{Form, Metrics};
 use crate::snapshot::{
     ActionId, ChoiceOption, Level, MenuItem, PageId, Scopes, SettingKey, SettingValue,
@@ -244,7 +245,9 @@ fn dialog(frame: &mut UiFrame, theme: &Theme, form: Form) {
         buttons: &["Keep", "Revert"],
         tone: DialogTone::Normal,
     };
-    Dialog::new(1).draw(frame, theme, &metrics, &content);
+    let mut dialog = Dialog::new();
+    dialog.handle(UiAction::Right, content.buttons.len());
+    dialog.draw(frame, theme, &metrics, &content);
 }
 
 fn grid(frame: &mut UiFrame, theme: &Theme, form: Form) {

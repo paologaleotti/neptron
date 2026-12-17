@@ -49,9 +49,6 @@ const PICTURE_H_PX: u32 = ROW_PICTURE_MAX_PX * 3 / 4;
 /// Space between the box of the rows and the help box, in pixels.
 const HELP_GAP_PX: u32 = 4;
 
-/// The first button of a confirm question. It has the focus when the
-/// question opens, so a blind press of accept sends nothing.
-pub(super) const CANCEL: usize = 0;
 /// The button that sends the action: the label of the row.
 pub(super) const GO: usize = 1;
 
@@ -223,7 +220,7 @@ impl Page {
             }
             SettingsEvent::Intent(Intent::Action(id)) if asked_row(rows, id).is_some() => {
                 self.asking = Some(Asking {
-                    dialog: Dialog::new(CANCEL),
+                    dialog: Dialog::new(),
                     action: id,
                     sent: None,
                 });
@@ -360,7 +357,7 @@ impl Page {
             return PageEvent::Stay;
         };
         if asking.sent.is_some() {
-            if action == UiAction::Back {
+            if asking.dialog.handle(action, 0) == DialogEvent::Closed {
                 self.asking = None;
             }
             return PageEvent::Stay;
@@ -378,11 +375,11 @@ impl Page {
                 });
                 PageEvent::Intent(Intent::Action(id))
             }
-            DialogEvent::Chosen(_) | DialogEvent::Cancelled => {
+            DialogEvent::Chosen(_) => {
                 self.asking = None;
                 PageEvent::Stay
             }
-            DialogEvent::None | DialogEvent::Moved => PageEvent::Stay,
+            DialogEvent::None | DialogEvent::Moved | DialogEvent::Closed => PageEvent::Stay,
         }
     }
 }

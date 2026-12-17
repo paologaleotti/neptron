@@ -150,11 +150,7 @@ impl QuickMenu {
                     self.prompt = None;
                     self.leave(leave, out)
                 }
-                DialogEvent::Cancelled => {
-                    self.prompt = None;
-                    Nav::Stay
-                }
-                DialogEvent::None | DialogEvent::Moved => Nav::Stay,
+                DialogEvent::None | DialogEvent::Moved | DialogEvent::Closed => Nav::Stay,
             };
         }
         match self.page.handle(action, snap) {
@@ -221,7 +217,7 @@ impl QuickMenu {
     fn ask(&mut self, leave: Leave, snap: &Snapshot, out: &mut Vec<Intent>) -> Nav {
         self.forget_taken_back(snap);
         if self.changes.iter().any(Option::is_some) {
-            self.prompt = Some((Dialog::new(0), leave));
+            self.prompt = Some((Dialog::new(), leave));
             return Nav::Stay;
         }
         self.leave(leave, out)

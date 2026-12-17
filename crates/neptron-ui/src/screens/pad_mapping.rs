@@ -19,7 +19,6 @@ use super::overlays::draw_dialog;
 /// The buttons of the review. `Cancel` comes first and has the focus, so
 /// a blind accept with a map that does not work gives the old map back.
 const REVIEW_BUTTONS: [&str; 2] = ["Cancel", "Keep"];
-const CANCEL: usize = 0;
 const KEEP: usize = 1;
 
 const NANOS_PER_SECOND: u64 = 1_000_000_000;
@@ -50,7 +49,7 @@ pub(super) struct PadMappingScreen {
 impl PadMappingScreen {
     pub(super) fn new() -> Self {
         Self {
-            dialog: Dialog::new(CANCEL),
+            dialog: Dialog::new(),
             answered: false,
             shown: None,
         }
@@ -84,8 +83,8 @@ impl PadMappingScreen {
             MappingStage::Review { can_keep, .. } => {
                 match self.dialog.handle(action, buttons(*can_keep).len()) {
                     DialogEvent::Chosen(KEEP) => Intent::KeepPadMapping,
-                    DialogEvent::Chosen(_) | DialogEvent::Cancelled => Intent::CancelPadMapping,
-                    DialogEvent::None | DialogEvent::Moved => return,
+                    DialogEvent::Chosen(_) => Intent::CancelPadMapping,
+                    DialogEvent::None | DialogEvent::Moved | DialogEvent::Closed => return,
                 }
             }
         };

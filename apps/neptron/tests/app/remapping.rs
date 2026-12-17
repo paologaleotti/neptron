@@ -470,6 +470,60 @@ fn a_mapping_ends_with_no_change_from_the_keyboard_and_at_its_timeouts() {
     });
 }
 
+/// A map with A and B swapped is on trial in the review: its B, the old
+/// A, neither keeps nor cancels, on any button of the review. The
+/// keyboard's back does nothing either. With no answer, the old map comes
+/// back at the end of the time.
+#[test]
+#[ignore = "tier 2"]
+fn back_in_the_review_neither_keeps_nor_cancels_and_the_time_gives_the_old_map_back() {
+    let name = test_name(
+        module_path!(),
+        "back_in_the_review_neither_keeps_nor_cancels_and_the_time_gives_the_old_map_back",
+    );
+    in_child(&name, |dir| {
+        let mut rig = Rig::new(dir);
+        rig.boot(None);
+        let one = rig.plug(pad(1));
+        rig.frames(2);
+        open_pad_page(&mut rig, "Player 1");
+        map_buttons(&mut rig);
+        for raw in PAD_ANSWERS {
+            answer(&mut rig, one, raw);
+        }
+        assert!(review(&mut rig).is_some_and(|(_, can_keep)| can_keep));
+        rig.frames(2);
+        assert_eq!(rig.focused().as_deref(), Some("Cancel"));
+        // East is B in the new map: it was A in the old one.
+        rig.pads.set(one, PadButton::East, true);
+        rig.frames(2);
+        rig.pads.set(one, PadButton::East, false);
+        rig.frames(2);
+        assert!(review(&mut rig).is_some(), "back on Cancel does not cancel");
+        rig.pads.set(one, PadButton::DPadRight, true);
+        rig.frames(2);
+        rig.pads.set(one, PadButton::DPadRight, false);
+        rig.frames(2);
+        assert_eq!(rig.focused().as_deref(), Some("Keep"));
+        rig.pads.set(one, PadButton::East, true);
+        rig.frames(2);
+        rig.pads.set(one, PadButton::East, false);
+        rig.frames(2);
+        rig.tap(&[Control::B]);
+        assert!(review(&mut rig).is_some(), "back on Keep does not keep");
+        assert_eq!(rig.focused().as_deref(), Some("Keep"));
+
+        rig.until(2_000, "the end of the review", |r| {
+            r.shell().snapshot().pad_mapping.is_none()
+        });
+        // The source takes the old maps at its next poll.
+        rig.frames(3);
+        assert_eq!(row(&mut rig, "Layout").as_deref(), Some("Built-in"));
+        rig.finish();
+        assert_eq!(rig.state_file(PAD_MAPS), "", "nothing was written");
+    });
+}
+
 #[test]
 #[ignore = "tier 2"]
 fn a_last_skip_held_with_back_of_the_new_map_leaves_the_review_on_show() {

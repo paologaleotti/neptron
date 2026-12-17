@@ -154,9 +154,9 @@ fn confirm_shut_down_writes_the_settings_and_ends_with_the_power_off_code() {
 
 #[test]
 #[ignore = "tier 2"]
-fn cancel_and_back_change_nothing() {
+fn cancel_changes_nothing_and_back_is_ignored() {
     in_child(
-        &test_name(module_path!(), "cancel_and_back_change_nothing"),
+        &test_name(module_path!(), "cancel_changes_nothing_and_back_is_ignored"),
         |dir| {
             let mut rig = Rig::new(dir);
             on_the_system_panel(&mut rig);
@@ -170,7 +170,13 @@ fn cancel_and_back_change_nothing() {
                 rig.tap(&[Control::A]);
                 rig.tap(&[Control::Right]);
                 rig.tap(&[Control::B]);
-                assert_eq!(rig.screen(), "system", "back cancels");
+                assert_eq!(rig.screen(), "confirm-action", "back does nothing");
+                assert_eq!(rig.focused().as_deref(), Some(label), "nor moves the focus");
+                rig.tap(&[Control::Left]);
+                rig.tap(&[Control::B]);
+                assert_eq!(rig.screen(), "confirm-action", "back does nothing");
+                rig.tap(&[Control::A]);
+                assert_eq!(rig.screen(), "system", "accept on Cancel");
                 assert_eq!(rig.focused().as_deref(), Some(label));
             }
             // The frames panic if the run ends.
@@ -642,6 +648,9 @@ fn cancel_of_the_format_writes_nothing() {
             rig.tap(&[Control::A]);
             rig.tap(&[Control::Right]);
             rig.tap(&[Control::B]);
+            assert_eq!(rig.screen(), "confirm-action", "back does nothing");
+            rig.tap(&[Control::Left]);
+            rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "system");
             assert_eq!(rig.focused().as_deref(), Some(FORMAT_SHARE_LABEL));
             rig.frames(10);

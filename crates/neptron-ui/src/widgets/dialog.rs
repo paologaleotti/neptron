@@ -48,23 +48,71 @@ pub enum DialogEvent {
     None,
     /// The focus moved to a different button.
     Moved,
-    /// The player accepted the button at this index.
+    /// The player chose the button at this index.
     Chosen(usize),
-    /// The player pressed back.
-    Cancelled,
+    /// Back closed a dialog with no buttons, such as a box that says what
+    /// happens now.
+    Closed,
 }
 
 /// A box in the middle of the dialog column of the metrics with a title, a message and a row
 /// of buttons. Left and right move between the buttons.
+///
+/// The first button is the safe choice: the one that changes nothing or
+/// that gives the old state back (`Cancel`, `Later`, `Revert`). Every
+/// dialog opens with the focus on it.
+///
+/// Back never chooses in a dialog with two buttons or more: a player who
+/// maps a pad can have accept and back swapped, and must not cancel or
+/// confirm by mistake. Only accept chooses there, the focused button. A
+/// dialog with one button closes on accept or back, because both can only
+/// mean that button. A dialog with no buttons closes on back.
+/// [`Dialog::reverting`] is the one other rule: back chooses the safe
+/// button at any focus.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Dialog {
     focus: usize,
+    back: BackRule,
+}
+
+/// What back does in a dialog with two buttons or more.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum BackRule {
+    /// Nothing.
+    #[default]
+    Ignored,
+    /// It chooses the safe button, at any focus.
+    ChoosesSafe,
 }
 
 impl Dialog {
-    /// A dialog with the focus on the button at `focus`.
-    pub fn new(focus: usize) -> Self {
-        Self { focus }
+    /// The index of the safe choice, which has the focus when a dialog
+    /// opens.
+    pub const SAFE: usize = 0;
+
+    /// A dialog with the focus on its first button, the safe choice.
+    pub fn new() -> Self {
+        Self {
+            focus: Self::SAFE,
+            back: BackRule::Ignored,
+        }
+    }
+
+    /// A dialog with the focus on its first button, where back chooses
+    /// that safe button at once, at any focus. It is for the confirm of a
+    /// display change alone: a player who cannot see the picture gets the
+    /// old one back with either button, and a swapped back can only revert,
+    /// never keep.
+    pub fn reverting() -> Self {
+        Self {
+            focus: Self::SAFE,
+            back: BackRule::ChoosesSafe,
+        }
+    }
+
+    /// True for a dialog made by [`Dialog::reverting`].
+    pub fn reverts_on_back(&self) -> bool {
+        self.back == BackRule::ChoosesSafe
     }
 
     /// The focused button.
@@ -72,14 +120,21 @@ impl Dialog {
         self.focus
     }
 
-    /// Applies one action to a dialog with `buttons` buttons.
+    /// Applies one action to a dialog with `buttons` buttons: left and
+    /// right move the focus, and accept chooses the focused button. Back
+    /// closes a dialog with no buttons, chooses the button of a dialog that
+    /// has one, and does nothing in any other dialog, unless the dialog is
+    /// [`Dialog::reverting`]. Every other action does nothing.
     pub fn handle(&mut self, action: UiAction, buttons: usize) -> DialogEvent {
         self.focus = self.focus.min(buttons.saturating_sub(1));
         let target = match action {
             UiAction::Left => self.focus.saturating_sub(1),
             UiAction::Right => (self.focus + 1).min(buttons.saturating_sub(1)),
             UiAction::Accept if buttons > 0 => return DialogEvent::Chosen(self.focus),
-            UiAction::Back => return DialogEvent::Cancelled,
+            UiAction::Back if buttons == 0 => return DialogEvent::Closed,
+            UiAction::Back if buttons == 1 || self.reverts_on_back() => {
+                return DialogEvent::Chosen(Self::SAFE);
+            }
             _ => return DialogEvent::None,
         };
         if target == self.focus {
@@ -357,7 +412,7 @@ mod tests {
             ..CONTENT
         };
         let mut frame = UiFrame::new();
-        Dialog::new(0).draw(&mut frame, &theme, &landscape(&theme), &content);
+        Dialog::new().draw(&mut frame, &theme, &landscape(&theme), &content);
         let buttons: Vec<_> = frame
             .tree
             .rows()
@@ -394,7 +449,11 @@ mod tests {
                 ..CONTENT
             };
             let mut frame = UiFrame::new();
-            let mut dialog = Dialog::new(count - 1);
+            let mut dialog = Dialog::new();
+            for _ in 1..count {
+                assert_eq!(dialog.handle(UiAction::Right, count), DialogEvent::Moved);
+            }
+            assert_eq!(dialog.focus(), count - 1);
             assert_eq!(dialog.handle(UiAction::Right, count), DialogEvent::None);
             dialog.draw(&mut frame, &Theme::default(), &Metrics::default(), &content);
             let drawn = frame
@@ -455,20 +514,103 @@ mod tests {
 
     #[test]
     fn left_and_right_move_between_buttons() {
-        let mut d = Dialog::new(0);
+        let mut d = Dialog::new();
         assert_eq!(d.handle(UiAction::Left, 2), DialogEvent::None);
         assert_eq!(d.handle(UiAction::Right, 2), DialogEvent::Moved);
         assert_eq!(d.handle(UiAction::Right, 2), DialogEvent::None);
         assert_eq!(d.handle(UiAction::Accept, 2), DialogEvent::Chosen(1));
         assert_eq!(d.handle(UiAction::Up, 2), DialogEvent::None);
-        assert_eq!(d.handle(UiAction::Back, 2), DialogEvent::Cancelled);
     }
 
     #[test]
-    fn a_dialog_without_buttons_cannot_be_accepted() {
-        let mut d = Dialog::new(3);
+    fn a_dialog_opens_on_its_first_button() {
+        assert_eq!(Dialog::new().focus(), Dialog::SAFE);
+        assert_eq!(Dialog::default(), Dialog::new());
+        assert_eq!(Dialog::SAFE, 0);
+    }
+
+    #[test]
+    fn back_does_nothing_in_a_dialog_with_a_choice_and_keeps_the_focus() {
+        for buttons in [2, 3, 8] {
+            for focus in 0..buttons {
+                let mut d = Dialog::new();
+                for _ in 0..focus {
+                    d.handle(UiAction::Right, buttons);
+                }
+                assert_eq!(d.focus(), focus);
+                for _ in 0..3 {
+                    assert_eq!(
+                        d.handle(UiAction::Back, buttons),
+                        DialogEvent::None,
+                        "{buttons} buttons, focus {focus}"
+                    );
+                    assert_eq!(d.focus(), focus);
+                }
+                assert_eq!(
+                    d.handle(UiAction::Accept, buttons),
+                    DialogEvent::Chosen(focus)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_menu_and_the_shoulder_buttons_do_nothing_in_a_dialog() {
+        for buttons in [0, 1, 2, 3] {
+            let mut d = Dialog::new();
+            for action in [
+                UiAction::Menu,
+                UiAction::Narrower,
+                UiAction::Wider,
+                UiAction::Up,
+                UiAction::Down,
+            ] {
+                assert_eq!(d.handle(action, buttons), DialogEvent::None);
+                assert_eq!(d.focus(), Dialog::SAFE);
+            }
+        }
+    }
+
+    #[test]
+    fn a_dialog_with_one_button_closes_on_accept_and_on_back() {
+        for action in [UiAction::Accept, UiAction::Back] {
+            let mut d = Dialog::new();
+            assert_eq!(d.handle(action, 1), DialogEvent::Chosen(0), "{action:?}");
+        }
+        let mut d = Dialog::new();
+        assert_eq!(d.handle(UiAction::Right, 1), DialogEvent::None);
+        assert_eq!(d.handle(UiAction::Left, 1), DialogEvent::None);
+    }
+
+    #[test]
+    fn a_dialog_without_buttons_takes_no_choice_and_closes_on_back() {
+        let mut d = Dialog::new();
         assert_eq!(d.handle(UiAction::Accept, 0), DialogEvent::None);
+        assert_eq!(d.handle(UiAction::Back, 0), DialogEvent::Closed);
         assert_eq!(d.focus(), 0);
+    }
+
+    #[test]
+    fn back_in_a_reverting_dialog_chooses_the_safe_button_at_any_focus() {
+        let mut d = Dialog::reverting();
+        assert!(d.reverts_on_back());
+        assert!(!Dialog::new().reverts_on_back());
+        assert_eq!(d.focus(), Dialog::SAFE);
+        assert_eq!(
+            d.handle(UiAction::Back, 2),
+            DialogEvent::Chosen(Dialog::SAFE)
+        );
+        assert_eq!(d.handle(UiAction::Right, 2), DialogEvent::Moved);
+        assert_eq!(
+            d.handle(UiAction::Back, 2),
+            DialogEvent::Chosen(Dialog::SAFE)
+        );
+        assert_eq!(
+            d.handle(UiAction::Back, 1),
+            DialogEvent::Chosen(Dialog::SAFE)
+        );
+        assert_eq!(d.handle(UiAction::Back, 0), DialogEvent::Closed);
+        assert_eq!(d.handle(UiAction::Menu, 2), DialogEvent::None);
     }
 
     #[test]
@@ -497,7 +639,9 @@ mod tests {
     #[test]
     fn the_tree_has_title_message_and_buttons() {
         let mut frame = UiFrame::new();
-        Dialog::new(1).draw(&mut frame, &Theme::default(), &Metrics::default(), &CONTENT);
+        let mut dialog = Dialog::new();
+        dialog.handle(UiAction::Right, CONTENT.buttons.len());
+        dialog.draw(&mut frame, &Theme::default(), &Metrics::default(), &CONTENT);
         let rows: Vec<_> = frame
             .tree
             .rows()
@@ -526,7 +670,7 @@ mod tests {
         ];
         for (tone, colour) in tones {
             let mut frame = UiFrame::new();
-            Dialog::new(0).draw(
+            Dialog::new().draw(
                 &mut frame,
                 &theme,
                 &landscape(&theme),
@@ -549,7 +693,7 @@ mod tests {
             ..CONTENT
         };
         let mut frame = UiFrame::new();
-        Dialog::new(0).draw(&mut frame, &Theme::default(), &Metrics::default(), &content);
+        Dialog::new().draw(&mut frame, &Theme::default(), &Metrics::default(), &content);
         let message = frame.tree.rows().nth(1).expect("message row");
         assert!(message.clipped);
         assert!(Metrics::default().safe.contains(&Dialog::layout(

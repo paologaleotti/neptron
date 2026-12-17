@@ -19,7 +19,6 @@ use super::chrome;
 /// when the dialog opens, so a press of accept by a player who cannot see
 /// the picture reverts it.
 const CONFIRM_BUTTONS: [&str; 2] = ["Revert", "Keep"];
-const REVERT: usize = 0;
 const KEEP: usize = 1;
 
 const NANOS_PER_SECOND: u64 = 1_000_000_000;
@@ -71,12 +70,12 @@ pub(super) struct Notices {
 /// The first button of a notice with a choice. It has the focus when the
 /// notice opens, so a press of accept by a player who did not read the
 /// text does nothing that cannot be undone.
-const CANCEL: usize = 0;
+const CANCEL: usize = Dialog::SAFE;
 
 impl Confirm {
     pub(super) fn new() -> Self {
         Self {
-            dialog: Dialog::new(REVERT),
+            dialog: Dialog::reverting(),
             answered: false,
             id: None,
         }
@@ -108,8 +107,8 @@ impl Confirm {
         }
         let intent = match self.dialog.handle(action, buttons(pending).len()) {
             DialogEvent::Chosen(KEEP) => Intent::KeepMode,
-            DialogEvent::Chosen(_) | DialogEvent::Cancelled => Intent::RevertMode,
-            DialogEvent::None | DialogEvent::Moved => return,
+            DialogEvent::Chosen(_) => Intent::RevertMode,
+            DialogEvent::None | DialogEvent::Moved | DialogEvent::Closed => return,
         };
         out.push(intent);
         self.answered = true;
@@ -164,7 +163,7 @@ impl Confirm {
 impl Notices {
     pub(super) fn new() -> Self {
         Self {
-            dialog: Dialog::new(CANCEL),
+            dialog: Dialog::new(),
             dismissed: [None; DISMISSED_SLOTS],
             shown: None,
         }
@@ -180,7 +179,7 @@ impl Notices {
         }
         let current = self.current(snap).map(|n| n.id);
         if current != self.shown {
-            self.dialog = Dialog::new(CANCEL);
+            self.dialog = Dialog::new();
             self.shown = current;
         }
     }
@@ -198,33 +197,26 @@ impl Notices {
         snap.notices.get(after)
     }
 
-    /// Accept or back dismisses the notice; the other actions do nothing,
-    /// so a notice cannot be passed over by accident. In a notice with a
-    /// choice, left and right move the focus, accept on the second button
-    /// sends [`Intent::AcceptNotice`], and back or accept on `Cancel`
-    /// dismisses it.
+    /// A notice with `OK` alone closes on accept or back; the other
+    /// actions do nothing, so a notice cannot be passed over by accident.
+    /// In a notice with a choice, left and right move the focus, accept on
+    /// the second button sends [`Intent::AcceptNotice`], accept on `Cancel`
+    /// dismisses it, and back does nothing.
     pub(super) fn handle(&mut self, action: UiAction, snap: &Snapshot, out: &mut Vec<Intent>) {
         let Some(notice) = self.current(snap) else {
             return;
         };
-        let intent = if notice.choice.is_some() {
-            match self.dialog.handle(action, 2) {
-                DialogEvent::Chosen(CANCEL) | DialogEvent::Cancelled => {
-                    Intent::DismissNotice(notice.id)
-                }
-                DialogEvent::Chosen(_) => Intent::AcceptNotice(notice.id),
-                DialogEvent::None | DialogEvent::Moved => return,
-            }
-        } else if matches!(action, UiAction::Accept | UiAction::Back) {
-            Intent::DismissNotice(notice.id)
-        } else {
-            return;
+        let buttons = if notice.choice.is_some() { 2 } else { 1 };
+        let intent = match self.dialog.handle(action, buttons) {
+            DialogEvent::Chosen(CANCEL) => Intent::DismissNotice(notice.id),
+            DialogEvent::Chosen(_) => Intent::AcceptNotice(notice.id),
+            DialogEvent::None | DialogEvent::Moved | DialogEvent::Closed => return,
         };
         out.push(intent);
         self.remember(notice.id, snap);
         // A later action of the same frame goes to the next notice, which
         // starts with the focus on its first button too.
-        self.dialog = Dialog::new(CANCEL);
+        self.dialog = Dialog::new();
         self.shown = self.current(snap).map(|n| n.id);
     }
 

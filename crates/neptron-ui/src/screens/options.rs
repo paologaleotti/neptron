@@ -24,7 +24,7 @@ use crate::widgets::{
 
 use super::chrome::{self, Layout};
 use super::overlays::draw_dialog;
-use super::page::{CANCEL, CONFIRM_ACTION_SCREEN, Crumb, GO, WORKING_SCREEN};
+use super::page::{CONFIRM_ACTION_SCREEN, Crumb, GO, WORKING_SCREEN};
 use super::router::Nav;
 
 /// The row text of an option the player cannot choose when its reason does
@@ -166,7 +166,7 @@ impl Options {
         if i != index && item.scopes.allows(self.level) {
             if asked(options, index, i).is_some() {
                 self.asking = Some(Asking {
-                    dialog: Dialog::new(CANCEL),
+                    dialog: Dialog::new(),
                     option: i,
                     sent: false,
                     notices: Vec::new(),
@@ -190,7 +190,8 @@ impl Options {
         };
         let option = asking.option;
         let open = choice.and_then(|(_, index, options)| asked(options, index, option));
-        if open.is_none() || (asking.sent && action == UiAction::Back) {
+        let closed = asking.sent && asking.dialog.handle(action, 0) == DialogEvent::Closed;
+        if open.is_none() || closed {
             self.asking = None;
             return Nav::Stay;
         }
@@ -204,11 +205,11 @@ impl Options {
                 out.push(self.set(option));
                 Nav::Stay
             }
-            DialogEvent::Chosen(_) | DialogEvent::Cancelled => {
+            DialogEvent::Chosen(_) => {
                 self.asking = None;
                 Nav::Stay
             }
-            DialogEvent::None | DialogEvent::Moved => Nav::Stay,
+            DialogEvent::None | DialogEvent::Moved | DialogEvent::Closed => Nav::Stay,
         }
     }
 

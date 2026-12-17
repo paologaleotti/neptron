@@ -283,8 +283,12 @@ mod tests {
 
                 let buttons = vec!["Button"; rng.below(40) as usize];
                 let message = "word ".repeat(rng.below(300) as usize);
-                let mut dialog = Dialog::new(rng.count());
-                dialog.handle(rng.action(), buttons.len());
+                // The focus can pass the last button drawn, so the draw
+                // clamps it.
+                let mut dialog = Dialog::new();
+                for _ in 0..4 {
+                    dialog.handle(rng.action(), rng.count());
+                }
                 let content = DialogContent {
                     title: "A title",
                     message: &message,

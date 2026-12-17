@@ -137,6 +137,10 @@ fn list_launch_mode_switches_quick_menu_and_quit() {
             rig.focus("Quit game");
             rig.tap(&[Control::A]);
             assert_eq!(rig.screen(), "quick-menu/keep");
+            // Back does nothing in the prompt: no cancel of the quit.
+            rig.tap(&[Control::B]);
+            assert_eq!(rig.screen(), "quick-menu/keep");
+            assert_eq!(rig.focused().as_deref(), Some("This game"));
             rig.hold(&[Control::A]);
             let outcome = rig.until_end(4);
             assert_eq!(
