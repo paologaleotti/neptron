@@ -1731,7 +1731,7 @@ owns = ["crates/neptron-ui", "apps/neptron", "docs/spec", "docs/flows"]
 needs = ["T159"]
 gate = "T2"
 status = "pending"
-priority = 1
+priority = 5
 
 [[task]]
 id = "T162"
@@ -1752,7 +1752,7 @@ owns = ["crates/neptron-input", "crates/neptron-ui", "crates/neptron-session", "
 needs = ["T159"]
 gate = "T2"
 status = "in_progress"
-priority = 2
+priority = 1
 
 [[task]]
 id = "T164"
@@ -1763,7 +1763,7 @@ owns = ["crates/neptron-input", "crates/neptron-ui", "apps/neptron", "crates/nep
 needs = ["T163"]
 gate = "T2"
 status = "pending"
-priority = 3
+priority = 2
 
 [[task]]
 id = "T165"
@@ -1774,7 +1774,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "crates/neptron-inp
 needs = ["T164"]
 gate = "T3"
 status = "pending"
-priority = 4
+priority = 3
 
 [[task]]
 id = "T166"
@@ -1785,7 +1785,7 @@ owns = ["crates/neptron-session", "crates/neptron-settings", "crates/neptron-ui"
 needs = ["T165"]
 gate = "T2"
 status = "pending"
-priority = 5
+priority = 4
 
 [[task]]
 id = "T167"
