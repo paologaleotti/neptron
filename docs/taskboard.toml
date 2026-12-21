@@ -824,7 +824,7 @@ owns = ["docs/hardware-checklist.md"]
 needs = ["M01", "M04", "M07", "M08"]
 gate = "Every check of the checklist has a recorded result"
 status = "in_progress"
-priority = 6
+priority = 7
 
 [[task]]
 id = "M14"
@@ -1077,7 +1077,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 7
+priority = 8
 
 [[task]]
 id = "R01"
@@ -1217,7 +1217,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 8
+priority = 9
 
 [[task]]
 id = "T110"
@@ -1268,7 +1268,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 9
+priority = 10
 
 [[task]]
 id = "T115"
@@ -1600,7 +1600,7 @@ owns = ["crates/neptron-gfx", "crates/neptron-libretro", "crates/neptron-session
 needs = ["T146"]
 gate = "T2; core-trace; the speed of a first run on the bench PC"
 status = "pending"
-priority = 10
+priority = 11
 
 [[task]]
 id = "T149"
@@ -1786,4 +1786,15 @@ needs = ["T165"]
 gate = "T2"
 status = "pending"
 priority = 5
+
+[[task]]
+id = "T167"
+wave = 18
+release = "0.2"
+name = "A game that slows down as on the original machine can run with no slowdown: each core that has a CPU speed option shows it as the option CPU speed (Original, Faster, Fastest) on the Game options page, with Original as the default everywhere and no list of games; first FinalBurn Neo, where it removes the slowdown of Metal Slug X, with its Turbo switch of Metal Slug 2."
+owns = ["data/cores", "crates/neptron-library", "apps/neptron", "crates/neptron-testkit", "docs/spec", "docs/hardware-checklist.md"]
+needs = []
+gate = "T2"
+status = "pending"
+priority = 6
 
