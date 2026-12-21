@@ -1653,3 +1653,12 @@ The state column is one line. The full entry below is the reference.
 - Where: the modeset properties in `crates/neptron-kms/src/kms/request.rs`; the read is in `docs/hardware-checklist.md`, section "An unknown tube gets no signal (T152)".
 - How to change: when a machine shows a grey black or a dull picture with no scan line effect, read `i915_display_info` and the connector properties on it, then set full range, 8 bits per colour and an identity gamma on an analog output in the commit path, with a review of the display path.
 
+
+### OP-170: Is 240p with the doubled refresh the default on a monitor that reaches 120 Hz?
+
+- Raised by: the bench evening on the SyncMaster 750s (2026-12-21)
+- Status: open
+- Question: Is 240p with the doubled refresh the default on a monitor that reaches 120 Hz?
+- Default: no. `display.refresh_policy` starts at `exact`, so a 31 kHz monitor shows a game at 480p and 60 Hz with the scan line effect at strength 75. The owner finds that picture exact but dim. With `exact_x2` on `pc_31_120` the owner finds the picture and the motion at 240p and about 120 Hz correct, with thin and sharp scan lines. The user chooses the doubled refresh in Settings > Display.
+- Where: the default of `display.refresh_policy` and the default strength of the scan line effect in the settings schema; the stored picture position, which is one value for each monitor profile.
+- How to change: make a task with three parts. A profile with a range at 100 Hz or more gets `exact_x2` as its default, for the games and the menus. The default strength of the scan line effect at 480p goes down to about 50. The picture position is stored for each signal class, because 240p and 480p can need different values. Ask the owner the questions of rule 20 first.
