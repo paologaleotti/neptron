@@ -1643,3 +1643,13 @@ The state column is one line. The full entry below is the reference.
 - Default: yes.
 - Where: section 10 of `docs/spec/tube-choice.md`.
 - How to change: give it `generic_15`.
+
+### OP-169: Does NEPTRON set the colour range and the gamma of an analog output itself?
+
+- Raised by: T160, dropped (2026-12-21)
+- Status: open
+- Question: Does NEPTRON set the colour range and the gamma of an analog output itself?
+- Default: no. NEPTRON sets no `Broadcast RGB`, `max bpc`, `GAMMA_LUT`, `DEGAMMA_LUT` or `CTM` property and uses the default of the driver. The read of the bench PC (i3-6100T, i915, a DP-to-VGA converter, SyncMaster 750s, 2026-12-18) shows 8 bits per colour, no dither and no scaler. The modes are not CEA modes, so the automatic range of the driver is the full range (0 to 255). The dim picture at 480p came from the scan line effect at strength 75, not from the output.
+- Where: the modeset properties in `crates/neptron-kms/src/kms/request.rs`; the read is in `docs/hardware-checklist.md`, section "An unknown tube gets no signal (T152)".
+- How to change: when a machine shows a grey black or a dull picture with no scan line effect, read `i915_display_info` and the connector properties on it, then set full range, 8 bits per colour and an identity gamma on an analog output in the commit path, with a review of the display path.
+
