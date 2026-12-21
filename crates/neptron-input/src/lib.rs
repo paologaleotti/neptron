@@ -21,6 +21,7 @@ mod hotkeys;
 mod key_map;
 #[cfg(all(feature = "evdev", target_os = "linux"))]
 mod keyboards;
+mod kind;
 mod mapper;
 mod mapping_file;
 mod notice;
@@ -60,6 +61,10 @@ pub use hotkeys::{
 pub use key_map::{KEY_MAP, key_control, looks_like_keyboard, mapped_keys_down};
 #[cfg(all(feature = "evdev", target_os = "linux"))]
 pub use keyboards::{EvdevKeyboards, INPUT_DIR, KEYBOARD_SCAN_INTERVAL_POLLS};
+pub use kind::{
+    ControllerKind, KIND_PAD_MIN_AXES, KIND_STICK_MAX_AXES, KIND_STICK6_MAX_BUTTONS,
+    KIND_STICK6_MIN_BUTTONS, KIND_STICK8_MIN_BUTTONS, KINDS, Place, STICK_WORDS, propose_kind,
+};
 pub use mapper::{Mapper, MapperError};
 pub use mapping_file::{
     COMMUNITY_MAPPING_FILE, MAPPING_FILE, MappingLineError, Mappings, parse_mappings,
