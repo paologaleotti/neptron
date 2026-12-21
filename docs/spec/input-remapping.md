@@ -2,6 +2,8 @@
 
 The player can fix the layout of any controller: one that SDL3 does not know (the generic layout), and one that SDL3 or the mapping file knows but maps wrongly. One flow serves both. The map is kept per controller model in the settings folder, so it holds on every port and after a reboot. The port rules are in `docs/spec/input-players.md`. The map sources are in `docs/spec/input-generic-pads.md`; the map of the player is the first source.
 
+The redesign of the controls (`docs/spec/controls.md`, tasks T163 to T166) replaces the sections and rows of this spec that carry a note `Replaced:`. The rest stays.
+
 ## Facts that drive the design
 
 - A pad has an identity (`DeviceIdentity`, the hash of the SDL GUID) and a path. Two pads of one model have the same identity.
@@ -63,6 +65,8 @@ A raw input can drive more than one control: an axis can be the left stick and, 
 
 ### The order of the controls
 
+Replaced: the steps follow the kind of the controller and name the place first (`docs/spec/controls.md`, 6.3). The text below is the behaviour before T164.
+
 1. Up, Down, Left, Right. The D-pad comes first, so the player can drive the menus with it soon.
 2. A, then B: accept and back.
 3. Start, Select.
@@ -81,7 +85,7 @@ So 20 steps. The prompt names the RetroPad control and its place: `Press Up`, `P
 - **Skip**: an input of the pad held for `MAP_SKIP_HOLD_NS` or more skips the step. The control then has no binding. So a pad with few buttons skips what it does not have with any button. The prompt says it: `Hold a button of this controller to skip it.`, and the hint band `Hold: skip`. The prompt names no time: the skip time is a constant of the input crate, which the UI does not know.
 - **Skip the rest** (`docs/spec/pad-model.md`): the input that skipped a step, kept down to `MAP_SKIP_REST_HOLD_NS` (5 s) from its press, skips every step that is left, and the review follows. The note of the skipped step says it: `L2 is skipped. Hold longer to skip the rest.`
 - **Between steps** the pad must be neutral first: no button down, no hat direction, every axis back near its rest. So one press never fills two steps, and the press of accept that started the mapping does not count. When the pad stays held for `MAP_RELEASE_HINT_NS` (1 s) there, the screen says `Release every control.`
-- **A control pressed twice**: the input is refused. The step stays, and the screen says `Up uses it already. Try another.` A swap would change a step that the player has passed without telling. A stick step and a button step do not conflict: an axis can be the stick and the D-pad.
+- **A control pressed twice** (replaced: a second press of the same input uses it for both, `docs/spec/controls.md`, 6.4): the input is refused. The step stays, and the screen says `Up uses it already. Try another.` A swap would change a step that the player has passed without telling. A stick step and a button step do not conflict: an axis can be the stick and the D-pad.
 - A button pressed in a stick step does not count. The screen says `Move a stick, or hold a button to skip.`
 
 ### Cancel
@@ -94,6 +98,8 @@ The player can cancel with no working button on the pad:
 - **The pad goes away**: the mapping ends with no change and a notice.
 
 ### The end: keep or cancel
+
+Replaced: the trial shows on the test screen with `Cancel`, `Redo` and `Keep`, and a layout below the minimum offers `Map them` (`docs/spec/controls.md`, 6.5). The minimum stays.
 
 After the last step the guided mapping gives the map. The app checks it:
 
@@ -110,6 +116,8 @@ A map with the minimum goes to a trial, as a change of picture does:
 - `Keep` stores the map.
 
 ### The screen
+
+Replaced: the screen of a step has the drawing of the controller (`docs/spec/controls.md`, 6.4).
 
 The mapping shows in a box over the screen, like the confirm dialog, at 320x240. Every text fits a line of the box, or wraps in it.
 
@@ -164,7 +172,7 @@ left_y = "-a1"
 - **Append-only.** A key is never renamed or removed. A new key is added, and an older build ignores it. An entry with a damaged binding loses that binding only, with a log line. An entry with no valid identity is skipped. A file that does not parse, whose `pad` key is not a list, or whose version is not a number, reads as no map, with a notice, and the app refuses to write it, so the file of the player is never lost. While the file cannot be written, `Map buttons` and `Reset layout` are disabled with the reason `File cannot be written`, and `Set up this controller` opens the Input panel.
 - An identity is compared as a value: an entry written by hand in capitals is the same identity. When the file has more than one entry of an identity, the last one is the map in memory; `Keep` replaces that entry, with its unknown keys, and drops the others; `Reset layout` removes them all.
 - The text of the file is made before anything changes. When it cannot be made, the layout is not kept, nothing is written, and the player gets a notice.
-- **Room for per-game and per-system maps.** A later build adds the keys `system` and `game` to a `[[pad]]` table. This build skips an entry with either key, so it never applies a per-game map to every game.
+- **Room for per-game and per-system maps.** The keys `system` and `game` of a `[[pad]]` table stay reserved and unused: the controls of a game and a system are overrides in the settings, not device maps (`docs/spec/controls.md`, 9). A later build may still add them to a `[[pad]]` table. This build skips an entry with either key, so it never applies a per-game map to every game.
 - A write starts from the file as the app read it at the start of the run. It replaces or removes only the `[[pad]]` table of the one identity with no `system` and no `game` key, and keeps every other table and every unknown key as they are. In the table that it replaces, it keeps the unknown keys too. So a newer key survives a write of an older build. Comments are not kept.
 
 ### The flow of the stored maps
@@ -176,6 +184,8 @@ left_y = "-a1"
 - Two pads of one model share the map.
 
 ## The Input panel and the page of a controller
+
+Replaced: the page of a controller has the drawing, the kind, the test and one row per place (`docs/spec/controls.md`, 7.1).
 
 - A player row and an extra pad row of a present pad open the page of that pad. The row keeps its text (`USB Joystick (generic)`) and gets the arrow of a row that opens a page. Its row value is `SettingValue::Link { page, text }`: an information text and a page. A row with no pad, or of an away pad, stays an information row. The arrow takes the room of one character, so the text of such a row is cut to 43 characters with its label (`LINK_ROW_MAX_CHARS`).
 - The note of a row: none for a known pad, ` (generic)` for the generic layout, ` (custom)` for a map of the player. One function gives the note (`pages::pad_note`), and the `Layout` row of the page of the pad uses the same word. A name too long for the row is cut, and the note stays.
@@ -229,9 +239,9 @@ In `docs/hardware-checklist.md`, section "Input remapping (M05)", labelled `need
 | Question | Default | Where | How to change |
 | --- | --- | --- | --- |
 | Remap during a game | No: the page is read only in a game | `apps/neptron`, `pages.rs` | Let the session give the app the source mutably, then allow it with the core paused |
-| A press used twice | Refused | `guided.rs` | A swap rule in `GuidedMapping` |
+| A press used twice | Replaced: a second press uses it for both (`docs/spec/controls.md`, 6.4) | `guided.rs` | |
 | The times | 2 s to skip, 15 s with no input, 300 s in total, 15 s for the trial | `guided.rs`, `shell/mapping.rs` | The constants |
-| A map per game or per system | Not built; such an entry is skipped and kept | `config/input/pads.toml` | Add the keys `system` and `game` and a source per level |
+| A map per game or per system | Replaced: overrides at the game, system and global levels of the settings (`docs/spec/controls.md`, 3 and 9); a `[[pad]]` entry with `system` or `game` is still skipped and kept | `config/input/pads.toml` | |
 | The map is a schema key | No: a file of its own in the settings folder | `apps/neptron`, `pad_maps.rs` | None needed |
 
 ## Known limits
@@ -242,5 +252,5 @@ In `docs/hardware-checklist.md`, section "Input remapping (M05)", labelled `need
 ## Not built
 
 - The picker of the pad of each player.
-- Maps per game or per system, turbo, macros, pressure-sensitive buttons, multitap.
+- Turbo, macros, pressure-sensitive buttons, multitap. (The controls per game and per system are in `docs/spec/controls.md`.)
 - A swap of two bindings in the guided mapping.
