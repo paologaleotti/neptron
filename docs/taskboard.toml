@@ -824,7 +824,7 @@ owns = ["docs/hardware-checklist.md"]
 needs = ["M01", "M04", "M07", "M08"]
 gate = "Every check of the checklist has a recorded result"
 status = "in_progress"
-priority = 2
+priority = 6
 
 [[task]]
 id = "M14"
@@ -1077,7 +1077,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 3
+priority = 7
 
 [[task]]
 id = "R01"
@@ -1217,7 +1217,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 4
+priority = 8
 
 [[task]]
 id = "T110"
@@ -1268,7 +1268,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 5
+priority = 9
 
 [[task]]
 id = "T115"
@@ -1600,7 +1600,7 @@ owns = ["crates/neptron-gfx", "crates/neptron-libretro", "crates/neptron-session
 needs = ["T146"]
 gate = "T2; core-trace; the speed of a first run on the bench PC"
 status = "pending"
-priority = 6
+priority = 10
 
 [[task]]
 id = "T149"
@@ -1742,3 +1742,48 @@ owns = ["apps/neptron", "docs/spec"]
 needs = ["T158"]
 gate = "T2"
 status = "pending"
+
+[[task]]
+id = "T163"
+wave = 18
+release = "0.2"
+name = "A test screen for a controller: a drawing of the controller lights each button, stick and trigger that the player uses, and names each input in both forms (Button 8 = L, top row 3), in the menus and in a game; with the spec of the whole redesign of the controls (`docs/spec/controls.md`) and its mock pictures first."
+owns = ["crates/neptron-input", "crates/neptron-ui", "crates/neptron-session", "apps/neptron", "crates/neptron-testkit", "docs/spec", "docs/flows", "docs/hardware-checklist.md"]
+needs = ["T159"]
+gate = "T2"
+status = "in_progress"
+priority = 2
+
+[[task]]
+id = "T164"
+wave = 18
+release = "0.2"
+name = "A mapping that shows where to press: the guided mapping shows the drawing of the controller and names the place first and the letter second, the controller has a kind (gamepad, 6-button pad, 6-button stick, 8-button stick) that NEPTRON proposes, one button can change alone, and the mapping ends on the test screen."
+owns = ["crates/neptron-input", "crates/neptron-ui", "apps/neptron", "crates/neptron-testkit", "data/input", "docs/spec", "docs/flows", "docs/hardware-checklist.md"]
+needs = ["T163"]
+gate = "T2"
+status = "pending"
+priority = 3
+
+[[task]]
+id = "T165"
+wave = 18
+release = "0.2"
+name = "Each system has the right buttons with no work: NEPTRON translates the layout of the controller for each system and core (Capcom 6 buttons, Neo Geo A B C D in a row, Mega Drive and Saturn 6 buttons, Naomi), so a stick mapped one time is correct in every system."
+owns = ["crates/neptron-session", "crates/neptron-libretro", "crates/neptron-input", "apps/neptron", "data/input", "data/cores", "crates/neptron-testkit", "docs/spec", "docs/hardware-checklist.md"]
+needs = ["T164"]
+gate = "T3"
+status = "pending"
+priority = 4
+
+[[task]]
+id = "T166"
+wave = 18
+release = "0.2"
+name = "Controls of a game in the quick menu: a page lists what each button does in this game with the words of the game, the player changes a button for this game, this system or all games, sees which level set each line and resets each level; no override changes the menus."
+owns = ["crates/neptron-session", "crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "crates/neptron-testkit", "docs/spec", "docs/flows", "docs/hardware-checklist.md"]
+needs = ["T165"]
+gate = "T2"
+status = "pending"
+priority = 5
+
