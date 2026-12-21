@@ -137,6 +137,19 @@ impl neptron_input::PadRoster for Inputs {
         )
     }
 
+    fn watch(&mut self, pad: Option<neptron_input::PadKey>) {
+        if let Some(pads) = &mut self.pads {
+            pads.watch(pad);
+        }
+    }
+
+    fn watched(&self) -> neptron_input::Watch {
+        self.pads.as_ref().map_or(
+            neptron_input::Watch::Gone,
+            neptron_input::PadRoster::watched,
+        )
+    }
+
     fn pad_map(&self, pad: neptron_input::PadKey) -> Option<neptron_input::PadMap> {
         self.pads.as_ref().and_then(|pads| pads.pad_map(pad))
     }

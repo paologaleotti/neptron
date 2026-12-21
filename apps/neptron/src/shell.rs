@@ -537,6 +537,14 @@ impl<I: PadRoster> PadRoster for ControlInput<I> {
         self.inner.captured()
     }
 
+    fn watch(&mut self, pad: Option<neptron_input::PadKey>) {
+        self.inner.watch(pad);
+    }
+
+    fn watched(&self) -> neptron_input::Watch {
+        self.inner.watched()
+    }
+
     fn pad_map(&self, pad: neptron_input::PadKey) -> Option<neptron_input::PadMap> {
         self.inner.pad_map(pad)
     }

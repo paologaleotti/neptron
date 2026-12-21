@@ -45,6 +45,17 @@ pub const PAD_BUTTON_MAP: [(PadButton, Control); 14] = [
     (PadButton::DPadRight, Control::Right),
 ];
 
+/// The axes of the standard layout, in the order of the state of a
+/// watched gamepad ([`Watched`](crate::Watched)).
+pub const STANDARD_AXES: [PadAxis; 6] = [
+    PadAxis::LeftX,
+    PadAxis::LeftY,
+    PadAxis::RightX,
+    PadAxis::RightY,
+    PadAxis::LeftTrigger,
+    PadAxis::RightTrigger,
+];
+
 /// What an axis of the standard layout drives on the RetroPad.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AxisTarget {

@@ -1,12 +1,12 @@
 //! The map of the player: the mapper reads raw indices with it, a new map
 //! takes effect at once, and a source captures a pad for the guided
-//! mapping.
+//! mapping or watches it for the test screen.
 
 use neptron_backend::InputSource;
 use neptron_input::{
     Binding, Capture, DeviceIdentity, GAMEPAD_DEVICE_BASE, HatDirection, HatState, InputNotice,
     JoystickCounts, MapKind, Mapper, PadButton, PadInfo, PadMap, PadRoster, PlayerMap, PlayerMaps,
-    PortRule, RawInput, Roster, ScriptedPads,
+    PortRule, RawInput, Roster, ScriptedPads, Watch,
 };
 use neptron_types::{Control, InputEvent};
 
@@ -331,6 +331,131 @@ fn a_captured_pad_sends_no_event_and_gives_its_raw_state() {
     pads.capture(Some(pad(9, 9).key()));
     poll(&mut pads);
     assert_eq!(pads.captured(), Capture::Gone, "no such pad");
+}
+
+#[test]
+fn a_watched_joystick_keeps_its_events_and_gives_every_raw_index() {
+    let mut pads = ScriptedPads::new(PortRule::Menus, &Roster::new());
+    let test = pads.clone();
+    let stick = test.plug_joystick(pad(5, 1), counts(13, 1, 6));
+    assert_eq!(pads.watched(), Watch::Waiting);
+    poll(&mut pads);
+
+    pads.watch(Some(pad(5, 1).key()));
+    assert_eq!(pads.watched(), Watch::Waiting, "until the next poll");
+    test.set_joy_button(stick, 1, true);
+    test.set_joy_button(stick, 12, true);
+    test.set_joy_axis(stick, 5, -32_768);
+    assert_eq!(
+        poll(&mut pads),
+        [(PAD0, Control::B, 1)],
+        "the watched pad still plays"
+    );
+    let Watch::Pad(watched) = pads.watched() else {
+        panic!("{:?}", pads.watched());
+    };
+    assert!(matches!(watched.map, PadMap::Generic(_)));
+    assert_eq!(
+        watched.layout,
+        neptron_input::PadLayout::Joystick(counts(13, 1, 6))
+    );
+    assert_eq!(watched.state.counts().buttons, 13);
+    assert_eq!(watched.state.counts().axes, 6, "every axis");
+    assert!(watched.state.button(1));
+    assert!(watched.state.button(12), "a button with no control");
+    assert_eq!(watched.state.axis(5), -32_768);
+
+    test.set_joy_button(stick, 1, false);
+    assert_eq!(poll(&mut pads), [(PAD0, Control::B, 0)]);
+    let Watch::Pad(watched) = pads.watched() else {
+        panic!("no state");
+    };
+    assert!(!watched.state.button(1), "the state follows each poll");
+
+    pads.watch(None);
+    poll(&mut pads);
+    assert_eq!(pads.watched(), Watch::Waiting);
+}
+
+#[test]
+fn a_watched_gamepad_gives_its_standard_layout() {
+    let mut pads = ScriptedPads::new(PortRule::Menus, &Roster::new());
+    let test = pads.clone();
+    let one = test.plug(pad(7, 1));
+    poll(&mut pads);
+    pads.watch(Some(pad(7, 1).key()));
+    test.set(one, PadButton::East, true);
+    test.set_axis(one, neptron_input::PadAxis::RightTrigger, 20_000);
+    let events = poll(&mut pads);
+    assert!(events.contains(&(PAD0, Control::A, 1)), "{events:?}");
+    let Watch::Pad(watched) = pads.watched() else {
+        panic!("{:?}", pads.watched());
+    };
+    assert_eq!(watched.map, PadMap::Known);
+    assert_eq!(watched.state.counts().buttons, 14);
+    assert_eq!(watched.state.counts().hats, 0);
+    assert_eq!(watched.state.counts().axes, 6);
+    assert!(
+        watched.state.button(1),
+        "East is button 1 of PAD_BUTTON_MAP"
+    );
+    assert!(!watched.state.button(0));
+    assert_eq!(watched.state.axis(5), 20_000, "the right trigger is axis 5");
+
+    pads.set_player_maps(&{
+        let mut maps = PlayerMaps::new();
+        let mut player = map(&PAD_DPAD);
+        player.set(Control::A, Some(Binding::Button(0))).unwrap();
+        player.set(Control::B, Some(Binding::Button(1))).unwrap();
+        maps.insert(pad(7, 1).identity, player);
+        maps
+    });
+    poll(&mut pads);
+    let Watch::Pad(watched) = pads.watched() else {
+        panic!("no state");
+    };
+    assert!(
+        matches!(watched.map, PadMap::Player(_)),
+        "the watch follows a new map"
+    );
+    assert!(watched.state.button(1));
+    assert_eq!(watched.state.counts().axes, 0, "raw indices now");
+}
+
+#[test]
+fn a_watch_of_a_pad_that_goes_away_gives_gone() {
+    let mut pads = ScriptedPads::new(PortRule::Menus, &Roster::new());
+    let test = pads.clone();
+    let one = test.plug(pad(3, 1));
+    poll(&mut pads);
+    pads.watch(Some(pad(3, 1).key()));
+    poll(&mut pads);
+    assert!(matches!(pads.watched(), Watch::Pad(_)));
+    test.unplug(one);
+    poll(&mut pads);
+    assert_eq!(pads.watched(), Watch::Gone, "the pad went away");
+    test.replug(one);
+    poll(&mut pads);
+    assert_eq!(pads.watched(), Watch::Gone, "a replug needs a new watch");
+    pads.watch(Some(pad(9, 9).key()));
+    poll(&mut pads);
+    assert_eq!(pads.watched(), Watch::Gone, "no such pad");
+}
+
+#[test]
+fn a_watch_and_a_capture_of_one_pad_go_together() {
+    let mut pads = ScriptedPads::new(PortRule::Menus, &Roster::new());
+    let test = pads.clone();
+    let stick = test.plug_joystick(pad(4, 1), counts(12, 1, 2));
+    poll(&mut pads);
+    pads.watch(Some(pad(4, 1).key()));
+    pads.capture(Some(pad(4, 1).key()));
+    test.set_joy_button(stick, 3, true);
+    assert!(poll(&mut pads).is_empty(), "the capture stops the events");
+    let Watch::Pad(watched) = pads.watched() else {
+        panic!("no state");
+    };
+    assert!(watched.state.button(3));
 }
 
 #[test]

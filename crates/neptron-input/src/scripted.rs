@@ -10,12 +10,12 @@ use neptron_types::InputEvent;
 use crate::generic_layout::JoystickCounts;
 use crate::mapper::Mapper;
 use crate::notice::{InputNotice, NoticeQueue};
-use crate::pad_map::PAD_BUTTON_MAP;
+use crate::pad_map::{PAD_BUTTON_MAP, STANDARD_AXES};
 use crate::pad_maps::{PadLayout, PadMap, PadMaps, PlayerMaps};
 use crate::port_table::PadId;
 use crate::raw::{HatState, PadAxis, PadButton, RawInput};
 use crate::raw_state::{MAX_RAW_AXES, RawReads, RawState};
-use crate::roster::{Capture, PadInfo, PadKey, PadRoster, PortRule, Roster};
+use crate::roster::{Capture, PadInfo, PadKey, PadRoster, PortRule, Roster, Watch, Watched};
 use crate::scan::{Found, connect_found};
 use crate::silent::PadActivity;
 
@@ -31,14 +31,7 @@ const JOY_BUTTONS: usize = 16;
 
 /// The axes of the standard layout, in the order that a scripted gamepad
 /// keeps them.
-const PAD_AXES: [PadAxis; 6] = [
-    PadAxis::LeftX,
-    PadAxis::LeftY,
-    PadAxis::RightX,
-    PadAxis::RightY,
-    PadAxis::LeftTrigger,
-    PadAxis::RightTrigger,
-];
+const PAD_AXES: [PadAxis; 6] = STANDARD_AXES;
 
 /// Gamepads with no hardware, for tests of the frontend.
 ///
@@ -82,6 +75,9 @@ impl ScriptedPads {
                 capture: None,
                 capturing: None,
                 captured: Capture::Waiting,
+                watch: None,
+                watching: None,
+                watched: Watch::Waiting,
             })),
         }
     }
@@ -216,6 +212,9 @@ impl InputSource for ScriptedPads {
         if let Some(want) = state.capture.take() {
             state.start_capture(want, out);
         }
+        if let Some(want) = state.watch.take() {
+            state.start_watch(want);
+        }
         state.feed(out);
     }
 }
@@ -251,6 +250,14 @@ impl PadRoster for ScriptedPads {
         self.lock().captured
     }
 
+    fn watch(&mut self, pad: Option<PadKey>) {
+        self.lock().watch = Some(pad);
+    }
+
+    fn watched(&self) -> Watch {
+        self.lock().watched
+    }
+
     fn pad_map(&self, pad: PadKey) -> Option<PadMap> {
         self.lock().mapper.map_by_key(pad)
     }
@@ -273,6 +280,11 @@ struct State {
     /// The pad of the capture, by its index in `pads`.
     capturing: Option<usize>,
     captured: Capture,
+    /// A watch asked for since the last poll: a pad, or the end.
+    watch: Option<Option<PadKey>>,
+    /// The pad of the watch, by its index in `pads`.
+    watching: Option<usize>,
+    watched: Watch,
 }
 
 #[derive(Debug)]
@@ -308,6 +320,8 @@ impl State {
             notices,
             capturing,
             captured,
+            watching,
+            watched,
             ..
         } = self;
         for (i, fake) in pads.iter_mut().enumerate() {
@@ -323,6 +337,10 @@ impl State {
             if *capturing == Some(i) {
                 *capturing = None;
                 *captured = Capture::Gone;
+            }
+            if *watching == Some(i) {
+                *watching = None;
+                *watched = Watch::Gone;
             }
             fake.link = Link::Waiting;
             fake.cycle = false;
@@ -429,11 +447,30 @@ impl State {
         }
     }
 
+    fn start_watch(&mut self, want: Option<PadKey>) {
+        self.watching = None;
+        self.watched = Watch::Waiting;
+        let Some(key) = want else {
+            return;
+        };
+        let found = self
+            .pads
+            .iter()
+            .position(|fake| matches!(fake.link, Link::Open(..)) && fake.info.key() == key);
+        match found {
+            Some(i) => self.watching = Some(i),
+            None => self.watched = Watch::Gone,
+        }
+    }
+
     fn feed(&mut self, out: &mut Vec<InputEvent>) {
         for (i, fake) in self.pads.iter().enumerate() {
             let Link::Open(id, map) = fake.link else {
                 continue;
             };
+            if self.watching == Some(i) {
+                self.watched = Watch::Pad(fake.watched(map));
+            }
             if self.capturing == Some(i) {
                 self.captured = Capture::Pad(fake.raw_state());
                 continue;
@@ -515,6 +552,41 @@ impl Fake {
                     axes: joy.axes,
                 }
             }
+        }
+    }
+
+    /// The pad as a watch reads it: by raw index for a map that reads raw
+    /// indices, else the standard layout.
+    fn watched(&self, map: PadMap) -> Watched {
+        let state = match map.raw_reads() {
+            Some(_) => self.raw_state(),
+            None => {
+                let buttons = u8::try_from(PAD_BUTTON_MAP.len()).unwrap_or(u8::MAX);
+                let axes = u8::try_from(PAD_AXES.len()).unwrap_or(u8::MAX);
+                let mut state = RawState::new(RawReads {
+                    buttons,
+                    hats: 0,
+                    axes,
+                });
+                for (index, pressed) in (0..buttons).zip(self.joy.buttons) {
+                    state.apply(RawInput::JoyButton { index, pressed });
+                }
+                for ((index, axis), value) in (0..axes).zip(PAD_AXES).zip(self.joy.pad_axes) {
+                    let trigger = matches!(axis, PadAxis::LeftTrigger | PadAxis::RightTrigger);
+                    let value = if trigger && self.no_triggers {
+                        0
+                    } else {
+                        value
+                    };
+                    state.apply(RawInput::JoyAxis { index, value });
+                }
+                state
+            }
+        };
+        Watched {
+            layout: self.layout,
+            map,
+            state,
         }
     }
 

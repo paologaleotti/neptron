@@ -10,7 +10,7 @@ mod states;
 
 use neptron_audio::{AudioPipeline, AudioStats, FlipRateMeter, Resampling};
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
-use neptron_input::{Hotkey, Hotkeys, PortStates};
+use neptron_input::{Hotkey, Hotkeys, PadKey, PadRoster, PortStates, Watch};
 use neptron_libretro::{GameGeometry, Host, LogRecord, RunError, Timing};
 use neptron_types::{FlipEvent, Frame, InputEvent, SourceGeometry};
 use neptron_video::{CableSignal, VideoEngine, VideoStatusText};
@@ -480,6 +480,21 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         let host = &mut self.host;
         let flush = writer.finish(|out| host.copy_save_ram(out));
         (flush, writer.take_stats())
+    }
+}
+
+impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock> Session<D, S, I, C> {
+    /// Asks the input source to watch the pad `pad` for the test screen,
+    /// or ends the watch with `None` ([`PadRoster::watch`]). The pad keeps
+    /// its events, so the hotkeys and the menus read it as before. Only a
+    /// read: the session sends the core nothing new.
+    pub fn watch(&mut self, pad: Option<PadKey>) {
+        self.input.watch(pad);
+    }
+
+    /// The pad of the watch at the last poll ([`PadRoster::watched`]).
+    pub fn watched(&self) -> Watch {
+        self.input.watched()
     }
 }
 

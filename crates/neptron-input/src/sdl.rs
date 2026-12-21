@@ -15,11 +15,12 @@ use crate::generic_layout::JoystickCounts;
 use crate::mapper::Mapper;
 use crate::mapping_file::{read_mapping_file, sdl_add_order};
 use crate::notice::{InputNotice, NoticeQueue};
+use crate::pad_map::{PAD_BUTTON_MAP, STANDARD_AXES};
 use crate::pad_maps::{PadLayout, PadMap, PadMaps, PlayerMaps};
 use crate::port_table::PadId;
 use crate::raw::{HatState, PadAxis, PadButton, RawInput};
 use crate::raw_state::{RawReads, RawState};
-use crate::roster::{Capture, PadInfo, PadKey, PadRoster, PortRule, Roster};
+use crate::roster::{Capture, PadInfo, PadKey, PadRoster, PortRule, Roster, Watch, Watched};
 use crate::scan::{Found, connect_found, list_failed};
 use crate::silent::PadActivity;
 
@@ -63,6 +64,11 @@ pub struct SdlGamepads {
     /// The pad of the capture.
     capturing: Option<PadId>,
     captured: Capture,
+    /// A watch asked for since the last poll: a pad, or the end.
+    watch: Option<Option<PadKey>>,
+    /// The pad of the watch.
+    watching: Option<PadId>,
+    watched: Watch,
     polls_to_scan: u32,
     // The frontend reads the notices through a shared reference
     // (`PadRoster`), while a game session owns the source.
@@ -127,6 +133,9 @@ impl SdlGamepads {
             capture: None,
             capturing: None,
             captured: Capture::Waiting,
+            watch: None,
+            watching: None,
+            watched: Watch::Waiting,
             polls_to_scan: 0,
             notices: RefCell::new(notices),
             gamepads,
@@ -150,6 +159,10 @@ impl SdlGamepads {
             if self.capturing == Some(gone.id) {
                 self.capturing = None;
                 self.captured = Capture::Gone;
+            }
+            if self.watching == Some(gone.id) {
+                self.watching = None;
+                self.watched = Watch::Gone;
             }
             let device = self.mapper.device_of(gone.id);
             let notice = match (device, self.mapper.disconnect_gamepad(gone.id, out)) {
@@ -276,6 +289,19 @@ impl SdlGamepads {
         }
     }
 
+    /// Starts or ends the watch of a pad for the test screen.
+    fn start_watch(&mut self, want: Option<PadKey>) {
+        self.watching = None;
+        self.watched = Watch::Waiting;
+        let Some(key) = want else {
+            return;
+        };
+        match self.open.iter().find(|pad| pad.info.key() == key) {
+            Some(pad) => self.watching = Some(pad.id),
+            None => self.watched = Watch::Gone,
+        }
+    }
+
     /// Opens the joystick `id` as a gamepad when SDL3 has a mapping for
     /// it, else as a plain joystick, and reads what the port rules need of
     /// it. A joystick that cannot be opened is ignored with a notice.
@@ -355,6 +381,11 @@ impl SdlGamepads {
 
     fn read(&mut self, out: &mut Vec<InputEvent>) {
         for pad in &self.open {
+            if self.watching == Some(pad.id)
+                && let Some(map) = self.mapper.map_of(pad.id)
+            {
+                self.watched = Watch::Pad(watched(pad, map));
+            }
             if self.capturing == Some(pad.id) {
                 self.captured = Capture::Pad(raw_state(pad.device.joystick()));
                 continue;
@@ -385,6 +416,9 @@ impl InputSource for SdlGamepads {
         }
         if let Some(want) = self.capture.take() {
             self.start_capture(want, out);
+        }
+        if let Some(want) = self.watch.take() {
+            self.start_watch(want);
         }
         self.read(out);
     }
@@ -418,6 +452,14 @@ impl PadRoster for SdlGamepads {
 
     fn captured(&self) -> Capture {
         self.captured
+    }
+
+    fn watch(&mut self, pad: Option<PadKey>) {
+        self.watch = Some(pad);
+    }
+
+    fn watched(&self) -> Watch {
+        self.watched
     }
 
     fn pad_map(&self, pad: PadKey) -> Option<PadMap> {
@@ -575,6 +617,49 @@ fn raw_state(joystick: &Joystick) -> RawState {
     };
     // `apply` never fails.
     let _ = read_joystick(joystick, counts, &mut apply);
+    state
+}
+
+/// The pad as a watch reads it with `map`: the standard layout of a
+/// gamepad read by name, else every raw index of its joystick.
+fn watched(pad: &OpenPad, map: PadMap) -> Watched {
+    let state = match (&pad.device, map.raw_reads()) {
+        (Device::Gamepad(gamepad, _), None) => standard_state(gamepad),
+        (device, _) => raw_state(device.joystick()),
+    };
+    Watched {
+        layout: pad.layout,
+        map,
+        state,
+    }
+}
+
+/// The state of a gamepad in the standard layout: button `i` is the
+/// button of `PAD_BUTTON_MAP[i]`, axis `i` is `STANDARD_AXES[i]`.
+fn standard_state(pad: &Gamepad) -> RawState {
+    let buttons = u8::try_from(PAD_BUTTON_MAP.len()).unwrap_or(u8::MAX);
+    let axes = u8::try_from(STANDARD_AXES.len()).unwrap_or(u8::MAX);
+    let mut state = RawState::new(RawReads {
+        buttons,
+        hats: 0,
+        axes,
+    });
+    for (index, (button, _)) in (0..buttons).zip(PAD_BUTTON_MAP) {
+        if let Some((sdl, _)) = BUTTONS.iter().find(|(_, b)| *b == button) {
+            state.apply(RawInput::JoyButton {
+                index,
+                pressed: pad.button(*sdl),
+            });
+        }
+    }
+    for (index, axis) in (0..axes).zip(STANDARD_AXES) {
+        if let Some((sdl, _)) = AXES.iter().find(|(_, a)| *a == axis) {
+            state.apply(RawInput::JoyAxis {
+                index,
+                value: pad.axis(*sdl),
+            });
+        }
+    }
     state
 }
 

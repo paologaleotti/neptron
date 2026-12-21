@@ -70,6 +70,14 @@ impl PadRoster for RigInput {
         self.pads.captured()
     }
 
+    fn watch(&mut self, pad: Option<neptron_input::PadKey>) {
+        self.pads.watch(pad);
+    }
+
+    fn watched(&self) -> neptron_input::Watch {
+        self.pads.watched()
+    }
+
     fn pad_map(&self, pad: neptron_input::PadKey) -> Option<neptron_input::PadMap> {
         self.pads.pad_map(pad)
     }

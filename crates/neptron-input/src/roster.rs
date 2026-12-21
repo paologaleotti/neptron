@@ -2,7 +2,7 @@
 
 use crate::device::{DeviceIdentity, MAX_PORTS};
 use crate::notice::InputNotice;
-use crate::pad_maps::{MapKind, PadMap, PlayerMaps};
+use crate::pad_maps::{MapKind, PadLayout, PadMap, PlayerMaps};
 use crate::raw_state::RawState;
 use crate::silent::PadActivity;
 
@@ -70,6 +70,38 @@ pub enum Capture {
     Pad(RawState),
     /// The pad of the capture is not connected.
     Gone,
+}
+
+/// What a source reads of the pad that it watches for the test screen
+/// ([`PadRoster::watch`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Watch {
+    /// No watch is asked for, or the source has not polled since the
+    /// request.
+    Waiting,
+    /// The pad at the last poll.
+    Pad(Watched),
+    /// The pad of the watch is not connected.
+    Gone,
+}
+
+/// A watched pad at the last poll: what the backend found, the map that
+/// reads it now, and its state as that map reads it. A fixed value, so a
+/// source fills one in each poll with no allocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Watched {
+    /// What the backend found: a pad that SDL3 has a mapping for, or a
+    /// plain joystick, with the counts of its joystick.
+    pub layout: PadLayout,
+    /// The map that reads the pad now.
+    pub map: PadMap,
+    /// The state of the pad. When the map reads raw indices
+    /// ([`PadMap::raw_reads`] is `Some`), it holds every raw index of the
+    /// joystick, also those that the map does not read. Else it holds the
+    /// standard layout: button `i` is the button of
+    /// [`PAD_BUTTON_MAP`](crate::PAD_BUTTON_MAP)`[i]`, axis `i` is
+    /// [`STANDARD_AXES`](crate::STANDARD_AXES)`[i]`, and no hat.
+    pub state: RawState,
 }
 
 /// The rule of the ports for one run of the frontend.
@@ -140,6 +172,18 @@ pub trait PadRoster {
     /// gives [`Capture::Gone`].
     fn captured(&self) -> Capture {
         Capture::Gone
+    }
+
+    /// Watches the pad `pad` for the test screen, or ends the watch with
+    /// `None`. Unlike a capture, the pad keeps its events: it still plays
+    /// and drives the menus. From the next poll the source gives its state
+    /// through [`PadRoster::watched`]. A source with no pad ignores it.
+    fn watch(&mut self, _pad: Option<PadKey>) {}
+
+    /// The pad of the watch. It allocates nothing. A source with no pad
+    /// gives [`Watch::Gone`].
+    fn watched(&self) -> Watch {
+        Watch::Gone
     }
 
     /// The map of the connected pad with the key `pad`, as the source

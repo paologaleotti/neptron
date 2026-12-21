@@ -53,3 +53,4 @@ To write one, copy `0000-template.md` to the next free number. A later change th
 | [0035](0035-exact-pixel-clock-grid-and-pixel-valve-interlace.md) | An output can carry a closed list of exact pixel clocks, and interlace on that output takes the form of the pixel valve | accepted | T117 |
 | [0036](0036-control-request-for-the-video-output.md) | The control protocol gives the video output of the run | accepted | T117 |
 | [0037](0037-an-unknown-tube-gets-no-signal.md) | An unknown tube gets no signal, and an EDID allows no line rate under 30 kHz | accepted | T152 |
+| [0038](0038-a-source-can-watch-a-pad-that-keeps-its-events.md) | A source can watch a pad that keeps its events | accepted | T163 |

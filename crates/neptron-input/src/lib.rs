@@ -67,7 +67,7 @@ pub use mapping_file::{
 };
 pub use notice::{InputNotice, MAX_NOTICES};
 pub use pad_map::{
-    AxisTarget, PAD_BUTTON_MAP, STICK_DEAD_ZONE, TRIGGER_DEAD_ZONE, TRIGGER_FULL,
+    AxisTarget, PAD_BUTTON_MAP, STANDARD_AXES, STICK_DEAD_ZONE, TRIGGER_DEAD_ZONE, TRIGGER_FULL,
     TRIGGER_THRESHOLD, axis_target, hat_values, pad_control, stick_value, trigger_axis,
     trigger_travel, trigger_value,
 };
@@ -82,6 +82,7 @@ pub use raw::{HatState, KeyAction, KeyCode, PadAxis, PadButton, RawInput};
 pub use raw_state::{MAX_RAW_AXES, MAX_RAW_BUTTONS, MAX_RAW_HATS, RawReads, RawState};
 pub use roster::{
     Capture, PLAYER_PORTS, PadInfo, PadKey, PadRoster, PortRule, Roster, RosterEntry, RosterError,
+    Watch, Watched,
 };
 pub use scripted::{ScriptedPad, ScriptedPads};
 #[cfg(feature = "sdl3")]
