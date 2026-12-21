@@ -1,14 +1,37 @@
 # NEPTRON
 
-NEPTRON is an open-source, Buildroot-based retro-gaming OS. Its first job is to drive a CRT correctly: native resolution and refresh for each game, on x86 PCs and Raspberry Pi, with every setting reachable from a controller. On flat panels it keeps the panel's native mode and fits games with integer scaling. It is one Rust monorepo. A single Rust process hosts libretro cores, owns the display through DRM/KMS and draws its own UI. No modeline that NEPTRON sets reaches the hardware unless it passes validation against the active monitor profile. Before NEPTRON starts, the computer itself drives the output: read "Safety" before you connect a 15 kHz monitor.
+> [!WARNING]
+> **Early development.** NEPTRON works and you can use it, but it is not complete. Settings, file formats and behaviour can change between versions. The first release for the public is 1.0.
+
+NEPTRON is an open-source retro-gaming OS for CRT monitors, TVs and flat panels. It starts from a USB drive or an SD card on a PC or a Raspberry Pi, and it shows each game in its native resolution and at its true refresh rate.
+
+![The list of systems and the test pattern](docs/images/screens.png)
+
+## Features
+
+- **The right signal for each game.** NEPTRON calculates a video mode for each game from the monitor profile: 15 kHz, 25 kHz and 31 kHz CRTs, PAL and NTSC TVs on composite, and flat panels with integer scaling.
+- **240p on a PC monitor.** A 31 kHz monitor that reaches 120 Hz shows a game at 240p with a doubled refresh rate. A scan line effect at 480p is the alternative.
+- **Safe for the monitor.** No video mode reaches the hardware unless it is inside the limits of the monitor profile. A new picture asks "Keep this picture?" and goes back if there is no answer.
+- **Vertical games.** The picture turns for a turned screen, and a vertical game fills it.
+- **A menu for a CRT.** A 320x240 interface that is sharp at 15 kHz, with every setting reachable from a controller.
+- **Games over the network.** The machine shares a folder (SMB). Copy games and BIOS files to it from another computer.
+- **Save states, favourites and recent games.** A picture test with a grid and a position setting. Controller mapping for unknown pads and arcade sticks.
+
+## Systems
+
+Arcade (FinalBurn Neo), Neo Geo, NES, Super Nintendo, Mega Drive, PlayStation, Dreamcast, Naomi and Atomiswave. NEPTRON contains no game and no BIOS file.
+
+## How it is built
+
+NEPTRON is one Rust monorepo and a Buildroot image. A single Rust process hosts the libretro cores, owns the display through DRM/KMS and draws its own interface. Switchres calculates the modelines.
 
 ## Status
 
-Early development. Release 0.1.1 is the first version, an early milestone: its images for a 64-bit PC and for the Raspberry Pi 3 are on the releases page, with the notes in `docs/release-notes/0.1.1.md`. Versions 0.x work and anyone can use them, but they are not complete; the first release for the public is 1.0. The PC development image ran on an i3-6100T on 2026-11-13: a game played, with audio and the SMB share. A Pi 3 B on a composite TV showed NTSC 240p on 2026-11-14, and NES, SNES and Mega Drive games held 60.054 frames per second.
+Release 0.1.1 is the first version, an early milestone: its images for a 64-bit PC and for the Raspberry Pi 3 are on the releases page, with the notes in `docs/release-notes/0.1.1.md`. Release 0.2 is in work.
 
 ## Hardware
 
-Release 0.1 is tested on Intel graphics (PC) and on the Raspberry Pi 3. AMD and other graphics cards are not tested and can show no picture: the PC image holds no firmware file, and the AMD driver needs its firmware. `docs/hardware-checklist.md` lists the checks that still need hardware.
+NEPTRON is tested on Intel graphics (PC) and on the Raspberry Pi 3. AMD and other graphics cards are not tested and can show no picture: the PC image holds no firmware file, and the AMD driver needs its firmware. `docs/hardware-checklist.md` lists the checks on real hardware and the checks that still need hardware.
 
 ## Safety
 
@@ -16,7 +39,7 @@ NEPTRON checks every video mode that it sets against the limits of the monitor p
 
 - **PC.** From power-on until the NEPTRON menu appears, the firmware of the PC (BIOS or UEFI) and the boot loader drive the output in their own mode, at 31 kHz or more. That lasts many seconds; the time on a real PC is not measured. NEPTRON does not blank the output in that time. A monitor that takes 15 kHz only (an arcade monitor, or a TV on a VGA-to-SCART cable) gets a signal out of its range for all of that time. Switch such a monitor on, or connect it, only after the NEPTRON menu appears, or connect it through an adapter that blocks a signal above 15 kHz (a sync-protecting adapter), unless you know that the output of your PC at power-on is safe for it.
 - **Raspberry Pi.** The composite output carries a TV standard (NTSC or PAL) from the start, which a TV takes.
-- **The first boot of NEPTRON.** With no monitor set and no EDID from the monitor, NEPTRON starts at 15 kHz (`generic_15`). A 31 kHz PC monitor then shows "out of range". Set `monitor` in `neptron.toml` on the boot partition before the first boot (`os/README.md`).
+- **The first boot of NEPTRON.** An analog output with no Screen type set and no usable EDID from the monitor gets no signal: NEPTRON does not guess the line rate of an unknown tube. Set `monitor` in `neptron.toml` on the boot partition before the first boot (`os/README.md`).
 
 ## Build and verify
 
