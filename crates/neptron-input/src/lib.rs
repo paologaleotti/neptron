@@ -27,6 +27,7 @@ mod mapping_file;
 mod notice;
 mod pad_map;
 mod pad_maps;
+mod pad_test;
 mod player_map;
 mod port_table;
 mod ports;
@@ -77,6 +78,11 @@ pub use pad_map::{
     trigger_travel, trigger_value,
 };
 pub use pad_maps::{BuiltinMaps, MapKind, PadLayout, PadMap, PadMaps, PlayerMaps};
+pub use pad_test::{
+    PadTest, TEST_AXIS_MOVE, TEST_DRIFT_END, TEST_DRIFT_NS, TEST_IDLE_TIMEOUT_NS,
+    TEST_LEAVE_HOLD_NS, TEST_STUCK_NS, TEST_TOTAL_TIMEOUT_NS, TestInput, TestLeave, TestStep,
+    test_bindings,
+};
 pub use player_map::{
     Binding, BindingError, CONTROL_KEYS, HatDirection, MAP_AXIS_THRESHOLD, MENU_CONTROLS,
     PlayerMap, control_key, control_of_key, is_axis,
