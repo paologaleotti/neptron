@@ -205,6 +205,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
             Intent::Picture(intent) => self.picture_intent(intent, now_ns),
             Intent::KeepPadMapping => self.keep_mapping(),
+            // The app opens no test of a controller yet.
+            Intent::LeavePadTest => {}
             Intent::CancelPadMapping => {
                 if self.mapping.is_some() {
                     self.log("the guided mapping is cancelled; nothing changed".to_owned());

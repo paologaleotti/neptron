@@ -75,6 +75,8 @@ pub enum Intent {
     KeepPadMapping,
     /// End the guided mapping on show with no change.
     CancelPadMapping,
+    /// Leave the test screen of a controller.
+    LeavePadTest,
     /// A step of the picture position screen.
     Picture(PictureIntent),
 }

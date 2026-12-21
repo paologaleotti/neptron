@@ -15,6 +15,7 @@ use super::home::Home;
 use super::options::Options;
 use super::overlays::{Confirm, Notices};
 use super::pad_mapping::PadMappingScreen;
+use super::pad_test::{self, PAD_TEST_SCREEN};
 use super::page::{Crumb, crumb};
 use super::panel::PagePanel;
 use super::pattern;
@@ -426,7 +427,10 @@ impl Screens {
         self.confirm.follow(snap.confirm.as_ref());
         self.pad_mapping.follow(snap.pad_mapping.as_ref());
         self.notices.follow(snap);
-        self.visible = !self.in_game() || snap.confirm.is_some() || snap.pad_mapping.is_some();
+        self.visible = !self.in_game()
+            || snap.confirm.is_some()
+            || snap.pad_mapping.is_some()
+            || snap.pad_test.is_some();
     }
 
     fn in_game(&self) -> bool {
@@ -440,6 +444,10 @@ impl Screens {
         }
         if let Some(mapping) = &snap.pad_mapping {
             self.pad_mapping.handle(action, mapping, out);
+            return;
+        }
+        if snap.pad_test.is_some() {
+            pad_test::handle(action, out);
             return;
         }
         if !self.in_game() && self.notices.current(snap).is_some() {
@@ -611,6 +619,10 @@ impl Screens {
             out.tree.clear();
             out.tree.set_screen(PadMappingScreen::screen_id(mapping));
             self.pad_mapping.draw(mapping, theme, metrics, out);
+        } else if let Some(test) = &snap.pad_test {
+            out.tree.clear();
+            out.tree.set_screen(PAD_TEST_SCREEN);
+            pad_test::draw(test, theme, metrics, out);
         } else if let Some(notice) = self.notices.current(snap).filter(|_| !self.in_game()) {
             out.tree.clear();
             out.tree.set_screen("notice");

@@ -4,6 +4,14 @@
 
 use crate::icons::Icon;
 
+mod pad_test;
+
+pub use pad_test::{
+    DRAW_KINDS, DrawKind, LineTone, PAD_LETTERS, PAD_TEST_CELLS, PAD_TEST_LINE_BYTES,
+    PAD_TEST_LINES, PAD_TEST_NAME_BYTES, PadLetter, PadTest, PadTestCell, PadTestId, PadTestLine,
+    PartLook, StickView,
+};
+
 /// The number of a system, given by the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SystemId(pub u32);
@@ -113,6 +121,9 @@ pub struct Snapshot {
     /// The guided mapping of a controller, while it runs. It shows over
     /// every screen, under a pending confirmation.
     pub pad_mapping: Option<PadMapping>,
+    /// The test screen of a controller, while it shows. It shows over
+    /// every screen, under the guided mapping and a pending confirmation.
+    pub pad_test: Option<PadTest>,
     /// The values of the picture position screen on show, from the
     /// [`crate::Intent::Picture`] that opened it until it closes.
     pub picture: Option<PicturePosition>,

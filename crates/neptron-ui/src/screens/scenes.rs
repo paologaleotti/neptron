@@ -18,6 +18,7 @@ use crate::theme::Theme;
 
 use super::game_list::WINDOW_ROWS;
 use super::option_scenes;
+use super::pad_test_scenes;
 use super::pi_scenes;
 use super::picture_scenes::{
     SceneDisplay, picture_texts as texts, quick_dos_modes, quick_reset_modes, settings_modes,
@@ -457,6 +458,46 @@ pub(super) const SCENES: &[SceneDef] = &[
         name: "screens/pad-mapping-incomplete",
         build: pad_mapping_incomplete,
         forms: LANDSCAPE,
+    },
+    SceneDef {
+        name: "screens/pad-test-stick8",
+        build: pad_test_scenes::stick8,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/pad-test-stick6",
+        build: pad_test_scenes::stick6,
+        forms: LANDSCAPE,
+    },
+    SceneDef {
+        name: "screens/pad-test-pad6",
+        build: pad_test_scenes::pad6,
+        forms: LANDSCAPE,
+    },
+    SceneDef {
+        name: "screens/pad-test-gamepad",
+        build: pad_test_scenes::gamepad,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/pad-test-other",
+        build: pad_test_scenes::other,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/pad-test-in-game",
+        build: pad_test_scenes::in_game_stick8,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/pad-test-stuck",
+        build: pad_test_scenes::stuck_in_game,
+        forms: BOTH,
+    },
+    SceneDef {
+        name: "screens/pad-test-other-full",
+        build: pad_test_scenes::other_full,
+        forms: BOTH,
     },
     SceneDef {
         name: "screens/system",

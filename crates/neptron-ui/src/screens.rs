@@ -17,6 +17,8 @@ mod option_scenes;
 mod options;
 mod overlays;
 mod pad_mapping;
+mod pad_test;
+mod pad_test_scenes;
 mod page;
 mod panel;
 mod pattern;
@@ -36,6 +38,7 @@ mod video;
 #[cfg(test)]
 mod tests;
 
+pub use pad_test::PAD_TEST_SCREEN;
 pub use quick_menu::MAX_CHANGES;
 pub use router::{MAX_DEPTH, Screens};
 pub use scene_icons::{fixture_row_icon, fixture_row_labels};
