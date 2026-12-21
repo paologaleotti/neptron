@@ -586,6 +586,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             pad_maps,
             mapping: None,
             next_mapping: 0,
+            pad_test: None,
+            next_pad_test: 0,
             input_notices: Vec::with_capacity(INPUT_NOTICES_CAPACITY),
             next_notice: 1,
             unchecked_launch: None,

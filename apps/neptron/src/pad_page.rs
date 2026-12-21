@@ -23,6 +23,13 @@ pub const MAP_BUTTONS_FIRST: u32 = 0x0100;
 /// follow have the next ids.
 pub const RESET_LAYOUT_FIRST: u32 = 0x0110;
 
+/// The action id of `Test controller` on the page of the controller on
+/// port 0; port `n` adds `n`.
+pub const TEST_FIRST: u32 = 0x0120;
+
+/// The label of the row that opens the test of the controller.
+pub const TEST_LABEL: &str = "Test controller";
+
 /// The value of the Layout row of a pad whose layout NEPTRON knows.
 pub const BUILT_IN: &str = "Built-in";
 
@@ -69,6 +76,8 @@ pub enum PadAction {
     MapButtons(u8),
     /// Remove the map of the player of the pad on this port.
     Reset(u8),
+    /// Open the test of the pad on this port.
+    Test(u8),
 }
 
 /// The page of the controller on `port`.
@@ -95,14 +104,15 @@ pub fn pad_action(id: ActionId) -> Option<PadAction> {
     port(MAP_BUTTONS_FIRST)
         .map(PadAction::MapButtons)
         .or_else(|| port(RESET_LAYOUT_FIRST).map(PadAction::Reset))
+        .or_else(|| port(TEST_FIRST).map(PadAction::Test))
 }
 
 /// The page of the controller on a port, titled `label` (`Player 1`):
-/// the name of the pad and its kind of map, `Map buttons`, `Reset to
-/// default`, and the binding of each control of `map`. `entry` is the pad
-/// of the port, `None` for no pad. In a game, and when the file of the
-/// layouts cannot be written (`writable` false), the actions are
-/// disabled.
+/// `Test controller`, the name of the pad and its kind of map, `Map
+/// buttons`, `Reset to default`, and the binding of each control of
+/// `map`. `entry` is the pad of the port, `None` for no pad. The test
+/// needs only a pad. In a game, and when the file of the layouts cannot
+/// be written (`writable` false), the other actions are disabled.
 pub fn pad_page_rows(
     page: PageId,
     label: &str,
@@ -116,7 +126,13 @@ pub fn pad_page_rows(
     // bar: `Controller`, one space and the name.
     let name = present.map_or_else(|| "None".to_owned(), |e| fit_name(&e.pad.name, 31));
     let kind = present.map_or_else(String::new, |e| layout_text(e.map));
+    let test =
+        action(59, TEST_LABEL, ActionId(TEST_FIRST + u32::from(port))).with_icon(Icon::Joystick);
     let mut rows = vec![
+        match present {
+            Some(_) => test,
+            None => test.unavailable(NO_CONTROLLER),
+        },
         text(60, PAD_LABEL, &name).with_icon(Icon::Input),
         text(61, LAYOUT_LABEL, &kind).with_icon(Icon::Layout),
     ];
@@ -443,7 +459,7 @@ mod tests {
                 None,
                 (false, true),
             );
-            rows(&page)[1].1.clone()
+            rows(&page)[2].1.clone()
         };
         assert_eq!(layout(MapKind::Known), BUILT_IN);
         assert_eq!(layout(MapKind::Generic), "Generic");
@@ -499,6 +515,10 @@ mod tests {
                 pad_action(ActionId(RESET_LAYOUT_FIRST + u32::from(port))),
                 Some(PadAction::Reset(port))
             );
+            assert_eq!(
+                pad_action(ActionId(TEST_FIRST + u32::from(port))),
+                Some(PadAction::Test(port))
+            );
         }
         assert_eq!(port_of_page(PageId(PAD_PAGE_FIRST + 8)), None);
         assert_eq!(port_of_page(PageId(3)), None);
@@ -517,14 +537,15 @@ mod tests {
         );
         assert_eq!(page.title, "Player 1");
         let rows = rows(&page);
-        assert_eq!(rows.len(), 4 + GUIDED_STEPS.len());
-        let head: Vec<_> = rows[..6]
+        assert_eq!(rows.len(), 5 + GUIDED_STEPS.len());
+        let head: Vec<_> = rows[..7]
             .iter()
             .map(|(l, v, u)| (l.as_str(), v.as_str(), u.clone()))
             .collect();
         assert_eq!(
             head,
             [
+                ("Test controller", "", None),
                 ("Controller", "USB Joystick", None),
                 ("Layout", "Custom", None),
                 ("Map buttons", "", None),
@@ -535,9 +556,9 @@ mod tests {
         );
         assert!(rows.contains(&("A".to_owned(), "Button 2".to_owned(), None)));
         assert!(rows.contains(&("L2".to_owned(), "None".to_owned(), None)));
-        assert!(page.rows[3].confirm.is_some(), "reset asks first");
+        assert!(page.rows[4].confirm.is_some(), "reset asks first");
         assert_eq!(
-            page.rows[2].value,
+            page.rows[3].value,
             SettingValue::Action(ActionId(MAP_BUTTONS_FIRST))
         );
     }
@@ -551,11 +572,15 @@ mod tests {
             Some(PadMap::Player(mine())),
             (true, true),
         );
-        let reasons: Vec<_> = in_game.rows[2..4]
+        let reasons: Vec<_> = in_game.rows[..5]
             .iter()
             .map(|r| r.unavailable.as_deref())
             .collect();
-        assert_eq!(reasons, [Some(NOT_IN_GAME), Some(NOT_IN_GAME)]);
+        assert_eq!(
+            reasons,
+            [None, None, None, Some(NOT_IN_GAME), Some(NOT_IN_GAME)],
+            "the test opens in a game"
+        );
 
         let known = pad_page_rows(
             pad_page(1),
@@ -564,7 +589,7 @@ mod tests {
             Some(PadMap::Known),
             (false, true),
         );
-        let reasons: Vec<_> = known.rows[2..4]
+        let reasons: Vec<_> = known.rows[3..5]
             .iter()
             .map(|r| r.unavailable.as_deref())
             .collect();
@@ -574,10 +599,11 @@ mod tests {
         for entry in [None, Some(entry(MapKind::Known, false))] {
             let none = pad_page_rows(pad_page(2), "Player 3", entry.as_ref(), None, (false, true));
             let rows = rows(&none);
-            assert_eq!(rows.len(), 4, "no binding rows with no pad");
-            assert_eq!(rows[0].1, "None");
-            assert_eq!(rows[2].2.as_deref(), Some(NO_CONTROLLER));
-            assert_eq!(rows[3].2.as_deref(), Some(NO_CONTROLLER));
+            assert_eq!(rows.len(), 5, "no binding rows with no pad");
+            assert_eq!(rows[1].1, "None");
+            for row in [0, 3, 4] {
+                assert_eq!(rows[row].2.as_deref(), Some(NO_CONTROLLER));
+            }
         }
     }
 
@@ -590,7 +616,7 @@ mod tests {
             Some(PadMap::Player(mine())),
             (false, false),
         );
-        let reasons: Vec<_> = page.rows[2..4]
+        let reasons: Vec<_> = page.rows[3..5]
             .iter()
             .map(|r| r.unavailable.as_deref())
             .collect();

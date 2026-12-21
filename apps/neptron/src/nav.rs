@@ -48,10 +48,19 @@ pub fn action_of(control: Control) -> Option<UiAction> {
 /// directions ([`StickDpad`]) are held and repeat as D-pad presses of
 /// their own, so a stick and a D-pad held together do not release each
 /// other.
+///
+/// [`Navigator::mute`] takes the actions from one device: the controller
+/// under test, whose buttons are test inputs. What it holds when the mute
+/// ends gives no action until its release, control by control, so a button
+/// that is stuck does not block the others.
 #[derive(Debug, Clone, Default)]
 pub struct Navigator {
     held: Vec<Held>,
     sticks: Vec<Stick>,
+    muted: Option<u32>,
+    /// The device whose mute ended or moved since the last update: the
+    /// events of that frame still belong to the mute.
+    was_muted: Option<u32>,
 }
 
 /// The bit that marks the directions of a left stick in [`Held`]: device
@@ -81,6 +90,8 @@ impl Navigator {
         Self {
             held: Vec::with_capacity(HELD_MAX),
             sticks: Vec::with_capacity(HELD_MAX),
+            muted: None,
+            was_muted: None,
         }
     }
 
@@ -92,7 +103,20 @@ impl Navigator {
                 _ => self.press(event, now_ns, out),
             }
         }
+        self.was_muted = None;
         self.repeat(now_ns, out);
+    }
+
+    /// Takes the actions from `device` from now on, or from no device with
+    /// `None`. The navigator still follows what the device holds: a control
+    /// held now, or pressed while the mute lasts, gives no action until it
+    /// is released and pressed again.
+    pub fn mute(&mut self, device: Option<u32>) {
+        self.was_muted = self.muted.filter(|old| Some(*old) != device);
+        self.muted = device;
+        for held in &mut self.held {
+            held.ignored |= Some(held.device & !STICK_DEVICE_BIT) == device;
+        }
     }
 
     /// Stops every repeat and ignores every control held now until it is
@@ -159,13 +183,17 @@ impl Navigator {
             .position(|h| h.device == event.device && h.control == event.control);
         match (event.value != 0, at) {
             (true, None) if self.held.len() < HELD_MAX => {
+                let device = Some(event.device & !STICK_DEVICE_BIT);
+                let muted = device == self.muted || device == self.was_muted;
                 self.held.push(Held {
                     device: event.device,
                     control: event.control,
                     next_repeat_ns: now_ns.saturating_add(REPEAT_DELAY_NS),
-                    ignored: false,
+                    ignored: muted,
                 });
-                out.push(action);
+                if !muted {
+                    out.push(action);
+                }
             }
             (false, Some(i)) => {
                 self.held.swap_remove(i);
@@ -209,6 +237,97 @@ mod tests {
         let mut out = Vec::new();
         nav.update(events, now_ns, &mut out);
         out
+    }
+
+    fn of(device: u32, control: Control, value: i16) -> InputEvent {
+        InputEvent {
+            device,
+            control,
+            value,
+        }
+    }
+
+    #[test]
+    fn a_muted_device_gives_no_action_and_another_device_does() {
+        let mut nav = Navigator::new();
+        nav.mute(Some(7));
+        let presses = [
+            of(7, Control::A, 1),
+            of(7, Control::B, 1),
+            of(7, Control::Down, 1),
+            of(7, Control::LeftY, i16::MAX),
+            of(3, Control::B, 1),
+        ];
+        assert_eq!(step(&mut nav, &presses, 0), [UiAction::Back]);
+        assert!(step(&mut nav, &[], 2_000 * MS).is_empty(), "no repeat");
+    }
+
+    #[test]
+    fn a_press_held_at_the_mute_gives_its_action_again_after_it() {
+        let mut nav = Navigator::new();
+        assert_eq!(
+            step(&mut nav, &[of(7, Control::A, 1)], 0),
+            [UiAction::Accept]
+        );
+        nav.mute(Some(7));
+        assert!(step(&mut nav, &[of(7, Control::A, 0)], MS).is_empty());
+        nav.mute(None);
+        assert!(step(&mut nav, &[], 2 * MS).is_empty());
+        assert_eq!(
+            step(&mut nav, &[of(7, Control::A, 1)], 3 * MS),
+            [UiAction::Accept]
+        );
+    }
+
+    #[test]
+    fn what_is_held_at_the_end_of_the_mute_acts_only_after_its_release() {
+        let mut nav = Navigator::new();
+        nav.mute(Some(7));
+        let held = [
+            of(7, Control::LeftY, i16::MAX),
+            of(7, Control::Right, 1),
+            of(7, Control::B, 1),
+        ];
+        assert!(step(&mut nav, &held, 0).is_empty());
+        nav.mute(None);
+        assert!(step(&mut nav, &[], MS).is_empty());
+        // The stick moves on, and no repeat comes from any of them.
+        assert!(step(&mut nav, &[of(7, Control::LeftY, 30_000)], 2 * MS).is_empty());
+        assert!(step(&mut nav, &[], 5_000 * MS).is_empty(), "no repeat");
+
+        // Another button acts at once: B, still down, blocks nothing.
+        assert_eq!(
+            step(&mut nav, &[of(7, Control::A, 1)], 5_001 * MS),
+            [UiAction::Accept]
+        );
+        // The centre, then a new push.
+        assert!(step(&mut nav, &[of(7, Control::LeftY, 0)], 5_002 * MS).is_empty());
+        assert_eq!(
+            step(&mut nav, &[of(7, Control::LeftY, i16::MAX)], 5_003 * MS),
+            [UiAction::Down]
+        );
+        assert!(step(&mut nav, &[of(7, Control::B, 0)], 5_004 * MS).is_empty());
+        assert_eq!(
+            step(&mut nav, &[of(7, Control::B, 1)], 5_005 * MS),
+            [UiAction::Back]
+        );
+    }
+
+    #[test]
+    fn the_events_of_the_frame_in_which_the_mute_moves_or_ends_give_no_action() {
+        let mut nav = Navigator::new();
+        nav.mute(Some(7));
+        nav.mute(Some(6));
+        let both = [of(7, Control::B, 1), of(6, Control::B, 1)];
+        assert!(step(&mut nav, &both, 0).is_empty(), "the pad moved a port");
+        let next = [of(7, Control::B, 0), of(7, Control::A, 1)];
+        assert_eq!(
+            step(&mut nav, &next, MS),
+            [UiAction::Accept],
+            "the old id is free from the next frame"
+        );
+        nav.mute(None);
+        assert!(step(&mut nav, &[of(6, Control::A, 1)], 2 * MS).is_empty());
     }
 
     #[test]

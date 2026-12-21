@@ -215,7 +215,8 @@ fn every_row_of_every_real_page_has_a_help_line_or_is_named_as_one_with_none() {
 
 /// The rows of a pad page with an icon. Its other rows list the buttons
 /// of the pad: data, with no icon.
-const PAD_PAGE_ICON_ROWS: [&str; 4] = [
+const PAD_PAGE_ICON_ROWS: [&str; 5] = [
+    crate::pad_page::TEST_LABEL,
     crate::pad_page::PAD_LABEL,
     crate::pad_page::LAYOUT_LABEL,
     crate::pad_page::MAP_BUTTONS_LABEL,

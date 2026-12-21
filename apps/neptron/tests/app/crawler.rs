@@ -57,9 +57,13 @@ fn never_accept(label: &str) -> bool {
             .is_some_and(|n| n.parse::<u8>().is_ok())
 }
 
-/// Action rows that open a screen with no arrow: the guided mapping of a
-/// controller.
-const OPENS_A_DIALOG: [&str; 1] = [neptron::pad_page::MAP_BUTTONS_LABEL];
+/// Action rows that open a screen with no arrow: the guided mapping and
+/// the test of a controller. The crawl taps from a device that is not the
+/// tested pad, so its back leaves the test as a keyboard does.
+const OPENS_A_DIALOG: [&str; 2] = [
+    neptron::pad_page::MAP_BUTTONS_LABEL,
+    neptron::pad_page::TEST_LABEL,
+];
 
 /// The deepest path from home or the quick menu.
 const DEPTH_MAX: usize = 4;
@@ -559,6 +563,7 @@ fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
         "quick-menu",
         "quick-menu/video",
         "pad-mapping",
+        neptron_ui::screens::PAD_TEST_SCREEN,
     ] {
         assert!(
             found.screens.contains(screen),

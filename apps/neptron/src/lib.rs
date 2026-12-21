@@ -41,6 +41,7 @@ pub mod output_start;
 pub mod pad_maps;
 pub mod pad_notes;
 pub mod pad_page;
+pub mod pad_test_view;
 pub mod pages;
 pub mod paths;
 pub mod pi_output;

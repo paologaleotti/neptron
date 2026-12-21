@@ -63,6 +63,8 @@ pub const HOLD_START: &str = "Hold Start this long to open the quick menu.";
 pub const CONTROLLER: &str = "The device on this port.";
 /// Page of a controller: Layout.
 pub const LAYOUT: &str = "Where the button layout comes from.";
+/// Page of a controller: Test controller.
+pub const TEST_CONTROLLER: &str = "Shows each button as you press it.";
 /// Page of a controller: Map buttons.
 pub const MAP_BUTTONS: &str = "Sets each button.";
 /// Page of a controller: Reset layout.

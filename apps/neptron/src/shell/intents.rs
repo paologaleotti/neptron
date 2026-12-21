@@ -156,6 +156,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                         self.log(format!("no guided mapping for port {port}"));
                     }
                 }
+                Some(crate::pad_page::PadAction::Test(port)) => {
+                    if !self.start_pad_test(port, now_ns) {
+                        self.log(format!("no test for port {port}"));
+                    }
+                }
                 Some(crate::pad_page::PadAction::Reset(port)) => {
                     self.reset_layout(port);
                     self.answer_action(id);
@@ -205,8 +210,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
             Intent::Picture(intent) => self.picture_intent(intent, now_ns),
             Intent::KeepPadMapping => self.keep_mapping(),
-            // The app opens no test of a controller yet.
-            Intent::LeavePadTest => {}
+            Intent::LeavePadTest => self.end_pad_test(),
             Intent::CancelPadMapping => {
                 if self.mapping.is_some() {
                     self.log("the guided mapping is cancelled; nothing changed".to_owned());

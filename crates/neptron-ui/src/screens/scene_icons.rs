@@ -94,6 +94,7 @@ const LABEL_ICONS: &[(&str, Icon)] = &[
     ("Extra controller", Icon::ExtraPad),
     ("Keyboard", Icon::Keyboard),
     ("Hold Start for menu", Icon::Timer),
+    ("Test controller", Icon::Joystick),
     ("Controller", Icon::Input),
     ("Layout", Icon::Layout),
     ("Map buttons", Icon::MapButtons),

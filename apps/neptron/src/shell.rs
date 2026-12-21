@@ -11,6 +11,7 @@ mod frame;
 mod guard_events;
 mod intents;
 mod mapping;
+mod pad_test;
 mod pair;
 
 pub use pair::PAIR_WRITE_LOG;
@@ -260,6 +261,10 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     mapping: Option<mapping::MappingRun>,
     /// The id of the last guided mapping.
     next_mapping: u32,
+    /// The test of a controller that shows.
+    pad_test: Option<pad_test::TestRun>,
+    /// The id of the last test of a controller.
+    next_pad_test: u32,
     /// The notices of the input source of the frame, a buffer made at the
     /// start.
     input_notices: Vec<neptron_input::InputNotice>,

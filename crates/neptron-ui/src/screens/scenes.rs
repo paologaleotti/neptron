@@ -2297,6 +2297,7 @@ pub(super) fn pad_page_rows() -> Vec<MenuItem> {
         MenuItem::new(SettingKey(key), label, SettingValue::Action(ActionId(key)))
     };
     let mut rows = vec![
+        action(59, "Test controller"),
         text(60, "Controller", "Arcade Stick"),
         text(61, "Layout", "Custom"),
         action(62, "Map buttons"),
@@ -2342,7 +2343,6 @@ fn pad_page(frame: &mut UiFrame, theme: &Theme, form: Form) {
     screens.update(&snap, &[UiAction::Accept], frame);
     snap.settings = scene_page(PageId(PAD_PAGE_FIRST + 41), "Player 1", pad_page_rows());
     screens.update(&snap, &[], frame);
-    screens.update(&snap, &[UiAction::Down, UiAction::Down], frame);
 }
 
 /// The guided mapping over the page of the controller, at `stage`.

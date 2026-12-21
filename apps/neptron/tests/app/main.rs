@@ -33,6 +33,7 @@ mod named_crt;
 mod network;
 mod no_signal;
 mod output;
+mod pad_test;
 mod pads;
 mod panel;
 mod pause;

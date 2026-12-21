@@ -133,6 +133,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.recover(now_ns);
         }
         self.poll_mapping(now_ns);
+        self.poll_pad_test(now_ns);
         self.nav.update(&self.events, now_ns, &mut self.actions);
         self.step_screensaver(now_ns);
         self.update_ui(now_ns);
@@ -177,6 +178,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             // can reach `Quit game`, which quits with no question.
             self.nav.hold_back();
         }
+        self.poll_pad_test(now_ns);
         if let Stage::Game(game) = &self.stage {
             let start = self.actions.len();
             self.nav
