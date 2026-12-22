@@ -7,7 +7,9 @@ use core::fmt::Write;
 
 use crate::frame::UiFrame;
 use crate::geom::{Color, Rect};
-use crate::snapshot::{DrawKind, PAD_LETTERS, PadDrawing, PadLetter, PartLook, StickView};
+use crate::snapshot::{
+    DrawKind, PAD_LETTERS, PadDrawing, PadLetter, PadNames, PartLook, StickView,
+};
 use crate::text::{self, Align, StackText};
 use crate::theme::Theme;
 use crate::tree::{TreeRow, WidgetKind};
@@ -57,13 +59,50 @@ pub(super) fn draw(
     width: u32,
     detail: Detail,
 ) {
-    let pen = Pen { theme, detail };
+    draw_parts(
+        frame,
+        test,
+        (x, y),
+        width,
+        &Pen {
+            theme,
+            detail,
+            names: None,
+        },
+    );
+}
+
+/// Draws the drawing of `test` as [`draw`] does, with the letters of a game
+/// in place of the letters of the controller.
+pub(super) fn draw_named(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    test: &PadDrawing,
+    names: &PadNames,
+    at: (i32, i32),
+    width: u32,
+) {
+    let pen = Pen {
+        theme,
+        detail: Detail::Letters,
+        names: Some(names),
+    };
+    draw_parts(frame, test, at, width, &pen);
+}
+
+fn draw_parts(
+    frame: &mut UiFrame,
+    test: &PadDrawing,
+    (x, y): (i32, i32),
+    width: u32,
+    pen: &Pen<'_>,
+) {
     match test.kind {
-        DrawKind::Stick8 => stick(frame, &pen, test, (x, y), 4),
-        DrawKind::Stick6 => stick(frame, &pen, test, (x, y), 3),
-        DrawKind::Pad6 => pad6(frame, &pen, test, (x, y)),
-        DrawKind::Gamepad => gamepad(frame, &pen, test, (x, y)),
-        DrawKind::Other => grid(frame, &pen, test, (x, y), width),
+        DrawKind::Stick8 => stick(frame, pen, test, (x, y), 4),
+        DrawKind::Stick6 => stick(frame, pen, test, (x, y), 3),
+        DrawKind::Pad6 => pad6(frame, pen, test, (x, y)),
+        DrawKind::Gamepad => gamepad(frame, pen, test, (x, y)),
+        DrawKind::Other => grid(frame, pen, test, (x, y), width),
     }
 }
 
@@ -84,6 +123,7 @@ pub(super) fn also(
     let pen = Pen {
         theme,
         detail: Detail::Values,
+        names: None,
     };
     let letters = PAD_LETTERS
         .into_iter()
@@ -258,9 +298,24 @@ pub(super) fn rest_color(theme: &Theme) -> Color {
 struct Pen<'a> {
     theme: &'a Theme,
     detail: Detail,
+    /// The letters of a game, shown in place of the letters of the
+    /// controller.
+    names: Option<&'a PadNames>,
 }
 
 impl Pen<'_> {
+    /// The text of the part of `letter`.
+    fn name(&self, letter: PadLetter) -> &str {
+        self.names.map_or(letter.name(), |names| names.get(letter))
+    }
+
+    /// Adds the part of `letter` to the tree: its look, or the letter of
+    /// the game that it shows.
+    fn tree(&self, frame: &mut UiFrame, rect: Rect, letter: PadLetter, look: PartLook) {
+        let value = self.names.map(|names| names.get(letter));
+        tree_text(frame, rect, letter.name(), value.unwrap_or(look_word(look)));
+    }
+
     fn rest(&self) -> Color {
         rest_color(self.theme)
     }
@@ -319,11 +374,15 @@ fn part(frame: &mut UiFrame, pen: &Pen<'_>, rect: Rect, cut: &[u32], look: PartL
 /// Adds a part to the tree: its letter and its look, so a test reads the
 /// drawing with no pixels. A held part is not the focus of the screen.
 fn tree_part(frame: &mut UiFrame, rect: Rect, label: &str, look: PartLook) {
+    tree_text(frame, rect, label, look_word(look));
+}
+
+fn tree_text(frame: &mut UiFrame, rect: Rect, label: &str, value: &str) {
     frame.tree.push(TreeRow {
         widget: WidgetKind::Grid,
         kind: None,
         label,
-        value: Some(look_word(look)),
+        value: Some(value),
         source: None,
         rect,
         focused: false,
@@ -346,15 +405,15 @@ fn look_word(look: PartLook) -> &'static str {
 fn key(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, letter: PadLetter, rect: Rect) {
     let look = test.part(letter);
     let ink = part(frame, pen, rect, KEY_CUT, look);
-    text::draw_in(&mut frame.scene, rect, Align::Center, ink, letter.name());
-    tree_part(frame, rect, letter.name(), look);
+    text::draw_in(&mut frame.scene, rect, Align::Center, ink, pen.name(letter));
+    pen.tree(frame, rect, letter, look);
 }
 
 /// A pill with no letter: Select, Start, Mode, a shoulder.
 fn pill(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, letter: PadLetter, rect: Rect) {
     let look = test.part(letter);
     part(frame, pen, rect, PILL_CUT, look);
-    tree_part(frame, rect, letter.name(), look);
+    pen.tree(frame, rect, letter, look);
 }
 
 fn dim_text(frame: &mut UiFrame, pen: &Pen<'_>, (x, y): (i32, i32), text: &str) {
@@ -367,6 +426,12 @@ fn dim_text(frame: &mut UiFrame, pen: &Pen<'_>, (x, y): (i32, i32), text: &str) 
         pen.theme.colors.text_dim,
         text,
     );
+}
+
+/// [`dim_text`] that ends at `right`.
+fn dim_text_to(frame: &mut UiFrame, pen: &Pen<'_>, (right, y): (i32, i32), text: &str) {
+    let width = i32::try_from(crate::font::text_width(text)).unwrap_or(0);
+    dim_text(frame, pen, (right - width, y), text);
 }
 
 /// The look of a lever or a D-pad as one part: held when a direction is
@@ -554,7 +619,12 @@ fn pad6(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, (x, y): (i32, i32
 fn gamepad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, (x, y): (i32, i32)) {
     let (ox, oy) = (x, offset(y, 2));
     trigger(frame, pen, test, PadLetter::L2, (ox, oy), test.triggers[0]);
-    dim_text(frame, pen, (offset(ox, 42), oy - 2), "L2");
+    dim_text(
+        frame,
+        pen,
+        (offset(ox, 42), oy - 2),
+        pen.name(PadLetter::L2),
+    );
     trigger(
         frame,
         pen,
@@ -563,15 +633,30 @@ fn gamepad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, (x, y): (i32, 
         (offset(ox, 160), oy),
         test.triggers[1],
     );
-    dim_text(frame, pen, (offset(ox, 146), oy - 2), "R2");
+    dim_text_to(
+        frame,
+        pen,
+        (offset(ox, 158), oy - 2),
+        pen.name(PadLetter::R2),
+    );
     let shoulder = |dx: u32| Rect::new(offset(ox, dx), offset(oy, 14), TRIGGER_W_PX, 8);
     for (letter, rect) in [(PadLetter::L, shoulder(0)), (PadLetter::R, shoulder(160))] {
         let look = test.part(letter);
         part(frame, pen, rect, &[2, 1], look);
-        tree_part(frame, rect, letter.name(), look);
+        pen.tree(frame, rect, letter, look);
     }
-    dim_text(frame, pen, (offset(ox, 42), offset(oy, 12)), "L");
-    dim_text(frame, pen, (offset(ox, 152), offset(oy, 12)), "R");
+    dim_text(
+        frame,
+        pen,
+        (offset(ox, 42), offset(oy, 12)),
+        pen.name(PadLetter::L),
+    );
+    dim_text_to(
+        frame,
+        pen,
+        (offset(ox, 158), offset(oy, 12)),
+        pen.name(PadLetter::R),
+    );
     dpad(frame, pen, test, (offset(ox, 8), offset(oy, 30)), 8);
     let select = Rect::new(offset(ox, 72), offset(oy, 26), PILL_W_PX, PILL_H_PX);
     pill(frame, pen, test, PadLetter::Select, select);
@@ -600,8 +685,8 @@ fn gamepad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, (x, y): (i32, 
     }
     if pen.detail == Detail::Letters {
         let y = offset(oy, 47 + (STICK_BOX_PX - crate::font::GLYPH_HEIGHT) / 2);
-        dim_text(frame, pen, (offset(ox, 86), y), "L3");
-        dim_text(frame, pen, (offset(ox, 102), y), "R3");
+        dim_text(frame, pen, (offset(ox, 86), y), pen.name(PadLetter::L3));
+        dim_text_to(frame, pen, (offset(ox, 114), y), pen.name(PadLetter::R3));
     }
 }
 
@@ -620,7 +705,7 @@ fn trigger(
     let bar = Rect::new(x, y, TRIGGER_W_PX, TRIGGER_H_PX);
     if pen.detail == Detail::Letters {
         part(frame, pen, bar, PILL_CUT, look);
-        tree_part(frame, bar, letter.name(), look);
+        pen.tree(frame, bar, letter, look);
         return;
     }
     outline(frame, bar, c.border, c.panel);

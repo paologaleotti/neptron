@@ -1,0 +1,108 @@
+# The buttons of the games of each system on each kind of controller. A
+# table has the letters that change, as `letter of the game = "letter of the
+# controller"`. A letter that is not there keeps the same letter. The rules
+# are in docs/spec/controls.md, section 8, and data/input/README.md.
+#
+# The places of the letters on a controller:
+#   stick8: top row Y X R L, bottom row B A R2 L2
+#   stick6 and pad6: top row Y X L, bottom row B A R
+format = 1
+
+# FinalBurn Neo, Classic: Weak, Medium and Strong Punch on Y X L, the kicks
+# on B A R, 3 Punches on L2, 3 Kicks on R2.
+[[system]]
+system = "arcade"
+core = "fbneo"
+
+[[system.layout]]
+id = "capcom6"
+name = "Capcom 6 buttons"
+short = "Capcom 6"
+source = "FBNeo src/burner/libretro/retro_input.cpp, Classic table"
+stick8 = { l = "r", r = "r2", l2 = "l", r2 = "l2" }
+
+# FinalBurn Neo, Classic: A B C D on B A Y X.
+[[system]]
+system = "neogeo"
+core = "fbneo"
+
+[[system.layout]]
+id = "row"
+name = "A B C D in a row"
+short = "A B C D"
+source = "FBNeo src/burner/libretro/retro_input.cpp, Classic Neo Geo table; what the top row gives (macros) needs a check"
+stick8 = { y = "r2", x = "l2", r2 = "y", l2 = "x" }
+
+[[system.layout]]
+id = "rows"
+name = "A B below, C D above"
+short = "C D over A B"
+source = "FBNeo src/burner/libretro/retro_input.cpp, Classic Neo Geo table as it is"
+stick6 = {}
+pad6 = {}
+
+[[system.layout]]
+id = "box"
+name = "Box: A C over B D"
+short = "Box"
+source = "FBNeo src/burner/libretro/retro_input.cpp, Modern Neo Geo table"
+stick8 = { b = "y", y = "x", a = "b", x = "a" }
+stick6 = { b = "y", y = "x", a = "b", x = "a" }
+pad6 = { b = "y", y = "x", a = "b", x = "a" }
+
+# Genesis Plus GX: A B C on Y B A, X Y Z on L X R.
+[[system]]
+system = "megadrive"
+core = "genesis_plus_gx"
+
+[[system.layout]]
+id = "md6"
+name = "Mega Drive 6 buttons"
+short = "Mega Drive 6"
+source = "https://docs.libretro.com/library/genesis_plus_gx/ (joypad table)"
+stick8 = { l = "y", y = "b", b = "a", a = "r2", l2 = "l", r2 = "l2" }
+stick6 = { l = "y", r = "l", y = "b", b = "a", a = "r" }
+pad6 = { l = "y", r = "l", y = "b", b = "a", a = "r" }
+
+# Beetle Saturn: A B C on B A R, X Y Z on Y X L. No core of the system ships
+# yet.
+[[system]]
+system = "saturn"
+core = "beetle_saturn"
+
+[[system.layout]]
+id = "saturn6"
+name = "Saturn 6 buttons"
+short = "Saturn 6"
+source = "https://docs.libretro.com/library/beetle_saturn/ (joypad table)"
+stick8 = { l = "r", r = "r2", l2 = "l", r2 = "l2" }
+
+# Flycast: buttons 1 2 3 4 on B A Y X, 5 on R, 6 on L, 7 on R2, 8 on L2.
+# The layout waits for a trace of the core, so it is never a default.
+[[system]]
+system = "naomi"
+core = "flycast"
+
+[[system.layout]]
+id = "panel"
+name = "Arcade panel: 1 2 3 over 4 5 6"
+short = "Arcade panel"
+source = "Flycast nao_joymap and aw_joymap, in docs/spec/dreamcast.md, section 6"
+needs_check = true
+stick8 = { b = "y", a = "x", y = "r", x = "b", r = "a", l = "r2", r2 = "l" }
+stick6 = { b = "y", a = "x", y = "l", x = "b", r = "a", l = "r" }
+pad6 = { b = "y", a = "x", y = "l", x = "b", r = "a", l = "r" }
+
+[[system]]
+system = "atomiswave"
+core = "flycast"
+
+[[system.layout]]
+id = "panel"
+name = "Arcade panel: 1 2 3 over 4 5 6"
+short = "Arcade panel"
+source = "Flycast nao_joymap and aw_joymap, in docs/spec/dreamcast.md, section 6"
+needs_check = true
+stick8 = { b = "y", a = "x", y = "r", x = "b", r = "a", l = "r2", r2 = "l" }
+stick6 = { b = "y", a = "x", y = "l", x = "b", r = "a", l = "r" }
+pad6 = { b = "y", a = "x", y = "l", x = "b", r = "a", l = "r" }

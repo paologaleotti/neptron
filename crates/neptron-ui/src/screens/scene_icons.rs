@@ -97,6 +97,8 @@ const LABEL_ICONS: &[(&str, Icon)] = &[
     ("Test controller", Icon::Joystick),
     ("Map buttons", Icon::MapButtons),
     ("Kind", Icon::Layout),
+    ("Controls", Icon::MapButtons),
+    ("Layout", Icon::Layout),
     ("Reset layout", Icon::Undo),
     ("Controller type", Icon::Joystick),
     ("Internal resolution", Icon::Resolution),

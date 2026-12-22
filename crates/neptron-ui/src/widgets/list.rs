@@ -206,6 +206,18 @@ impl List {
         self.settle(len);
     }
 
+    /// The lines that `len` rows need when none of them scrolls, at most
+    /// [`MAX_VISIBLE_ROWS`].
+    pub fn lines<'a>(
+        &self,
+        theme: &Theme,
+        len: usize,
+        item: impl Fn(usize) -> ListItem<'a>,
+    ) -> u32 {
+        let lines = (0..len.min(MAX_VISIBLE_ROWS)).map(|i| self.item_lines(theme, &item(i), false));
+        lines.sum::<u32>().min(to_u32(MAX_VISIBLE_ROWS))
+    }
+
     /// Applies one action to a list of `len` rows.
     pub fn handle(&mut self, action: UiAction, len: usize) -> ListEvent {
         self.settle(len);

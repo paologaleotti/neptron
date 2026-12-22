@@ -6,6 +6,7 @@
 //! relaunch; the launcher starts the next run at once.
 
 mod boot;
+mod controls;
 mod core_options;
 mod frame;
 mod guard_events;
@@ -260,6 +261,8 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     pad_maps: crate::pad_maps::PadMapsFile,
     /// The controllers whose kind NEPTRON knows.
     controllers: Vec<neptron_input::ListedController>,
+    /// The layouts of the games of each system.
+    layouts: Vec<neptron_input::SystemLayouts>,
     /// The pad of the head of the page of a controller in the snapshot.
     head_pad: Option<pad_page::HeadPad>,
     /// The mapping that runs, in the game list.
@@ -664,12 +667,22 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     }
 
     /// The RetroPad state of each port after the last frame: what the
-    /// menus read, and in a game what the core reads. `None` after the end.
+    /// menus read. In a game the core reads it through [`Self::controls`].
+    /// `None` after the end.
     pub fn ports(&self) -> Option<&PortStates> {
         match &self.stage {
             Stage::List(list) => Some(&list.ports),
             Stage::Game(game) => Some(game.session.ports()),
             Stage::Ended => None,
+        }
+    }
+
+    /// What the letters of the controller on `port` are in the running
+    /// game. `None` with no game, and for a port that no player has.
+    pub fn controls(&self, port: usize) -> Option<neptron_input::ControlTable> {
+        match &self.stage {
+            Stage::Game(game) => game.session.controls(port),
+            Stage::List(_) | Stage::Ended => None,
         }
     }
 

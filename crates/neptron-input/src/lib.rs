@@ -17,6 +17,7 @@ mod facts;
 #[cfg(feature = "sdl3")]
 #[allow(unsafe_code)]
 mod ffi;
+mod game_layout;
 mod generic_layout;
 mod guided;
 mod hotkeys;
@@ -51,6 +52,7 @@ pub use device::{
     DeviceIdentity, GAMEPAD_DEVICE_BASE, KEYBOARD_DEVICE_BASE, MAX_KEYBOARDS, MAX_PORTS, port_of,
 };
 pub use facts::{PadFacts, PrintedLabel, UsbId, raw_map_of_mapping};
+pub use game_layout::{AUTO_LAYOUT, GameLayout, NO_LAYOUT, Offered, SystemLayouts};
 pub use generic_layout::{
     AxisRole, GENERIC_AXES, GENERIC_BUTTON_ORDER, GENERIC_DPAD_THRESHOLD, GenericLayout,
     JoystickCounts, MIN_GENERIC_BUTTONS, NotAGamepad, dpad_axis_values,

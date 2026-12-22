@@ -32,3 +32,4 @@ game.resume_on_start game,system bool
 display.internal_resolution game,system choice native|2x|3x|4x
 display.scanout global choice auto|linear
 display.interlace global choice on|off
+controls.layout game,system name

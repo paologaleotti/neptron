@@ -900,7 +900,8 @@ fn intent_for(action: UiAction, item: &MenuItem, level: Level) -> Option<Intent>
         return None;
     }
     if action == UiAction::Menu {
-        return (item.source == level).then_some(Intent::ResetValue {
+        let stored = item.source == level || item.waiting == Some(level);
+        return stored.then_some(Intent::ResetValue {
             key: item.key,
             level,
         });
@@ -999,6 +1000,8 @@ mod tests {
 
     fn item(key: u32, value: SettingValue, source: Level) -> MenuItem {
         MenuItem {
+            waiting: None,
+            keep_widest: false,
             key: SettingKey(key),
             label: format!("Setting {key}"),
             value,

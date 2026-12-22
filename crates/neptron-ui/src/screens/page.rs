@@ -1,17 +1,19 @@
 //! A settings page of the app in a framed box: the rows of the display
 //! panel, of the quick menu and of every other page.
 
+use crate::font;
 use crate::frame::UiFrame;
 use crate::geom::Rect;
 use crate::input::UiAction;
 use crate::intent::Intent;
 use crate::metrics::{Metrics, RowShape};
 use crate::snapshot::{
-    ActionId, Confirmation, Level, MenuItem, PageId, ROW_PICTURE_MAX_PX, RowPicture, SettingKey,
-    SettingValue, Snapshot,
+    ActionId, Confirmation, Level, MenuItem, PageHead, PageId, ROW_PICTURE_MAX_PX, RowPicture,
+    SettingKey, SettingValue, Snapshot,
 };
-use crate::text::StackText;
+use crate::text::{self, Align, StackText};
 use crate::theme::Theme;
+use crate::tree::{TreeRow, WidgetKind};
 use crate::widgets::{Dialog, DialogContent, DialogEvent, DialogTone, SettingsEvent, SettingsList};
 
 use super::RESERVED_ID_MIN;
@@ -49,6 +51,8 @@ const PICTURE_W_PX: u32 = ROW_PICTURE_MAX_PX;
 const PICTURE_H_PX: u32 = ROW_PICTURE_MAX_PX * 3 / 4;
 /// Space between the box of the rows and the help box, in pixels.
 const HELP_GAP_PX: u32 = 4;
+/// Space between the head line of a page and its first row, in pixels.
+const HEAD_BOTTOM_PX: u32 = 4;
 
 /// The button that sends the action: the label of the row.
 pub(super) const GO: usize = 1;
@@ -89,8 +93,8 @@ pub(super) struct Page {
     /// A row of the page has a picture: the help box holds the picture of
     /// the focused row at its left.
     pictured: bool,
-    /// The height of the head of the page of a controller, in the box
-    /// above the rows; 0 for any other page.
+    /// The height of the head of the page, in the box above the rows; 0
+    /// for a page with no head.
     head_px: u32,
     /// The confirm question of an action row while it shows.
     asking: Option<Asking>,
@@ -207,6 +211,11 @@ impl Page {
         }
     }
 
+    fn head<'a>(&self, snap: &'a Snapshot) -> Option<&'a PageHead> {
+        let page = Some(&snap.settings).filter(|page| page.is_for(self.id))?;
+        page.head.as_ref()
+    }
+
     /// The footer hint of the focused row: what accept or the arrows do
     /// there. Empty for a disabled row and while the rows are not loaded.
     pub(super) fn hint(&self, snap: &Snapshot) -> &'static str {
@@ -297,6 +306,8 @@ impl Page {
         let head = pad_page::of(snap, self.id);
         if let Some(head) = head {
             pad_page::draw_head(frame, theme, metrics, self.list_box, head);
+        } else if let Some(head) = self.head(snap) {
+            draw_head(frame, theme, self.list_box, head);
         }
         self.list
             .draw_live(frame, theme, rows, head.map(|h| &h.drawing));
@@ -351,8 +362,11 @@ impl Page {
         let rows = self.rows(snap);
         let pictured = rows.iter().any(|r| r.picture.is_some());
         let helped = pictured || rows.iter().any(|r| !r.help.is_empty());
-        let head_px = pad_page::of(snap, self.id)
-            .map_or(0, |h| pad_page::head_height(h, self.list_box, theme));
+        let head_px = match (pad_page::of(snap, self.id), self.head(snap)) {
+            (Some(pad), _) => pad_page::head_height(pad, self.list_box, theme),
+            (None, Some(_)) => theme.row_height_px() + HEAD_BOTTOM_PX,
+            (None, None) => 0,
+        };
         if helped != self.asks_help || pictured != self.pictured || head_px != self.head_px {
             self.head_px = head_px;
             self.lay_out(theme, helped, pictured);
@@ -482,6 +496,33 @@ fn draw_picture(
         help.w.saturating_sub(used),
         help.h,
     )
+}
+
+/// Draws `head` on one line at the top of the box `outer`: its name dim at
+/// the left, its text at the right, cut to the room that the name leaves.
+fn draw_head(frame: &mut UiFrame, theme: &Theme, outer: Rect, head: &PageHead) {
+    let inner = chrome::padded(outer.inset(3), theme);
+    let line = Rect::new(inner.x, inner.y, inner.w, theme.row_height_px());
+    let used = font::text_width(&head.label) + 2 * font::ADVANCE;
+    let room = Rect::new(
+        chrome::offset(line.x, used),
+        line.y,
+        line.w.saturating_sub(used),
+        line.h,
+    );
+    let (dim, bright) = (theme.colors.text_dim, theme.colors.text);
+    text::draw_in(&mut frame.scene, line, Align::Left, dim, &head.label);
+    text::draw_short(&mut frame.scene, room, Align::Right, bright, &head.text);
+    frame.tree.push(TreeRow {
+        widget: WidgetKind::Label,
+        kind: None,
+        label: &head.label,
+        value: Some(&head.text),
+        source: None,
+        rect: line,
+        focused: false,
+        clipped: false,
+    });
 }
 
 /// The enabled row of `rows` with the action `id` and a confirm question.

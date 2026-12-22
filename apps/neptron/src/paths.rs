@@ -101,6 +101,11 @@ impl Paths {
         self.data.join("input").join("controllers.toml")
     }
 
+    /// `data/input/layouts.toml`, the layouts of the games of each system.
+    pub fn layouts(&self) -> PathBuf {
+        self.data.join("input").join("layouts.toml")
+    }
+
     /// `state/config/notices.toml`, the one-time notices shown already.
     pub fn notices(&self) -> PathBuf {
         self.config().join("notices.toml")

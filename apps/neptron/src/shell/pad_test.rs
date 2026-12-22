@@ -16,6 +16,7 @@ use neptron_input::{
 use neptron_ui::snapshot::NoticeKind;
 
 use super::{Shell, Stage};
+use crate::controls_page::words_on_pad;
 use crate::pad_test_view::{GameWord, TEST_GONE_NOTICE, TestFacts, joypad_id, test_view};
 use crate::pages::fit_name;
 
@@ -59,7 +60,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         };
         let key = entry.pad.key();
         let name = fit_name(&entry.pad.name, TEST_NAME_MAX_CHARS);
-        let game = self.game_words(port);
+        let game = self.words_on_pad(port);
         let (kind, _) = self.kind_of_pad(&entry.pad);
         let facts = self.pad_facts_of(key).unwrap_or_default();
         if !self.watch_pad(Some(key)) {
@@ -150,7 +151,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             let entry = entry.as_ref()?;
             (entry.present && entry.pad.key() == pad).then_some(port)
         });
-        let game = port.and_then(|port| self.game_words(port));
+        let game = port.and_then(|port| self.words_on_pad(port));
         let Some(run) = &mut self.pad_test else {
             return;
         };
@@ -193,16 +194,22 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         true
     }
 
-    /// The words of the game for the RetroPad of `port`, from the input
-    /// descriptors of the core. `None` in the game list, and when the core
-    /// gave no descriptor of the joypad of the port.
-    fn game_words(&self, port: u8) -> Option<Vec<GameWord>> {
+    /// The words of the game for the letters of the controller on `port`,
+    /// through its layout. `None` as [`Self::game_words`].
+    fn words_on_pad(&self, port: u8) -> Option<Vec<GameWord>> {
+        let words = self.game_words(port)?;
+        Some(words_on_pad(words, &self.control_table(port)))
+    }
+
+    /// The words of the game for the letters of the game on `port`, from
+    /// the input descriptors of the core. `None` in the game list, and when
+    /// the core gave no descriptor of the joypad of the port.
+    pub(super) fn game_words(&self, port: u8) -> Option<Vec<GameWord>> {
         let Stage::Game(game) = &self.stage else {
             return None;
         };
         let words: Vec<GameWord> = game
             .session
-            .host()
             .input_descriptors()
             .iter()
             .filter(|d| d.port == u32::from(port) && d.device == RETRO_DEVICE_JOYPAD)

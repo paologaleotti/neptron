@@ -18,6 +18,7 @@ use super::{
     UNPACED_FRAME_NS, proposal_hash,
 };
 
+use crate::controls_page::CONTROLS_PAGE;
 use crate::library::{ScanKind, Scanned, changes_text};
 use crate::network::{NAME_CHECK_NS, NETWORK_REFRESH_NS, NameInfo, NetworkInfo, NetworkRead};
 use crate::notices::{
@@ -434,9 +435,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         };
         if changes != self.pad_changes {
             self.pad_changes = changes;
+            self.apply_controls();
             let page = self.snap.settings.page;
             let pad_page = page.and_then(crate::pad_page::port_of_page).is_some();
-            if self.snap.settings.is_for(INPUT_PAGE) || pad_page {
+            let controls = self.snap.settings.is_for(CONTROLS_PAGE);
+            if self.snap.settings.is_for(INPUT_PAGE) || controls || pad_page {
                 self.reload_page();
             }
             if check {

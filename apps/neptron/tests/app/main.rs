@@ -16,6 +16,7 @@ mod boot_file;
 mod console_width;
 mod continued;
 mod control;
+mod controls;
 mod core_options;
 mod crawler;
 mod discs;

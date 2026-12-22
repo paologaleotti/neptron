@@ -233,6 +233,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 state_pages::slot_page(page == state_pages::SAVE_STATE_PAGE, states)
             }
             core_pages::GAME_OPTIONS_PAGE => self.game_options_page(),
+            crate::controls_page::CONTROLS_PAGE => self.controls_page(),
             SYSTEMS_PAGE => core_pages::systems_page(self.library.catalog(), self.machine()),
             pages::BIOS_PAGE => {
                 // An open of the page surveys again, so a file that the

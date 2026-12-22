@@ -7,9 +7,9 @@ use crate::icons::Icon;
 mod pad_test;
 
 pub use pad_test::{
-    DRAW_KINDS, DrawKind, LineTone, PAD_LETTERS, PAD_TEST_CELLS, PAD_TEST_LINE_BYTES,
-    PAD_TEST_LINES, PAD_TEST_NAME_BYTES, PadControl, PadDrawing, PadLetter, PadPage, PadRow,
-    PadTest, PadTestCell, PadTestId, PadTestLine, PartLook, StickView,
+    DRAW_KINDS, DrawKind, LayoutPicture, LineTone, PAD_LETTERS, PAD_NAME_BYTES, PAD_TEST_CELLS,
+    PAD_TEST_LINE_BYTES, PAD_TEST_LINES, PAD_TEST_NAME_BYTES, PadControl, PadDrawing, PadLetter,
+    PadNames, PadPage, PadRow, PadTest, PadTestCell, PadTestId, PadTestLine, PartLook, StickView,
 };
 
 /// The number of a system, given by the app.
@@ -172,6 +172,19 @@ pub struct SettingsPage {
     pub title: String,
     /// The rows, in display order.
     pub rows: Vec<MenuItem>,
+    /// The line above the rows, or `None` for a page with none.
+    pub head: Option<PageHead>,
+}
+
+/// The line above the rows of a page: what the rows are about. The focus
+/// never goes there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PageHead {
+    /// The name at the left: `Player 1`.
+    pub label: String,
+    /// The text at the right. A text with no room is cut.
+    pub text: String,
 }
 
 /// One system of the home screen.
@@ -229,8 +242,16 @@ pub struct MenuItem {
     pub value: SettingValue,
     /// The level that the current value comes from.
     pub source: Level,
+    /// The level of a stored value that is not in use now, so the row shows
+    /// another one: a layout that the controller does not have. Menu resets
+    /// it at that level, and a pick of the option in use replaces it.
+    /// `None` when the stored value is the one that shows.
+    pub waiting: Option<Level>,
     /// The levels that can hold a value of this setting.
     pub scopes: Scopes,
+    /// An answer of the keep prompt past the widest level of `scopes` keeps
+    /// the change at that widest level. False: it stays at the game level.
+    pub keep_widest: bool,
     /// True when a change applies at once, with no restart of the game.
     pub live: bool,
     /// Why the setting has no effect now, for example `Not used on a flat
@@ -413,6 +434,10 @@ pub struct ChoiceOption {
     /// for an option whose change ends the run, such as a restart. `None`
     /// applies the option at once.
     pub confirm: Option<Confirmation>,
+    /// The letters of the game on the controller, for an option that is a
+    /// layout. The option list then shows the drawing of the focused option
+    /// in place of the help line.
+    pub layout: Option<Box<LayoutPicture>>,
 }
 
 /// One monitor profile.
@@ -683,7 +708,18 @@ impl SettingsPage {
             page: Some(page),
             title: title.into(),
             rows,
+            head: None,
         }
+    }
+
+    /// The same page with the line `label`, `text` above its rows.
+    #[must_use]
+    pub fn with_head(mut self, label: impl Into<String>, text: impl Into<String>) -> Self {
+        self.head = Some(PageHead {
+            label: label.into(),
+            text: text.into(),
+        });
+        self
     }
 
     /// True when the rows belong to `page`.
@@ -739,7 +775,9 @@ impl MenuItem {
             label: label.into(),
             value,
             source: Level::Default,
+            waiting: None,
             scopes: Scopes::NONE,
+            keep_widest: false,
             live: false,
             unavailable: None,
             confirm: None,
@@ -834,7 +872,14 @@ impl ChoiceOption {
             short: None,
             help: String::new(),
             confirm: None,
+            layout: None,
         }
+    }
+
+    /// The same option, with the picture of the layout that it gives.
+    pub fn with_layout(mut self, layout: LayoutPicture) -> Self {
+        self.layout = Some(Box::new(layout));
+        self
     }
 
     /// The same option, with a confirm question before it applies, and the

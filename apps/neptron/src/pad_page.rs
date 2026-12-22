@@ -178,7 +178,6 @@ pub fn pad_page_rows(
         (Some(_), false, false) => Some(FILE_LOCKED),
         (Some(_), false, true) => None,
     };
-    let test = action(59, TEST_LABEL, id(TEST_FIRST)).with_icon(Icon::Joystick);
     let mut kind = action(60, KIND_LABEL, id(KIND_FIRST))
         .with_icon(Icon::Layout)
         .with_arrow();
@@ -196,7 +195,7 @@ pub fn pad_page_rows(
         );
     let mine = pad.is_some_and(|p| p.entry.map == MapKind::Player);
     let mut rows = vec![
-        disabled(test, pad.is_none().then_some(NO_CONTROLLER)),
+        test_row(port, pad.is_some()),
         disabled(kind, reason),
         disabled(map_buttons, reason),
         disabled(reset, reason.or((!mine).then_some(ALREADY_DEFAULT))),
@@ -208,6 +207,18 @@ pub fn pad_page_rows(
         }
     }
     SettingsPage::new(page, label, rows)
+}
+
+/// The row that opens the test of the pad on `port`. It needs only a pad:
+/// with none (`present` false) it is disabled.
+pub fn test_row(port: u8, present: bool) -> MenuItem {
+    let id = ActionId(TEST_FIRST + u32::from(port));
+    let row = action(59, TEST_LABEL, id).with_icon(Icon::Joystick);
+    if present {
+        row
+    } else {
+        row.unavailable(NO_CONTROLLER)
+    }
 }
 
 /// The head of the page: the name of the pad, where its layout comes from,

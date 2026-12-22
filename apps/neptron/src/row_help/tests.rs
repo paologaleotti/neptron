@@ -5,6 +5,7 @@ use neptron_settings::{DisplayClass, Level, Storage, Value};
 use neptron_video::{Phase, SafeReason};
 
 use super::*;
+use crate::controls_page::{CONTROLS_LABEL, CONTROLS_PAGE, LAYOUT_LABEL, PlayerPad, controls_page};
 use crate::core_pages::{NONE_YET, RESOLUTION_LABEL, systems_page};
 use crate::display::Detected;
 use crate::network::{NameInfo, NetworkInfo};
@@ -18,15 +19,28 @@ use crate::storage::FormatOffer;
 
 /// The rows that have no help line: the placeholder of a Systems panel
 /// with no system, the Internal resolution of a system, whose help is in
-/// the help of each option, and the Kind of a controller, which names it. The rows of the options of a core have the
-/// texts of the core file, and do not show on the pages that [`real_pages`]
-/// builds.
-const NO_HELP: [&str; 3] = [NONE_YET, RESOLUTION_LABEL, crate::pad_page::KIND_LABEL];
+/// the help of each option, the Kind of a controller, which names it, and
+/// the Controls of a game with their Layout, which say what they are. The
+/// rows of the options of a core have the texts of the core file, and do
+/// not show on the pages that [`real_pages`] builds.
+const NO_HELP: [&str; 5] = [
+    NONE_YET,
+    RESOLUTION_LABEL,
+    crate::pad_page::KIND_LABEL,
+    CONTROLS_LABEL,
+    LAYOUT_LABEL,
+];
 
 /// True for a row of [`NO_HELP`], and for the row of a control of a pad:
 /// its place and its input say what it is.
 fn has_no_help(row: &neptron_ui::snapshot::MenuItem) -> bool {
     NO_HELP.contains(&row.label.as_str()) || row.pad.is_some()
+}
+
+/// True for the test of the controller on the Controls page, which has no
+/// help box. The same row on the page of a controller has its help line.
+fn is_test_of_a_game(page: &SettingsPage, row: &neptron_ui::snapshot::MenuItem) -> bool {
+    page.page == Some(CONTROLS_PAGE) && row.label == crate::pad_page::TEST_LABEL
 }
 
 fn config() -> Config {
@@ -167,6 +181,15 @@ fn real_pages() -> Vec<SettingsPage> {
             (false, true),
         ));
     }
+    let (layouts, _) = crate::layouts::parse(include_str!("../../../../data/input/layouts.toml"));
+    for kind in neptron_input::KINDS {
+        let pad = PlayerPad {
+            name: "Pad A",
+            kind,
+        };
+        pages.push(controls_page(&config, layouts.first(), Some(pad), None));
+    }
+    pages.push(controls_page(&config, None, None, None));
     let record = neptron_platform::parse_name_record(
         "version = 1\nname = \"custom\"\nautomatic = \"neptron-1234\"\nsource = \"pi-serial\"\n",
     )
@@ -214,7 +237,7 @@ fn every_row_of_every_real_page_has_a_help_line_or_is_named_as_one_with_none() {
     for page in real_pages() {
         for row in &page.rows {
             assert!(
-                !row.help.is_empty() || has_no_help(row),
+                !row.help.is_empty() || has_no_help(row) || is_test_of_a_game(&page, row),
                 "{:?} {}: no help line",
                 page.page,
                 row.label

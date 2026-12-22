@@ -190,7 +190,7 @@ The first page of the quick menu (`QUICK_MENU_PAGE`, written at the game level):
 | `Picture` | page | Opens `VIDEO_PAGE` |
 | `Settings` | page | Opens the Settings page: Display, Audio, Input, Library, Network and System, at the global level |
 
-The app adds rows to this page. The full order is in `docs/spec/menu-icons.md`, "The quick menu order": Resume, Quit game, Save state, Load state, Undo load, Volume, Controller type, Game options, Picture, Picture position, Disc, Continue next time, Settings. A row that a game does not have is absent.
+The app adds rows to this page. The full order is in `docs/spec/menu-icons.md`, "The quick menu order": Resume, Quit game, Save state, Load state, Undo load, Volume, Controls, Controller type, Game options, Picture, Picture position, Disc, Continue next time, Settings. A row that a game does not have is absent.
 
 `VIDEO_PAGE` (written at the game level): the video block, then `Game rotation` (`docs/spec/tate.md`, section 9.2), `Picture shape` (on a TV only), `Picture style`, `Refresh rate`, `Scanlines` and `Scanline strength`. The vertical games and the panel scale are expert keys of the settings files, and the menus do not show them. The options of Picture style and Refresh rate come from one decision of the policy (`offer`), which greys an option the display does not give (`docs/spec/video-policy-cases.md`, section 8).
 
@@ -198,7 +198,7 @@ In a game the player reaches the display rows of the game under `Picture`, the v
 
 ### The keep prompt with sub pages
 
-The quick menu notes a change at the game level from any screen above it, with the scopes of the row, from the page in the snapshot of that frame (the page that sent the change). The prompt moves a change to the system or global level when those noted scopes allow the level. The app checks the scopes of each `SetValue` again.
+The quick menu notes a change at the game level from any screen above it, with the scopes of the row, from the page in the snapshot of that frame (the page that sent the change). The prompt moves a change to the system or global level when those noted scopes allow the level. A layout has no global level, so `All games` moves it to the system level (`docs/spec/controls.md`, section 7.6). Every other change whose scopes do not allow the level stays at the game level. The app checks the scopes of each `SetValue` again.
 
 A change that the app took back (the guard reverted it) must not be asked about. The quick menu checks this at two moments: when the player leaves a sub page with Back, and when the prompt would open. It checks a change only against the page that made it (the page in the snapshot of that frame). A global panel holds the same keys with a value that never comes from the game level, so its rows must not count. A change whose page is not in the snapshot at that moment stays noted. The UI takes no more actions in the frame of a change at the game level: the snapshot of that frame still shows the old value, and the confirm dialog of a display change opens in the next frame. So the player is still on the page of the change when the dialog opens, the dialog takes every action until it closes, and the player leaves the page later with Back, which checks the change.
 

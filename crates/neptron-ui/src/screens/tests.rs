@@ -6,8 +6,8 @@ use crate::input::UiAction::{self, Accept, Back, Down, Left, Menu, Right, Up};
 use crate::intent::{Intent, Value};
 use crate::snapshot::{
     ChoiceOption, ConfirmId, DisplayInfo, GameId, GameSource, GameWindow, Level, MappingStage,
-    Notice, NoticeId, NoticeKind, PadMapping, PendingConfirm, SessionInfo, SettingValue,
-    SettingsPage, Snapshot, VideoStatus,
+    MenuItem, Notice, NoticeId, NoticeKind, PadMapping, PendingConfirm, Scopes, SessionInfo,
+    SettingKey, SettingValue, SettingsPage, Snapshot, VideoStatus,
 };
 use crate::theme::Theme;
 
@@ -1225,7 +1225,7 @@ fn a_reset_leaves_nothing_to_keep() {
 #[test]
 fn the_display_panel_opens_from_the_quick_menu_and_returns_to_it() {
     let (mut run, mut snap) = quick_menu();
-    run.step(&snap, &[Down, Down, Down, Down, Accept]);
+    run.step(&snap, &[Down, Down, Down, Down, Down, Accept]);
     assert_eq!(run.screen(), "settings");
     assert!(run.intents().is_empty(), "the UI shows the Settings page");
     run.step(&snap, &[Accept]);
@@ -1252,6 +1252,124 @@ fn the_display_panel_opens_from_the_quick_menu_and_returns_to_it() {
 }
 
 #[test]
+fn the_head_line_of_a_page_takes_no_focus() {
+    let (mut run, mut snap) = quick_menu();
+    run.step(&snap, &[Down, Down, Down, Accept]);
+    let rows = vec![
+        MenuItem::new(SettingKey(1), "First", SettingValue::Toggle(false)),
+        MenuItem::new(SettingKey(2), "Second", SettingValue::Toggle(false)),
+    ];
+    snap.settings = SettingsPage::new(super::scenes::CONTROLS_PAGE, "Controls", rows)
+        .with_head("Player 1", "USB Encoder");
+    run.step(&snap, &[]);
+    assert_eq!(run.focused(), Some("First"));
+    let head = run.frame.tree.rows().find(|r| r.label == "Player 1");
+    assert_eq!(head.and_then(|r| r.value), Some("USB Encoder"));
+    run.step(&snap, &[Down]);
+    assert_eq!(run.focused(), Some("Second"));
+    run.step(&snap, &[Up, Up]);
+    assert_eq!(run.focused(), Some("First"));
+}
+
+const LAYOUT: SettingKey = SettingKey(0x0007_0000);
+const SWITCH: SettingKey = SettingKey(0x0007_0001);
+
+/// The quick menu on a page with the row of a layout, which has no global
+/// level, and a switch that has every level.
+fn layout_page() -> (Run, Snapshot, Snapshot) {
+    let (mut run, first) = quick_menu();
+    run.step(&first, &[Down, Down, Down, Accept]);
+    let options = ["Row", "Box", "None"].map(ChoiceOption::new).to_vec();
+    let mut layout = MenuItem::new(LAYOUT, "Layout", SettingValue::Choice { index: 0, options });
+    layout.scopes = Scopes {
+        global: false,
+        ..Scopes::ALL
+    };
+    layout.keep_widest = true;
+    let mut switch = MenuItem::new(SWITCH, "Switch", SettingValue::Toggle(false));
+    switch.scopes = Scopes::ALL;
+    let mut snap = first.clone();
+    let rows = vec![layout, switch];
+    snap.settings = SettingsPage::new(super::scenes::CONTROLS_PAGE, "Controls", rows);
+    run.step(&snap, &[]);
+    assert_eq!(run.focused(), Some("Layout"));
+    (run, first, snap)
+}
+
+#[test]
+fn a_stored_value_that_is_not_in_use_can_go_or_be_replaced() {
+    let reset = Intent::ResetValue {
+        key: LAYOUT,
+        level: Level::Game,
+    };
+    let (mut run, _, mut snap) = layout_page();
+    run.step(&snap, &[Menu]);
+    assert_eq!(run.intents(), [], "nothing is stored");
+    snap.settings.rows[0].waiting = Some(Level::System);
+    run.step(&snap, &[Menu]);
+    assert_eq!(run.intents(), [], "the game level stores nothing");
+    snap.settings.rows[0].waiting = Some(Level::Game);
+    run.step(&snap, &[Menu]);
+    assert_eq!(run.intents(), [reset]);
+
+    run.step(&snap, &[Accept, Accept]);
+    let pick = Intent::SetValue {
+        key: LAYOUT,
+        level: Level::Game,
+        value: Value::Choice(0),
+    };
+    assert_eq!(run.intents(), [pick], "the option in use replaces it");
+    snap.settings.rows[0].waiting = None;
+    run.step(&snap, &[Accept, Accept]);
+    assert_eq!(run.intents(), [], "the option in use is stored");
+}
+
+#[test]
+fn all_games_keeps_a_layout_at_its_widest_level_and_the_rest_at_every_game() {
+    let (mut run, first, mut snap) = layout_page();
+    run.step(&snap, &[Accept, Down, Accept]);
+    if let SettingValue::Choice { index, .. } = &mut snap.settings.rows[0].value {
+        *index = 1;
+    }
+    snap.settings.rows[0].source = Level::Game;
+    run.step(&snap, &[Down, Accept]);
+    snap.settings.rows[1].value = SettingValue::Toggle(true);
+    snap.settings.rows[1].source = Level::Game;
+    run.step(&snap, &[Back]);
+    run.step(&first, &[Back]);
+    assert_eq!(run.screen(), "quick-menu/keep");
+    run.step(&first, &[Right, Right, Accept]);
+    let kept = |key, level, value| {
+        let reset = Intent::ResetValue {
+            key,
+            level: Level::Game,
+        };
+        [Intent::SetValue { key, level, value }, reset]
+    };
+    let mut expected = kept(LAYOUT, Level::System, Value::Choice(1)).to_vec();
+    expected.extend(kept(SWITCH, Level::Global, Value::Toggle(true)));
+    expected.push(Intent::Resume);
+    assert_eq!(run.intents(), expected);
+}
+
+#[test]
+fn a_button_of_a_stick_or_a_six_button_pad_has_room_for_three_characters() {
+    use crate::snapshot::{DrawKind, LayoutPicture, PAD_LETTERS, PadDrawing, PadNames};
+    for kind in [DrawKind::Stick8, DrawKind::Stick6, DrawKind::Pad6] {
+        let (mut run, _, mut snap) = layout_page();
+        let mut names = PadNames::default();
+        for letter in PAD_LETTERS {
+            names.set(letter, "WWW");
+        }
+        let picture = LayoutPicture::new("Player 1: Pad", PadDrawing::new(kind), names);
+        let options = vec![ChoiceOption::new("Row").with_layout(picture)];
+        snap.settings.rows[0].value = SettingValue::Choice { index: 0, options };
+        run.step(&snap, &[Accept]);
+        assert_eq!(run.screen(), "options", "{kind:?}");
+    }
+}
+
+#[test]
 fn the_grid_pattern_opens_from_the_display_panel_and_the_quick_menu() {
     let mut run = Run::new();
     let snap = with_display();
@@ -1275,7 +1393,7 @@ fn the_grid_pattern_opens_from_the_display_panel_and_the_quick_menu() {
     {
         row.value = crate::snapshot::SettingValue::Page(super::GRID_PAGE);
     }
-    run.step(&snap, &[Down, Down, Down, Down, Accept]);
+    run.step(&snap, &[Down, Down, Down, Down, Down, Accept]);
     assert_eq!(run.screen(), "pattern/grid");
     assert!(run.screens.shows_ui());
     run.step(&snap, &[Accept]);
@@ -1312,11 +1430,15 @@ fn a_static_screen_allocates_nothing_after_its_first_frame() {
         (&confirm, &TO_DISPLAY, "confirm"),
         (&noticed, &[], "notice"),
         (&quick, &[Menu], "quick-menu"),
-        (&quick, &[Menu, Down, Down, Down, Down, Accept], "settings"),
+        (
+            &quick,
+            &[Menu, Down, Down, Down, Down, Down, Accept],
+            "settings",
+        ),
         (&video, &TO_VIDEO, "quick-menu/video"),
         (
             &video,
-            &[Menu, Down, Down, Down, Down, Accept, Down],
+            &[Menu, Down, Down, Down, Down, Down, Accept, Down],
             "settings",
         ),
         (&video, &TO_GAME_DISPLAY, "display"),
@@ -1688,6 +1810,7 @@ fn the_hint_follows_the_focused_row_of_the_quick_menu() {
         ("Resume", "Accept: choose"),
         ("Quit game", "Accept: choose"),
         ("Volume", "Left/Right: change"),
+        ("Controls", "Accept: open"),
         ("Picture", "Accept: open"),
         ("Settings", "Accept: open"),
     ];
@@ -2423,7 +2546,7 @@ fn back_closes_one_level_and_gives_the_focus_back_to_its_row() {
     let (mut run, first) = quick_menu();
     let mut display = first.clone();
     display.settings = with_display().settings;
-    run.step(&first, &[Down, Down, Down, Down, Accept, Accept]);
+    run.step(&first, &[Down, Down, Down, Down, Down, Accept, Accept]);
     run.step(&display, &[Down, Down, Accept]);
     assert_eq!(run.screen(), "options");
     run.step(&display, &[Back]);
@@ -2490,7 +2613,7 @@ fn the_title_band_shows_where_the_player_is() {
     assert_eq!(title(&run), ("Astro Racer", None));
     let mut display = first.clone();
     display.settings = with_display().settings;
-    run.step(&first, &[Down, Down, Down, Down, Accept, Accept]);
+    run.step(&first, &[Down, Down, Down, Down, Down, Accept, Accept]);
     run.step(&display, &[Down, Accept]);
     assert_eq!(
         title(&run),
@@ -2511,7 +2634,7 @@ fn a_long_breadcrumb_keeps_its_end_and_the_tree_keeps_it_whole() {
     assert_eq!(whole, Some(super::scenes::LONG_TITLE));
     assert!(run.frame.tree.rows().all(|r| !r.clipped));
 
-    run.step(&snap, &[Down, Down, Down, Accept]);
+    run.step(&snap, &[Down, Down, Down, Down, Accept]);
     snap.settings = super::scenes::video_page();
     run.step(&snap, &[Down, Accept]);
     let (shown, whole) = title(&run);
@@ -2545,7 +2668,7 @@ fn a_global_panel_opened_after_a_change_does_not_forget_it() {
     run.step(&first, &[Down, Down, Left]);
     assert_eq!(run.intents(), [volume_75(Level::Game)]);
     let first = with_volume(&first, 75, Level::Game);
-    run.step(&first, &[Down, Down, Accept, Down, Accept]);
+    run.step(&first, &[Down, Down, Down, Accept, Down, Accept]);
     assert_eq!(run.screen(), "audio");
     let mut audio = with_audio();
     audio.session = first.session.clone();
@@ -3704,7 +3827,7 @@ fn a_change_of_form_keeps_the_screen_and_its_cursor_on_every_screen_kind() {
     run.step(&snap, &[Menu, Down, Down]);
     assert_eq!(run.screen(), "quick-menu");
     turn_and_back(&mut run, &snap);
-    run.step(&snap, &[Down, Accept]);
+    run.step(&snap, &[Down, Down, Accept]);
     snap.settings = video_page();
     run.step(&snap, &[Down]);
     assert_eq!(run.screen(), "quick-menu/video");

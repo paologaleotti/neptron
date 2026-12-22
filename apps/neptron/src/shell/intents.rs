@@ -4,9 +4,9 @@ use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::{PadKey, PadRoster};
 use neptron_session::{ExitReport, Flush, FrameTimesReport};
 use neptron_settings::{
-    AUDIO_VOLUME, DISPLAY_INTERLACE, DISPLAY_MONITOR, DISPLAY_ORIENTATION, DISPLAY_OUTPUT,
-    DISPLAY_REFRESH_POLICY, DISPLAY_STYLE, DISPLAY_TV_60HZ_GAMES, INPUT_MENU_HOLD_START_SECONDS,
-    Level, Safety, Value,
+    AUDIO_VOLUME, CONTROLS_LAYOUT, DISPLAY_INTERLACE, DISPLAY_MONITOR, DISPLAY_ORIENTATION,
+    DISPLAY_OUTPUT, DISPLAY_REFRESH_POLICY, DISPLAY_STYLE, DISPLAY_TV_60HZ_GAMES,
+    INPUT_MENU_HOLD_START_SECONDS, Level, Safety, Value,
 };
 use neptron_ui::Intent;
 use neptron_ui::screens::INPUT_PAGE;
@@ -65,6 +65,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             Intent::SetValue { key, level, value } => {
                 let level_of = pages::settings_level(level);
                 if level_of.is_some_and(|l| self.core_option_change(key, l, Some(value))) {
+                    return;
+                }
+                if level_of.is_some_and(|l| self.layout_pick(key, l, value, now_ns)) {
                     return;
                 }
                 let names = Names {
@@ -827,6 +830,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
 
     /// Applies a setting that does not change the signal.
     fn apply_live(&mut self, key: &str) {
+        if key == CONTROLS_LAYOUT {
+            self.apply_controls();
+            return;
+        }
         self.screensaver
             .set_timeout(self.config.screensaver_timeout_ns());
         let scanlines = self.config.scanlines();

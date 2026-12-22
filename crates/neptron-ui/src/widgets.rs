@@ -259,6 +259,8 @@ mod tests {
 
                 let items: Vec<MenuItem> = (0..rng.below(6))
                     .map(|k| MenuItem {
+                        waiting: None,
+                        keep_widest: false,
                         key: SettingKey(k as u32),
                         label: "label".into(),
                         value: rng.setting(),

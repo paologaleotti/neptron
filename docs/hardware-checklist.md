@@ -1766,3 +1766,26 @@ The checks of the mapping (`apps/neptron/src/shell/mapping.rs`, `docs/spec/contr
   - Do: plug it and open its page.
   - Expect: no notice. The kind is `8-button stick`, and the drawing lights each button at its place.
   - Record: the stick, its name, its USB id (for an entry of `data/input/controllers.toml`), and the kind shown.
+
+### The buttons of each system (T165)
+
+- [ ] `needs-hardware` **Capcom on an 8-button stick.** Street Fighter III: 3rd Strike, with a stick of the kind `8-button stick`.
+  - Do: start the game with no change of its settings. Press the six buttons of the first three columns, then the fourth column.
+  - Expect: Weak, Medium and Strong Punch on the top row, the kicks under them. No question and no notice at the start. The picture of `Controls`, `Layout` shows the same places.
+  - Record: the stick, and what the fourth column does.
+- [ ] `needs-hardware` **Neo Geo on an 8-button stick.** The King of Fighters '98.
+  - Do: press the bottom row from left to right. Then choose `Box` and `None` in `Controls`, `Layout`, and press again. Keep one choice for the system.
+  - Expect: A, B, C, D in a row on the bottom. Each choice acts at the resume. The next Neo Geo game has the kept choice.
+  - Record: what the four buttons of the top row do. The macros of FinalBurn Neo there are not checked.
+- [ ] `needs-hardware` **A Mega Drive game with 6 buttons on an 8-button stick.**
+  - Do: press the first three columns in the game.
+  - Expect: X, Y, Z on the top row and A, B, C on the bottom row.
+  - Record: the game, and whether it sees a 6-button pad.
+- [ ] `needs-hardware` **The six buttons of Naomi and Atomiswave.** A fighting game with six buttons, with a stick that has L2 and R2 and with one that has none.
+  - Do: start with no change, and read the letters on the picture of `None`. Then choose `Arcade panel` and press each button.
+  - Expect: `None` is in use at the start. The layout puts 1 2 3 over 4 5 6. `None` has button 5 on R and button 6 on L (`docs/spec/dreamcast.md`, section 6). On a stick with no L2 and R2, a press of L or R also presses button 8 or 7 of the game, with both choices.
+  - Record: the letter of each button in the picture of `None`, for `data/input/layouts.toml`, and any effect of buttons 7 and 8 in the game.
+- [ ] `needs-hardware` **The quick menu with a layout.** Any game of the list above.
+  - Do: hold Select and Start, and use Accept and Back in the menu.
+  - Expect: the quick menu opens, and Accept and Back are the same buttons as in the game list.
+  - Record: the stick and the layout.

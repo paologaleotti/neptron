@@ -13,6 +13,8 @@ mod chrome;
 mod display;
 mod game_list;
 mod home;
+mod layout_choice;
+mod layout_scenes;
 mod option_scenes;
 mod options;
 mod overlays;
@@ -229,3 +231,6 @@ pub static SCENES: &[SceneDef] = scenes::SCENES;
 
 /// The scenes of the page of a controller and of its mapping.
 pub static PAD_SCENES: &[SceneDef] = pad_mapping_scenes::SCENES;
+
+/// The scenes of the controls of a game.
+pub static CONTROLS_SCENES: &[SceneDef] = layout_scenes::SCENES;

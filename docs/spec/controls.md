@@ -337,12 +337,12 @@ Hold A+B: leave          No input: leave in 24 s
 - **Other**: a grid of the raw inputs of the device, one box of 7 characters per input (`B8` over `Select`), in the warning colour when stuck, lit when held; a box with no letter shows `none` as an outline. The grid shows every button that the app reads (`MAX_RAW_BUTTONS`, 32). With more than 18 inputs the boxes do not fit, so each input is one line (`B8 Select`), in 4 columns (portrait: 3). Then `Axes:` and `Hats:` with their values (`none.` when the device has none) (picture 11b).
 - **Leave**: A and B (layer 1) held together for `TEST_LEAVE_HOLD_NS` (1 s), counted only for presses that start after the test opens; or `TEST_IDLE_TIMEOUT_NS` (30 s) with no input of this controller (noise inside the dead zone is no input); or the test runs for `TEST_TOTAL_TIMEOUT_NS` (300 s, as the guided mapping), also with input, so a player with one controller, a dead B and an input that chatters gets out (the hint band does not show this limit); or Back from a keyboard or another controller; or the controller goes away. The hint band always says `Hold A+B: leave` and `No input: leave in 24 s` (portrait: `No input: 24 s`). While the test shows, the tested controller sends no UI action: its A, B and D-pad are test inputs, and the hold of A and B is the only action it gives. The test belongs to the controller, not to its port: when another controller goes away and the ports move, the test follows, with the new player number. A control that is held when the test ends gives no action until its release; the other controls act at once, so a stuck button or a drifting stick does not lock the menus. The hotkeys keep working (the blind recovery is a safety rule).
 - **The raw watch**: the test reads the raw state of the controller through `PadRoster::watch` (ADR 0038). The pad keeps sending its events, so the menus of the other devices and the hotkeys go on as usual.
-- **In a game**: the test opens from the page of a controller (quick menu, `Settings`, `Input`, `Player 1`, `Test controller`). The game is paused under the quick menu, so it sees no input of the test; at resume the buttons still held are held back until their release, as for every quick menu. The `Game:` line reads the input descriptors of the core for the port of the controller, device `RETRO_DEVICE_JOYPAD`; with no descriptor for that port the line is absent. Until layers 2 and 3 exist (T165), the letter of the game is the letter of the controller.
+- **In a game**: the test opens from the page of a controller (quick menu, `Settings`, `Input`, `Player 1`, `Test controller`). The game is paused under the quick menu, so it sees no input of the test; at resume the buttons still held are held back until their release, as for every quick menu. The `Game:` line reads the input descriptors of the core for the port of the controller, device `RETRO_DEVICE_JOYPAD`; with no descriptor for that port the line is absent. The words follow the layout of the game: the button that feeds Weak Punch says `Weak Punch`. The test opens from the Controls page of the game too (7.3).
 - In trial mode (6.5) the choices stand under the lines of the test, and the hint band says `Accept: choose`. The controller drives the choices, so the hold of A and B does not leave.
 
 ### 7.3 The Controls page of a game
 
-A page of the quick menu, after `Volume` (`Controls`, icon `joystick`). The rows follow the input descriptors of the core for port 0. Picture 07 (landscape and portrait).
+A page of the quick menu, after `Volume` (`Controls`, icon `map_buttons`, so that it differs from `Controller type`). Its head line is `Player 1` with the name of the controller of port 0, or `No controller`. The head line only informs, so the focus never goes there. The page has no help box. T165 builds the head line, `Layout` and `Test controller`. T166 adds the action rows, which follow the input descriptors of the core for port 0. Picture 07 (landscape and portrait) shows the whole page.
 
 ```
 Street Fighter III: 3rd Strike > Controls
@@ -366,7 +366,7 @@ Accept: change                      Back: return
 ```
 
 - `Player 1`: the controller of port 0, whose places the rows show.
-- `Layout`: the layout of this game for the kind of that controller (7.4). Disabled with `None for this system` when the system has none.
+- `Layout`: the layout of this game for the kind of that controller (7.4), and the level that set it. Disabled with `None for this system` when the system has no layout for any kind, and with `No controller` when port 0 has no controller. When the stored layout has no table for this kind, the row shows the default of the kind with the source `Default` (section 8). Menu (X) on the row removes the choice that the game level stores, also when that choice is not in use for this kind.
 - `Test controller`: the test of port 0, with the words of the game.
 - One row per action: the words of the game (cut with `...` at 18 characters, whole in the change prompt), the letter of the controller in the accent colour, its place, and the level that set it: `Game`, `System`, `All` or `Default` (the layout or no change; dim). An action with no button shows `none` as the place.
 - At the end: `Reset this game`, `Reset Neo Geo` (the name of the system), `Reset all games`. Each asks first: `Reset the controls of this game?`, `The buttons that this game changed go back to the Neo Geo controls.` A level with no override shows its row disabled with `Nothing to reset`. Menu (X) on an action row removes the override of the level that set it.
@@ -385,7 +385,7 @@ Accept: change                      Back: return
 `Layout` opens an option list (picture 09):
 
 ```
-The King of Fighters '98 > Layout
+The King of Fighters '98 > Controls > Layout
 +--------------------------------------------+
 |#A B C D in a row                    Default#|
 | Box: A C over B D                           |
@@ -396,14 +396,17 @@ The King of Fighters '98 > Layout
 |        | o  |  [A] [B] [C] [D]              |
 |        +----+                               |
 |          Player 1: Qanba Drone 2            |
-|       The game buttons on your stick.       |
 +--------------------------------------------+
 Accept: use                         Back: cancel
 ```
 
-- The options are the layouts of the system for the kind of the controller of port 0, then `None: my buttons as they are`. The default has the source `Default`.
-- The drawing shows the letters of the game (Neo Geo A to D, or the words of the game cut to 2 characters when the core gives no letter) on the places of the focused option.
-- The choice is written at the game level, as every quick menu change, and the keep prompt can move it to the system level. A layout has no all-games level: the layouts belong to a system.
+- The options are the layouts of the system for the kind of the controller of port 0, then `None: my buttons as they are`. The default of the kind has the mark `Default`; when the kind has no default, `None` has it. The small blue square is on the option in use. A long option takes two lines in portrait.
+- A kind with no layout in a system that has layouts for other kinds (a gamepad in a Neo Geo game) shows the list with the one option `None`.
+- The drawing shows the actions of the game on the places of the focused option. Under it stands the name of the controller. The names come from the input descriptors of the core at run time; the tables give only the places. The word `button` is left out. A name has at most 3 characters, and 2 on a gamepad, whose buttons are small. One word gives its first characters (`A` for `Button A`, `ABC` for `Buttons ABC`, `Jum` for `Jump`), and several words give their initials (`WP` for `Weak Punch`, `3P` for `3 Punches`). Two actions never have one name: when the names are the same, each shows more of its last word (`SLe` for `Shoot Left`, `SLo` for `Shoot Low`), and when that does not tell them apart, its first character and a digit (`A1`, `A2`).
+- A button that the game does not use is an empty outline. With no descriptors from the core each button shows its letter of the RetroPad. Start, Select and the directions keep their own names.
+- A pick stores the id of the layout, or `none`, and acts at once in the game. A pick of the option in use changes nothing, with one exception: when the stored choice is not in use for this kind, the pick replaces it.
+- The choice is written at the game level, as every quick menu change, and the keep prompt can move it to the system level (7.6). A layout has no all-games level: the layouts belong to a system.
+- Each player's controller has the layout of its own kind (section 8). The list and the picture are for port 0.
 
 ### 7.5 The notice of a new controller
 
@@ -441,7 +444,7 @@ The changes of the Controls page are game-level changes of the quick menu. They 
 ```
 
 - The new line `Changed:` names the actions (at most 3, then `and 2 more`). It shows for every kind of change, not only controls.
-- `All games` keeps the overrides of letters at the global level. The layout choice cannot go to all games: it stays at the system level then, as a setting whose scopes do not allow a level does today.
+- `All games` keeps the overrides of letters at the global level. A layout belongs to a system, so `All games` stores it at the system level, the widest level it has: the next game of that system has the layout, and other systems do not change. The other changes of the same prompt go to all games.
 - The owner chose this time (Q3): one question, the one the player knows. No question comes after each change or when the player leaves the Controls page.
 - The Controls page of a system (Settings > Systems > the system > `Controls`) and of all games (Settings > Input > `Controls of all games`) write at their own level, with no prompt. With no game they have no words: the rows are the letters, with places of the controller of port 0.
 
@@ -461,12 +464,21 @@ A layout gives, for some letters of the game, the letter of the controller that 
 | `megadrive` (genesis_plus_gx) | 8-button stick | `Mega Drive 6 buttons` (default) | L <- Y, Y <- B, B <- A, A <- R2, L2 <- L, R2 <- L2 | doc and analysis; same check |
 | `saturn` (no core ships yet) | 6-button stick, 6-button pad | none needed | | doc (Beetle Saturn table) |
 | `saturn` | 8-button stick | `Saturn 6 buttons` (default) | L <- R, R <- R2, L2 <- L, R2 <- L2 | doc and analysis |
-| `naomi`, `atomiswave` (flycast) | 8-button stick | `Arcade panel: 1 2 3 over 4 5 6` | B <- Y, A <- X, Y <- R, X <- B; buttons 5 and 6 from A and R2 | community wiki; buttons 5 and 6: needs-check |
-| `naomi`, `atomiswave` (flycast) | 6-button stick, 6-button pad | `Arcade panel: 1 2 3 over 4 5 6` | B <- Y, A <- X, Y <- L, X <- B; buttons 5 and 6 from A and R | community wiki; needs-check |
+| `naomi`, `atomiswave` (flycast) | 8-button stick | `Arcade panel: 1 2 3 over 4 5 6` | B <- Y, A <- X, Y <- R, X <- B, R <- A, L <- R2, R2 <- L | src (`nao_joymap` and `aw_joymap`, `docs/spec/dreamcast.md`, section 6); needs-check |
+| `naomi`, `atomiswave` (flycast) | 6-button stick, 6-button pad | `Arcade panel: 1 2 3 over 4 5 6` | B <- Y, A <- X, Y <- L, X <- B, R <- A, L <- R | same source; needs-check |
 | `psx`, `dreamcast`, `nes`, `snes` | all | none needed | | doc: the 8-button stick is the layout of a PlayStation fight stick |
 | every system | every kind | `None: my buttons as they are` | | |
 
-- The layouts of Naomi and Atomiswave ship with `needs_check = true`: they are offered as a choice, never as the default, until a trace of the input descriptors of Flycast confirms buttons 5 and 6 (T165, tier 3).
+The layout that a controller gets, on each port of the players (0 to 3):
+
+1. The stored choice `none`: no layout, for every controller.
+2. A stored layout that has a table for the kind of the controller: that layout.
+3. Else the default of the kind (8.2). So the choice for the stick of player 1 does not take the default of the pad of player 2 away. The stored choice stays in the file, and it applies again to a controller whose kind has it.
+4. No default for the kind, or no layout for the system and the core: the letters of the controller as they are.
+
+One function gives the layout to the list, to the picture and to the game.
+
+- The layouts of Naomi and Atomiswave ship with `needs_check = true`: they are offered as a choice, never as the default, until a trace of the input descriptors of Flycast confirms the table (T165, tier 3). The core has buttons 1 to 8 on B, A, Y, X, R, L, R2 and L2 (`docs/spec/dreamcast.md`, section 6). On the 8-button stick, buttons 7 and 8 are the fourth column. With `None` the picture shows what the core reports.
 - The Gamepad and `Other` kinds get no layout by default: the cores are made for a pad.
 - FinalBurn Neo keeps `RETRO_DEVICE_JOYPAD` (Classic). Every translation is NEPTRON's, so one code path serves every core, and the descriptors of Classic name the actions.
 
@@ -490,6 +502,7 @@ core = "fbneo"
 id = "row"
 name = "A B C D in a row"
 source = "FBNeo retro_input.cpp, Classic Neo Geo table; macros needs-check"
+short = "A B C D"
 stick8 = { y = "r2", x = "l2", r2 = "y", l2 = "x" }
 
 [[system.layout]]
@@ -511,7 +524,10 @@ pad6 = { b = "y", y = "x", a = "b", x = "a" }
 - Keys of a table: the letter of the game. Values: the letter of the controller. Names as the control keys of `pads.toml`.
 - Kind keys: `gamepad`, `pad6`, `stick6`, `stick8`, `other`. A layout without a table for a kind is not offered for that kind. An empty table is a layout that changes nothing.
 - The default for a kind is the first layout in the file that has a table for it and no `needs_check = true`. None: `None`.
-- `format` follows the rules of `data/cores`: a new optional key keeps 1. The parser is pure and tested; a damaged entry loses only itself, with a log line, and the game gets `None`.
+- `short` is the name for the narrow value column of the row `Layout`. It is optional: with no `short` the name is cut to the column.
+- `source` is required. An `id` has 1 to 32 characters of `a-z`, `A-Z`, `0-9` and `_`. `auto` and `none` are not ids, because the settings give them a meaning (section 9). The settings store the ids, so an id never changes.
+- `format` follows the rules of `data/cores`: a new optional key keeps 1. The parser is pure and tested.
+- A damaged file never stops the boot or a game. A missing file, a file that does not parse or a file of another format gives no layouts. A `[[system]]` entry with a damaged layout is lost whole: without that layout the next one (`Box`) would become the default with no notice. The other systems keep theirs. The games of a lost entry get `None`, and each problem is a log line `input: layouts.toml: ...`.
 - `data/input/controllers.toml`, format 1: `[[controller]]` with `vendor`, `product` (hex), `name` (for the reader), `kind` and `source`. It has no map fix: a different button order of a known controller is a line in `data/input/gamecontrollerdb.txt`, so one file holds every map that NEPTRON ships.
 
 ## 9. The stored formats
@@ -535,7 +551,7 @@ kind = "stick8"
 
 ```toml
 [controls]
-layout = "box"        # game and system levels only; "none" for no layout
+layout = "box"        # game and system levels only
 
 [controls.letters]
 l = "l"               # the game's L comes from the controller's L
@@ -543,6 +559,8 @@ l2 = "r"
 r3 = ""               # the game's R3 gets no button
 ```
 
+- `layout` is the schema key `controls.layout`: `auto` (the default: each controller gets the default of its kind), `none`, or the id of a layout. An id that no layout of the system has acts as `auto`.
+- `[controls.letters]` comes with T166.
 - An older build reports `[controls]` as unknown keys, keeps them in the file and ignores them.
 - One table serves every port: an override names letters, so it means the same on every controller of the player (owner decision Q4: two identical sticks need one change).
 - A key that is not a letter, or a value that is not a letter or `""`, is skipped with a log line.
@@ -551,16 +569,16 @@ r3 = ""               # the game's R3 gets no button
 
 | Part | Crate | Notes |
 | --- | --- | --- |
-| `Kind`, the places of each kind, the proposal of section 5, the steps of 6.3, the lookup of a controller by vendor and product, `ControlTable` and its resolution (overrides over layout over the same letter) | `neptron-input` | pure, tested with no I/O |
+| `Kind`, the places of each kind, the proposal of section 5, the steps of 6.3, the lookup of a controller by vendor and product, `ControlTable` (`control_table.rs`), the layouts of a system and the one that a kind gets (`game_layout.rs`) | `neptron-input` | pure, tested with no I/O. `ControlTable::with` puts an override of T166 on top of a layout |
 | `watch(Option<PadKey>)` and `watched()` on `PadRoster`: the raw state of a pad that keeps sending its events | `neptron-input` (`sdl.rs`, `scripted.rs`) | ADR 0038 |
 | `pad_facts(PadKey)` on `PadRoster`: the USB ids, the printed labels and the known map of a pad | `neptron-input` (`facts.rs`, `sdl.rs`, `scripted.rs`) | ADR 0039 |
 | The guided mapping by kind, one letter for each input, two inputs for an axis | `neptron-input` (`guided.rs`, `player_map.rs`) | |
-| The game pad of each port: `PadMask::pad`, then the `ControlTable` of the port, then `host.set_pad` | `neptron-session` (`pads.rs`, `session/frame.rs`) | `Session::set_controls(port, table)` at launch and at a change; `Session::watch` in a game. ADR A |
+| The game pad of each port: `PadMask::pad`, then the `ControlTable` of the port, then `host.set_pad` | `neptron-session` (`pads.rs`, `session/frame.rs`) | `Session::set_controls(port, table)` at launch, at a change of the layout, and when a controller comes, goes or moves; `Session::watch` in a game. ADR 0040 |
 | A trigger follows its letter: the game's L2Analog takes the travel of the controller letter that feeds L2 (0 or 32767 for a button) | `neptron-session` | |
 | The input descriptors to the app | `neptron-libretro` (exists), re-exported through `neptron-session` | no change of the host |
-| `[controls]` in the settings files, its levels and reset | `neptron-settings` | like `[core.<id>]` |
+| `[controls]` in the settings files, its levels and reset | `neptron-settings` | `layout` is an entry of the schema. `[controls.letters]` (T166) is like `[core.<id>]` |
 | The drawings, the test screen, the steps with a drawing, the Controls rows, the kind picker | `neptron-ui` | own types; `Snapshot::pad_test` is `Copy` |
-| The pages, the files, the notices, the keep prompt line | `apps/neptron` | It parses `controllers.toml` (`controllers.rs`) and `pads.toml` (`pad_maps.rs`) and gives `neptron-input` plain data. A missing or damaged `controllers.toml` gives log lines and an empty list, and never stops the boot |
+| The pages, the files, the notices, the keep prompt line | `apps/neptron` | It parses `controllers.toml` (`controllers.rs`), `layouts.toml` (`layouts.rs`) and `pads.toml` (`pad_maps.rs`) and gives `neptron-input` plain data. A missing or damaged `controllers.toml` or `layouts.toml` gives log lines and never stops the boot. `controls_page.rs` makes the Controls page and the table of a controller, `shell/controls.rs` gives the tables to the session |
 | `layouts.toml`, `controllers.toml` | `data/input` | |
 
 The frame thread allocates nothing for this work: `ControlTable` is a fixed array per port (`Copy`), resolved off the frame (at launch and at a change); the test reads `RawState` and the port state (`Copy`); its texts are built again each frame, into fixed buffers of the snapshot.
@@ -571,10 +589,11 @@ The frame thread allocates nothing for this work: `ControlTable` is a fixed arra
 | --- | --- | --- |
 | `PadRoster` (trait of `neptron-input`) | adds `watch` and `watched` | ADR 0038 |
 | `PadRoster` | adds `pad_facts`: the layout, the USB vendor and product, the printed labels of the face buttons and the known map as raw inputs. A source with no facts gives `None`. The facts help and limit nothing | ADR 0039 |
-| `Session` API | adds `set_controls`, `watch`, `watched`, `input_descriptors` | ADR A |
-| The rule "the menus read layer 1 only" | a new safety rule of the input path | ADR A |
+| `Session` API | adds `watch`, `watched` | ADR 0038 |
+| `Session` API | adds `set_controls`, `controls`, `input_descriptors` | ADR 0040 |
+| The rule "the menus read layer 1 only" | a new safety rule of the input path | ADR 0040 |
 | `pads.toml` | new table `[[controller]]`, new binding text; version 1 | none (append-only) |
-| Settings files | new table `[controls]` | append, no ADR of its own (in ADR A) |
+| Settings files | new table `[controls]` | append, no ADR of its own (in ADR 0040) |
 | `data/input/*.toml` | new files, format 1 | none |
 | `Snapshot` of `neptron-ui` | new `Copy` fields | none (API of a crate) |
 | Control protocol | none | |
@@ -597,10 +616,10 @@ The frame thread allocates nothing for this work: `ControlTable` is a fixed arra
 
 ### T165: each system gets the right buttons
 
-- Delivers: `layouts.toml` with section 8; the `ControlTable` in the session after the menu mask; the trigger rule; `[controls] layout` at the game and system levels; the quick menu page `Controls` with `Player 1`, `Layout`, `Test controller` and the layout choice (picture 09); ADR A.
-- Tests: every table is one-to-one; the default per kind; `needs_check` is never the default; the session gives the core the translated pad and the menus the untranslated one (a scripted stick in a FinalBurn Neo, Neo Geo and Mega Drive game through `neptron-testcore`); the quick menu combination still opens with any layout.
+- Delivers: `layouts.toml` with section 8; the `ControlTable` in the session after the menu mask; the trigger rule; `[controls] layout` at the game and system levels; the quick menu page `Controls` with `Player 1`, `Layout`, `Test controller` and the layout choice (picture 09); ADR 0040.
+- Tests: every table is one-to-one; the default per kind; `needs_check` is never the default; the session gives the core the translated pad and the menus the untranslated one (a scripted stick in a FinalBurn Neo, Neo Geo and Mega Drive game through `neptron-testcore`); the quick menu combination still opens with any layout; two players with controllers of two kinds each get their own layout, and a stored `None` counts for both; a damaged file or entry gives `None` with a log line; the crawler reaches the page and each option.
 - Tier 3: `core-trace` records the input descriptors and the controller list of FinalBurn Neo (a CPS2 game and a Neo Geo game), Genesis Plus GX (a 6-button game) and Flycast (a Naomi fighter), and settles each needs-check of section 8.
-- Goldens: `screens/quick-menu-controls`, `screens/layout-neogeo`.
+- Goldens: `screens/quick-menu-controls`, `-none` (a system with no layouts); `screens/layout-neogeo`, `-box`, `-stick6`; `screens/layout-capcom`, `-none`; `screens/layout-megadrive`, `-pad6`; `screens/layout-gamepad`; `screens/layout-naomi`. `quick-menu-controls`, `layout-neogeo`, `-stick6`, `layout-gamepad` and `layout-naomi` are also in portrait.
 - Hardware: Street Fighter III, KOF '98 and a Mega Drive 6-button game on the 8-button stick, by the owner.
 
 ### T166: the controls of a game
@@ -639,6 +658,9 @@ The screens as built are the goldens of section 11. They differ from the picture
 - The overrides cover the buttons and the directions. The sticks and the trigger travel pass as they are.
 - A controller of a known map whose SDL3 mapping is not readable cannot change one button alone (6.6).
 - Turbo and macros of the player are not built.
+- The keyboard shares port 0 with the first pad. While a pad is on port 0, the keyboard goes through the table of that pad. A keyboard alone keeps its letters.
+- A controller that is plugged in during a game gets its table one frame after it connects.
+- A pad with no L2 and R2 presses them with L and R in a system with analog triggers (`docs/spec/pad-model.md`). This rule is part of layer 1, so a table reads the result. On Naomi and Atomiswave such a controller presses two buttons of the game with one shoulder: a press of L or R is also a press of button 7 or 8. This is so with `Arcade panel` and with `None`.
 
 ## 14. The answers of the owner
 

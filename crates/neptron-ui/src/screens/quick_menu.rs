@@ -40,6 +40,9 @@ struct Change {
     value: Value,
     /// The levels the row of the change allows, read when it was made.
     scopes: Scopes,
+    /// The change goes to the widest of its levels when the player answers
+    /// a wider one.
+    keep_widest: bool,
     /// The page in the snapshot when the change was made: the page of the
     /// change, which writes at the game level. Only its rows tell whether
     /// the app took the change back; a global panel holds the same key with
@@ -92,12 +95,8 @@ impl QuickMenu {
                 level: Level::Game,
                 value,
             } => {
-                let scopes = snap
-                    .settings
-                    .rows
-                    .iter()
-                    .find(|r| r.key == key)
-                    .map_or(Scopes::NONE, |r| r.scopes);
+                let row = snap.settings.rows.iter().find(|r| r.key == key);
+                let scopes = row.map_or(Scopes::NONE, |r| r.scopes);
                 let slot = self
                     .changes
                     .iter()
@@ -108,6 +107,7 @@ impl QuickMenu {
                         key,
                         value,
                         scopes,
+                        keep_widest: row.is_some_and(|r| r.keep_widest),
                         page: snap.settings.page,
                     });
                 }
@@ -259,14 +259,24 @@ impl QuickMenu {
 
     /// Moves every noted change from the game level to `level`, when the
     /// row of the change allowed that level. A change whose row did not
-    /// stays at the game level, the narrowest one. The game level is where
-    /// the changes are, so for it there is nothing to send.
+    /// goes to its widest level when the row asks for it, and else stays at
+    /// the game level, the narrowest one. The game level is where the
+    /// changes are, so for it there is nothing to send.
     fn keep_at(&mut self, level: Level, snap: &Snapshot, out: &mut Vec<Intent>) {
         self.forget_taken_back(snap);
         for Change {
-            key, value, scopes, ..
+            key,
+            value,
+            scopes,
+            keep_widest,
+            ..
         } in self.changes.iter_mut().filter_map(Option::take)
         {
+            let level = if level == Level::Global && keep_widest && !scopes.global {
+                Level::System
+            } else {
+                level
+            };
             if level == Level::Game || !scopes.allows(level) {
                 continue;
             }

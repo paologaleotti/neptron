@@ -233,7 +233,7 @@ FBNeo declares its options inside `retro_load_game`, after it knows the DIP swit
 
 ### 8.3 Input descriptors
 
-`SET_INPUT_DESCRIPTORS` stores the list (port, device, index, id, description), at most `MAX_INPUT_DESCRIPTORS` (256) entries, each description at most `MAX_CORE_STRING_BYTES`. A longer list is cut and logged once. `Host::input_descriptors()` gives the list. Nothing reads it in the MVP.
+`SET_INPUT_DESCRIPTORS` stores the list (port, device, index, id, description), at most `MAX_INPUT_DESCRIPTORS` (256) entries, each description at most `MAX_CORE_STRING_BYTES`. A longer list is cut and logged once. `Host::input_descriptors()` gives the list. The test of a controller and the pictures of the layouts name the buttons of a game from it (`docs/spec/controls.md`).
 
 ### 8.4 The core trace
 

@@ -23,6 +23,7 @@ use crate::widgets::{
 };
 
 use super::chrome::{self, Layout};
+use super::layout_choice;
 use super::overlays::{choice_hints, draw_dialog};
 use super::page::{CONFIRM_ACTION_SCREEN, Crumb, GO, WORKING_SCREEN};
 use super::router::Nav;
@@ -50,6 +51,10 @@ pub(super) struct Options {
     list_box: Rect,
     help_box: Rect,
     help: Rect,
+    /// The area of the drawing of the focused option, under the rows in
+    /// their box, for the options of a layout. It takes the place of the
+    /// help box.
+    picture: Option<Rect>,
     /// True once the cursor was put on the option in use.
     placed: bool,
     /// The confirm question of an option while it shows.
@@ -103,6 +108,7 @@ impl Options {
             list_box,
             help_box,
             help,
+            picture: None,
             placed: false,
             asking: None,
         }
@@ -121,7 +127,27 @@ impl Options {
     /// holds the row. Closes the confirm question when its option is gone,
     /// disabled, in use or has no question in `snap`, so an option that
     /// comes back later does not show an old question.
-    pub(super) fn sync(&mut self, snap: &Snapshot) {
+    pub(super) fn sync(&mut self, snap: &Snapshot, metrics: &Metrics, theme: &Theme) {
+        if let Some((_, _, options)) = self.choice(snap)
+            && options.iter().any(|o| o.layout.is_some())
+        {
+            let content = Layout::of(metrics).content;
+            let row_w = self.list.rect().w;
+            let lines = self.list.lines(theme, options.len(), |i| {
+                option_row(options.get(i), row_w, theme)
+            });
+            let places = layout_choice::places(content, options, lines, theme);
+            let rows = places.rows;
+            let mark = MARK_COLUMN_PX;
+            self.list.set_rect(Rect::new(
+                chrome::offset(rows.x, mark),
+                rows.y,
+                rows.w.saturating_sub(mark),
+                rows.h,
+            ));
+            self.list_box = places.outer;
+            self.picture = Some(places.picture);
+        }
         let choice = self.choice(snap);
         if self.asking.as_ref().is_some_and(|a| {
             choice
@@ -163,7 +189,7 @@ impl Options {
         if !options.get(i).is_some_and(ChoiceOption::is_enabled) {
             return Nav::Stay;
         }
-        if i != index && item.scopes.allows(self.level) {
+        if (i != index || item.waiting.is_some()) && item.scopes.allows(self.level) {
             if asked(options, index, i).is_some() {
                 self.asking = Some(Asking {
                     dialog: Dialog::new(),
@@ -252,32 +278,25 @@ impl Options {
             "Back: cancel",
         );
         chrome::boxed(frame, theme, self.list_box);
-        chrome::boxed(frame, theme, self.help_box);
+        if self.picture.is_none() {
+            chrome::boxed(frame, theme, self.help_box);
+        }
         let Some((_, index, options)) = choice else {
             return;
         };
-        // A row gives at most half its width to the detail, so the label
-        // never clips; a reason too long for that half shows in full in the
-        // help line only.
-        let half = self.list.rect().w.saturating_sub(2 * theme.padding_px()) / 2;
+        let row_w = self.list.rect().w;
         self.list.draw(frame, theme, options.len(), |i| {
-            let option = options.get(i);
-            let detail = option.map(|o| match o.unavailable.as_deref() {
-                Some(reason) if crate::font::text_width(reason) > half => NOT_AVAILABLE,
-                Some(reason) => reason,
-                None => o.detail.as_str(),
-            });
-            ListItem {
-                accent_detail: true,
-                label: option.map_or("", |o| o.label.as_str()),
-                detail: detail.filter(|d| !d.is_empty()),
-                enabled: option.is_some_and(ChoiceOption::is_enabled),
-                kind: RowKind::Action,
-                icon: None,
-            }
+            option_row(options.get(i), row_w, theme)
         });
         self.draw_mark(frame, theme, index, options);
-        self.draw_help(frame, theme, options);
+        match self.picture {
+            Some(area) => {
+                let focused = options.get(self.list.cursor());
+                let layout = focused.and_then(|o| o.layout.as_deref());
+                layout_choice::draw(frame, theme, area, layout);
+            }
+            None => self.draw_help(frame, theme, options),
+        }
         if let Some(asking) = &self.asking {
             draw_question(asking, index, options, theme, metrics, frame);
         }
@@ -364,6 +383,27 @@ impl Options {
             SettingValue::Choice { index, options } => Some((item, *index, options)),
             _ => None,
         }
+    }
+}
+
+/// The row of `option` in a list `row_w` pixels wide.
+fn option_row<'a>(option: Option<&'a ChoiceOption>, row_w: u32, theme: &Theme) -> ListItem<'a> {
+    // A row gives at most half its width to the detail, so the label never
+    // clips; a reason too long for that half shows in full in the help line
+    // only.
+    let half = row_w.saturating_sub(2 * theme.padding_px()) / 2;
+    let detail = option.map(|o| match o.unavailable.as_deref() {
+        Some(reason) if crate::font::text_width(reason) > half => NOT_AVAILABLE,
+        Some(reason) => reason,
+        None => o.detail.as_str(),
+    });
+    ListItem {
+        accent_detail: true,
+        label: option.map_or("", |o| o.label.as_str()),
+        detail: detail.filter(|d| !d.is_empty()),
+        enabled: option.is_some_and(ChoiceOption::is_enabled),
+        kind: RowKind::Action,
+        icon: None,
     }
 }
 

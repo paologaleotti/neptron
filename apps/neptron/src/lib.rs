@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+mod action_names;
 pub mod atomic;
 pub mod beep;
 pub mod bios_offers;
@@ -18,6 +19,7 @@ pub mod clock_watch;
 pub mod config;
 pub mod control;
 pub mod controllers;
+pub mod controls_page;
 pub mod core_pages;
 pub mod devices;
 pub mod disc_launch;
@@ -28,6 +30,7 @@ pub mod dpi_start;
 pub mod game_files;
 pub mod gl_offer;
 pub mod heartbeat;
+pub mod layouts;
 pub mod library;
 pub mod logbook;
 pub mod machine;

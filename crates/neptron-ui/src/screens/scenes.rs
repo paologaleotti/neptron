@@ -989,8 +989,9 @@ pub(super) fn with_system(reason: Option<&str>) -> Snapshot {
 }
 
 /// The path from a running game to the video page of the quick menu.
-pub(super) const TO_VIDEO: [UiAction; 5] = [
+pub(super) const TO_VIDEO: [UiAction; 6] = [
     UiAction::Menu,
+    UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
@@ -999,8 +1000,9 @@ pub(super) const TO_VIDEO: [UiAction; 5] = [
 
 /// The path from a running game to the display panel, through the
 /// Settings page of the quick menu.
-pub(super) const TO_GAME_DISPLAY: [UiAction; 7] = [
+pub(super) const TO_GAME_DISPLAY: [UiAction; 8] = [
     UiAction::Menu,
+    UiAction::Down,
     UiAction::Down,
     UiAction::Down,
     UiAction::Down,
@@ -2064,7 +2066,7 @@ fn bios_files_none(frame: &mut UiFrame, theme: &Theme, form: Form) {
 pub(super) fn in_disc_game() -> Snapshot {
     let mut snap = in_game();
     let disc = MenuItem::new(SettingKey(15), "Disc", SettingValue::Page(DISC_PAGE));
-    snap.settings.rows.insert(4, disc);
+    snap.settings.rows.insert(5, disc);
     fill_icons(&mut snap.settings);
     snap
 }
@@ -2079,6 +2081,7 @@ fn quick_menu_disc(frame: &mut UiFrame, theme: &Theme, form: Form) {
         &snap,
         &[
             UiAction::Menu,
+            UiAction::Down,
             UiAction::Down,
             UiAction::Down,
             UiAction::Down,
@@ -2098,6 +2101,7 @@ fn disc(frame: &mut UiFrame, theme: &Theme, form: Form) {
         &snap,
         &[
             UiAction::Menu,
+            UiAction::Down,
             UiAction::Down,
             UiAction::Down,
             UiAction::Down,
@@ -2669,8 +2673,11 @@ pub(super) const VIDEO_ROW: SettingKey = SettingKey(13);
 /// The row of the fixture quick menu that opens the Settings page.
 pub(super) const SETTINGS_ROW: SettingKey = SettingKey(14);
 
+/// The Controls page of the quick menu, as the app numbers it.
+pub(super) const CONTROLS_PAGE: PageId = PageId(0x0206);
+
 /// The rows of the first page of the quick menu: resume, the volume of the
-/// game, the video page, the Settings page and quit.
+/// game, the Controls page, the video page, the Settings page and quit.
 pub(super) fn quick_rows() -> Vec<MenuItem> {
     let action = |key, label, id| MenuItem::new(SettingKey(key), label, SettingValue::Action(id));
     let page = |key, label, id| MenuItem::new(key, label, SettingValue::Page(id));
@@ -2678,6 +2685,7 @@ pub(super) fn quick_rows() -> Vec<MenuItem> {
         action(10, "Resume", RESUME),
         action(12, "Quit game", QUIT_GAME),
         volume_row(80, Level::Default, Scopes::ALL),
+        page(SettingKey(16), "Controls", CONTROLS_PAGE),
         page(VIDEO_ROW, "Picture", VIDEO_PAGE),
         page(SETTINGS_ROW, "Settings", SETTINGS_PAGE),
     ]
@@ -2716,6 +2724,7 @@ fn quick_menu(frame: &mut UiFrame, theme: &Theme, form: Form) {
         &snap,
         &[
             UiAction::Menu,
+            UiAction::Down,
             UiAction::Down,
             UiAction::Down,
             UiAction::Down,
@@ -2937,7 +2946,7 @@ fn position_in_game(
 ) {
     let mut snap = in_game();
     snap.settings.rows.insert(
-        4,
+        5,
         MenuItem::new(SettingKey(13), "Picture position", SettingValue::Page(page)),
     );
     fill_icons(&mut snap.settings);
@@ -2945,6 +2954,7 @@ fn position_in_game(
     screens.update(&snap, &[], frame);
     let to_position = [
         UiAction::Menu,
+        UiAction::Down,
         UiAction::Down,
         UiAction::Down,
         UiAction::Down,

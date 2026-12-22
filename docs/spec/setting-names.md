@@ -34,6 +34,8 @@ This spec gives the names that the player reads in the settings: the row labels,
 | Auto | NEPTRON chooses. Always written `Auto`. The detail of the option says what Auto gives now. | `auto`, `Automatic` |
 | Controller | The device in the hands of the player. | "pad" on the screen |
 | Controller type | Which controller of the console the game sees: analog or digital. | "Controller" for `input.pad_type` |
+| Controls | The page of a game for its buttons: the layout and the test of the controller. | |
+| Layout | Which button of the controller does what in the games of a system. `None` leaves the buttons as they are. | |
 | System | A console or an arcade family: a folder under `roms`. | |
 | Machine | The NEPTRON computer itself. | |
 | All games, This system, This game | The three levels a value can belong to. | "global" |
@@ -41,7 +43,7 @@ This spec gives the names that the player reads in the settings: the row labels,
 
 ## Names and help lines
 
-Each settings row has a help line in the help box under the rows of its page. A page under the video block (the Display panel and the Picture page of the quick menu, in a game) shows no help box, so its rows keep the room. A page with no room for one row above the help box shows no help box either. The texts are in `crates/neptron-ui/src/screens/row_help.rs`, one source for the app and the scenes. The app gives each row its line from the table `HELPS` in `apps/neptron/src/row_help.rs`, by setting key or by label. A row that has its own help keeps it. Two rows have no help line: `None yet` (the placeholder of an empty Systems panel) and `Internal resolution` (each option has its own help). The rows of the options of a core use the texts of the core file.
+Each settings row has a help line in the help box under the rows of its page. A page under the video block (the Display panel and the Picture page of the quick menu, in a game) shows no help box, so its rows keep the room. A page with no room for one row above the help box shows no help box either. The texts are in `crates/neptron-ui/src/screens/row_help.rs`, one source for the app and the scenes. The app gives each row its line from the table `HELPS` in `apps/neptron/src/row_help.rs`, by setting key or by label. A row that has its own help keeps it. These rows have no help line: `None yet` (the placeholder of an empty Systems panel), `Internal resolution` (each option has its own help), and `Controls` and `Layout` (the drawing shows what a layout does). The rows of the options of a core use the texts of the core file.
 
 ### Settings page
 

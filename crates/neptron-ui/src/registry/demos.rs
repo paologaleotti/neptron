@@ -155,11 +155,13 @@ fn setting(key: u32, label: &str, value: SettingValue, source: Level) -> MenuIte
         label: label.to_owned(),
         value,
         source,
+        waiting: None,
         scopes: Scopes {
             global: true,
             system: true,
             game: true,
         },
+        keep_widest: false,
         live: true,
         unavailable: None,
         confirm: None,

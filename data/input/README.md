@@ -12,3 +12,11 @@
 - Add an entry only with a `source`. An entry with no source is skipped.
 - A different button order of a known controller is a line in `gamecontrollerdb.txt`, not a key here.
 - A damaged entry gives a line in the log and is skipped. A missing or damaged file gives an empty list.
+
+`layouts.toml`: the buttons of the games of each system on each kind of controller. The image installs it beside the mappings, and the app reads it at the start. `docs/spec/controls.md`, section 8, has the tables, the defaults and their sources.
+
+- Format 1: `[[system]]` with `system`, `core` and `[[system.layout]]` entries: `id`, `name`, `short` (optional, for a narrow column), `source`, `needs_check` (optional) and one table for each kind that has the layout (`gamepad`, `pad6`, `stick6`, `stick8`, `other`). A new optional key keeps format 1.
+- A table has `letter of the game = "letter of the controller"` for the letters that change. It must be one-to-one. An empty table changes nothing.
+- The first layout with a table for a kind and no `needs_check = true` is the default of the kind.
+- The settings of the player store the `id`: never change one.
+- A damaged layout gives a line in the log, and the whole entry of its system is skipped. The other systems still load.

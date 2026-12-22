@@ -195,6 +195,15 @@ pub const TV_60HZ_GAMES: &[&str] = &["60hz", "50hz"];
 /// names no analog pad always plays on the plain pad. A game reads it at its start.
 pub const INPUT_PAD_TYPE: &str = "input.pad_type";
 
+/// The key of the layout of the controls of a game (`docs/spec/controls.md`, section 8):
+/// `auto` for the default of the kind of each controller, `none` for the letters of the
+/// controller as they are, or the id of a layout of `data/input/layouts.toml`. The app
+/// knows the ids; an id that it does not know acts as `auto`.
+pub const CONTROLS_LAYOUT: &str = "controls.layout";
+
+/// The largest length of an id in [`CONTROLS_LAYOUT`], in bytes.
+pub const CONTROLS_LAYOUT_MAX_LEN: usize = 32;
+
 /// The key of the name of the machine on the network (`docs/spec/machine-name.md`): `auto`
 /// for the automatic name `neptron-xxxx`, or a custom name. The boot checks a custom name
 /// (`neptron_platform::check_name`: 1 to 14 characters of `a-z`, `0-9` and `-`, no `-` first
@@ -278,7 +287,7 @@ pub const PICTURE_KEYS: [&str; 3] = [DISPLAY_PICTURE_H, DISPLAY_PICTURE_V, DISPL
 /// The most steps of a picture key at one level, either way.
 pub const PICTURE_STEPS_MAX: i64 = 20;
 
-static BUILTIN: [Entry; 28] = [
+static BUILTIN: [Entry; 29] = [
     Entry {
         key: DISPLAY_OUTPUT,
         label: "Video output",
@@ -624,6 +633,20 @@ static BUILTIN: [Entry; 28] = [
         applies_to: AppliesTo::Every,
         expert: false,
     },
+    // A layout belongs to a system, so the key has no global level.
+    Entry {
+        key: CONTROLS_LAYOUT,
+        label: "Layout",
+        kind: Kind::Name {
+            max_len: CONTROLS_LAYOUT_MAX_LEN,
+            default: "auto",
+        },
+        levels: Levels::new(true, true, false),
+        live: true,
+        safety: Safety::None,
+        applies_to: AppliesTo::Every,
+        expert: false,
+    },
 ];
 
 /// A picture position key: a whole number of steps at every level, applied at once, by
@@ -898,6 +921,35 @@ mod tests {
             parsed.layer.get(DISPLAY_INTERNAL_RESOLUTION),
             Some(&Value::Text("3x".into()))
         );
+    }
+
+    #[test]
+    fn a_layout_belongs_to_a_game_or_a_system_and_acts_at_once() {
+        let schema = Schema::builtin();
+        let entry = schema.get(CONTROLS_LAYOUT).unwrap();
+        assert_eq!(entry.levels, Levels::new(true, true, false));
+        assert_eq!(entry.safety, Safety::None);
+        assert!(entry.live && !entry.expert);
+        let text = edit(
+            &schema,
+            Level::Game,
+            "",
+            &[Change::Set {
+                key: CONTROLS_LAYOUT,
+                value: Value::Text("box".into()),
+            }],
+        )
+        .unwrap();
+        assert_eq!(text, "schema_version = 1\n\n[controls]\nlayout = \"box\"\n");
+        let parsed = parse_layer(&schema, Level::Game, &text);
+        assert_eq!(parsed.issues, []);
+        assert_eq!(
+            parsed.layer.get(CONTROLS_LAYOUT),
+            Some(&Value::Text("box".into()))
+        );
+        let global = parse_layer(&schema, Level::Global, &text);
+        assert_eq!(global.layer.get(CONTROLS_LAYOUT), None);
+        assert_eq!(global.issues.len(), 1);
     }
 
     #[test]

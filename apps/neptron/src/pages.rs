@@ -1099,9 +1099,10 @@ pub(crate) fn fit_name(name: &str, room: usize) -> String {
 }
 
 /// The rows of the first page of the quick menu: resume, quit, the volume
-/// of the game, the Controller of the game, the video page, the Disc page
-/// for a game whose core holds two discs or more (`discs`) and the Settings
-/// page. The shell puts the save state rows after quit
+/// of the game, the Controls page, the Controller of the game, the video
+/// page, the Disc page for a game whose core holds two discs or more
+/// (`discs`) and the Settings page. The shell puts the save state rows
+/// after quit
 /// ([`crate::state_pages::place_quick_rows`]). `pad` is the name of the
 /// analog pad of the core; with none the Controller row is disabled.
 /// `game_options` says whether the core shows an option on the system of
@@ -1122,6 +1123,7 @@ pub fn quick_menu_page(
             .iter()
             .filter_map(|key| row(config, names, key, View::Game)),
     );
+    rows.push(crate::controls_page::controls_row());
     rows.extend(controller_row(config, names, pad));
     rows.push(crate::core_pages::game_options_row(game_options));
     rows.push(page_row(
@@ -4497,29 +4499,36 @@ mod tests {
             .iter()
             .map(|r| (r.label.as_str(), &r.value))
             .collect();
-        assert_eq!(rows.len(), 8);
+        assert_eq!(rows.len(), 9);
         assert_eq!(rows[0], ("Resume", &SettingValue::Action(RESUME)));
         assert_eq!(rows[1], ("Quit game", &SettingValue::Action(QUIT_GAME)));
         assert_eq!(rows[2].0, "Volume");
         assert!(page.rows[2].scopes.game, "the volume of the game");
-        assert_eq!(rows[3].0, PAD_TYPE_LABEL);
         assert_eq!(
-            rows[4],
+            rows[3],
+            (
+                crate::controls_page::CONTROLS_LABEL,
+                &SettingValue::Page(crate::controls_page::CONTROLS_PAGE)
+            )
+        );
+        assert_eq!(rows[4].0, PAD_TYPE_LABEL);
+        assert_eq!(
+            rows[5],
             (
                 crate::core_pages::GAME_OPTIONS_LABEL,
                 &SettingValue::Page(crate::core_pages::GAME_OPTIONS_PAGE)
             )
         );
         assert_eq!(
-            page.rows[4].unavailable.as_deref(),
+            page.rows[5].unavailable.as_deref(),
             Some(crate::core_pages::NONE_FOR_SYSTEM)
         );
-        assert_eq!(rows[5], ("Picture", &SettingValue::Page(VIDEO_PAGE)));
+        assert_eq!(rows[6], ("Picture", &SettingValue::Page(VIDEO_PAGE)));
         assert_eq!(
-            rows[6],
+            rows[7],
             (POSITION_LABEL, &SettingValue::Page(POSITION_CHOICE_PAGE))
         );
-        assert_eq!(rows[7], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
+        assert_eq!(rows[8], ("Settings", &SettingValue::Page(SETTINGS_PAGE)));
         let icons: Vec<_> = page.rows.iter().map(|r| r.icon).collect();
         assert_eq!(
             icons,
@@ -4527,6 +4536,7 @@ mod tests {
                 Icon::Resume,
                 Icon::Quit,
                 Icon::Volume,
+                Icon::MapButtons,
                 Icon::Joystick,
                 Icon::Options,
                 Icon::PictureStyle,
@@ -5362,6 +5372,7 @@ mod tests {
                 "Resume",
                 "Quit game",
                 "Volume",
+                crate::controls_page::CONTROLS_LABEL,
                 "Controller type",
                 crate::core_pages::GAME_OPTIONS_LABEL,
                 "Picture",
@@ -5370,7 +5381,7 @@ mod tests {
                 "Settings"
             ]
         );
-        assert_eq!(page.rows[7].value, SettingValue::Page(DISC_PAGE));
+        assert_eq!(page.rows[8].value, SettingValue::Page(DISC_PAGE));
     }
 
     #[test]

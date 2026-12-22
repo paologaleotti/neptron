@@ -226,6 +226,30 @@ pub struct PadPage {
     pub drawing: PadDrawing,
 }
 
+/// The longest name of a game letter in a drawing, in bytes. A button of a
+/// stick has room for 3 characters, a face button of a gamepad for 2.
+pub const PAD_NAME_BYTES: usize = 8;
+
+/// The letters of a game on the places of a controller: the text that each
+/// part of a drawing shows in place of the letter of the controller. A part
+/// that the game does not use has an empty text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct PadNames([StackText<PAD_NAME_BYTES>; PAD_LETTERS.len()]);
+
+/// What an option of a layout choice gives: the drawing of the controller
+/// with the letters of the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct LayoutPicture {
+    /// The line under the drawing: `Player 1: Qanba Drone 2`.
+    pub pad: StackText<PAD_TEST_NAME_BYTES>,
+    /// The drawing. A part that the game does not use has no input.
+    pub drawing: PadDrawing,
+    /// The letters of the game by the letter of the controller that feeds
+    /// them.
+    pub names: PadNames,
+}
+
 /// A control in a row of the page of a controller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PadControl {
@@ -315,6 +339,34 @@ impl PadPage {
         head.name.push_cut(name);
         head.layout.push_cut(layout);
         head
+    }
+}
+
+impl PadNames {
+    /// The text on the part of `letter`.
+    pub fn get(&self, letter: PadLetter) -> &str {
+        self.0.get(letter.index()).map_or("", StackText::as_str)
+    }
+
+    /// Puts `name` on the part of `letter`.
+    pub fn set(&mut self, letter: PadLetter, name: &str) {
+        if let Some(slot) = self.0.get_mut(letter.index()) {
+            slot.clear();
+            slot.push_cut(name);
+        }
+    }
+}
+
+impl LayoutPicture {
+    /// The picture of a layout for the controller of the line `pad`.
+    pub fn new(pad: &str, drawing: PadDrawing, names: PadNames) -> Self {
+        let mut picture = Self {
+            pad: StackText::new(),
+            drawing,
+            names,
+        };
+        picture.pad.push_cut(pad);
+        picture
     }
 }
 

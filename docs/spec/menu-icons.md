@@ -166,6 +166,9 @@ The app gives each row its icon. A setting row gets it from one table by setting
 | Load state | `load` |
 | Undo load | `undo` |
 | Volume | `volume` |
+| Controls | `map_buttons` |
+| Layout (Controls page) | `layout` |
+| Test controller (Controls page) | `joystick` |
 | Controller type | `joystick` |
 | Game options | `options` |
 | Picture | `picture_style` |
@@ -182,9 +185,9 @@ The app gives each row its icon. A setting row gets it from one table by setting
 
 ## The quick menu order
 
-Resume, Quit game, Save state, Load state, Undo load, then the other rows in the order they had: Volume, Controller type, Game options, Picture, Picture position, Disc, Continue next time, Settings. A row that a game does not have stays absent (Disc for a game with one disc, Undo load before a load, Continue next time where the display hides it). Undo load stays next to Load state, as before.
+Resume, Quit game, Save state, Load state, Undo load, then the other rows in the order they had: Volume, Controls, Controller type, Game options, Picture, Picture position, Disc, Continue next time, Settings. A row that a game does not have stays absent (Disc for a game with one disc, Undo load before a load, Continue next time where the display hides it). Undo load stays next to Load state, as before.
 
-The app builds the first page with Resume, Quit game, Volume, Controller type, Game options, Picture, Picture position, Disc and Settings, then puts the save state rows after Quit game and Continue next time before Settings (`state_pages::place_quick_rows`).
+The app builds the first page with Resume, Quit game, Volume, Controls, Controller type, Game options, Picture, Picture position, Disc and Settings, then puts the save state rows after Quit game and Continue next time before Settings (`state_pages::place_quick_rows`).
 
 ## The version in the home title
 

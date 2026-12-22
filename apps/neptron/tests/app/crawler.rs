@@ -804,3 +804,42 @@ fn record(rig: &mut Rig, found: &mut Found) -> String {
     }
     screen
 }
+
+#[test]
+#[ignore = "tier 2"]
+fn the_controls_page_of_a_game_and_each_layout_are_reachable() {
+    use crate::controls::{SCRIPT, fight, fight_rig, stick8};
+    use neptron::controls_page::{CONTROLS_LABEL, LAYOUT_LABEL, NONE_OPTION};
+    let name = test_name(
+        module_path!(),
+        "the_controls_page_of_a_game_and_each_layout_are_reachable",
+    );
+    crate::rig::in_child_with(&name, SCRIPT, |dir| {
+        let mut rig = fight_rig(dir, "neogeo", "fbneo");
+        rig.plug(stick8());
+        rig.boot(Some(fight("neogeo")));
+        rig.frames(30);
+        rig.open_menu();
+        rig.frames(1);
+        crate::tv::dismiss_notices(&mut rig);
+        let mut found = Found {
+            class: DisplayClass::Crt,
+            screens: BTreeSet::new(),
+            labels: BTreeSet::new(),
+            disabled: BTreeSet::new(),
+            forms: BTreeSet::new(),
+        };
+        crawl(&mut rig, &mut found, 0);
+        rig.finish();
+        for label in [
+            CONTROLS_LABEL,
+            LAYOUT_LABEL,
+            "A B C D in a row",
+            "Box: A C over B D",
+            NONE_OPTION,
+        ] {
+            assert!(found.labels.contains(label), "{label}: {:?}", found.labels);
+        }
+        assert!(found.screens.contains("pad-test"), "{:?}", found.screens);
+    });
+}

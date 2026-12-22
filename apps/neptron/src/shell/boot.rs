@@ -189,6 +189,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             ));
         }
         let (controllers, controllers_issues) = crate::controllers::load(&paths.controllers());
+        let (layouts, layouts_issues) = crate::layouts::load(&paths.layouts());
         if let Some(notice) = next.as_ref().and_then(|n| n.notice.clone()) {
             found.issues.push((NoticeKind::Error, notice));
         }
@@ -576,6 +577,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             pad_notes,
             pad_maps,
             controllers,
+            layouts,
             head_pad: None,
             mapping: None,
             pads_reread: false,
@@ -656,6 +658,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         for issue in controllers_issues {
             shell.log(format!("input: controllers.toml: {issue}"));
         }
+        for issue in layouts_issues {
+            shell.log(format!("input: layouts.toml: {issue}"));
+        }
+        shell.apply_controls();
         if let n @ 1.. = shell.pad_maps.unusable() {
             shell.log(format!(
                 "input: {n} stored layouts lack a direction, A or B and are not used"
