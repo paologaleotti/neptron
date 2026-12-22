@@ -273,7 +273,7 @@ The title band shows a breadcrumb: `Settings > Audio > Audio output`, or `<game>
 | Row | Values | What it does |
 | --- | --- | --- |
 | `Video output` | `Auto` (`auto` in the file; while it is chosen, its detail is the connector in use, as in the info box), then the connectors the run found, then the value in the file when the run did not find it | A run that opens a connector of its own (the launcher gives it, `docs/spec/video-output.md`): a pick asks a confirm, writes `[video]` in `neptron.toml`, and restarts NEPTRON or the machine; an option that cannot apply is dim with its reason. Any other run shows the row read-only: the option list opens, but a choice sends nothing (`Scopes::NONE`), and the app also refuses `display.output`. |
-| `Screen type` | `Auto` (`auto`), `Flat panel` (`flat`, only when a panel was detected), the presets, then the value in the file when it is not among them. A generic preset shows its name, for example `Generic 15 kHz` (`generic_15`), `Arcade 15/25/31 kHz` (`arcade_15_25_31`, short form `Arc 15/25/31` in the row) or `PC 31 kHz` (`pc_31_120`). A model preset shows its id, for example `d9200`. The file keeps the id. | The detail of `Auto` names what it drives: the EDID name and native mode, for example `NPT FHD 24  1920x1080 60 Hz`, `<name>  EDID ranges`, or `generic_15` when there is no EDID. `Flat panel` shows the same for the panel profile. A change opens the confirm dialog. Disabled with `Not used on a TV` on a TV. |
+| `Screen type` | `Auto` (`auto`), `Flat panel` (`flat`, only when a panel was detected), the presets, then the value in the file when it is not among them. A generic preset shows its name, for example `Generic 15 kHz` (`generic_15`), `Arcade 15/25/31 kHz` (`arcade_15_25_31`, short form `Arc 15/25/31` in the row) or `PC 31 kHz` (`pc_31_120`). A model preset shows its id, for example `d9200`. The file keeps the id. | The detail of `Auto` names what it drives: the EDID name and native mode, for example `NPT FHD 24  1920x1080 60 Hz`, `<name>  EDID ranges`, or `No signal: set a Screen type` on a physical output with no EDID (`NO_SCREEN_TYPE_TEXT`). `Flat panel` shows the same for the panel profile. A change opens the confirm dialog. Disabled with `Not used on a TV` on a TV. |
 | `TV standard` | `Auto` (`auto`, detail `NTSC (60 Hz)`), `NTSC (60 Hz)`, `NTSC-J (60 Hz)`, `NTSC 4.43 (60 Hz)`, `PAL 60 (60 Hz)`, `PAL-M (60 Hz)`, `PAL (50 Hz)`, `PAL-N (50 Hz)`, `SECAM (50 Hz)`, `Mono (60 Hz)`, `Mono (50 Hz)`; the row shows the short form with no rate, for example `PAL 60` | Only on a TV. A standard the output does not offer is dim with `Not offered by this video output`. A change opens the confirm dialog. |
 | `60 Hz games` | `60 Hz`, `50 Hz`, each with a help line | Only on a TV, and enabled only with `PAL`; otherwise dim with `Only with PAL`. Applies at the next start of a game. |
 | `Orientation` | `Yoko (0)`, `Tate left (90)`, `Yoko flipped (180)`, `Tate right (270)`; the row shows the short form, for example `Yoko 0` | How the screen stands. A change turns the menus and the games at once and is stored. Disabled in a game. |
@@ -430,27 +430,3 @@ All writes go to the writer thread (`outbox.rs`): temp file, fsync, rename. A fa
 - [apps/neptron/src/shell/frame.rs](../../apps/neptron/src/shell/frame.rs): `list_frame`, `game_frame`, `update_ui`, `notice_picture`.
 - [crates/neptron-input/src/hotkeys.rs](../../crates/neptron-input/src/hotkeys.rs): `Hotkeys::update`, `QUICK_MENU_COMBO`, `BLIND_RECOVERY_HOLD_NS`.
 - [crates/neptron-settings/src/builtin.rs](../../crates/neptron-settings/src/builtin.rs): the settings with their labels, choices, levels and safety.
-
-## Differences from docs/definition
-
-Against `docs/definition/08-frontend-and-ux.md`:
-
-1. Boundary table, row "In": the definition says the UI takes "a time step". The code has no time step: the UI has no clock, key repeat comes from the app, and the countdown comes from `PendingConfirm::remaining_ns`.
-2. Screens table, "First-boot wizard": there is none. The first boot shows Home (or the boot prompt of the guard). Output, monitor and picture are set on the display panel.
-3. Screens table, "Home": the definition lists "Settings". The code has `Settings`, also on the home with no games. `Favourites` and `Recent games` exist, but their lists are always empty (`Library::window`, and `ToggleFavourite` does nothing).
-4. Screens table, "Game list": no sort, filter or search. Menu (X) on a game sends a favourite toggle that the app ignores.
-5. Screens table, "Game page": there is none. Accept on a game launches it.
-6. Screens table, "Display panel": no geometry row. One test pattern (the grid). The panel also holds `Scanlines`, `Scanline strength` and the screensaver rows; `Hold Start for menu` is on the Input panel. `Output` is read-only.
-7. Screens table, "Settings" (full tree): the Settings page has six panels, `Display`, `Audio`, `Input`, `Library`, `Network` and `Machine`.
-8. "Settings model", "offers reset to inherited": there is no row or option for it. The Menu button (X) on a row resets it. A pad with two buttons cannot reset.
-9. "Quick menu", combination: Select+Start held for 0.5 s is fixed (`QUICK_MENU_COMBO`, `QUICK_MENU_HOLD_NS`), not configurable. The Start hold exists but is off by default (`input.menu_hold_start_seconds` = 0, max 10 s); the definition says the arcade default is a 2 s hold.
-10. "Quick menu", contents: the code has `Resume`, `Volume`, `Controller type`, `Game options`, `Picture` (`Game rotation`, `Picture shape`, `Picture style`, `Refresh rate`, `Scanlines`, `Scanline strength`, `Flicker filter`), `Picture position`, `Disc`, the save state rows, `Continue next time`, `Settings` (the global panels) and `Quit game`. No interlace, shader, controls or reset.
-11. "Quick menu", "Changes apply immediately": a picture mode or refresh rate change on a confirmed monitor applies at once with no dialog; on a monitor that is not confirmed it opens the confirm dialog and goes back with no Keep.
-12. "Quick menu", keep prompt: the buttons are `This game`, `System`, `All games`, with the focus on `This game`. Back in the prompt does nothing, as in every dialog with a choice (`docs/spec/ui-navigation.md`, "Back in a dialog"). The prompt appears only when a game-level change was made in this visit.
-13. "UX rules", "Everything works with a D-pad and two buttons": reset to inherited and favourites need the Menu button (X), and the quick menu needs Select and Start.
-
-Against the READMEs and code comments:
-
-14. The reasons of the picture rows come from `DeclineReason` (`pages::decline_text`); `docs/spec/video-policy-cases.md`, section 8.7, lists them.
-15. The UI opens the grid pattern from any `Page(GRID_PAGE)` row, also on a page of the quick menu. The app has such a row on the display page only.
-16. `Intent::SelectProfile` exists and the app handles it, but no screen sends it. The monitor changes through the `Screen type` option list (`SetValue`).
