@@ -824,7 +824,7 @@ owns = ["docs/hardware-checklist.md"]
 needs = ["M01", "M04", "M07", "M08"]
 gate = "Every check of the checklist has a recorded result"
 status = "in_progress"
-priority = 7
+priority = 6
 
 [[task]]
 id = "M14"
@@ -1077,7 +1077,7 @@ owns = ["docs"]
 needs = ["S06", "S08", "S10", "S11"]
 gate = "the owner's bench session"
 status = "pending"
-priority = 8
+priority = 7
 
 [[task]]
 id = "R01"
@@ -1217,7 +1217,7 @@ owns = ["os", "xtask", "crates/neptron-settings", "crates/neptron-ipc", "apps/ne
 needs = ["M13"]
 gate = "T2; image builds; boot-check; a review of the security of the image"
 status = "pending"
-priority = 9
+priority = 8
 
 [[task]]
 id = "T110"
@@ -1268,7 +1268,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "apps/neptron", "da
 needs = ["S10"]
 gate = "T2; core-trace; a guest check with a slow drive"
 status = "pending"
-priority = 10
+priority = 9
 
 [[task]]
 id = "T115"
@@ -1424,7 +1424,7 @@ status = "merged"
 id = "T130"
 wave = 17
 release = "0.2"
-name = "A faster gate and a smaller repository: tier 1 runs about 400 s against its budget of 120 s, so measure it, name the slow tests and make them faster (a change of the budget in docs/plan/01 is the owner's); the 36 turned goldens of apps/neptron are 72 MB of raw ppm files, so store them smaller with every pixel equal; from T125: a static check that refuses a letter range in a case pattern of the shell scripts under os/board, because the Linux runner cannot show that fault"
+name = "A faster gate and a smaller repository: tier 1 runs about 400 s against its budget of 120 s, so measure it, name the slow tests and make them faster (a change of the budget in docs/testing.md is the owner's); the 36 turned goldens of apps/neptron are 72 MB of raw ppm files, so store them smaller with every pixel equal; from T125: a static check that refuses a letter range in a case pattern of the shell scripts under os/board, because the Linux runner cannot show that fault"
 owns = ["xtask", "apps/neptron", "crates/neptron-testkit", "crates/neptron-ui"]
 needs = []
 gate = "T2"
@@ -1600,7 +1600,7 @@ owns = ["crates/neptron-gfx", "crates/neptron-libretro", "crates/neptron-session
 needs = ["T146"]
 gate = "T2; core-trace; the speed of a first run on the bench PC"
 status = "pending"
-priority = 11
+priority = 10
 
 [[task]]
 id = "T149"
@@ -1731,7 +1731,7 @@ owns = ["crates/neptron-ui", "apps/neptron", "docs/spec", "docs/flows"]
 needs = ["T159"]
 gate = "T2"
 status = "pending"
-priority = 5
+priority = 4
 
 [[task]]
 id = "T162"
@@ -1761,8 +1761,7 @@ name = "A mapping that shows where to press: the guided mapping shows the drawin
 owns = ["crates/neptron-input", "crates/neptron-ui", "apps/neptron", "crates/neptron-testkit", "data/input", "docs/spec", "docs/flows", "docs/hardware-checklist.md"]
 needs = ["T163"]
 gate = "T2"
-status = "in_progress"
-priority = 1
+status = "merged"
 
 [[task]]
 id = "T165"
@@ -1773,7 +1772,7 @@ owns = ["crates/neptron-session", "crates/neptron-libretro", "crates/neptron-inp
 needs = ["T164"]
 gate = "T3"
 status = "pending"
-priority = 2
+priority = 1
 
 [[task]]
 id = "T166"
@@ -1784,7 +1783,7 @@ owns = ["crates/neptron-session", "crates/neptron-settings", "crates/neptron-ui"
 needs = ["T165"]
 gate = "T2"
 status = "pending"
-priority = 3
+priority = 2
 
 [[task]]
 id = "T167"
@@ -1795,7 +1794,7 @@ owns = ["data/cores", "crates/neptron-library", "crates/neptron-libretro", "crat
 needs = []
 gate = "T2"
 status = "pending"
-priority = 6
+priority = 5
 
 [[task]]
 id = "T168"
@@ -1806,7 +1805,7 @@ owns = ["crates/neptron-session", "apps/neptron", "crates/neptron-testkit", "doc
 needs = []
 gate = "T2"
 status = "pending"
-priority = 4
+priority = 3
 
 [[task]]
 id = "T169"
