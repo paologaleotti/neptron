@@ -27,6 +27,7 @@ Relation to the other specs:
 14. Back in the trial `Keep this layout?` gives the old layout back at once, as in `Keep this picture?` (owner, Q2). The trial opens on `Keep` (2026-12-22).
 15. The level of a change (this game, this system, all games) is asked once, in the keep prompt at resume (owner, Q3).
 16. Overrides: one set for all players (owner, Q4).
+17. One button does one action of a game (owner, 2026-12-22). A change to a button that is in use swaps the two buttons. An action can have no button.
 
 ## 2. Words
 
@@ -56,7 +57,7 @@ Relation to the other specs:
 
 1. **The map** (layer 1). Raw input to letter, once per controller model, in `config/input/pads.toml`. It drives the menus. The minimum rule holds here and only here.
 2. **The layout** (layer 2). A table per system (and core) and per kind: for each letter of the game, which letter of the controller feeds it. NEPTRON ships it in `data/input/layouts.toml`. The player chooses one per game or per system, or `None`.
-3. **The overrides** (layer 3). For one letter of the game, which letter of the controller feeds it, or none. Kept at the game, system or global level of the settings. For each letter of the game the most specific level wins: game, then system, then all games, then the layout, then the same letter.
+3. **The overrides** (layer 3). For one letter of the game, which letter of the controller feeds it, or none. Kept at the game, system or global level of the settings. For each letter of the game the most specific level wins: game, then system, then all games, then the layout, then the same letter. One button does one action: section 8.3 has the rule.
 
 The session applies layers 2 and 3 to the pad of each port after the menu mask and before the core (section 10). The menus, the quick menu and the hotkeys read the port state, so they read layer 1 only. No layout and no override can change Accept, Back, the quick menu or the blind recovery.
 
@@ -81,7 +82,7 @@ The player has a stick with a lever and two rows of four buttons, wired to a USB
 | bottom row 1, 2, 3 | B, A, R2 | B, A, R | Weak, Medium, Strong Kick |
 | top row 4, bottom row 4 | L, L2 | L2, R2 | 3 Punches, 3 Kicks (FinalBurn Neo macros, needs-check) |
 
-**Layer 3.** The player wants Strong Punch on top row 4. In the quick menu, `Controls`, he chooses the row `Strong Punch`, presses top row 4, and answers `Swap`. The game's L now comes from L (top row 4) and the game's L2 from R (top row 3). Both rows show `Game`. At resume the keep prompt asks `This game`, `System` or `All games`; he keeps `This game`. Every other arcade game keeps the layout.
+**Layer 3.** The player wants Strong Punch on top row 4. In the quick menu, `Controls`, he chooses the row `Strong Punch`, presses top row 4, which does `3x Punch`, and answers `Swap`. The game's L now comes from L (top row 4) and the game's L2 from R (top row 3). Both rows show `Game`. At resume the keep prompt asks `This game`, `System` or `All games`; he keeps `This game`. Every other arcade game keeps the layout.
 
 **The King of Fighters '98, FinalBurn Neo (system `neogeo`).** FinalBurn Neo Classic puts Neo Geo A, B, C, D on B, A, Y, X. Layer 2 `A B C D in a row` (the default on an 8-button stick): the game's Y comes from R2, X from L2, R2 from Y, L2 from X. The bottom row gives A, B, C, D from left to right. In this game's Controls page the player can choose `Box: A C over B D` or `None`.
 
@@ -342,7 +343,7 @@ Hold A+B: leave          No input: leave in 24 s
 
 ### 7.3 The Controls page of a game
 
-A page of the quick menu, after `Volume` (`Controls`, icon `map_buttons`, so that it differs from `Controller type`). Its head line is `Player 1` with the name of the controller of port 0, or `No controller`. The head line only informs, so the focus never goes there. The page has no help box. T165 builds the head line, `Layout` and `Test controller`. T166 adds the action rows, which follow the input descriptors of the core for port 0. Picture 07 (landscape and portrait) shows the whole page.
+A page of the quick menu, after `Volume` (`Controls`, icon `map_buttons`, so that it differs from `Controller type`). Its head line is `Player 1` with the name of the controller of port 0, or `No controller`. The head line only informs, so the focus never goes there. The page has no help box. The action rows follow the input descriptors of the core for port 0. Picture 07 (landscape and portrait) shows the whole page.
 
 ```
 Street Fighter III: 3rd Strike > Controls
@@ -356,7 +357,7 @@ Street Fighter III: 3rd Strike > Controls
 | Weak Kick          B  bottom row 1  Default |
 | Medium Kick        A  bottom row 2  Default |
 | Strong Kick        R2 bottom row 3  Default |
-| 3 Punches          R  top row 3        Game |
+| 3x Punch           R  top row 3        Game |
 | Start                 Start         Default |
 | Coin                  Select        Default |
 | Up                    lever up      Default |
@@ -368,17 +369,22 @@ Accept: change                      Back: return
 - `Player 1`: the controller of port 0, whose places the rows show.
 - `Layout`: the layout of this game for the kind of that controller (7.4), and the level that set it. Disabled with `None for this system` when the system has no layout for any kind, and with `No controller` when port 0 has no controller. When the stored layout has no table for this kind, the row shows the default of the kind with the source `Default` (section 8). Menu (X) on the row removes the choice that the game level stores, also when that choice is not in use for this kind.
 - `Test controller`: the test of port 0, with the words of the game.
-- One row per action: the words of the game (cut with `...` at 18 characters, whole in the change prompt), the letter of the controller in the accent colour, its place, and the level that set it: `Game`, `System`, `All` or `Default` (the layout or no change; dim). An action with no button shows `none` as the place.
-- At the end: `Reset this game`, `Reset Neo Geo` (the name of the system), `Reset all games`. Each asks first: `Reset the controls of this game?`, `The buttons that this game changed go back to the Neo Geo controls.` A level with no override shows its row disabled with `Nothing to reset`. Menu (X) on an action row removes the override of the level that set it.
-- **No descriptors**: the rows are the letters of the RetroPad in order, with the letter as the label (`A`, `B`, ...), and a first information row `This game gives no names for its buttons.`
+- **The action rows**: one row per action that the game names, with its words, the letter of the controller in the accent colour, its place, and the level that set it: `Game`, `System`, `All` (accent colour) or `Default` (dim: the layout, or no change). The buttons come first, in the order of the core, then Start, Select and the directions. In portrait a row has two lines, with the letter and the place on the second.
+  - Start, Select and the directions show their place alone (`Start`, `Mode`, `lever up`). A stick press shows `left stick` or `right stick`. A controller of the kind `Other` has no places, so its rows show the letter alone.
+  - An action with no button shows `none` as the place. So does an action whose letter the kind does not have, unless the player pressed that button for this action: then the row shows the letter alone. An action that a swap moved to such a letter shows `none`, also when the encoder of the controller has a button for that letter.
+  - With no controller on port 0 there is no place to show, so the page has no action rows. The resets stay.
+- **No descriptors**: the rows are the 16 letters of the RetroPad (A, B, X, Y, L, R, L2, R2, L3, R3, Start, Select, the directions), with the letter as the label.
+- **The resets**, at the end: `Reset this game`, `Reset Neo Geo` (the name of the system; the folder in capitals, `Reset NES`, for a name of more than 16 characters) and `Reset all games`. Each asks first, with `Cancel` (focus) and `Reset`. A reset removes the buttons of its level and nothing else: the layout has Menu (X) on its own row. The row is enabled when the file of its level has a `[controls.letters]` of any content, also a damaged one. Else it is disabled with `Nothing to reset`.
+- **Menu (X) on an action row** removes the override of the level that set it. After a swap both rows go back together: the other half of the swap goes too, at the same level, also in a game with another layout than the game of the change. The override of an action that holds the returned button goes as well. So the way back never leaves two actions on one button, and never leaves an action without the button that it had by default. One action stays as it is: another one that the player left with no button by the hold. Menu (X) on its own row brings it back. On a row with the level `Default` it does nothing.
 - **A change, step by step**:
   1. Accept on `Strong Punch`.
-  2. A prompt over the page, as in 6.6: the drawing of the controller with the place of the action in the accent colour, `Press the button for Strong Punch`, `Now: R, top row 3.`, `Hold a button: Strong Punch gets no button.`, `Back on a keyboard or another pad: cancel.`, `No input: cancel in 12 s.` Every input of the controller is read here, A and B too.
+  2. The prompt, in the form of 6.6: the drawing of the controller with the place of the action in the accent colour, `Press the button for Strong Punch`, `Now: R, top row 3`, `No input: cancel in 12 s`, and the hints `Hold: none` and `Keyboard Back: cancel`. Every input of the controller is read here, A and B too. A button counts at its release. A button that is down when the prompt opens counts only after its release. A button held for `MAP_SKIP_HOLD_NS` leaves the action with no button. The times are those of the guided mapping.
   3. The player presses top row 4 (letter L).
-  4. When L already does another action (`3 Punches`), a dialog: title `Top row 4 does 3 Punches`, text `Swap the two buttons, or let top row 4 do both?`, buttons `Swap` (focus), `Both`. When L does nothing in this game, there is no dialog.
+  4. When L already does another action that the game names, a dialog: title `Top row 4 does 3x Punch`, text `Swap: top row 4 does Strong Punch, top row 3 does 3x Punch.`, buttons `Cancel` (focus) and `Swap`. When Strong Punch had no button, or one that the kind does not have, the text ends with `3x Punch has no button.` With no answer for 15 s nothing changes. When L does nothing, or feeds a letter that the game does not name, there is no dialog: the change is made at once.
   5. The row shows `L  top row 4  Game`. The change works at once in the game.
   6. At resume the keep prompt of the quick menu asks the level (7.6).
-- No override is refused. An action can have no button, a button can do two actions, any letter can be any action. The only hint is the neutral line of step 4.
+- When the controller goes away during a change, nothing changes, and a notice says so.
+- Any letter can be any action. The only limit is one action for each button (8.3). No text says that a change is wrong.
 
 ### 7.4 The layout choice of a game
 
@@ -403,6 +409,7 @@ Accept: use                         Back: cancel
 - The options are the layouts of the system for the kind of the controller of port 0, then `None: my buttons as they are`. The default of the kind has the mark `Default`; when the kind has no default, `None` has it. The small blue square is on the option in use. A long option takes two lines in portrait.
 - A kind with no layout in a system that has layouts for other kinds (a gamepad in a Neo Geo game) shows the list with the one option `None`.
 - The drawing shows the actions of the game on the places of the focused option. Under it stands the name of the controller. The names come from the input descriptors of the core at run time; the tables give only the places. The word `button` is left out. A name has at most 3 characters, and 2 on a gamepad, whose buttons are small. One word gives its first characters (`A` for `Button A`, `ABC` for `Buttons ABC`, `Jum` for `Jump`), and several words give their initials (`WP` for `Weak Punch`, `3P` for `3 Punches`). Two actions never have one name: when the names are the same, each shows more of its last word (`SLe` for `Shoot Left`, `SLo` for `Shoot Low`), and when that does not tell them apart, its first character and a digit (`A1`, `A2`).
+- The drawing shows what the layout gives. The buttons that the player changed (7.3) go on top of the layout in use, and their rows show them.
 - A button that the game does not use is an empty outline. With no descriptors from the core each button shows its letter of the RetroPad. Start, Select and the directions keep their own names.
 - A pick stores the id of the layout, or `none`, and acts at once in the game. A pick of the option in use changes nothing, with one exception: when the stored choice is not in use for this kind, the pick replaces it.
 - The choice is written at the game level, as every quick menu change, and the keep prompt can move it to the system level (7.6). A layout has no all-games level: the layouts belong to a system.
@@ -437,16 +444,19 @@ The changes of the Controls page are game-level changes of the quick menu. They 
 |Keep the new settings for this game  |
 |only, for all games of this system,  |
 |or for all games?                    |
-|Changed: Strong Punch, 3 Punches.    |
+|Changed: Strong Punch, 3x Punch.     |
 |                                     |
 | [This game]  [System]  [All games]  |
 +-------------------------------------+
 ```
 
-- The new line `Changed:` names the actions (at most 3, then `and 2 more`). It shows for every kind of change, not only controls.
+- The line `Changed:` names the changes (at most 3, then `and 2 more`). It shows for every kind of change, not only controls. An action counts when this game has a button for it that it did not have when the quick menu opened. A button that went back to its default is no change.
+- An answer moves only the buttons of this visit. The game at hand plays the same after each answer. When a move alone would change it, for example because the system has a button of its own and the answer is `All games`, the game keeps its buttons too.
+- The wider file is written first, and the file of the game loses its buttons only after that write. When the wider file cannot be written, the buttons stay at the game level, and the player gets the notice of the failed write.
+- The prompt has no button that takes the changes back. Menu (X) on a row and the resets do that.
 - `All games` keeps the overrides of letters at the global level. A layout belongs to a system, so `All games` stores it at the system level, the widest level it has: the next game of that system has the layout, and other systems do not change. The other changes of the same prompt go to all games.
 - The owner chose this time (Q3): one question, the one the player knows. No question comes after each change or when the player leaves the Controls page.
-- The Controls page of a system (Settings > Systems > the system > `Controls`) and of all games (Settings > Input > `Controls of all games`) write at their own level, with no prompt. With no game they have no words: the rows are the letters, with places of the controller of port 0.
+- Planned, no task: a Controls page of a system and of all games in Settings.
 
 ## 8. The layouts of each system (layer 2)
 
@@ -530,6 +540,18 @@ pad6 = { b = "y", y = "x", a = "b", x = "a" }
 - A damaged file never stops the boot or a game. A missing file, a file that does not parse or a file of another format gives no layouts. A `[[system]]` entry with a damaged layout is lost whole: without that layout the next one (`Box`) would become the default with no notice. The other systems keep theirs. The games of a lost entry get `None`, and each problem is a log line `input: layouts.toml: ...`.
 - `data/input/controllers.toml`, format 1: `[[controller]]` with `vendor`, `product` (hex), `name` (for the reader), `kind` and `source`. It has no map fix: a different button order of a known controller is a line in `data/input/gamecontrollerdb.txt`, so one file holds every map that NEPTRON ships.
 
+### 8.3 One button, one action
+
+The overrides go on top of the layout, the widest level first: all games, then the system, then the game. The result is always one-to-one. One function gives it to the page, to the prompt and to the game (`OverrideLayers::resolve`).
+
+- An override gives its action a button. The action that had this button takes the button that became free. So a stored swap that meets the layout of another system or of another kind leaves no button that does nothing. The row of the action that moved shows the level of the override that moved it.
+- An action with no button (`""`) stays with none. Its button is free, and does nothing.
+- Two overrides of one level that name the same button: the later one, in the order of the letters, loses its button, and the log has a line. This can come only from a file that was changed by hand.
+- A change writes only the actions whose button changes: the one that the player chose, and the one that had the button. An action that would lose its button only because of this change gets an entry too. The other overrides of the level stay as they are, also when another layout is on screen. An action that goes back to what the wider levels give loses its entry.
+- The keep prompt does the same at the wider level. An action of that level that loses its button to a kept change gets a new entry there.
+- A swap is one choice and one moved action, and the moved action names the choice. Menu (X) removes the choice, all that it moved, and the overrides that stand on a returned button in the layout on screen.
+- Two swaps can move one action: A takes the button of X, then B takes the button that X got. X then names the last choice, B. In the layout of the change Menu (X) takes both swaps back. In another layout it can take only one choice back, and the other choice stays. Menu (X) on its row or the reset removes it.
+
 ## 9. The stored formats
 
 All additions are append-only.
@@ -554,31 +576,32 @@ kind = "stick8"
 layout = "box"        # game and system levels only
 
 [controls.letters]
-l = "l"               # the game's L comes from the controller's L
-l2 = "r"
-r3 = ""               # the game's R3 gets no button
+l = "l"               # the player gave the game's L the controller's L
+l2 = "moved_r_by_l"   # the choice for L took the button of L2, which got R
+r3 = ""               # the player left the game's R3 with no button
 ```
 
 - `layout` is the schema key `controls.layout`: `auto` (the default: each controller gets the default of its kind), `none`, or the id of a layout. An id that no layout of the system has acts as `auto`.
-- `[controls.letters]` comes with T166.
+- `[controls.letters]` has a letter of the game as the key and a letter of the controller, or `""` for no button, as the value. Every level can hold it. The names are the control keys of `pads.toml`. The other half of a swap is `moved_<letter>_by_<action>`: the letter that it got, and the letter of the game whose choice took its button. With no button for it, it is `moved_by_<action>`. It gives the action the same button as the letter alone. The rest says that the player did not choose this button, and which choice is the other half, so the pair is certain on every layout. The rows (7.3) and the way back need both.
+- A moved entry whose choice is not in the file acts as its button. Menu (X) on its row removes it, with the other entries that the same choice moved.
 - An older build reports `[controls]` as unknown keys, keeps them in the file and ignores them.
 - One table serves every port: an override names letters, so it means the same on every controller of the player (owner decision Q4: two identical sticks need one change).
-- A key that is not a letter, or a value that is not a letter or `""`, is skipped with a log line.
+- A key that is not a letter, or a value that has none of the forms above (`moved_`, `moved_r` and an entry that is moved by its own action too), is skipped with a log line, and so is the second of two letters with one button. The other entries stay. A damaged table never stops a game. A reset removes the whole table of its level, with the damaged entries.
 
 ## 10. Where each part sits in the code
 
 | Part | Crate | Notes |
 | --- | --- | --- |
-| `Kind`, the places of each kind, the proposal of section 5, the steps of 6.3, the lookup of a controller by vendor and product, `ControlTable` (`control_table.rs`), the layouts of a system and the one that a kind gets (`game_layout.rs`) | `neptron-input` | pure, tested with no I/O. `ControlTable::with` puts an override of T166 on top of a layout |
+| `Kind`, the places of each kind, the proposal of section 5, the steps of 6.3, the lookup of a controller by vendor and product, `ControlTable` (`control_table.rs`), the layouts of a system and the one that a kind gets (`game_layout.rs`), the overrides of the three levels and what they give (`overrides.rs`), the prompt for one button (`letter_prompt.rs`) | `neptron-input` | pure, tested with no I/O. `ControlTable` is one-to-one, and `with` swaps two buttons |
 | `watch(Option<PadKey>)` and `watched()` on `PadRoster`: the raw state of a pad that keeps sending its events | `neptron-input` (`sdl.rs`, `scripted.rs`) | ADR 0038 |
 | `pad_facts(PadKey)` on `PadRoster`: the USB ids, the printed labels and the known map of a pad | `neptron-input` (`facts.rs`, `sdl.rs`, `scripted.rs`) | ADR 0039 |
 | The guided mapping by kind, one letter for each input, two inputs for an axis | `neptron-input` (`guided.rs`, `player_map.rs`) | |
-| The game pad of each port: `PadMask::pad`, then the `ControlTable` of the port, then `host.set_pad` | `neptron-session` (`pads.rs`, `session/frame.rs`) | `Session::set_controls(port, table)` at launch, at a change of the layout, and when a controller comes, goes or moves; `Session::watch` in a game. ADR 0040 |
+| The game pad of each port: `PadMask::pad`, then the `ControlTable` of the port, then `host.set_pad` | `neptron-session` (`pads.rs`, `session/frame.rs`) | `Session::set_controls(port, table)` at launch, at a change of the layout or of a button, and when a controller comes, goes or moves; `Session::watch` in a game. ADR 0040 |
 | A trigger follows its letter: the game's L2Analog takes the travel of the controller letter that feeds L2 (0 or 32767 for a button) | `neptron-session` | |
 | The input descriptors to the app | `neptron-libretro` (exists), re-exported through `neptron-session` | no change of the host |
-| `[controls]` in the settings files, its levels and reset | `neptron-settings` | `layout` is an entry of the schema. `[controls.letters]` (T166) is like `[core.<id>]` |
+| `[controls]` in the settings files, its levels and reset | `neptron-settings` | `layout` is an entry of the schema. `[controls.letters]` is a table of its own, like `[core.<id>]`: `Layer::letters`, `set_letter`, `remove_letter` |
 | The drawings, the test screen, the steps with a drawing, the Controls rows, the kind picker | `neptron-ui` | own types; `Snapshot::pad_test` is `Copy` |
-| The pages, the files, the notices, the keep prompt line | `apps/neptron` | It parses `controllers.toml` (`controllers.rs`), `layouts.toml` (`layouts.rs`) and `pads.toml` (`pad_maps.rs`) and gives `neptron-input` plain data. A missing or damaged `controllers.toml` or `layouts.toml` gives log lines and never stops the boot. `controls_page.rs` makes the Controls page and the table of a controller, `shell/controls.rs` gives the tables to the session |
+| The pages, the files, the notices, the keep prompt line | `apps/neptron` | It parses `controllers.toml` (`controllers.rs`), `layouts.toml` (`layouts.rs`) and `pads.toml` (`pad_maps.rs`) and gives `neptron-input` plain data. A missing or damaged `controllers.toml` or `layouts.toml` gives log lines and never stops the boot. `controls_page.rs` makes the Controls page and the table of a controller, `shell/controls.rs` gives the tables to the session. `game_controls.rs` makes the action rows, the resets and the texts of a change, and `shell/game_controls.rs` carries them out |
 | `layouts.toml`, `controllers.toml` | `data/input` | |
 
 The frame thread allocates nothing for this work: `ControlTable` is a fixed array per port (`Copy`), resolved off the frame (at launch and at a change); the test reads `RawState` and the port state (`Copy`); its texts are built again each frame, into fixed buffers of the snapshot.
@@ -624,9 +647,9 @@ The frame thread allocates nothing for this work: `ControlTable` is a fixed arra
 
 ### T166: the controls of a game
 
-- Delivers: the action rows with the descriptors, the change with the `Swap` or `Both` dialog, an action with no button, the level of each row, Menu (X) on a row, the three resets, the `Changed:` line of the keep prompt, the Controls pages of a system and of all games.
-- Tests: resolution game > system > all > layout; a reset per level; `Both` and `Swap`; no override can change a menu action or the hotkeys (a game with A and B swapped and the quick menu still opens with Accept on A); no descriptors; the crawler reaches each row kind.
-- Goldens: `screens/game-controls`, `-override`, `-no-descriptors`, `screens/controls-swap`, `screens/keep-changed`, landscape and portrait.
+- Delivers: the action rows with the descriptors, the change with the `Swap` question, an action with no button, the level of each row, Menu (X) on a row, the three resets, the `Changed:` line of the keep prompt.
+- Tests: resolution game > system > all > layout; a reset per level; `Swap`; one button for each action with any single override on every shipped layout and kind; the way back of both rows of a swap, on every layout; a change on one layout leaves the stored buttons of another; no override can change a menu action, the quick menu combination or the hotkeys (a game with A and B swapped and the quick menu still opens with Accept on A); no descriptors; a damaged file; two players; the crawler reaches each row kind.
+- Goldens: `screens/game-controls`, `-override`, `-no-button`, `-no-names`, `-gamepad`, `-resets`, `-no-resets`; `screens/controls-change`, `-swap`, `-reset-game`, `-reset-system`, `-reset-all`; `screens/quick-menu-keep-controls`; all in landscape and portrait. `screens/controls-swap-no-button` in landscape.
 - Hardware: change and reset at each level in a game on the CRT.
 
 ## 12. The pictures
@@ -649,7 +672,7 @@ In `target/ui/controls-design/`, PNG at 3x, made with the real font and palette 
 | `11-controller-page-other@3x.png` | page of a controller of the kind `Other` |
 | `11b-test-other@3x.png` | test of a controller of the kind `Other` |
 
-The screens as built are the goldens of section 11. They differ from the pictures in the texts that the owner removed (no explaining sentence), in the first focus of the trial, and in the question of 6.6.
+The screens as built are the goldens of section 11. They differ from the pictures in the texts that the owner removed (no explaining sentence), in the first focus of the trial, in the question of 6.6, and in the question of a swap in a game (`Cancel` and `Swap`, 7.3).
 
 ## 13. Known limits
 
@@ -657,6 +680,7 @@ The screens as built are the goldens of section 11. They differ from the picture
 - A two-player encoder that shows as one device plays as one port.
 - The overrides cover the buttons and the directions. The sticks and the trigger travel pass as they are.
 - A controller of a known map whose SDL3 mapping is not readable cannot change one button alone (6.6).
+- An override holds letters and not places. A change kept for `All games` can meet a system with another layout: there the same letters are on other places, so the change moves other buttons than in the game where the player made it. Menu (X) on the row of either action of the swap removes the whole swap, for all games.
 - Turbo and macros of the player are not built.
 - The keyboard shares port 0 with the first pad. While a pad is on port 0, the keyboard goes through the table of that pad. A keyboard alone keeps its letters.
 - A controller that is plugged in during a game gets its table one frame after it connects.
