@@ -1778,10 +1778,10 @@ id = "T166"
 wave = 18
 release = "0.2"
 name = "Controls of a game in the quick menu: a page lists what each button does in this game with the words of the game, the player changes a button for this game, this system or all games, sees which level set each line and resets each level; no override changes the menus."
-owns = ["crates/neptron-session", "crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "crates/neptron-testkit", "docs/spec", "docs/flows", "docs/hardware-checklist.md"]
+owns = ["crates/neptron-session", "crates/neptron-input", "crates/neptron-settings", "crates/neptron-ui", "apps/neptron", "crates/neptron-testkit", "docs/spec", "docs/flows", "docs/adr", "docs/hardware-checklist.md"]
 needs = ["T165"]
 gate = "T2"
-status = "pending"
+status = "in_progress"
 priority = 1
 
 [[task]]
