@@ -38,7 +38,13 @@ Before a task starts and before and after each merge: `core.bare` is false, the 
 
 ## Rule 20 in full
 
-Ask the owner first. Before a large piece of work starts, the orchestrator asks the owner the questions about its logic and its product behaviour: what the user sees (a screen, a text, the picture, the sound, the controls) and which rule decides each case, with the options for each question. No implementer starts until the owner has answered the questions that shape the result. A design step (a spec, an ADR, mock pictures) can run before the answers; it lists its questions and writes no product code. Choices that are internal to the code stay with the orchestrator and go in the report.
+Before a task starts, the orchestrator asks the owner the product questions of the task: what the user sees (a screen, a text, the picture, the sound, the controls) and which rule decides each case. Each question comes with its options and a recommendation. No implementer starts until the owner has answered the questions that shape the result.
+
+A large UI task starts with a design step: a spec and mock pictures of the main cases. The design step lists its questions and writes no product code. The implementation starts only when the design is sound and the owner approves it.
+
+During the work, the orchestrator decides the small details itself, from the approved design, the specs and the known rules of the owner: plug and play, intuitive, a helper never limits the player (`docs/spec/controls.md`, decision 11; this does not concern the monitor rails), and rule 23. It does not stop the task for each detail. It sends the owner the pictures of the main cases while the work goes on, for UI work and for anything important, and the owner can change a thing after. A question that changes the scope, the direction of the product or the order of the board, or that cannot be undone cheaply, goes to the owner first.
+
+Choices that are internal to the code stay with the orchestrator and go in the report.
 
 ## Rule 21 in full
 
