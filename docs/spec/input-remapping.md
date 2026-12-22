@@ -56,8 +56,11 @@ A map of the player always reads raw indices (`RawInput::JoyButton`, `JoyHat`, `
 | Half axis `i`, `+` or `-`, from the centre | a button control | down when the axis is at `MAP_AXIS_THRESHOLD` (16384, half travel) or past it, on that side |
 | Half axis `i`, `+` or `-`, from an end | a button control | for an axis that rests at one end (a trigger): down when the axis has moved past the middle (0) towards the other end |
 | Stick axis `i`, normal or inverted | an axis control (`LeftX`, `LeftY`, `RightX`, `RightY`) | the value through `STICK_DEAD_ZONE`, negated when inverted |
+| Pair: two digital inputs (each a button, a hat direction or a half axis) | an axis control | full travel to the minus side while the first is down, to the plus side while the second is down, the centre while both or none are |
 
-A raw input can drive more than one control: an axis can be the left stick and, through two half axis bindings, the D-pad.
+**One raw input has one letter.** `PlayerMap::set` refuses an input that drives another control (`BindingError::InputTaken`), and it is the only way to build a map, so the guided mapping, a change, a stored file and the known map of a pad follow one rule. A stick and a half axis of one axis are one input, and a pair has the inputs of its two halves.
+
+The one case beside it: the axis of the left stick can also drive the two directions along it, through half axis bindings. A pad with no hat has its D-pad there. When the stick reads that axis against the directions, the directions count as missing (`PlayerMap::menu_gaps`).
 
 ## The guided mapping
 
@@ -168,7 +171,7 @@ left_y = "-a1"
 - `identity` is the identity of the pad, 16 hex digits. `name` is for the reader of the file.
 - A control key holds its binding. A control with no key has no binding (it was skipped).
 - The control keys: `b`, `y`, `select`, `start`, `up`, `down`, `left`, `right`, `a`, `x`, `l`, `r`, `l2`, `r2`, `l3`, `r3`, `left_x`, `left_y`, `right_x`, `right_y`.
-- The binding texts: `b3` (button 3), `h0up`, `h0right`, `h0down`, `h0left` (hat 0), `a2+` and `a2-` (a half of axis 2 from the centre), `a4+full` and `a4-full` (axis 4 from its end), `a0` and `-a0` (a stick axis, normal or inverted). A stick text is valid only for an axis control, and the other texts only for a button control.
+- The binding texts: `b3` (button 3), `h0up`, `h0right`, `h0down`, `h0left` (hat 0), `a2+` and `a2-` (a half of axis 2 from the centre), `a4+full` and `a4-full` (axis 4 from its end), `a0` and `-a0` (a stick axis, normal or inverted), `b4,b5` (two digital inputs for one axis, minus then plus; each part is a digital text). A stick text and a pair are valid only for an axis control, and the other texts only for a button control. An older build reads a pair as a damaged binding.
 - **Append-only.** A key is never renamed or removed. A new key is added, and an older build ignores it. An entry with a damaged binding loses that binding only, with a log line. An entry with no valid identity is skipped. A file that does not parse, whose `pad` key is not a list, or whose version is not a number, reads as no map, with a notice, and the app refuses to write it, so the file of the player is never lost. While the file cannot be written, `Map buttons` and `Reset layout` are disabled with the reason `File cannot be written`, and `Set up this controller` opens the Input panel.
 - An identity is compared as a value: an entry written by hand in capitals is the same identity. When the file has more than one entry of an identity, the last one is the map in memory; `Keep` replaces that entry, with its unknown keys, and drops the others; `Reset layout` removes them all.
 - The text of the file is made before anything changes. When it cannot be made, the layout is not kept, nothing is written, and the player gets a notice.

@@ -84,7 +84,7 @@ pub use pad_test::{
     test_bindings,
 };
 pub use player_map::{
-    Binding, BindingError, CONTROL_KEYS, HatDirection, MAP_AXIS_THRESHOLD, MENU_CONTROLS,
+    Binding, BindingError, CONTROL_KEYS, Digital, HatDirection, MAP_AXIS_THRESHOLD, MENU_CONTROLS,
     PlayerMap, control_key, control_of_key, is_axis,
 };
 pub use port_table::PadId;

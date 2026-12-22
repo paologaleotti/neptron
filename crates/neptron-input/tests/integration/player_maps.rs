@@ -87,7 +87,7 @@ const PAD0: u32 = GAMEPAD_DEVICE_BASE;
 fn the_mapper_reads_each_kind_of_binding_of_a_player_map() {
     let player = map(&[
         (Control::A, Binding::Button(3)),
-        (Control::B, Binding::Button(3)),
+        (Control::B, Binding::Button(2)),
         (
             Control::Up,
             Binding::Hat {
@@ -161,8 +161,8 @@ fn the_mapper_reads_each_kind_of_binding_of_a_player_map() {
     assert_eq!(
         controls(&out),
         [
-            (PAD0, Control::B, 1),
             (PAD0, Control::A, 1),
+            (PAD0, Control::B, 1),
             (PAD0, Control::Up, 1),
             (PAD0, Control::Left, 1),
             (PAD0, Control::LeftX, 32_767),
@@ -561,4 +561,40 @@ fn a_map_of_the_player_with_no_trigger_lacks_triggers() {
         .unwrap();
     assert!(mapper.lacks_triggers(none));
     assert!(!mapper.lacks_triggers(one));
+}
+
+#[test]
+fn two_digital_inputs_drive_an_axis_and_a_new_map_starts_from_the_centre() {
+    let mut pads = ScriptedPads::new(PortRule::Menus, &Roster::new());
+    let test = pads.clone();
+    let one = test.plug_joystick(pad(3, 1), counts(12, 1, 0));
+    let mut player = map(&hat_dpad());
+    for (control, text) in [
+        (Control::A, "b0"),
+        (Control::B, "b1"),
+        (Control::LeftX, "b4,b5"),
+    ] {
+        player.set(control, Binding::parse(text).ok()).unwrap();
+    }
+    pads.set_player_maps(&maps_of(pad(3, 1).identity, player));
+    assert!(poll(&mut pads).is_empty());
+    test.set_joy_button(one, 4, true);
+    assert_eq!(poll(&mut pads), [(PAD0, Control::LeftX, -32_767)]);
+    assert!(poll(&mut pads).is_empty(), "a hold is one event");
+    test.set_joy_button(one, 5, true);
+    assert_eq!(poll(&mut pads), [(PAD0, Control::LeftX, 0)]);
+    test.set_joy_button(one, 4, false);
+    assert_eq!(poll(&mut pads), [(PAD0, Control::LeftX, 32_767)]);
+
+    // The capture releases the axis. After it the state is read again.
+    pads.capture(Some(pad(3, 1).key()));
+    assert_eq!(poll(&mut pads), [(PAD0, Control::LeftX, 0)]);
+    test.set_joy_button(one, 5, false);
+    test.set_joy_button(one, 4, true);
+    pads.capture(None);
+    assert_eq!(
+        poll(&mut pads),
+        [(PAD0, Control::LeftX, -32_767)],
+        "no event of the input held before the capture"
+    );
 }

@@ -181,7 +181,13 @@ impl PadTest {
 
     /// The time left before the test leaves with no input, in nanoseconds.
     pub fn remaining_ns(&self, now_ns: u64) -> u64 {
-        TEST_IDLE_TIMEOUT_NS.saturating_sub(now_ns.saturating_sub(self.last_input_ns))
+        TEST_IDLE_TIMEOUT_NS.saturating_sub(self.idle_ns(now_ns))
+    }
+
+    /// The time since the last input, or since the opening, in
+    /// nanoseconds.
+    pub fn idle_ns(&self, now_ns: u64) -> u64 {
+        now_ns.saturating_sub(self.last_input_ns)
     }
 
     /// True while the test reads the pad as the standard layout: button
@@ -215,6 +221,17 @@ impl PadTest {
     /// The input of `letter`, or `None` for a letter with no input.
     pub fn input_of(&self, letter: Control) -> Option<TestInput> {
         self.bindings.get(letter).map(|binding| match binding {
+            Binding::Pair { plus, .. } if Binding::from(plus).value(&self.state) != 0 => {
+                self.input_of_part(plus.into())
+            }
+            other => self.input_of_part(other),
+        })
+    }
+
+    /// The input of a binding that reads one raw input, or the minus input
+    /// of a pair.
+    fn input_of_part(&self, part: Binding) -> TestInput {
+        match part {
             Binding::Button(index) => TestInput::Button(index),
             Binding::Hat { index, direction } => TestInput::Hat { index, direction },
             Binding::HalfAxis {
@@ -224,7 +241,8 @@ impl PadTest {
                 index,
                 positive: self.state.axis(index) >= 0,
             },
-        })
+            Binding::Pair { minus, .. } => self.input_of_part(minus.into()),
+        }
     }
 
     /// The input that holds `direction` (`Up` to `Right`) now: the input of
@@ -272,6 +290,7 @@ impl PadTest {
                     value
                 })
             }
+            pair @ Binding::Pair { .. } => Some(pair.value(&self.state)),
             _ => None,
         }
     }
@@ -441,8 +460,8 @@ impl PadTest {
     /// with no letter, whose shape is not known.
     fn axis_moved(&self, index: u8, value: i16) -> i32 {
         let mut rest = None;
-        for (_, binding) in self.bindings.bindings() {
-            match binding {
+        for part in self.bindings.bindings().flat_map(|(_, b)| b.parts()) {
+            match part {
                 Binding::HalfAxis {
                     index: i,
                     positive,
@@ -494,9 +513,9 @@ impl PadTest {
         if self.standard {
             return STANDARD_TRIGGER_AXES.iter().any(|(_, i)| *i == index);
         }
-        self.bindings.bindings().any(|(_, binding)| {
-            matches!(binding, Binding::HalfAxis { index: i, full: true, .. } if i == index)
-        })
+        self.bindings.bindings().flat_map(|(_, b)| b.parts()).any(
+            |part| matches!(part, Binding::HalfAxis { index: i, full: true, .. } if i == index),
+        )
     }
 }
 
@@ -522,6 +541,9 @@ fn drives(binding: Binding, input: TestInput) -> bool {
             },
         ) => index == i && (full || positive == side),
         (Binding::Stick { index, .. }, TestInput::Axis { index: i, .. }) => index == i,
+        (Binding::Pair { minus, plus }, input) => {
+            drives(minus.into(), input) || drives(plus.into(), input)
+        }
         _ => false,
     }
 }

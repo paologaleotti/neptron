@@ -97,11 +97,48 @@ pub enum Binding {
         /// True when the value is negated.
         inverted: bool,
     },
+    /// Two digital inputs as a RetroPad axis: at an end while one is down,
+    /// at the centre while none or both are.
+    Pair {
+        /// The input of the left or the upper end.
+        minus: Digital,
+        /// The input of the right or the lower end.
+        plus: Digital,
+    },
+}
+
+/// A raw input that is down or not: one half of [`Binding::Pair`]. Each
+/// variant reads as the variant of [`Binding`] with the same name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Digital {
+    /// A button.
+    Button(u8),
+    /// One direction of a hat.
+    Hat {
+        /// The hat index.
+        index: u8,
+        /// The direction.
+        direction: HatDirection,
+    },
+    /// One side of an axis.
+    HalfAxis {
+        /// The axis index.
+        index: u8,
+        /// True for the positive side.
+        positive: bool,
+        /// True for an axis that rests at the other end.
+        full: bool,
+    },
 }
 
 /// The bindings of every RetroPad control of one controller model. A fixed
 /// value, so the mapper keeps one per pad with no allocation. A control
 /// with no binding is never down.
+///
+/// One raw input has one letter: [`PlayerMap::set`] refuses an input that
+/// drives another control. The one case beside it is a pad with its D-pad
+/// on the axis of its left stick: that axis can drive the stick and the
+/// two directions along it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct PlayerMap {
     bindings: [Option<Binding>; MAPPED_COUNT],
@@ -112,7 +149,7 @@ pub struct PlayerMap {
 #[non_exhaustive]
 pub enum BindingError {
     /// The text is no binding.
-    #[error("\"{text}\" is not a binding (b3, h0up, a2+, a4+full, a0 or -a0)")]
+    #[error("\"{text}\" is not a binding (b3, h0up, a2+, a4+full, a0, -a0 or b4,b5)")]
     BadText {
         /// The text.
         text: String,
@@ -133,6 +170,16 @@ pub enum BindingError {
     WrongKind {
         /// The control.
         control: Control,
+        /// The binding, as text.
+        binding: String,
+    },
+    /// The raw input of the binding drives another control already.
+    #[error("{binding} drives {other:?} already, so it cannot drive {control:?} too")]
+    InputTaken {
+        /// The control that asks for the input.
+        control: Control,
+        /// The control that has it.
+        other: Control,
         /// The binding, as text.
         binding: String,
     },
@@ -162,9 +209,29 @@ impl HatDirection {
     }
 }
 
+impl From<Digital> for Binding {
+    fn from(digital: Digital) -> Self {
+        match digital {
+            Digital::Button(index) => Self::Button(index),
+            Digital::Hat { index, direction } => Self::Hat { index, direction },
+            Digital::HalfAxis {
+                index,
+                positive,
+                full,
+            } => Self::HalfAxis {
+                index,
+                positive,
+                full,
+            },
+        }
+    }
+}
+
 impl Binding {
     /// Reads the text of a binding: `b3`, `h0up`, `h0right`, `h0down`,
-    /// `h0left`, `a2+`, `a2-`, `a4+full`, `a4-full`, `a0` or `-a0`.
+    /// `h0left`, `a2+`, `a2-`, `a4+full`, `a4-full`, `a0`, `-a0`, or two
+    /// digital inputs for an axis, the minus end first: `b4,b5`,
+    /// `h0left,h0right`.
     ///
     /// # Errors
     ///
@@ -175,6 +242,18 @@ impl Binding {
         let bad = || BindingError::BadText {
             text: text.to_owned(),
         };
+        if let Some((minus, plus)) = text.split_once(',') {
+            // The error names the whole text of the pair.
+            let half = |part: &str| match Self::parse(part) {
+                Ok(half) => half.digital().ok_or_else(bad),
+                Err(BindingError::BadText { .. }) => Err(bad()),
+                Err(other) => Err(other),
+            };
+            return Ok(Self::Pair {
+                minus: half(minus)?,
+                plus: half(plus)?,
+            });
+        }
         let binding = if let Some(rest) = text.strip_prefix('b') {
             Self::Button(number(rest).ok_or_else(bad)?)
         } else if let Some(rest) = text.strip_prefix('h') {
@@ -222,10 +301,45 @@ impl Binding {
         Ok(binding)
     }
 
-    /// True when the binding can drive `control`: a stick binding drives
+    /// True when the binding can drive `control`: a stick or a pair drives
     /// an axis control, every other binding a button control.
     pub fn fits(&self, control: Control) -> bool {
-        matches!(self, Self::Stick { .. }) == is_axis(control)
+        matches!(self, Self::Stick { .. } | Self::Pair { .. }) == is_axis(control)
+    }
+
+    /// The binding as a digital input, or `None` for one that drives an
+    /// axis control.
+    pub fn digital(&self) -> Option<Digital> {
+        match *self {
+            Self::Button(index) => Some(Digital::Button(index)),
+            Self::Hat { index, direction } => Some(Digital::Hat { index, direction }),
+            Self::HalfAxis {
+                index,
+                positive,
+                full,
+            } => Some(Digital::HalfAxis {
+                index,
+                positive,
+                full,
+            }),
+            Self::Stick { .. } | Self::Pair { .. } => None,
+        }
+    }
+
+    /// The bindings that read one raw input each: the two halves of a
+    /// pair, or the binding itself.
+    pub fn parts(&self) -> impl Iterator<Item = Self> + use<> {
+        let (first, second) = match *self {
+            Self::Pair { minus, plus } => (minus.into(), Some(plus.into())),
+            single => (single, None),
+        };
+        core::iter::once(first).chain(second)
+    }
+
+    /// True when one raw input drives both bindings: a stick overlaps with
+    /// each side of its axis, and a pair with each of its halves.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.parts().any(|a| other.parts().any(|b| one_input(a, b)))
     }
 
     /// The value of the control that the binding drives, in the raw state
@@ -237,11 +351,20 @@ impl Binding {
             Self::Button(index) => index < counts.buttons,
             Self::Hat { index, .. } => index < counts.hats,
             Self::HalfAxis { index, .. } | Self::Stick { index, .. } => index < counts.axes,
+            Self::Pair { .. } => true,
         };
         if !held {
             return 0;
         }
         match *self {
+            Self::Pair { minus, plus } => {
+                let down = |half: Digital| Self::from(half).value(state) != 0;
+                match (down(minus), down(plus)) {
+                    (true, false) => -i16::MAX,
+                    (false, true) => i16::MAX,
+                    _ => 0,
+                }
+            }
             Self::Button(index) => i16::from(state.button(index)),
             Self::Hat { index, direction } => i16::from(state.hat(index).has(direction.bit())),
             Self::HalfAxis {
@@ -255,6 +378,10 @@ impl Binding {
 
     fn check_index(&self) -> Result<(), BindingError> {
         let (what, index, max) = match *self {
+            Self::Pair { minus, plus } => {
+                Self::from(minus).check_index()?;
+                return Self::from(plus).check_index();
+            }
             Self::Button(index) => ("button", index, MAX_RAW_BUTTONS),
             Self::Hat { index, .. } => ("hat", index, MAX_RAW_HATS),
             Self::HalfAxis { index, .. } | Self::Stick { index, .. } => {
@@ -291,6 +418,9 @@ impl fmt::Display for Binding {
                 let sign = if inverted { "-" } else { "" };
                 write!(f, "{sign}a{index}")
             }
+            Self::Pair { minus, plus } => {
+                write!(f, "{},{}", Self::from(minus), Self::from(plus))
+            }
         }
     }
 }
@@ -311,14 +441,22 @@ impl PlayerMap {
     /// # Errors
     ///
     /// [`BindingError::WrongKind`] when the binding cannot drive the
-    /// control, and [`BindingError::IndexTooHigh`] for an index past the
-    /// limits. The map does not change.
+    /// control, [`BindingError::IndexTooHigh`] for an index past the
+    /// limits, and [`BindingError::InputTaken`] when its input drives
+    /// another control. The map does not change.
     pub fn set(&mut self, control: Control, binding: Option<Binding>) -> Result<(), BindingError> {
         if let Some(binding) = binding {
             binding.check_index()?;
             if !binding.fits(control) || index(control) >= MAPPED_COUNT {
                 return Err(BindingError::WrongKind {
                     control,
+                    binding: binding.to_string(),
+                });
+            }
+            if let Some(other) = self.shared_with(control, binding).next() {
+                return Err(BindingError::InputTaken {
+                    control,
+                    other,
                     binding: binding.to_string(),
                 });
             }
@@ -346,13 +484,15 @@ impl PlayerMap {
     /// kind in use.
     pub fn reads(&self) -> RawReads {
         let mut reads = RawReads::default();
-        for (_, binding) in self.bindings() {
-            let (slot, index) = match binding {
+        for part in self.bindings().flat_map(|(_, binding)| binding.parts()) {
+            let (slot, index) = match part {
                 Binding::Button(index) => (&mut reads.buttons, index),
                 Binding::Hat { index, .. } => (&mut reads.hats, index),
                 Binding::HalfAxis { index, .. } | Binding::Stick { index, .. } => {
                     (&mut reads.axes, index)
                 }
+                // The halves of a pair are never a pair.
+                Binding::Pair { .. } => continue,
             };
             *slot = (*slot).max(index.saturating_add(1));
         }
@@ -369,14 +509,19 @@ impl PlayerMap {
             let Some(binding) = binding else {
                 continue;
             };
-            let (index, count) = match binding {
-                Binding::Button(index) => (index, counts.buttons),
-                Binding::Hat { index, .. } => (index, counts.hats),
-                Binding::HalfAxis { index, .. } | Binding::Stick { index, .. } => {
-                    (index, counts.axes)
-                }
-            };
-            if u32::from(index) >= count {
+            let missing = binding.parts().any(|part| {
+                let (index, count) = match part {
+                    Binding::Button(index) => (index, counts.buttons),
+                    Binding::Hat { index, .. } => (index, counts.hats),
+                    Binding::HalfAxis { index, .. } | Binding::Stick { index, .. } => {
+                        (index, counts.axes)
+                    }
+                    // The halves of a pair are never a pair.
+                    Binding::Pair { .. } => return false,
+                };
+                u32::from(index) >= count
+            });
+            if missing {
                 *slot = None;
                 dropped += 1;
             }
@@ -384,18 +529,124 @@ impl PlayerMap {
         (fitted, dropped)
     }
 
-    /// The controls of [`MENU_CONTROLS`] that have no binding: with one of
-    /// them the map cannot drive the menus.
+    /// The controls that lose their input when `binding` goes to
+    /// `control`, in the order of the libretro ids: one input has one
+    /// letter. A direction on the axis of the left stick loses nothing.
+    pub fn shared_with(
+        &self,
+        control: Control,
+        binding: Binding,
+    ) -> impl Iterator<Item = Control> + '_ {
+        self.bindings()
+            .filter(move |(other, existing)| {
+                *other != control
+                    && existing.overlaps(&binding)
+                    && !may_share((*other, *existing), (control, binding))
+            })
+            .map(|(other, _)| other)
+    }
+
+    /// The map with `binding` on `control`, taken from the controls that
+    /// have its input. The first of them that the old input of `control`
+    /// can drive gets it, and any other one has no input then.
+    ///
+    /// # Errors
+    ///
+    /// As [`PlayerMap::set`], but for an input that is taken.
+    pub fn swapped(&self, control: Control, binding: Binding) -> Result<Self, BindingError> {
+        let old = self.get(control);
+        let mut map = *self;
+        for other in self.shared_with(control, binding) {
+            map.set(other, None)?;
+        }
+        map.set(control, Some(binding))?;
+        for other in self.shared_with(control, binding) {
+            // A refusal leaves the control with no input: a stick cannot
+            // take a button, and the old input has one letter too.
+            let _ = map.set(other, old);
+        }
+        Ok(map)
+    }
+
+    /// The controls of [`MENU_CONTROLS`] that cannot do their work in the
+    /// menus: with one of them the pad alone cannot drive them. Such a
+    /// control has no input, or it is a direction on the axis of the left
+    /// stick and the stick reads that axis the other way round: the menus
+    /// read both, and one push would give two opposite moves.
     pub fn menu_gaps(&self) -> impl Iterator<Item = Control> + '_ {
         MENU_CONTROLS
             .into_iter()
-            .filter(|control| self.get(*control).is_none())
+            .filter(|control| self.get(*control).is_none() || self.stick_opposes(*control))
+    }
+
+    /// True when the left stick moves against `direction` on one axis.
+    fn stick_opposes(&self, direction: Control) -> bool {
+        let Some((stick, plus)) = stick_of(direction) else {
+            return false;
+        };
+        match (self.get(direction), self.get(stick)) {
+            (
+                Some(Binding::HalfAxis {
+                    index, positive, ..
+                }),
+                Some(Binding::Stick {
+                    index: axis,
+                    inverted,
+                }),
+            ) => index == axis && (positive != inverted) != plus,
+            _ => false,
+        }
     }
 
     /// True when Select and Start both have a binding, so the quick menu
     /// combination and the blind recovery work on the pad.
     pub fn has_menu_combo(&self) -> bool {
         self.get(Control::Select).is_some() && self.get(Control::Start).is_some()
+    }
+}
+
+/// The axis of the left stick that moves as `direction`, and true for its
+/// positive end.
+fn stick_of(direction: Control) -> Option<(Control, bool)> {
+    match direction {
+        Control::Up => Some((Control::LeftY, false)),
+        Control::Down => Some((Control::LeftY, true)),
+        Control::Left => Some((Control::LeftX, false)),
+        Control::Right => Some((Control::LeftX, true)),
+        _ => None,
+    }
+}
+
+/// True for a direction and the left stick on one axis that rests at the
+/// centre. It is the only input with two letters: a pad with no hat has its
+/// D-pad there.
+fn may_share(a: (Control, Binding), b: (Control, Binding)) -> bool {
+    let along = |(direction, half): (Control, Binding), (stick, axis): (Control, Binding)| {
+        matches!(half, Binding::HalfAxis { full: false, .. })
+            && matches!(axis, Binding::Stick { .. })
+            && stick_of(direction).is_some_and(|(of, _)| of == stick)
+    };
+    along(a, b) || along(b, a)
+}
+
+/// True when one raw input drives both `a` and `b`, neither of them a pair.
+fn one_input(a: Binding, b: Binding) -> bool {
+    // The axis, and the side for a binding that reads that side alone: an
+    // axis over its full travel reads both.
+    let axis = |binding| match binding {
+        Binding::HalfAxis {
+            index,
+            positive,
+            full,
+        } => Some((index, (!full).then_some(positive))),
+        Binding::Stick { index, .. } => Some((index, None)),
+        _ => None,
+    };
+    match (axis(a), axis(b)) {
+        (Some((i, side)), Some((j, other))) => {
+            i == j && (side.is_none() || other.is_none() || side == other)
+        }
+        _ => a == b,
     }
 }
 
@@ -482,8 +733,21 @@ mod tests {
     #[test]
     fn every_binding_text_reads_back_as_it_was_written() {
         let texts = [
-            "b0", "b31", "h0up", "h1right", "h3down", "h0left", "a2+", "a2-", "a4+full", "a4-full",
-            "a0", "-a7",
+            "b0",
+            "b31",
+            "h0up",
+            "h1right",
+            "h3down",
+            "h0left",
+            "a2+",
+            "a2-",
+            "a4+full",
+            "a4-full",
+            "a0",
+            "-a7",
+            "b4,b5",
+            "h0left,h0right",
+            "a4+full,b2",
         ];
         for text in texts {
             let binding = Binding::parse(text).expect(text);
@@ -510,7 +774,7 @@ mod tests {
     fn a_damaged_binding_text_is_refused() {
         for text in [
             "", "b", "bx", "b+1", "b-1", "h0", "hup", "h0north", "a", "a2*", "a2+half", "-a",
-            "--a1", "x3", "b 3", "b300",
+            "--a1", "x3", "b 3", "b300", "b4,", ",b5", "b4,a0", "a0,a1", "b4,b5,b6", "b4, b5",
         ] {
             assert!(
                 matches!(Binding::parse(text), Err(BindingError::BadText { .. })),
@@ -657,6 +921,178 @@ mod tests {
             0,
             "an axis the state does not hold is not down"
         );
+    }
+
+    #[test]
+    fn a_pair_is_an_axis_of_two_digital_inputs() {
+        let pair = Binding::parse("b1,b3").unwrap();
+        let mut map = PlayerMap::new();
+        assert!(map.set(Control::A, Some(pair)).is_err());
+        map.set(Control::LeftX, Some(pair)).unwrap();
+        assert_eq!(map.reads().buttons, 4);
+        let mut state = RawState::new(map.reads());
+        let mut value = |index, pressed| {
+            state.apply(crate::RawInput::JoyButton { index, pressed });
+            pair.value(&state)
+        };
+        assert_eq!(value(1, true), -i16::MAX);
+        assert_eq!(value(3, true), 0, "both ends are the centre");
+        assert_eq!(value(1, false), i16::MAX);
+        assert_eq!(value(3, false), 0);
+        let counts = |buttons| JoystickCounts {
+            buttons,
+            hats: 0,
+            axes: 0,
+        };
+        assert_eq!(map.fitted(counts(4)), (map, 0));
+        assert_eq!(
+            map.fitted(counts(3)),
+            (PlayerMap::new(), 1),
+            "half a pair is no axis"
+        );
+        assert!(matches!(
+            Binding::parse("b1,b32"),
+            Err(BindingError::IndexTooHigh { index: 32, .. })
+        ));
+    }
+
+    fn b(text: &str) -> Binding {
+        Binding::parse(text).unwrap()
+    }
+
+    fn map(pairs: &[(Control, &str)]) -> PlayerMap {
+        let mut map = PlayerMap::new();
+        for (control, text) in pairs {
+            map.set(*control, Some(b(text))).unwrap();
+        }
+        map
+    }
+
+    #[test]
+    fn an_input_that_has_a_letter_is_refused_for_a_second_one() {
+        use Control::*;
+        let map = map(&[
+            (A, "b2"),
+            (Up, "a1-"),
+            (Left, "h0left"),
+            (LeftY, "a1"),
+            (L2, "a4+full"),
+            (RightX, "b6,b7"),
+        ]);
+        let rows: [(Control, &str, &[Control]); 15] = [
+            (B, "b2", &[A]),
+            (A, "b2", &[]),
+            (B, "b9", &[]),
+            (B, "a1-", &[Up, LeftY]),
+            (B, "a1+", &[LeftY]),
+            (Down, "a1+", &[]),
+            (Down, "a1-", &[Up]),
+            (RightY, "-a1", &[Up, LeftY]),
+            (LeftX, "a1", &[Up, LeftY]),
+            (RightY, "a2", &[]),
+            (B, "h0left", &[Left]),
+            (LeftX, "h0left,h0right", &[Left]),
+            (R2, "a4-", &[L2]),
+            (B, "b7", &[RightX]),
+            (RightY, "b2,b7", &[A, RightX]),
+        ];
+        for (control, text, taken) in rows {
+            let shared: Vec<_> = map.shared_with(control, b(text)).collect();
+            assert_eq!(shared, taken, "{control:?} {text}");
+            let mut changed = map;
+            let result = changed.set(control, Some(b(text)));
+            match taken.first() {
+                None => assert_eq!(result, Ok(()), "{control:?} {text}"),
+                Some(other) => {
+                    let taken = BindingError::InputTaken {
+                        control,
+                        other: *other,
+                        binding: text.to_owned(),
+                    };
+                    assert_eq!(result, Err(taken));
+                    assert_eq!(changed, map, "nothing changed");
+                }
+            }
+        }
+        let error = map.clone().set(B, Some(b("b2"))).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "b2 drives A already, so it cannot drive B too"
+        );
+    }
+
+    #[test]
+    fn a_swap_gives_the_old_input_to_the_control_that_loses_its_own() {
+        use Control::*;
+        let map = map(&[
+            (A, "b2"),
+            (R, "b5"),
+            (L, "b4"),
+            (Up, "a1-"),
+            (Down, "a1+"),
+            (LeftX, "a0"),
+            (RightX, "b6,b7"),
+        ]);
+        type Row<'a> = (Control, &'a str, &'a [(Control, Option<&'a str>)]);
+        let rows: [Row<'_>; 7] = [
+            (R, "b4", &[(R, Some("b4")), (L, Some("b5"))]),
+            (R, "b9", &[(R, Some("b9")), (L, Some("b4"))]),
+            (X, "b2", &[(X, Some("b2")), (A, None)]),
+            // A stick and a button cannot trade.
+            (R, "b6", &[(R, Some("b6")), (RightX, None)]),
+            (
+                LeftX,
+                "a1",
+                &[(LeftX, Some("a1")), (Up, None), (Down, None)],
+            ),
+            // One old input goes to one control.
+            (Y, "b5", &[(Y, Some("b5")), (R, None)]),
+            (
+                RightX,
+                "b4,b5",
+                &[(RightX, Some("b4,b5")), (L, None), (R, None)],
+            ),
+        ];
+        for (control, text, expected) in rows {
+            let swapped = map.swapped(control, b(text)).unwrap();
+            for (control, text) in expected {
+                assert_eq!(swapped.get(*control), text.map(b), "{control:?}");
+            }
+        }
+        assert!(map.swapped(A, b("a0")).is_err(), "a stick is no button");
+    }
+
+    #[test]
+    fn a_left_stick_that_moves_against_the_d_pad_is_a_menu_gap() {
+        use Control::*;
+        let whole = [
+            (Up, "a1-"),
+            (Down, "a1+"),
+            (Left, "a0-"),
+            (Right, "a0+"),
+            (A, "b1"),
+            (B, "b0"),
+            (X, "b2"),
+        ];
+        type Row<'a> = (&'a [(Control, &'a str)], &'a [Control]);
+        let rows: [Row<'_>; 6] = [
+            (&[], &[]),
+            (&[(LeftX, "a0"), (LeftY, "a1")], &[]),
+            (&[(LeftY, "-a1")], &[Up, Down]),
+            (&[(LeftX, "-a0"), (LeftY, "a1")], &[Left, Right]),
+            (&[(LeftX, "a2"), (LeftY, "-a3")], &[]),
+            (&[(LeftX, "b4,b5")], &[]),
+        ];
+        for (sticks, gaps) in rows {
+            let mut map = map(&whole);
+            for (control, text) in sticks {
+                map.set(*control, Some(b(text))).unwrap();
+            }
+            assert_eq!(map.menu_gaps().collect::<Vec<_>>(), gaps, "{sticks:?}");
+        }
+        // A lever that reads the other way round, and a stick with it.
+        let turned = map(&[(Up, "a1+"), (Down, "a1-"), (LeftY, "-a1")]);
+        assert!(!turned.menu_gaps().any(|c| c == Up || c == Down));
     }
 
     #[test]

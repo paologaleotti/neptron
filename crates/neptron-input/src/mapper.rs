@@ -13,9 +13,10 @@ use crate::pad_map::{
     trigger_travel, trigger_value,
 };
 use crate::pad_maps::PadMap;
-use crate::player_map::{Binding, half_axis_travel, half_axis_value, stick};
+use crate::player_map::{Binding, PlayerMap, half_axis_travel, half_axis_value, stick};
 use crate::port_table::{PadId, PortTable, pad_index};
 use crate::raw::{KeyAction, RawInput};
+use crate::raw_state::RawState;
 use crate::roster::{PadInfo, PadKey, PortRule, Roster};
 use crate::silent::{PadActivity, PadSignal};
 use crate::state::ControlState;
@@ -62,6 +63,9 @@ pub struct Mapper {
     heard: [bool; MAX_PORTS as usize],
     /// The plug number of each connected gamepad, by its [`PadId`].
     plugs: [u32; MAX_PORTS as usize],
+    /// The raw state of each gamepad with a map of the player, by its
+    /// [`PadId`]: a pair of digital inputs needs both to give its axis.
+    raws: [RawState; MAX_PORTS as usize],
     /// A gamepad of the standard layout whose mapping has no trigger, by
     /// its [`PadId`]. Its backend says it ([`Mapper::mark_no_triggers`]).
     no_triggers: [bool; MAX_PORTS as usize],
@@ -153,6 +157,7 @@ impl Mapper {
         if let Some(slot) = self.maps.get_mut(index) {
             *slot = map;
         }
+        self.reset_raw(id);
         if let Some(slot) = self.plugs.get_mut(index) {
             *slot = self.plug_count;
         }
@@ -272,6 +277,7 @@ impl Mapper {
         if let Some(slot) = self.maps.get_mut(pad_index(pad)) {
             *slot = map;
         }
+        self.reset_raw(pad);
         if self.ports.set_kind(pad, map.kind()) {
             self.changes = self.changes.wrapping_add(1);
         }
@@ -353,7 +359,17 @@ impl Mapper {
         if let Some(state) = self.state_mut(pad) {
             state.release_all(device, out);
         }
+        self.reset_raw(pad);
         Ok(())
+    }
+
+    /// Makes the raw state of `pad` neutral, with the indices of its map.
+    fn reset_raw(&mut self, pad: PadId) {
+        let index = pad_index(pad);
+        let reads = self.maps.get(index).and_then(PadMap::raw_reads);
+        if let Some(slot) = self.raws.get_mut(index) {
+            *slot = RawState::new(reads.unwrap_or_default());
+        }
     }
 
     /// The device id of a connected gamepad. It holds the port, so it
@@ -379,15 +395,20 @@ impl Mapper {
             .ok_or(MapperError::PadNotConnected { pad })?;
         let shoulders = self.shoulder_triggers && self.lacks_triggers(pad);
         let index = pad_index(pad);
-        let (Some(state), Some(pad_map), Some(heard)) = (
+        let (Some(state), Some(pad_map), Some(heard), Some(raw)) = (
             self.pads.get_mut(index),
             self.maps.get(index),
             self.heard.get_mut(index),
+            self.raws.get_mut(index),
         ) else {
             return Err(MapperError::PadNotConnected { pad });
         };
         let first = out.len();
         map(state, pad_map, device, input, shoulders, out);
+        if let PadMap::Player(player) = pad_map {
+            raw.apply(input);
+            map_pairs(state, player, device, raw, out);
+        }
         if out
             .get(first..)
             .is_some_and(|new| new.iter().any(|e| e.value != 0))
@@ -633,6 +654,28 @@ fn map(
             }
             PadMap::Known => {}
         },
+    }
+}
+
+/// Sets the axis controls that two digital inputs drive, from the raw
+/// state `raw`, and appends an event for each that changed.
+fn map_pairs(
+    state: &mut ControlState,
+    player: &PlayerMap,
+    device: u32,
+    raw: &RawState,
+    out: &mut Vec<InputEvent>,
+) {
+    let mut emit = Emit {
+        state,
+        out,
+        device,
+        shoulders: false,
+    };
+    for (control, binding) in player.bindings() {
+        if let Binding::Pair { .. } = binding {
+            emit.set(control, binding.value(raw));
+        }
     }
 }
 

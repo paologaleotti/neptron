@@ -570,3 +570,50 @@ fn the_test_ends_after_its_total_time_also_with_input() {
     assert_eq!(left, TestLeave::TooLong);
     assert_eq!(at - T0, TEST_TOTAL_TIMEOUT_NS);
 }
+
+#[test]
+fn an_axis_of_two_buttons_shows_each_button_and_the_value_of_the_stick() {
+    let mut pad = joystick_with_pair();
+    let mut test = PadTest::new(0);
+    test.update(&pad, 0);
+    assert_eq!(test.stick(Control::LeftX), Some(0));
+    for (index, value) in [(4, -32_767), (5, 32_767)] {
+        pad.state.apply(RawInput::JoyButton {
+            index,
+            pressed: true,
+        });
+        test.update(&pad, 1);
+        assert_eq!(test.last(), Some(TestInput::Button(index)));
+        assert_eq!(
+            test.letter_of(TestInput::Button(index)),
+            Some(Control::LeftX)
+        );
+        assert_eq!(
+            test.input_of(Control::LeftX),
+            Some(TestInput::Button(index))
+        );
+        assert_eq!(test.stick(Control::LeftX), Some(value));
+        pad.state.apply(RawInput::JoyButton {
+            index,
+            pressed: false,
+        });
+        test.update(&pad, 2);
+    }
+}
+
+fn joystick_with_pair() -> Watched {
+    let mut player = PlayerMap::new();
+    player
+        .set(Control::LeftX, Binding::parse("b4,b5").ok())
+        .unwrap();
+    let counts = crate::JoystickCounts {
+        buttons: 8,
+        hats: 0,
+        axes: 0,
+    };
+    Watched {
+        layout: crate::PadLayout::Joystick(counts),
+        map: PadMap::Player(player),
+        state: RawState::new(crate::RawReads::clamped(8, 0, 0)),
+    }
+}

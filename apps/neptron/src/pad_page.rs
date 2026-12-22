@@ -323,6 +323,11 @@ fn player_binding_text(binding: &Binding) -> String {
             index,
             inverted: true,
         } => format!("Axis {index} inverted"),
+        Binding::Pair { minus, plus } => format!(
+            "{} / {}",
+            player_binding_text(&minus.into()),
+            player_binding_text(&plus.into())
+        ),
     }
 }
 
