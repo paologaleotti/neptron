@@ -3,6 +3,10 @@
 > [!WARNING]
 > **Early development.** NEPTRON works and you can use it, but it is not complete. Settings, file formats and behaviour can change between versions. The first release for the public is 1.0.
 
+![NEPTRON on a Samsung SyncMaster 750s, and the scan lines of its picture from close up](docs/images/crt.jpg)
+
+*A photo of NEPTRON on a Samsung SyncMaster 750s at 240p and 120 Hz. NEPTRON ships no games, no ROMs and no BIOS files: you use your own. The game on the screen is Street Fighter III: 3rd Strike, © Capcom, shown only to demonstrate the picture. NEPTRON is not affiliated with Capcom and is not endorsed by it.*
+
 NEPTRON is an open-source retro-gaming OS for CRT monitors, TVs and flat panels. It starts from a USB drive or an SD card on a PC or a Raspberry Pi, and it shows each game in its native resolution and at its true refresh rate.
 
 ![The list of systems and the test pattern](docs/images/screens.png)
