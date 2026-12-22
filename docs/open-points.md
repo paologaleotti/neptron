@@ -1108,3 +1108,13 @@ A settled entry moves to `docs/archive/open-points.md`, word for word and with i
 - Default: the proposal of `propose_kind`: a stick word in the name gives a stick; 4 axes or more give a gamepad; an encoder with no known map gives a stick by its count of buttons. A 6-button pad is never proposed. The proposal limits nothing: the test names every input in its `Last:` line.
 - Where: `crates/neptron-input/src/kind.rs`, the named thresholds.
 - How to change: change the constants and their table tests after the bench check in `docs/hardware-checklist.md`. T164 lets the player choose the kind, so a wrong proposal costs one choice.
+
+### OP-172: Is a button change for a system or for all games stored by letter or by place?
+
+- Raised by: T166 (both reviews)
+- Status: open
+- Question: When the player keeps a button change of a game for the system or for all games, does NEPTRON store which letter feeds each action, or which two places of the controller are swapped?
+- Default: by letter. The same letter sits on another place in a system with another layout, so a swap made in one system can land on other buttons in another, and a chain of two swaps that share a button is taken back whole by Menu (X) only on the layout where the player made it.
+- Where: `crates/neptron-input/src/overrides.rs`, the table `[controls.letters]` in the settings files, `docs/spec/controls.md` sections 8.3, 9 and 13.
+- How to change: a task that stores a system or all-games change as a swap of places below the layout, with a new table beside `[controls.letters]` (append-only) and a rule for files that hold the old table. The orchestrator recommends this after the second review of T166. The owner decides.
+
