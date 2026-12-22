@@ -1,6 +1,7 @@
 //! The roster: which gamepad is on which port, as the frontend reads it.
 
 use crate::device::{DeviceIdentity, MAX_PORTS};
+use crate::facts::PadFacts;
 use crate::notice::InputNotice;
 use crate::pad_maps::{MapKind, PadLayout, PadMap, PlayerMaps};
 use crate::raw_state::RawState;
@@ -189,6 +190,13 @@ pub trait PadRoster {
     /// The map of the connected pad with the key `pad`, as the source
     /// reads it, for the page of the pad. `None` for no such pad.
     fn pad_map(&self, _pad: PadKey) -> Option<PadMap> {
+        None
+    }
+
+    /// The facts of the connected pad with the key `pad`, as the source
+    /// read them when the pad connected. It allocates nothing. `None` for
+    /// no such pad, and for a source that knows no fact.
+    fn pad_facts(&self, _pad: PadKey) -> Option<PadFacts> {
         None
     }
 

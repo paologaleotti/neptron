@@ -5,8 +5,8 @@
 use neptron_backend::InputSource;
 use neptron_input::{
     Binding, Capture, DeviceIdentity, GAMEPAD_DEVICE_BASE, HatDirection, HatState, InputNotice,
-    JoystickCounts, MapKind, Mapper, PadButton, PadInfo, PadMap, PadRoster, PlayerMap, PlayerMaps,
-    PortRule, RawInput, Roster, ScriptedPads, Watch,
+    JoystickCounts, MapKind, Mapper, PadButton, PadFacts, PadInfo, PadMap, PadRoster, PlayerMap,
+    PlayerMaps, PortRule, RawInput, Roster, ScriptedPads, UsbId, Watch,
 };
 use neptron_types::{Control, InputEvent};
 
@@ -597,4 +597,34 @@ fn two_digital_inputs_drive_an_axis_and_a_new_map_starts_from_the_centre() {
         [(PAD0, Control::LeftX, -32_767)],
         "no event of the input held before the capture"
     );
+}
+
+#[test]
+fn a_source_gives_the_facts_of_a_connected_pad_only() {
+    let mut pads = ScriptedPads::new(PortRule::Menus, &Roster::new());
+    let test = pads.clone();
+    let one = test.plug(pad(4, 1));
+    assert_eq!(pads.pad_facts(pad(4, 1).key()), None, "not connected yet");
+    poll(&mut pads);
+    let new = pads.pad_facts(pad(4, 1).key()).expect("the facts");
+    assert_eq!(
+        (new.usb, new.labels),
+        (None, [None; 4]),
+        "absent, not guessed"
+    );
+    let raw = new.raw_map.expect("the buttons of a gamepad");
+    assert_eq!(raw.get(Control::B), Some(Binding::Button(0)));
+    let facts = PadFacts {
+        usb: Some(UsbId {
+            vendor: 0x0738,
+            product: 0x8838,
+        }),
+        ..PadFacts::default()
+    };
+    test.set_facts(one, facts);
+    assert_eq!(pads.pad_facts(pad(4, 1).key()), Some(facts));
+    assert_eq!(pads.pad_facts(pad(4, 2).key()), None);
+    test.unplug(one);
+    poll(&mut pads);
+    assert_eq!(pads.pad_facts(pad(4, 1).key()), None);
 }

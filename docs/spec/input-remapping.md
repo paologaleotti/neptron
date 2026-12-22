@@ -183,7 +183,7 @@ left_y = "-a1"
 - The app reads the file once, at the start of each run, before the first poll of the input source, and gives the maps to the source (`PadRoster::set_player_maps`). So the maps hold in the game list and in every game.
 - `Keep` adds or replaces the map of that identity, gives the maps to the source, and queues the write. `Reset layout` removes it, gives the maps to the source, and queues the write.
 - The source gives each open pad of that identity its new map at the next poll: the mapper releases every control the pad holds, and the next poll reads it with the new map. So a change takes effect at once, in the menus, and the next game (a new run) reads the file.
-- The trait `PadRoster` of `neptron-input` carries it: `set_player_maps(maps)`, `capture(Some(key))` and `capture(None)`, `captured()` (`Capture::Waiting`, `Capture::Pad(RawState)` or `Capture::Gone`), and `pad_map(key)`, the map that the source reads a pad with, for the page. A source with no pad ignores them.
+- The trait `PadRoster` of `neptron-input` carries it: `set_player_maps(maps)`, `capture(Some(key))` and `capture(None)`, `captured()` (`Capture::Waiting`, `Capture::Pad(RawState)` or `Capture::Gone`), `pad_map(key)`, the map that the source reads a pad with, for the page, and `pad_facts(key)` (ADR 0039), what the backend knows of the pad. A source with no pad ignores them.
 - Two pads of one model share the map.
 
 ## The Input panel and the page of a controller

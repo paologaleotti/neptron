@@ -82,6 +82,10 @@ impl PadRoster for RigInput {
         self.pads.pad_map(pad)
     }
 
+    fn pad_facts(&self, pad: neptron_input::PadKey) -> Option<neptron_input::PadFacts> {
+        self.pads.pad_facts(pad)
+    }
+
     fn set_shoulder_triggers(&mut self, on: bool) {
         self.pads.set_shoulder_triggers(on);
     }

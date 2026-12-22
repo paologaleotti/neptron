@@ -12,6 +12,7 @@
 #[cfg(all(feature = "evdev", target_os = "linux"))]
 mod caps_lock;
 mod device;
+mod facts;
 #[cfg(feature = "sdl3")]
 #[allow(unsafe_code)]
 mod ffi;
@@ -47,6 +48,7 @@ pub use caps_lock::{CapsLockError, CapsLockLights};
 pub use device::{
     DeviceIdentity, GAMEPAD_DEVICE_BASE, KEYBOARD_DEVICE_BASE, MAX_KEYBOARDS, MAX_PORTS, port_of,
 };
+pub use facts::{PadFacts, PrintedLabel, UsbId, raw_map_of_mapping};
 pub use generic_layout::{
     AxisRole, GENERIC_AXES, GENERIC_BUTTON_ORDER, GENERIC_DPAD_THRESHOLD, GenericLayout,
     JoystickCounts, MIN_GENERIC_BUTTONS, NotAGamepad, dpad_axis_values,

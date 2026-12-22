@@ -154,6 +154,10 @@ impl neptron_input::PadRoster for Inputs {
         self.pads.as_ref().and_then(|pads| pads.pad_map(pad))
     }
 
+    fn pad_facts(&self, pad: neptron_input::PadKey) -> Option<neptron_input::PadFacts> {
+        self.pads.as_ref().and_then(|pads| pads.pad_facts(pad))
+    }
+
     fn set_shoulder_triggers(&mut self, on: bool) {
         if let Some(pads) = &mut self.pads {
             pads.set_shoulder_triggers(on);

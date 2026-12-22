@@ -554,6 +554,10 @@ impl<I: PadRoster> PadRoster for ControlInput<I> {
         self.inner.pad_map(pad)
     }
 
+    fn pad_facts(&self, pad: neptron_input::PadKey) -> Option<neptron_input::PadFacts> {
+        self.inner.pad_facts(pad)
+    }
+
     fn set_shoulder_triggers(&mut self, on: bool) {
         self.inner.set_shoulder_triggers(on);
     }

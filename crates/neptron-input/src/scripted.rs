@@ -7,11 +7,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use neptron_backend::InputSource;
 use neptron_types::InputEvent;
 
+use crate::facts::PadFacts;
 use crate::generic_layout::JoystickCounts;
 use crate::mapper::Mapper;
 use crate::notice::{InputNotice, NoticeQueue};
 use crate::pad_map::{PAD_BUTTON_MAP, STANDARD_AXES};
 use crate::pad_maps::{PadLayout, PadMap, PadMaps, PlayerMaps};
+use crate::player_map::{Binding, PlayerMap};
 use crate::port_table::PadId;
 use crate::raw::{HatState, PadAxis, PadButton, RawInput};
 use crate::raw_state::{MAX_RAW_AXES, RawReads, RawState};
@@ -171,6 +173,14 @@ impl ScriptedPads {
         }
     }
 
+    /// Sets the facts that the source gives for `pad`. A new pad has its
+    /// layout, and a gamepad its buttons as raw inputs.
+    pub fn set_facts(&self, pad: ScriptedPad, facts: PadFacts) {
+        if let Some(fake) = self.lock().pads.get_mut(pad.0) {
+            fake.facts = facts;
+        }
+    }
+
     /// The device id of `pad` now, or `None` when it has no port.
     pub fn device(&self, pad: ScriptedPad) -> Option<u32> {
         let state = self.lock();
@@ -190,6 +200,7 @@ impl ScriptedPads {
             cycle: false,
             joy: Joy::default(),
             no_triggers: false,
+            facts: facts_of(layout),
         });
         ScriptedPad(state.pads.len() - 1)
     }
@@ -262,6 +273,12 @@ impl PadRoster for ScriptedPads {
         self.lock().mapper.map_by_key(pad)
     }
 
+    fn pad_facts(&self, pad: PadKey) -> Option<PadFacts> {
+        let state = self.lock();
+        let open = |fake: &&Fake| matches!(fake.link, Link::Open(..)) && fake.info.key() == pad;
+        state.pads.iter().find(open).map(|fake| fake.facts)
+    }
+
     fn set_shoulder_triggers(&mut self, on: bool) {
         self.lock().mapper.set_shoulder_triggers(on);
     }
@@ -298,6 +315,7 @@ struct Fake {
     joy: Joy,
     /// A gamepad whose standard layout has no L2 and no R2.
     no_triggers: bool,
+    facts: PadFacts,
 }
 
 /// The raw state of a scripted pad. A gamepad keeps the buttons of
@@ -605,4 +623,18 @@ enum Link {
     /// No port was free, or it is not a gamepad. Only an unplug and a plug
     /// try again, as with the SDL3 source.
     Refused,
+}
+
+/// The facts of a new pad: its layout, and the raw inputs of a gamepad.
+fn facts_of(layout: PadLayout) -> PadFacts {
+    let mut buttons = PlayerMap::new();
+    for ((_, control), index) in PAD_BUTTON_MAP.iter().zip(0..) {
+        // A button of the table always fits its control.
+        let _ = buttons.set(*control, Some(Binding::Button(index)));
+    }
+    PadFacts {
+        layout: Some(layout),
+        raw_map: matches!(layout, PadLayout::Gamepad(_)).then_some(buttons),
+        ..PadFacts::default()
+    }
 }

@@ -541,7 +541,8 @@ r3 = ""               # the game's R3 gets no button
 | Part | Crate | Notes |
 | --- | --- | --- |
 | `Kind`, the places of each kind, the proposal of section 5, the steps of 6.3, the parse of `controllers.toml` and `layouts.toml`, `ControlTable` and its resolution (overrides over layout over the same letter) | `neptron-input` | pure, tested with no I/O |
-| `watch(Option<PadKey>)` and `watched()` on `PadRoster`: the raw state of a pad that keeps sending its events | `neptron-input` (`sdl.rs`, `scripted.rs`) | ADR B |
+| `watch(Option<PadKey>)` and `watched()` on `PadRoster`: the raw state of a pad that keeps sending its events | `neptron-input` (`sdl.rs`, `scripted.rs`) | ADR 0038 |
+| `pad_facts(PadKey)` on `PadRoster`: the USB ids, the printed labels and the known map of a pad | `neptron-input` (`facts.rs`, `sdl.rs`, `scripted.rs`) | ADR 0039 |
 | The guided mapping by kind, a second press for both, two inputs for an axis | `neptron-input` (`guided.rs`, `player_map.rs`) | |
 | The game pad of each port: `PadMask::pad`, then the `ControlTable` of the port, then `host.set_pad` | `neptron-session` (`pads.rs`, `session/frame.rs`) | `Session::set_controls(port, table)` at launch and at a change; `Session::watch` in a game. ADR A |
 | A trigger follows its letter: the game's L2Analog takes the travel of the controller letter that feeds L2 (0 or 32767 for a button) | `neptron-session` | |
@@ -557,7 +558,8 @@ The frame thread allocates nothing for this work: `ControlTable` is a fixed arra
 
 | Contract | Change | ADR |
 | --- | --- | --- |
-| `PadRoster` (trait of `neptron-input`) | adds `watch` and `watched` | ADR B (a contract change) |
+| `PadRoster` (trait of `neptron-input`) | adds `watch` and `watched` | ADR 0038 |
+| `PadRoster` | adds `pad_facts`: the layout, the USB vendor and product, the printed labels of the face buttons and the known map as raw inputs. A source with no facts gives `None`. The facts help and limit nothing | ADR 0039 |
 | `Session` API | adds `set_controls`, `watch`, `watched`, `input_descriptors` | ADR A |
 | The rule "the menus read layer 1 only" | a new safety rule of the input path | ADR A |
 | `pads.toml` | new table `[[controller]]`, new binding text; version 1 | ADR A (format) |

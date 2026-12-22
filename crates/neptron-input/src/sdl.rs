@@ -5,11 +5,12 @@ use std::path::Path;
 
 use neptron_backend::InputSource;
 use neptron_types::InputEvent;
-use sdl3::gamepad::{Axis, Button, Gamepad};
+use sdl3::gamepad::{Axis, Button, ButtonLabel, Gamepad};
 use sdl3::joystick::{Joystick, JoystickId};
 use sdl3::{GamepadSubsystem, JoystickSubsystem};
 
 use crate::device::DeviceIdentity;
+use crate::facts::{PadFacts, PrintedLabel, UsbId, raw_map_of_mapping};
 use crate::ffi;
 use crate::generic_layout::JoystickCounts;
 use crate::mapper::Mapper;
@@ -212,6 +213,7 @@ impl SdlGamepads {
             .extend(scan.refused.into_iter().map(|(joystick, ..)| joystick));
         for opened in scan.opened {
             let (joystick, pending, layout, info) = opened.handle;
+            let facts = self.facts(joystick, &pending, layout);
             if let Pending::Gamepad(pad, _) = &pending
                 && !pad.has_axis(Axis::TriggerLeft)
                 && !pad.has_axis(Axis::TriggerRight)
@@ -225,6 +227,7 @@ impl SdlGamepads {
                     id: opened.id,
                     layout,
                     info,
+                    facts,
                 }),
                 None => self.refuse_map(joystick, opened.id, out),
             }
@@ -357,6 +360,30 @@ impl SdlGamepads {
         })
     }
 
+    /// What SDL3 knows of a pad that it opened.
+    fn facts(&self, id: JoystickId, pad: &Pending, layout: PadLayout) -> PadFacts {
+        // The calls by instance id serve a plain joystick too.
+        let vendor = self.gamepads.vendor_for_id(id);
+        let product = self.gamepads.product_for_id(id);
+        let usb = vendor
+            .zip(product)
+            .map(|(vendor, product)| UsbId { vendor, product });
+        let Pending::Gamepad(pad, _) = pad else {
+            return PadFacts {
+                layout: Some(layout),
+                usb,
+                ..PadFacts::default()
+            };
+        };
+        PadFacts {
+            layout: Some(layout),
+            usb,
+            labels: [Button::South, Button::East, Button::West, Button::North]
+                .map(|button| printed(pad.button_label_for_gamepad_type(button))),
+            raw_map: pad.mapping().and_then(|text| raw_map_of_mapping(&text)),
+        }
+    }
+
     /// Drops a pad whose map does not read its kind of device: a map of
     /// the standard layout for a plain joystick, or a generic map for a
     /// gamepad. `PlayerMaps` never gives one.
@@ -466,6 +493,11 @@ impl PadRoster for SdlGamepads {
         self.mapper.map_by_key(pad)
     }
 
+    fn pad_facts(&self, pad: PadKey) -> Option<PadFacts> {
+        let open = self.open.iter().find(|open| open.info.key() == pad)?;
+        Some(open.facts)
+    }
+
     fn set_shoulder_triggers(&mut self, on: bool) {
         self.mapper.set_shoulder_triggers(on);
     }
@@ -555,6 +587,21 @@ struct OpenPad {
     id: PadId,
     layout: PadLayout,
     info: PadInfo,
+    facts: PadFacts,
+}
+
+fn printed(label: ButtonLabel) -> Option<PrintedLabel> {
+    match label {
+        ButtonLabel::Unknown => None,
+        ButtonLabel::A => Some(PrintedLabel::A),
+        ButtonLabel::B => Some(PrintedLabel::B),
+        ButtonLabel::X => Some(PrintedLabel::X),
+        ButtonLabel::Y => Some(PrintedLabel::Y),
+        ButtonLabel::Cross => Some(PrintedLabel::Cross),
+        ButtonLabel::Circle => Some(PrintedLabel::Circle),
+        ButtonLabel::Square => Some(PrintedLabel::Square),
+        ButtonLabel::Triangle => Some(PrintedLabel::Triangle),
+    }
 }
 
 /// Gives `apply` the state of every button and axis of a gamepad.
