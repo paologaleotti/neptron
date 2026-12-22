@@ -238,38 +238,13 @@ A machine that fails 1 or 2 gets a task with the GPU times of the stats, which n
 
 ## 6. The stale texts (for the orchestrator)
 
-The definition that held them is gone. The interlace of Intel graphics is in `data/hardware/README.md`.
-
-ADR: one new ADR, "The GPU time of a frame in the display contract" (section 4.3, and the IPC protocol version 6). The layout rule changes no contract and no safety rule (every mode still goes through `ValidatedMode` and a test-only commit, and the commit path keeps one plane), so it needs no ADR; `docs/spec/kms.md` records it.
+Done. The interlace of Intel graphics is in `data/hardware/README.md`, and the ADR of the GPU time is ADR 0034.
 
 ## 7. Work packages
 
-In build order. The GPU time comes first, so each later package is measured against the one before.
+T146 built W1 to W6 and W5r. W1 is the contract, W2 the GPU timestamps, W3 the stats, W4 the clear, W5 the layout offer, W5r the row "Screen buffer" and W6 the walk. The plan is in the git history before 2026-12-22.
 
-| # | Package | Paths | Needs | Tests | Gate | Reviews |
-| --- | --- | --- | --- | --- | --- | --- |
-| W1 | Contract: the ADR, `GpuFrameTime`, `Display::gpu_time` with the default `None` | `docs/adr`, `crates/neptron-backend` | owner answers | the default returns `None`; the fake display returns `None` | T1 | one |
-| W2 | GPU timestamps: the ring and its pure logic (slot, frame number, ready, disjoint, the join of the two halves) in `neptron-gfx`; the GL calls in `ffi.rs` and `core_gl.rs`; `KmsDisplay::gpu_time` | `crates/neptron-gfx`, `crates/neptron-kms` | W1 | pure: a slot not ready is skipped and counted, a disjoint frame is dropped, a core half and a compose half join by frame, no core gives `core_ns` `None`; `gles-compare`: the test core with timestamps changes no pixel, and `hw_dirty` still changes none; `kms-check` prints the times or "not measured" | T3 `gles-compare`, `kms-check` | two (`unsafe`, calls in the core context) |
-| W3 | Stats: `FrameSample` and `FrameTimesReport` fields, the frame times line, `Stats::gpu` at protocol 6, `neptronctl stats` | `crates/neptron-session`, `crates/neptron-ipc`, `apps/neptron`, `apps/neptronctl` | W1 | spreads of the GPU fields; a v5 request gets no `gpu`; a v6 request gets it; a display with `None` gives `None`; serde round trip; the `neptronctl` output | T2 | one |
-| W4 | The clear: `uncovered` in `cover.rs`, scissored clears of the visible area only, `glDiscardFramebufferEXT` when present | `crates/neptron-gfx` | W2 | pure: `uncovered` against a pixel mask on small screens for every placement of two rectangles, inward rounding, no output past 8 rectangles; `gles-compare` and the `kms-check` writeback: the same pixels as the reference renderer for a turned picture, a 4:3 picture, a full picture, the menu, the UI over the game, and the black frame of a modeset; goldens unchanged | T3 `gles-compare`, `kms-check` | one, and the orchestrator looks at the pictures (run rule 21) |
-| W5 | The offer: the `IN_FORMATS` parser (pure, bounds checked), the plane count from GBM, `accepted_modifiers`, `framebuffer_layout` for any accepted one-plane modifier, the log line and the self-test report (`display.scanout_asked`, `display.scanout_modifier`) with a generic name (`vendor:code`) | `crates/neptron-kms` | W2 | parser fixtures for `i915` gen9, `vc4`, `amdgpu`, `nouveau`, `vkms`, and broken blobs (short, offsets past the end, a format index past the list); the accept rule (aux planes, -1, INVALID); `kms-check` on `vkms` reads `[LINEAR]` | T3 `kms-check` | two (commit path) |
-| W6 | The walk: `walk_step` (pure), `GlesRenderer::replace_window`, the second framebuffer table, the walk in `set_mode` and at open; the T145 guards go; the walk cases of `kms_check` force a refusal of the test-only commit (`KmsDisplay::force_walk`), so the walk runs on `vkms` (LINEAR to LINEAR) with a mode on the wire and a GL core context alive. The matrix quirk and the stale texts of section 6 with the orchestrator | `crates/neptron-kms`, `crates/neptron-gfx`, `docs/spec/kms.md` | W5 | pure: each step, the bounds, a refusal on LINEAR does no walk, a walk with no pass keeps the old buffers; the walk cases of `kms-check`: the mode on the wire stays during the walk, the core picture through the writeback equals the reference after the walk with the core context made before it (no new context), the renderer refuses a second pending surface and a surface of another GBM device and draws after each, a refused step uses none of the session bound, the old framebuffers are gone (`/sys/kernel/debug/dri/0/framebuffer`) | T3 `kms-check`, `core-trace` | two (commit path, `unsafe`, monitor safety) |
-| W5r | The row "Screen buffer" (section 9.1): the schema entry `display.scanout`, the page `ADVANCED_PAGE` under `Settings > Machine`, the app reads the key into `KmsConfig::scanout` at open, the open line names the setting | `crates/neptron-settings`, `crates/neptron-ui`, `apps/neptron`, `crates/neptron-kms` (the line) | W4 | schema: the key, its choices, its default, the global level only, the help text fits 2 lines of 34; the crawler finds the row; the app maps `linear` to `ScanoutLayout::Linear` and anything else to `Auto`; a scene and a golden of the page in landscape and portrait | T2 | one, and the orchestrator looks at the page |
-| W7 | Measurements of section 5 | `docs/hardware-checklist.md` | W3, W4, W6 | the checklist lines below | needs-hardware | none |
-
-### 7.1 What QEMU proves
-
-- `vkms` with softpipe: the blob parser on a real blob (LINEAR only), the plane count of LINEAR, the walk cases (surfaces change, the contexts and the mode stay), the clear by pixels through the writeback, and the timestamps if softpipe has `query_timestamp` (not verified; otherwise the `None` path).
-- It cannot prove a tiled layout, a walk from a refused tiled layout, the cost of a clear, a tile-based GPU, or a real GPU time. Those are W7.
-
-### 7.2 Checklist lines (W7, all `needs-hardware`)
-
-- **The layout on the bench PC.** Read the open line and `display.scanout_modifier`. Expect: a one-plane tiled layout (Y-tiled expected). Record: the list asked and the pick; `dmesg` with no "FIFO underrun" and no corruption over 10 minutes of case A (mutter turns modifiers off on gen9; this checks that a one-plane Y-tiled buffer is safe here).
-- **480i on i915 after a walk.** Expect: the log line of the walk, X-tiled in `/sys/kernel/debug/dri/0/framebuffer`, a steady picture.
-- **The layout on the Pi 4 and the Pi 5.** Expect: LINEAR, or a walk to LINEAR on the Pi 5 when T-tiled was picked. Record: the list and the pick.
-- **The GPU times.** On each machine, `neptronctl stats` in case A. Expect: `gpu` present on the PC and the Pi 4 and 5 (if the `v3d` kernel has the CPU queue), not measured on the Pi 3. Record the p50 of `gap`; above 0.5 ms, a task for the hand-over (section 3.2).
-- **The clear.** On the bench PC in case A, `compose` before and after W4. Expect: about 1/3 of the clear time of T145 is left.
-- **Against RetroArch.** Cases A to C on each machine, by section 5.2. Expect: section 5.3.
+W7, the measurements of section 5, needs hardware: `docs/hardware-checklist.md`, "The GPU cost of a frame on every chip". The comparison with RetroArch (section 5.2) is in that list too. `vkms` with softpipe proves the parser, the walk and the pixels of the clear. It cannot prove a tiled layout, a walk from a refused tiled layout, the cost of a clear or a real GPU time.
 
 ## 8. Risks
 

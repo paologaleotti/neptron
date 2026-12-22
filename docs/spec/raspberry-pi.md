@@ -399,7 +399,7 @@ The master clocks are VERIFIED for the NES ([nesdev](https://www.nesdev.org/wiki
 
 - A TV hides part of the 720 samples and a few lines at the top and the bottom. Console games kept their content inside that area. The default does nothing for overscan: the picture is placed as a console placed it. The menu is 640 of the 720 samples wide by design (`ui_dest` in `policy/tv.rs`: the largest whole factor inside 704 samples), so a TV shows a black band at each side of it (OP-097, OP-102).
 - The kernel margin properties stay 0 (see section 2).
-- Picture position (a shift in samples and in lines, in software, with no modeset) is a later setting (OP-097); the first image has none.
+- Picture position is built: a shift in samples and in lines, in software, with no modeset (`docs/spec/picture-position.md`). A TV has no picture width setting there. The safe area of the menu stays open (OP-097).
 
 ### Black level and setup
 
@@ -586,7 +586,7 @@ The target is 3 s from kernel start to the first UI frame for the Pi 4 and 5 (`d
 ```
 
 - **The video output** moves to the `[video]` section of the file, which NEPTRON reads at every start and the menu writes (`docs/spec/video-output.md`, section 2). The text below describes the image before that change.
-- **The GPIO DAC stays off.** The image has no DAC overlay in `config.txt` and installs none of the DPI overlays (`os/board/rpi/post-image.sh` copies `vc4-kms-v3d`, and `disable-bt` in the development variant, nothing for DPI). So GPIO pins are never driven as a video bus, whatever the file says. A `pi_dac` value other than `none` gives a notice: "GPIO DACs are not supported by this image; the value is ignored". When DACs come, this rule holds: a DAC is used only when the file or a setting names it, NEPTRON then writes its overlay line into an included file and reboots once, and it is never tried automatically.
+- **A GPIO board is never driven on its own.** The image ships the DPI overlays (`os/board/rpi/post-image.sh`), and `config.txt` names none of them. NEPTRON writes the overlay line of a board into `neptron-output.txt` only when `[video] output` or the menu names the board, and then restarts once (`docs/spec/video-output.md`, section 3). `[display] pi_dac` is an old key: any value other than `none` gives a notice that `[video] output` replaces it.
 
 ## 6. Verification
 
@@ -649,25 +649,7 @@ The bench session (P09) runs these checks, each `needs-hardware`, and writes the
 
 ## 7. Build plan
 
-`docs/taskboard.toml` holds the status. Merged: P01 to P08 and P10 to P12. Left: P09, the bench session.
-
-| Task | Scope |
-| --- | --- |
-| P01 | This spec |
-| P02 TV standard contract | ADR 0012; `TvStandard`, the four modes, `MonitorKind::Tv`; the TV arm of `validate`, `ValidatedMode::tv_standard`, `Rejection::NotATvMode`; the `set_mode` doc; `FakeDisplay` |
-| P03 TV policy | `policy/tv.rs`, `PolicySettings::tv_width`, the width rule, `TV_SPEED_SILENT_PPM`, goldens |
-| P04 Pi board and image | `os/board/rpi`, the defconfig, the kernel pin and fragments, `config.txt`, `cmdline.txt`, `genimage.cfg`, `LICENCES.txt`, the no-15-kHz and silent-kernel checks, the `xtask` target `rpi-arm64` (build, dev variant, push), the checklist lines |
-| P05 KMS TV mode | The `TV mode` and margin properties in `set_mode`, `WireMode` with the standard, read back, `kms-check` cases |
-| P06 App and settings | `display.tv` and `display.tv_width`; the TV profile on a `tv_encoder` connector; the output rule and `COMPOSITE_FALLBACK_WAIT_NS`; the safe default; the status line; the Display panel rows; the `tv_encoder` quirk in the matrix; scene goldens |
-| P07 `neptron.toml` reader | The read-only mount of `/boot`; the read, hash and import of `neptron.toml`; the notices and log lines; the commented file in both images |
-| P08 CI | The `rpi-arm64` entry of `.github/image-targets.json`, the upload, `docs/ci.md` |
-| P09 Bench session | The checklist of section 6 on the owner's Pi 3; results in `docs/hardware-checklist.md` |
-| P10, P11 | The frame budget and the renderer on vc4: the programs by blending axes, one texel per pixel with the CPU expansion, the destination index from a varying, the window path in `gles_compare`, the texture that only grows, the audio frame after the present, the underrun count and `fields_missed`, the 1024-frame audio period, the `performance` governor |
-| P12 | A UI over a running game holds the field rate |
-
-**The first composite picture** (2026-11-14, a Pi 3 B on a Samsung tube, the development image of P04 with the frontend of P06 and later through `os push`): the picture locks in NTSC 240p, the menu is sharp, and the grid of the 240p test suite fills the tube with correct geometry; the game picture reaches the edges of the visible area. NES, SNES and Mega Drive games hold the field rate after P10 and P11. OP-102 and OP-103 hold the open points of these tests. P09 runs the rest of the checklist.
-
-Later steps, not in this plan: the pre-filter shader; picture position; a second standard for 50 Hz games; the GPIO DACs with `include` in `config.txt`; Wi-Fi. The Pi 4 and the Pi 5 are section 10.
+P01 to P08 and P10 to P12 are built. P09, the bench session (section 6), is left. P12 is the UI over a running game that holds the field rate. The plan is in the git history before 2026-12-22. OP-102 and OP-103 hold what the first composite picture showed (2026-11-14). A later step with no task: the pre-filter of section 4.
 
 ## 8. Open questions for the owner
 
@@ -690,7 +672,7 @@ Each has a default that the build tasks took. The owner decided 1 (the default),
 
 ## 10. The Raspberry Pi 4 and 5 (S09)
 
-This section is the design step of task S09. It holds no product code. The owner's words: both boards must get a perfect setup for composite and for HD video. The owner has a Pi 4 for the bench and no Pi 5. The mission: as plug and play as possible, and an accurate, sharp picture on a CRT. OP-133 point 5: the two images are built together, and the GPIO RGB boards are task T117.
+This section is the design of task S09, which is merged. The owner's words: both boards must get a perfect setup for composite and for HD video. The owner has a Pi 4 for the bench and no Pi 5. The mission: as plug and play as possible, and an accurate, sharp picture on a CRT. OP-133 point 5: the two images are built together, and the GPIO RGB boards are task T117.
 
 The marks are those of "How to read the marks", read on 2026-12-03. Section 10.17 lists the sources and their versions. In short: "the kernel" is the source tree of the pinned commit `ea17ae02ca28` (Linux 6.18.62) in the Buildroot output `rpi-arm64-dev`; "Mesa" is the Mesa 26.1.8 source in the same output; "Buildroot" is Buildroot 2026.08.1 in `/opt/buildroot` of the `neptron-dev` container; "the docs" are the Raspberry Pi documentation at commit `dca9d9ce`.
 

@@ -1,6 +1,6 @@
 # The BIOS sets of Naomi and Atomiswave
 
-Task T143 of release 0.2. The BIOS files page tells the player which BIOS zip a Naomi or Atomiswave game needs, where it must be, and whether it is there. A check before launch stops a game whose BIOS zip is not there, with a clear text. This spec records the facts, the design, the questions for the owner and the work packages. Section 6 lists the questions and the answers of the owner (2026-12-11).
+Task T143 of release 0.2. The BIOS files page tells the player which BIOS zip a Naomi or Atomiswave game needs, where it must be, and whether it is there. A check before launch stops a game whose BIOS zip is not there, with a clear text. This spec records the facts, the design and the questions for the owner. Section 6 lists the questions and the answers of the owner (2026-12-11).
 
 ## 1. What happens today
 
@@ -108,14 +108,7 @@ The decision is the pure function `board_verdict` of `crates/neptron-library/src
 
 ## 5. Work packages
 
-| WP | What | Where | Tests | Answers it uses |
-| --- | --- | --- | --- | --- |
-| 1 | The data: the BIOS set of a game and its archive name, the sets that the games of the list need by system and folder (pure), the places of section 1.1, and the `stat` of each place. | `crates/neptron-library/src/bios/boards.rs` | `bios/boards/tests.rs`: a set with a BIOS field, a set with none (`naomi`), a clone, an unknown set, an alias folder, games in two folders, a system of another core, a zip found in one folder only, a link to a zip, a `.7z` archive, an archive in `dc`, the archive name of `naomidev`, a cancelled survey. | nothing |
-| 2 | The library holds the result beside the `BiosSurvey`: made on the scan thread after the games, and on the thread of `request_bios`, with the Flycast index read there when no scan read it. A new result moves `bios_changes`. | `apps/neptron/src/library.rs` | a scan of a test folder with `naomi.zip` in one of two folders; `request_bios` with no scan. | Q1 |
-| 3 | The rows and the help lines of section 3, and the three scenes. | `apps/neptron/src/pages.rs`, `crates/neptron-ui/src/screens/scenes.rs` | `bios_page` with found, missing, partly found, one game, alias folder, no Flycast index, no game; the text lengths of section 3.2 for both forms; goldens. | Q1, Q2, Q3 |
-| 4 | The check before launch and its notice: message 9 and `board_verdict` in the library, the I/O on the thread of the set check. | `apps/neptron/src/library.rs`, `apps/neptron/src/library/set_check.rs`, `crates/neptron-library/src/arcade/check.rs` (a new `Verdict` variant), `crates/neptron-library/src/bios/boards.rs`, `apps/neptron/tests/app/arcade.rs`, `docs/spec/dreamcast.md`, `docs/spec/arcade.md` | each step of section 4; the check with and without the zip; a full non-merged set; a parent zip with the BIOS ROMs; a 7z game; a game folder that is a regular file; the notice text; a game of the arcade folder keeps the FinalBurn Neo check. | Q4, Q6 |
-
-The gate is T2. WP 3 changes what the screen shows, so the orchestrator looks at the pictures of the three scenes before the merge (rule 21).
+Built by T143. WP 3 is the rows and the help lines of section 3. The plan is in the git history before 2026-12-22.
 
 ## 6. Questions for the owner
 

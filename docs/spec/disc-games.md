@@ -222,7 +222,7 @@ The host gives safe calls: the number of discs, the index of the disc in the dri
 | Call | Answer |
 | --- | --- |
 | `GET_SYSTEM_DIRECTORY` | `HostConfig::system_dir`: `share/bios`, or `state/system/<system>/` for a system with BIOS entries (section 6.5). |
-| `GET_SAVE_DIRECTORY` | `HostConfig::save_dir`. For a disc system it is the save folder of the game, which follows the folders of the game below its system folder: `state/saves/<system>/<folders>/`. For every other system it stays `state/saves/<system>/`. |
+| `GET_SAVE_DIRECTORY` | `HostConfig::save_dir`. For a disc system it is the save folder of the game, which follows the folders of the game below its system folder: `share/saves/<system>/<folders>/`. For every other system it is `share/saves/<system>/`. While the share does not work, the root is `state/saves` (`docs/spec/saves-on-share.md`). |
 
 ## 8. Memory cards
 

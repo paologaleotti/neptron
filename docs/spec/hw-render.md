@@ -320,18 +320,7 @@ What it means:
 
 ## 10. Work packages for S02
 
-Each package is one branch, mergeable alone, with its gate. Order: W1, then W2 and W3 in parallel, then W4, W5, W6, W7.
-
-| # | Package | Owns | Needs | Gate |
-| --- | --- | --- | --- | --- |
-| W0 | Contract: ADR 0022 accepted. `GamePicture`, `GpuFrame`, `GpuImageId`, `FrameOrigin` in `neptron-types`; `CoreRender` and its types in `neptron-backend` with `Display::core_render` defaulting to `None`; every `Scene` caller fixed with `GamePicture::Memory`; `RenderError::NoPixels`. No golden changes | `crates/neptron-types`, `crates/neptron-backend`, the `Scene` callers of ADR 0022 | owner answers | T1, every golden unchanged |
-| W1 | Probe: `eglinfo`-like strings and the offer on each image; the PC desktop GL library in `os/configs`; `v3d` and `kmsro` in the Pi 4 and 5 images (or a note that the new images own it) | `crates/neptron-gfx/examples`, `os/configs` (orchestrator) | W0 | T0; hardware checklist lines |
-| W2 | Host: offer, `SET_HW_RENDER` and the other answers of 1.3, `Video::Hardware`, `context_reset` and `context_destroy`, the globals of 2.4. Spec update of `docs/spec/libretro-host.md` | `crates/neptron-libretro`, `docs/spec/libretro-host.md` | W0 | T1 |
-| W3 | GL core test tools: test core script version 5 (7.1); reference core GL and `CoreRender` in the fake display (7.2) | `crates/neptron-testcore`, `crates/neptron-testkit` | W0 | T1 |
-| W4 | Session: launch order 3.1, frame order 3.2, the `k` rule 4.1, notices H1 to H4 in `pick_notice`, the core metadata key for internal resolution | `crates/neptron-session`, `crates/neptron-video`, `apps/neptron/src/shell`, `data/cores/README.md` | W2, W3 | T2 with the GL test core |
-| W5 | GPU: `CoreGl` in `neptron-gfx` (context, texture, framebuffer, EGL image, fences, read-back, loss), `GlesRenderer` draws `GamePicture::Gpu` with the origin sign; `CoreRender` in `KmsDisplay`; `gles-compare` and `kms-check` scenes of 7.3 | `crates/neptron-gfx`, `crates/neptron-kms` | W0, W1 | T3 `gles-compare`, `kms-check` |
-| W6 | Measurements of section 8 | `docs/hardware-checklist.md` | W4, W5 | needs-hardware |
-| W7 | First real cores: the PlayStation core packages (S10) and Flycast (S11) | `os/package` | W4, W5, licence answers | `os app-check` |
+S02 built W0 to W5, and S10 and S11 built W7 (the first real cores). W1 is the probe of the GL strings, W3 the GL core test tools, and W6 the measurements of section 8, which need hardware. The plan is in the git history before 2026-12-22.
 
 Out of 0.2:
 

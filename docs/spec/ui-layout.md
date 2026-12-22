@@ -1,6 +1,6 @@
 # UI layout: one layout code for a landscape and a portrait canvas
 
-This spec defines how the menus of `neptron-ui` lay out on a canvas of more than one size: the landscape canvas of today (320x240) and a portrait canvas (240x320) for a screen turned on its side (TATE, `docs/spec/tate.md`). It gives the layout model, an inventory of every screen and widget, the change to the canvas contract (ADR 0021), the fate of the interim code of TATE package 3, the goldens and the tests, and the work packages. It is a design only: no product code comes with it.
+This spec defines how the menus of `neptron-ui` lay out on a canvas of more than one size: the landscape canvas of today (320x240) and a portrait canvas (240x320) for a screen turned on its side (TATE, `docs/spec/tate.md`). It gives the layout model, an inventory of every screen and widget, the change to the canvas contract (ADR 0021), the fate of the interim code of TATE package 3, the goldens and the tests. Task N01 built it.
 
 ## 1. The owner's decisions
 
@@ -196,7 +196,7 @@ Outside `neptron-ui`:
 
 ### 4.2 The screens in portrait
 
-The sketches are at character resolution: 40 columns by 26 lines, one cell for each 6x12 glyph box. They are close to the pixels, not exact. `[...]` is the focus bar, `>` the row arrow, `#` the scroll bar, `~` a dim text. The mock pictures of section 13 show three of them in pixels.
+The sketches are at character resolution: 40 columns by 26 lines, one cell for each 6x12 glyph box. They are close to the pixels, not exact. `[...]` is the focus bar, `>` the row arrow, `#` the scroll bar, `~` a dim text.
 
 **Home (the system list).** Today: a list of systems with a count at the right, then `Favourites`, `Recent games`, `Settings`. Portrait: the same list, 20 rows. A long system name with its count does not fit one line ("Nintendo Entertainment System" with "12" and the arrow needs 35 of 32 characters): the row wraps (rule 1).
 
@@ -570,21 +570,7 @@ A contract change: yes. `Scene::ui` changes its meaning (a canvas of either size
 
 ## 7. The interim code of TATE package 3
 
-Package 3 (merged on `main`) turns the 320x240 canvas on a turned screen and chooses its mode. With the portrait layout:
-
-| Item | What happens | Why |
-| --- | --- | --- |
-| `TurnedMenuMode` (`Interlaced`, `Progressive`), `TURNED_MENU_MODE`, `menu_plan_source` | Removed | The menu always plans the source of `T`, which is `MENU_SOURCE` (6.3). No choice is left |
-| `Content::Menu(TurnedMenuMode)` | Becomes `Content::Menu` with no payload | The same |
-| `ui_dest_turned` in `neptron-modeline` | Removed, with its CRT and TV branches and its tests; `policy_tate.toml` keeps the board cases and records the menu cases again (6.3) | On a CRT and a TV, `T` is always 320x240, placed by the rule of today. On a panel `T` can be 240x320, and the uniform rule of today takes any size |
-| The rule of the filter (`ui_filter` of `turned.rs`) | Stays, as `placement::ui_filter(dest, t)`, for every placement | A mode of fewer lines than `T` (a 224-line game) still needs it |
-| `Scene::ui_rotation`, `Scene::ui_filter` (ADR 0020), `Orientation`, `game_turn`, `ui_turn`, `display_source`, the engine's display source for games | Stay | The turn of the game and of the canvas do not change |
-| The placement's `UI_CANVAS` constant | Becomes the size of `T`, a parameter | A portrait native panel has `T` of 240x320 |
-| Orientation 180 | Stays: the landscape canvas turned by `R180` | Decision 1 |
-| A landscape canvas on a turned panel, large | Not used: a turned screen always gets the portrait menu | Decision 2; the portrait menu is 4x on 1080p, larger than the turned landscape canvas (3x) |
-| The sharp-bilinear squeeze of the menu on 240 lines | Removed | Nothing squeezes the menu |
-
-Until the settings package wires the orientation, the orientation is always `Orientation::NORMAL`, so the interim path never runs in the product. Package L4 removes it.
+The interim code is gone: package L4 removed `TurnedMenuMode`, `menu_plan_source` and `ui_dest_turned`. The filter rule (section 6.4) stays.
 
 ## 8. Navigation and input
 
@@ -667,27 +653,11 @@ Not designed here. What they would build on, and what they would change:
 
 ## 12. Work packages
 
-Each package merges alone, and the orientation stays `NORMAL` until the TATE settings package wires it. The rule of the safety net: **the 78 landscape goldens of `neptron-ui` stay byte-identical in L1 and L2.** A package of L1 or L2 that changes one landscape pixel stops and reports; it never blesses (run rule 11). L3 adds portrait goldens and changes no landscape golden except by the approved text of D2 (the scenes `confirm-3s` and `confirm-10s`, one line of text each, looked at before the bless). L4 changes the picture of a normal screen only as section 6.4.1 says. L5 changes no golden of today.
-
-| # | Package | Crates and paths | Size (lines touched, rough) | Gate |
-| --- | --- | --- | --- | --- |
-| L1 | Metrics as values. `Form`, `Size`, `Metrics::of` with the landscape numbers and a portrait value that no screen uses yet; `chrome::Layout` from `Metrics`; the router holds `Metrics`; `SAFE_AREA`, the margins, `UI_WIDTH`, `UI_HEIGHT`, `DIALOG_WIDTH_PX` replaced at every use; `CpuCanvas::with_size`, `SceneCanvas::new(Size)`; the screensaver and the pattern take the size. No visual change | `crates/neptron-ui` | 700 | T1 (`cargo xtask verify --tier 1`); the 78 landscape goldens byte-identical; a test of the landscape metrics against the old constants |
-| L2 | Widgets take the metrics. `List`, `SettingsList`, `Dialog`, `Grid`, the option help box, the game title box, the video block read their counts from `Metrics`; `RowShape`; rows of 1 or 2 lines in `List`; `text::draw_short`; the unit rule of `wrap`; the fit check as a test over every scene in landscape. Still no visual change | `crates/neptron-ui` | 1,000 | T1; the 78 landscape goldens byte-identical; the fit check passes on all 78 landscape scenes |
-| L3 | The portrait layout. The portrait metrics in use; stacked rows; two-line bands; the registry with forms; `xtask shot`, `golden` and `gallery` with portrait; 36 portrait goldens, each one looked at; the fit check over every scene in both forms; the approved short texts (5.4), with the landscape goldens `confirm-3s` and `confirm-10s`, which show the new text | `crates/neptron-ui`, `xtask` (the UI tools), `apps/neptron` only for the approved texts | 1,500 and 36 goldens | T1; the 36 portrait goldens looked at before the bless; the fit check on all 78 scenes in both forms; no landscape golden changes except `confirm-3s` and `confirm-10s` |
-| L4 | The canvas size in the contract and the engine (ADR 0021). `Scene::ui` doc; the form factor rule in `neptron-types`; the placement takes the size of `T`; the engine plans the menu from `T` and gives the form; removal of `TurnedMenuMode`, `menu_plan_source`, `ui_dest_turned`; `policy_tate.toml` menu cases recorded again with the equality test; the GLES upload on a size change; `canvas_frame` from the canvas; the tree reply with the canvas size (protocol version 4); the filter rule on every screen in its own commit (6.4.1) | `neptron-types`, `neptron-modeline`, `neptron-video`, `neptron-gfx`, `neptron-ipc`, `apps/neptron`, `apps/neptronctl` (tree print only) | 900 | T1; tier 3 `gles-compare` with a 240x320 canvas at each `ui_rotation`; only the expectations listed under 6.4.1 change |
-| L5 | The wiring, inside the TATE settings package (TATE package 8). The app gives the form to the UI at boot and at each change of orientation; the router lays out again (6.6); no keep prompt of the orientation (TATE section 9.1); the crawler in both forms; the lines of `screensaver.md` and `ui-navigation.md` | `apps/neptron`, `crates/neptron-ui`, `docs/spec` | 400 | T2 (`cargo xtask verify --tier 2`); the crawler in both forms; no golden of today changes |
-
-The TATE spec (section 12) holds the merged order of all packages.
+Built by N01 as L1 to L5: L1 the metrics as values, L2 the widgets, L3 the portrait layout, L4 the canvas size in the contract (ADR 0021), L5 the wiring. The plan is in the git history before 2026-12-22.
 
 ## 13. The mock pictures
 
-Three portrait mocks drawn with the real canvas, font and skin of `neptron-ui` by hand-placed calls, each at 1x and enlarged 3x, and the same screens in today's landscape layout from `cargo xtask shot` (1x and 4x). They are outside the repository, in `target/orchestrator/portrait-mocks/` of the main checkout:
-
-- `portrait-game-list.png`: the game list of a system with the long title in the box.
-- `portrait-display.png`: the Display page of a turned flat panel with stacked rows, two dim rows with their reason.
-- `portrait-display-compact.png`: the same page with compact rows, the alternative that the owner did not take (D1).
-- `portrait-keep-dialog.png`: the keep prompt over the Display page, with the two-line hint band and the approved short text.
-- `landscape-games-middle.png`, `landscape-display.png`, `landscape-confirm-10s.png`, `landscape-picture-mode.png`: today's screens.
+The pictures were never in the repository. The goldens of the portrait form are the pictures of today.
 
 ## 14. Decisions
 

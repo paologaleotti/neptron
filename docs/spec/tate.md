@@ -1,6 +1,6 @@
 # TATE: a screen turned on its side
 
-This spec defines how NEPTRON drives a display that stands turned: the screen orientation, the game orientation, the turn of every picture, the mode policy, the UI, the input and the settings. It settles OP-107. ADR 0020 records the change to the `Scene` contract for the turn of the canvas. ADR 0021 records the portrait canvas, and `docs/spec/ui-layout.md` designs the layout that follows the canvas size. Task N01 builds it in the work packages of section 12.
+This spec defines how NEPTRON drives a display that stands turned: the screen orientation, the game orientation, the turn of every picture, the mode policy, the UI, the input and the settings. It settles OP-107. ADR 0020 records the change to the `Scene` contract for the turn of the canvas. ADR 0021 records the portrait canvas, and `docs/spec/ui-layout.md` designs the layout that follows the canvas size. Task N01 built it.
 
 The owner accepted this design on 2026-11-24 ("ok yes to all, start the work packages"). A mark **Decision: Owner, 2026-11-24** names a point that was a question of section 13. The turned menu on a 15 kHz CRT or a TV (T3) and the quick menu over a game there (T4) were open; the owner decided them on 2026-11-24 with a portrait layout of the menu (section 6.3). On 2026-11-25 the owner changed the option labels of the screen orientation and removed its keep prompt (section 1). A mark **Decision: Owner, 2026-11-25** names these points.
 
@@ -217,7 +217,7 @@ Decision: Owner, 2026-11-24 (T3, T4): a portrait layout, never squeezed, never i
 - The quick menu over a game keeps the game's mode, and `T` takes the placement of that mode: 1:1 over a vertical game at 240 lines on a turned 15 kHz tube; the full size over a horizontal game shown across, with the small upright game behind it.
 - ADR 0021 (accepted, Owner, 2026-11-24) records the contract change.
 
-Option (a) of section 6.1 stays in the code until the layout work replaces it (package 7 of section 12): it is the interim path of package 3, and it never runs in the product, because the orientation stays `Orientation::NORMAL` until package 8 wires the setting.
+Option (a) of section 6.1 was an interim path of N01. The layout work removed it.
 
 ### 6.4 Where the turned canvas goes (interim)
 
@@ -311,7 +311,7 @@ Decision: Owner, 2026-11-24 (T6): the Orientation row is disabled during a game,
 
 | Field | Value |
 | --- | --- |
-| Key | `display.rotation` (the name of the Definition and of ADR 0015) |
+| Key | `display.rotation` (the name of ADR 0015) |
 | Label | Game rotation |
 | Kind | choice: `auto`, `0`, `90`, `180`, `270` (default `auto`) |
 | Levels | game only (`Levels::new(true, false, false)`). Decision: Owner, 2026-11-24 (T2) |
@@ -387,24 +387,7 @@ Each one is a line in `docs/hardware-checklist.md`, labelled `needs-hardware`. N
 
 ## 12. Work packages
 
-Each package builds, passes its gate, and merges alone, in this order. None leaves `main` in a half state: until package 8, the orientation is always `Orientation::NORMAL`, and every picture of today stays the same. Through packages 4 and 5 the 78 landscape goldens of `neptron-ui` stay byte-identical.
-
-Packages 1 to 3 build option (a) of section 6.1: the turn of the canvas, the pure functions and the engine. Package 3 holds an interim path (`TurnedMenuMode`, the turned menu source, `ui_dest_turned`) that never runs in the product. The owner's decision of section 6.3 adds the layout packages 4 to 7 of `docs/spec/ui-layout.md` (L1 to L4 there); package 7 removes the interim path. Package 8 is the settings package with the wiring of the layout (L5). Packages 4 and 5 touch only `neptron-ui` and can run beside package 3. The owner answered the questions of the layout on 2026-11-24 (`docs/spec/ui-layout.md`, section 14). The 78 landscape goldens of `neptron-ui` stay byte-identical in packages 4 and 5.
-
-| # | Package | Crates and paths | Gate |
-| --- | --- | --- | --- |
-| 1 | The contract and the renderers. `Scene::ui_rotation` and `Scene::ui_filter` (ADR 0020); the reference and GLES renderers draw a turned and filtered canvas; every builder of a `Scene` sets `R0` and `Nearest`; the scene hash of the fake display includes both fields | `neptron-types`, `neptron-gfx`, `neptron-video`. Outside N01's paths: `crates/neptron-kms/src/kms/mode.rs` (only the two fields in the black scene), `crates/neptron-kms/examples/kms_check.rs`, `crates/neptron-window/examples/smoke.rs`, `crates/neptron-testkit` (`src/display/screen.rs`, `src/display/record.rs`, the scene hash, its integration tests), `apps/neptronctl/src/selftest/pattern.rs` | T1; tier 3 `gles-compare` with the new cases |
-| 2 | The pure orientation functions. `Rotation` arithmetic and `Orientation` in `neptron-types` with the table of section 4; `ui_dest_turned` in `neptron-modeline`; the golden `policy_tate.toml` | `neptron-types`, `neptron-modeline` | T1 |
-| 3 | The engine. `VideoEngine::set_orientation`; the display source before the policy, the scene and the answers; `ui_rotation`, `ui_dest` and `ui_filter` of the scene from the orientation. Holds the interim menu path that package 7 removes | `neptron-video` | T1 |
-| 4 | Layout L1: metrics as values. `Form`, `Metrics::of` with the landscape numbers; `chrome::Layout` from `Metrics`; the size constants replaced at every use; `CpuCanvas::with_size`. No visual change | `neptron-ui` | T1; the 78 landscape goldens identical |
-| 5 | Layout L2: the widgets take the metrics; rows of one or two lines; `text::draw_short` and the unit rule of `wrap`; the fit check over every landscape scene. No visual change | `neptron-ui` | T1; the 78 landscape goldens identical |
-| 6 | Layout L3: the portrait layout. Stacked rows, two-line bands, the registry and the UI tools of `xtask` with the portrait form, 36 portrait goldens, the fit check in both forms, the approved short texts (D1 to D8 of the layout spec) | `neptron-ui`, `xtask` (the UI tools), `apps/neptron` (the approved texts only) | T1; the 36 portrait goldens looked at before the bless; the fit check on all 78 scenes in both forms; no landscape golden changes except `confirm-3s` and `confirm-10s` (the approved text) |
-| 7 | Layout L4: the canvas size in the contract (ADR 0021). The form rule in `neptron-types`; the placement takes the size of `T`; the menu plans the raster of `T`; removal of `TurnedMenuMode`, the turned menu source and `ui_dest_turned`; `policy_tate.toml` menu cases recorded again; the GLES upload on a size change; the tree reply with the canvas size (protocol version 4); the filter rule on every screen in its own commit, which changes the UI over a game of fewer than 240 lines or 320 samples on a normal screen (`docs/spec/ui-layout.md`, section 6.4.1) | `neptron-types`, `neptron-modeline`, `neptron-video`, `neptron-gfx`, `apps/neptron`. Outside N01's paths: `neptron-ipc` (the tree reply, protocol version 4), `apps/neptronctl` (the tree print) | T1; tier 3 `gles-compare` with a 240x320 canvas; only the expectations listed under section 6.4.1 of the layout spec change |
-| 8 | The settings and the rows, with the layout wiring (L5). The two schema keys; the app resolves them and sets the orientation of the menu engine at boot and of the game engine after `Session::launch`, before the first `run_frame` (the first mode comes with the first frame); the app gives the form to the UI, and the router lays out again at a change; the rows on Settings > Display and `VIDEO_PAGE`; a change of the orientation applies at once, with no keep prompt (Decision: Owner, 2026-11-25); the line of the boot files; the crawler in both forms | `neptron-settings`, `neptron-ui`, `apps/neptron`, `docs/spec`. Outside N01's paths: `os/board/rpi/neptron.toml` and `os/board/pc/neptron.toml` (the commented `orientation` line); `crates/neptron-session` only if the app cannot set the orientation before the first frame | T2; the crawler finds both rows, in both forms |
-| 9 | The notices and the turned output. The notice of a horizontal game on a turned screen, the second one-time notice, the text change of the first; the 36 goldens of section 11.3; the tier 2 tests of input and the screensaver | `apps/neptron`, `neptron-gfx` (golden tests) | T2 |
-| 10 | Docs and bench. The arcade spec results for turned screens, the crate READMEs, the hardware checklist lines, the open points | `docs/spec`, crate READMEs. Outside N01's paths: `docs/hardware-checklist.md` (the lines of section 11.5) | T0; the owner's bench session |
-
-The path gaps, for each implementer: N01 owns `crates/neptron-types`, `neptron-gfx`, `neptron-modeline`, `neptron-video`, `neptron-ui`, `neptron-settings`, `neptron-input`, `apps/neptron`, `docs/spec` and `docs/adr`. Package 1 also edits the `Scene` builders in `neptron-kms` (`mode.rs`, the KMS commit path: the two fields only), the kms and window examples, `neptron-testkit` and `apps/neptronctl`. Package 6 edits the UI tools of `xtask`. Package 7 edits `neptron-ipc` and `apps/neptronctl`. Package 8 edits `os/board/*/neptron.toml`, and `neptron-session` only in the case above. Package 10 edits `docs/hardware-checklist.md`. The orchestrator widens the paths of N01 for these packages, or runs package 1 and package 7 as small separate branches for the contract (run rule 4).
+Built by N01. Package 3 held the interim path of the turned 320x240 canvas, and package 7 removed it with `ui_dest_turned`. Package 8 is the settings. The plan is in the git history before 2026-12-22.
 
 ## 13. Decisions and open questions
 
@@ -423,18 +406,4 @@ The owner accepted the design on 2026-11-24: "ok yes to all, start the work pack
 
 ## 14. The design notes of the arcade spec
 
-These notes were in `docs/spec/arcade.md`, section 15, before this spec. Each one with what this spec decides:
-
-| Note | Decision here |
-| --- | --- |
-| The screen orientation is a global setting, safety `ConfirmOrRevert`: the user must read the keep or revert dialog in the new orientation, or the revert must come with no input | Global, safety `Validated`. No keep prompt (Decision: Owner, 2026-11-25): the orientation never changes the menu mode, and the menu stays usable in every orientation (sections 7.5 and 9.1). `ConfirmOrRevert` is the guard's class for the output and the monitor |
-| The game turn is the core's rotation less the screen rotation, modulo 360 degrees | Kept: `R = (G' - S) mod 360`, with the override in place of the core's turn (section 3) |
-| A vertical game on a vertical screen: turn 0. The policy gets the frame as drawn (320x240) and finds its native mode | Kept (section 5). On a screen at 270 the turn is 180, with the same mode |
-| A horizontal game on a vertical screen: turn 90 or 270, the treatment of a turned game; `display.vertical` then means "a game whose long side is across the tube's lines" | Kept (sections 4 and 5.1). The help text of the key says so |
-| The core keeps `fbneo-vertical-mode = "disabled"`; NEPTRON does all turns; the core's `TATE` modes are not used | Kept (section 2) |
-| The validator and the hard rails see the real raster of the tube. TATE changes no safety rule | Kept (section 5) |
-| `Scene` gets a turn for the UI canvas, or one screen turn for the game and the UI | A second field, `ui_rotation`, with `ui_filter` (ADR 0020). One screen turn would change the meaning of `rotation` for every consumer |
-| The UI needs a portrait layout; a turned 320x240 canvas does not fit a turned 15 kHz screen at 1:1, so the portrait layout is the likely path | Kept: the owner decided the portrait layout (section 6.3, `docs/spec/ui-layout.md`). The turned 320x240 canvas of packages 1 to 3 is interim |
-| The menu directions follow the viewer; the game's input is not turned | Kept. The turned canvas gives this with no change to the input (section 8) |
-| Every screen of the frontend must be turned | Kept: every screen draws in the canvas, and the canvas turns (section 7) |
-| Tests: policy goldens for turned screens, scene goldens of each screen in portrait, `gles-compare` with a turned UI, a bench check with a turned monitor | Section 11. Portrait canvas goldens for a chosen set of 36 scenes, and a fit check over every scene in both forms (`docs/spec/ui-layout.md`, section 9) |
+Every note is settled in the sections above. They are in the git history before 2026-12-22. The turn of the canvas is a field of its own, `ui_rotation`, because one screen turn would change the meaning of `rotation` for every consumer (ADR 0020).

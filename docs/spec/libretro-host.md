@@ -43,7 +43,7 @@ A value that fails a check gives a typed error, a refused environment call or a 
 ```rust
 pub struct HostConfig {
     pub system_dir: PathBuf,   // BIOS folder, for GET_SYSTEM_DIRECTORY
-    pub save_dir: PathBuf,     // state/saves/<system>/, for GET_SAVE_DIRECTORY
+    pub save_dir: PathBuf,     // share/saves/<system>/, for GET_SAVE_DIRECTORY
 }
 
 pub struct Host { /* private; !Send and !Sync */ }

@@ -69,7 +69,7 @@ With `--power`, the launcher opens the input device whose `device/name` in `/sys
 - It reads no input but the power button of a Pi 5 (see "The power button"). The frontend boots its guard before its first frame, and from that frame the hotkeys count the 5 s blind recovery hold, also for a combination held from power-on. The gap is the start time of the frontend, about one second.
 - The frontend writes its guard record, with the start counted, before the first modeset and before every step that can fail for a reason other than the display. So a frontend that keeps failing after that write starts in safe mode at its third start. A start that fails before the write is not counted (the display does not open, or no safe monitor profile is installed); it sets no mode, and the launcher keeps the last mode on the wire while it restarts the frontend.
 - A start with no connected display waits for one first (`neptron::display_wait`) and then exits with code 69, so a late monitor never makes a long backoff. The launcher logs the first such exit, then at most one line per minute (`NO_DISPLAY_LOG_INTERVAL_NS`), with the hint that a VGA CRT with no EDID needs a named output: on `auto` it never counts as a display.
-- It sets no mode and makes no commit. Blanking an analog output before the first frontend commit (`docs/safety.md`, "Not built") needs DRM code here and is not done in the MVP.
+- It sets no mode and makes no commit. Blanking an analog output before the first frontend commit (`docs/safety.md`, "Not built") needs DRM code here and is not built.
 
 ## Tests
 

@@ -7,7 +7,7 @@ Sections 1 to 7 group the checks by machine and setup: the PC with the VGA CRT, 
 Two limits of the images decide where a check can run:
 
 - Every PC GPU in `data/hardware/matrix.toml` has `interlace = false` (the bench PC is `intel_gen9`). The validator refuses an interlaced mode on the PC, so a check of an interlaced mode (480i, 576i, 448i, 768i) runs on the Pi 3 composite output, never on the PC. Only `kms-spike` with `--allow-interlace` commits an interlaced mode on the PC.
-- The Pi image ships the display overlays `vc4-kms-v3d`, `vc4-kms-v3d-pi4` and `vc4-kms-v3d-pi5`, the DPI overlays of the GPIO video boards `vc4-kms-dpi-generic`, `neptron-dpi-pins` and `audremap`, and `disable-bt` in the development variant (`os/board/rpi/post-image.sh`). A check marked "Not possible in this image (no DPI overlay)" was written for an older image.
+- The Pi image ships the display overlays `vc4-kms-v3d`, `vc4-kms-v3d-pi4` and `vc4-kms-v3d-pi5`, the DPI overlays of the GPIO video boards `vc4-kms-dpi-generic`, `neptron-dpi-pins` and `audremap`, and `disable-bt` in the development variant (`os/board/rpi/post-image.sh`).
 
 ## How to record a result
 
@@ -1057,6 +1057,10 @@ The hotkey tests prove the 0.5 s hold and what the game gets in emulation, with 
 
 Run each check twice: once on the Raspberry Pi 3 (composite or HDMI) and once on the PC. Use your own sets. Copy them to the share over the network or on the stick; never into the repository. Record which message showed for each case, and tick the box only when both machines pass.
 
+- [ ] `needs-hardware` **The heaviest scenes.** Pi 3 and PC.
+  - Do: play the late stages of DoDonPachi and the boss fights of Metal Slug X, on HDMI too.
+  - Expect: `fields_missed` is 0. The 480i picture of DoDonPachi is right on the TV.
+  - Record: the p50, the p99 and the maximum of the CPU time of `retro_run`, against the time of one field (OP-103).
 - [ ] `needs-hardware` **The real title and a missing BIOS.** Pi 3 and PC.
   - Do: put `mslugx.zip` in `roms/neogeo`, with no `neogeo.zip` anywhere on the share. Rescan, open Neo Geo, start the game.
   - Expect: the list shows the title of the index, not `mslugx`. The launch stops with "This game needs the BIOS file neogeo.zip...". The screen mode does not change.
@@ -1137,11 +1141,11 @@ A 15 kHz tube with `generic_15` is on the PC in these images, and the PC has no 
   - Do: set Picture style to Fit in the quick menu and watch the screen until the new picture shows.
   - Expect: the notice "Soft picture: Picture style is set to Fit." shows once the new picture is on screen, also when the tube takes long to lock: the app waits for the picture, not for a count of frames.
   - Record: the time from the pick to the picture, and when the notice shows.
-- [ ] Not possible in this image (no DPI overlay). **Settings > Display while its answers are made.** A Raspberry Pi 3 on DPI to a 15 kHz tube.
+- [ ] `needs-hardware` **Settings > Display while its answers are made.** A Raspberry Pi 3 on DPI to a 15 kHz tube.
   - Do: open Settings > Display, then Picture style, at once and again after a scanline change.
   - Expect: the options show "..." for a moment, then their tags and reasons; the menu and the sound never stutter while they are made.
   - Record: how long the "..." shows.
-- [ ] Not possible in this image (no DPI overlay). **The cost of the picture answers on a Pi.** A Raspberry Pi 3 with `pc_31_120` on DPI, and with `generic_15`.
+- [ ] `needs-hardware` **The cost of the picture answers on a Pi.** A Raspberry Pi 3 with `pc_31_120` on DPI, and with `generic_15`.
   - Do: run `policy_cost` of `neptron-modeline` on the Pi (release build of the image), and open Settings > Display and the keep prompt of the quick menu while a game runs.
   - Expect: two decisions of the common case take less than 8 ms; the frame of the menus and the sound never stutter. The worst case (a stored mode and Auto with no picture, the Fit fallback) can pass 8 ms: record it.
   - Record: the numbers of `policy_cost`, and the time until the buttons of the keep prompt take a choice.
@@ -1534,14 +1538,14 @@ The checks of `docs/spec/raspberry-pi.md`, section 10.13. The image builds with 
 
 The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a BIOS file and a real game can prove. `cargo xtask core-trace` runs two Flycast traces in QEMU. The case `flycast` loads a stub with no GL and expects the refusal. The case `flycast-gl` runs a small SH4 program that `xtask` writes, on the software GL of the guest, with an invented stand-in of the BIOS. Neither trace proves a game, a GD-ROM, the real BIOS or the picture of a real GPU. Use the owner's own discs, sets and BIOS files, outside the repository. Each check names its machine.
 
-- [ ] `needs-hardware` **480i on a 15 kHz CRT on the Pi 5.** A Dreamcast game, `reicast_cable_type` set to the RGB cable by the monitor. Expect: 480i at 1:1, with no flicker beyond the interlace of the game. Record: a photo and the mode line of the log.
+- [ ] `needs-hardware` **480i on a 15 kHz CRT on the RGB pins.** A Dreamcast game, `reicast_cable_type` set to the RGB cable by the monitor. Expect on a Pi 4: 480i at 1:1, with no flicker beyond the interlace of the game. Expect on a Pi 5: 480 lines fitted into 240, with the notice of an interlaced game on a GPU that sends no interlace. Record: a photo and the mode line of the log.
 - [ ] `needs-hardware` **The same game on Intel at 15 kHz.** PC i3-6100T. Expect: the notice "interlace not sent" shows, and the picture is soft but stable.
 - [ ] `needs-hardware` **480p on a 31 kHz monitor.** Any machine. Expect: 480p at 1:1. A game that refuses the VGA cable runs, with no notice.
 - [ ] `needs-hardware` **A 240p Dreamcast game on 15 kHz.** Any machine with a 15 kHz output. Expect: 240p at 1:1.
 - [ ] `needs-hardware` **A Naomi game on a multi-sync arcade monitor.** Expect: 480p at 1:1, with the arcade rules of the policy (OP-148).
 - [ ] `needs-hardware` **A vertical Naomi game.** A `ROT270` set on a horizontal 31 kHz tube, and on a turned tube (`display.orientation`). Expect: upright and the right way round on both. The list marks the set as vertical before the launch.
 - [ ] `needs-hardware` **Composite on a TV.** Pi composite out. Expect: a Dreamcast game in 480i.
-- [ ] `needs-hardware` **A 1080p panel.** Expect: a Dreamcast game at 2x on a Pi, up to 4x on the PC.
+- [ ] `needs-hardware` **A 1080p panel.** Expect: a Dreamcast game at Native by default. With the value 4x on the PC: 2x, in a destination of 960 lines. Native on a Pi 4 and a Pi 5.
 - [ ] `needs-hardware` **Speed on the Pi 4 and the Pi 5.** Do: play a 3D Dreamcast game for 5 minutes at 1x. Expect: full speed. Record: the slow-speed counter, the frame time p50 and p99, and the machine values of `docs/spec/dreamcast.md`, section 3.4, from the bench.
 - [ ] `needs-hardware` **The Pi 4 with 1 GB.** Expect: the core reserves its address space and loads a Naomi game.
 - [ ] `needs-hardware` **A VMU save.** Do: save in a game, quit, start the game again. Expect: the card holds the save, and its `.bak` holds the card as it was before that session.
@@ -1628,6 +1632,8 @@ The checks of `docs/spec/dreamcast.md`, section 13, that only a real machine, a 
 - [ ] `needs-hardware` **A walk step whose GBM surface fails.** A list that GBM refuses does not fail a step: GBM then makes the surface with the linear usage flag. Only a failed `gbm_surface_create` (the usage-flag call too) or an EGL window surface that EGL refuses gives the line `the walk step failed: ...`. `vkms` makes every surface, and no hook forces such a failure. Do: on the bench PC, run a walk (480i after Y-tiled) under a GBM whose `gbm_surface_create` fails (for example `LD_PRELOAD` of a stub that returns null for it). Expect: the line `the walk step failed: ...`, the next step on the linear list, and the old buffers and mode unchanged when no step passes. Record: the walk lines.
 - [ ] `needs-hardware` **A walk step whose real commit fails after its test passed.** `vkms` never fails a real commit that its test passed, and no hook forces it. The walk at open has no commit, so this path exists only in `set_mode`. Do: watch the walk lines of every walk on the bench PC and the Pis during the other checks. Expect: no such failure; when one comes, `set_mode` gives the error of the commit, the display keeps its old buffers, and the next mode works. Record: any such line.
 - [ ] `needs-hardware` **A failed open with Screen buffer on Linear.** `vkms` opens with linear buffers, so the second open with Auto does not run there. Do: on a machine whose plane refuses linear scanout (none known; a Pi 5 with a kernel that refuses linear is a candidate), set Screen buffer to Linear and reboot. Expect: the line `the open with linear scanout buffers failed (...); the display opened again with the layouts of the plane`, a picture, and an open line that names no setting. Record: both lines.
+
+- [ ] `needs-hardware` **The comparison with RetroArch.** Do: on the bench PC and a Pi 4 (and a Pi 5 when one is there), run cases A to C of `docs/spec/gpu-frame.md`, section 5.1, in NEPTRON and in RetroArch as section 5.2 says: the same core file, mode and scene, 600 frames, 3 runs each. Expect: NEPTRON misses no more fields than RetroArch, and none on the bench PC in case A; its GPU time per frame is at most 110 % of RetroArch's; `neptronctl stats` agrees with the external numbers within 10 %. Record: the median GPU time and the missed fields of each program, for each machine and case.
 
 ## The beep of the recovery hold (T139)
 

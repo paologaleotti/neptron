@@ -115,41 +115,9 @@ Why each rule:
 
 ## 5. Work packages
 
-### P1: the host takes foreign calls (no owner decision)
+T144 built P1, the host that takes foreign calls. The other names in this spec: P2 is the choice of the thread mode (section 7), P3 is a trace case with the emulator thread on, and P4 is the hardware lines, "The calls of a core from its own thread" in `docs/hardware-checklist.md`. The plan is in the git history before 2026-12-22.
 
-`crates/neptron-libretro`: the module `foreign` (the messages, the queues, the marks, the sequence, the drains), the foreign path of each callback in `ffi.rs` and `ffi/env.rs`, the sequence numbers of the frame thread in `ffi/env.rs`, the order rules in `State`, the drains and the resync in `Host::run_frame` and `Host::load_game`, the spec text of `docs/spec/libretro-host.md`, and the crate README.
-
-Tests (`cargo xtask test -p neptron-libretro`):
-
-- `foreign.rs` unit tests: the cut of a text on a character boundary and of a text that is not UTF-8; a command marked once, reported once, every command number, a full table; two threads that start together at a barrier mark a command once, in 200 rounds; the first caller of `install` gets the receiving ends and a second one none; a refusal reported once with no channel; a full event queue counts and asks for a resync once; the load drain discards the events and keeps the notes.
-- Fake core, in a frame: a thread sends `SET_SYSTEM_AV_INFO`, `SET_GEOMETRY`, `SET_MESSAGE`, a log line, an unknown command twice, two frames, samples and an input read. The frame output has the events in order, one refusal line for each refused kind, then the log line; `Host::av_info` has the new rate.
-- `State` unit tests of the order rules, with chosen sequence numbers: an AV info older than a whole AV info is skipped with no event; a geometry older than a later AV info, or than a later geometry, is skipped; an older AV info keeps a later base that fits the new maximum, and keeps its own base, with no extra event, when the later one does not fit; an event placed before the read of the load is skipped; a new read keeps the base in force, and an event older than the read is skipped.
-- Fake core: an AV info of a thread between two frames, then a `SET_GEOMETRY` of the frame thread in the next frame: the geometry of the frame wins, the rate of the thread applies.
-- Fake core: an AV info of a thread during a frame, then a later `SET_GEOMETRY` of the frame thread: the same result.
-- Fake core: a bad AV info from a thread is `Event::Refused`; null data, a null message and a null text are `false`; a geometry outside the maximum is `true` and then `Event::Refused`.
-- Fake core: a full event queue: the dropped calls are counted, and the host reads the AV info of the core again, so the final rate is the one of the core.
-- Fake core: a full note queue counts its dropped records in `Dropped::log_records`; a refusal line comes also with a full note queue.
-- Fake core: a thread in the load: its log line is in the log of the load, its AV info gives way to the read after the load; a refused load keeps the log line.
-- The existing test of a call from another thread now also expects its refusal line.
-
-### P2: the mode of the product (owner question Q1)
-
-`data/cores/flycast.toml`: keep the core default of `reicast_threaded_rendering` (`enabled`), or set it per machine. No code. The bench measures the speed of both modes (section 7).
-
-### P3: a trace case for the mode of the product (after Q1)
-
-With Q1 = keep the thread (the recommendation): a case `flycast-gl-thread` in `xtask/src/os/trace.rs` that holds the options of the core file with no `NO_EMULATOR_THREAD` (`Case::held`). Its run is not the same at every speed (the audio counts and the frame of each event move), so it is not compared line by line. Its proof, in the way of the scale cases (`Proof`):
-
-- the `av_info` events show the rates of the `flycast-gl` case in the same order (59.827, 29.970, 59.945 Hz), at any frame;
-- the `[REIOS]` log lines are there;
-- no log line of a refused foreign call for `input_state`, `video_refresh` or the audio;
-- each `picture` line that both cases have at frame 59 and later is equal.
-
-The `flycast-gl` case of `mvp/trace-gl-arch` (the option disabled) stays: it is the exact trace. P3 starts after that branch merges, because it changes the same case table. With Q1 = no thread, P3 is the `flycast-gl` case as it is, and the product file sets the option.
-
-### P4: hardware lines
-
-`docs/hardware-checklist.md` (orchestrator): the speed of a 3D game with the thread on and off on the PC, the Pi 4 and the Pi 5; a PAL game that asks for 50 or 60 Hz, on a CRT, with the rate in `neptronctl stats`; a game that changes between 480i and 240p, on a CRT.
+P3 is not built: every Flycast GL case of `xtask/src/os/trace.rs` holds the thread off (`NO_EMULATOR_THREAD`). Its proof would be one of properties, because a run with the thread is not the same at every speed: the rates of the `flycast-gl` case in the same order, the `[REIOS]` log lines, no refused foreign call for `input_state`, `video_refresh` or the audio, and equal `picture` lines from frame 59 on.
 
 ## 6. What a guest trace proves
 
@@ -169,7 +137,7 @@ A trace cannot prove the speed on hardware, the picture of a mode change on a CR
 
 Recommendation: (a), with the bench of P4 on the three machines.
 
-**Open point** (the orchestrator gives it an id in `docs/open-points.md`). Question: does Flycast run with its emulator thread on every machine? Default: yes, the core default (`reicast_threaded_rendering = enabled`), with no value in `data/cores/flycast.toml`. Where: `data/cores/flycast.toml`, `[options]` or `[machine.<id>]`. How to change: the bench measures the speed of a 3D game with the thread on and off on the PC, the Pi 4 and the Pi 5, and a machine where the thread is slower gets `reicast_threaded_rendering = disabled` in its `[machine.<id>]` table. (c) only if the bench shows that (b) is faster on a machine. P1 is needed for (a) and (c), and it is harmless for (b). The answer does not block P1.
+**Open point** OP-153. Question: does Flycast run with its emulator thread on every machine? Default: yes, the core default (`reicast_threaded_rendering = enabled`), with no value in `data/cores/flycast.toml`. Where: `data/cores/flycast.toml`, `[options]` or `[machine.<id>]`. How to change: the bench measures the speed of a 3D game with the thread on and off on the PC, the Pi 4 and the Pi 5, and a machine where the thread is slower gets `reicast_threaded_rendering = disabled` in its `[machine.<id>]` table. (c) only if the bench shows that (b) is faster on a machine. P1 is needed for (a) and (c), and it is harmless for (b). The answer does not block P1.
 
 ## 8. Unverified
 

@@ -2,7 +2,7 @@
 
 This spec is the design of one choice: where the picture goes. It covers task T123 (choose the output from the menu on every machine) and task T117 (a CRT on the RGB pins of a Raspberry Pi). It is the one source for the Video output row, the `[video]` section of `neptron.toml`, the boot file `neptron-output.txt`, and the recovery of an output that shows nothing. `docs/spec/raspberry-pi.md` keeps the facts of the composite encoders and points here for the choice. ADR 0032 records the contract.
 
-The spec holds no product code. The research of T117 (2026-12-09) gives most of the facts about the boards. Section 11 lists the sources.
+T123 and T117 are merged. The research of T117 (2026-12-09) gives most of the facts about the boards. Section 11 lists the sources.
 
 ## How to read the marks
 
@@ -261,7 +261,7 @@ There is one store: `[video]` in `neptron.toml`. The menu writes it; a hand edit
 
 ### 2.6 Migration from 0.1, with no break
 
-0.1 has three places for the output: `display.output` in `global.toml`, the inbox key `[display] output` of `neptron.toml`, and on a Pi 4 the content of `neptron-output.txt`. The definition also names `pi_dac`. The first start of the new version, in `prestart`, before the display opens, runs the steps below.
+0.1 has three places for the output: `display.output` in `global.toml`, the inbox key `[display] output` of `neptron.toml`, and on a Pi 4 the content of `neptron-output.txt`. The first definition also named `pi_dac`. The first start of the new version, in `prestart`, before the display opens, runs the steps below.
 
 A file that does not parse stops the migration before step 1 (decision 14). That start uses `auto` with the notice of 2.4, and NEPTRON writes nothing: no fingerprint, no `[video]`, no unset in `global.toml`. `display.output` of `global.toml` is not used for that start either, so the file error and the result are the same as after the migration. Each later start tries again, and the first start that finds a file that parses runs every step. A missing file is a file with no keys: the migration runs, and step 5 writes nothing to the file (it does not create one); `display.output` of `global.toml` then stays the choice until the user picks an output, which creates the file (2.5).
 
@@ -577,7 +577,7 @@ The loop guard of S09 stays, made general: when the start finds the include equa
 - A restart from the menu or the recovery is not a `prestart` restart: it does not count, and the counter stays 0 after it. The `prestart` restart after it, if any, counts.
 - Before it restarts, `prestart` checks for the recovery hold (5.2): it reads the keys and pads that are down, and when the recovery combination is down it waits for the hold (at most `BLIND_RECOVERY_HOLD_NS` from the first poll) and acts on it (5.5) instead of the restart. So a hold works also when every start restarts at once.
 
-Tier 1 tests, in the step of the writer (8.1, step 5): 0 then restart, 1 then no restart and the notice; the reset by a frame loop with a matching include; the safe run that leaves the counter at 1, and the next boot that does not restart; a damaged counter; the menu restart that does not count; the recovery combination down at the restart decision, which writes `auto` and does not count.
+Tier 1 tests: 0 then restart, 1 then no restart and the notice; the reset by a frame loop with a matching include; the safe run that leaves the counter at 1, and the next boot that does not restart; a damaged counter; the menu restart that does not count; the recovery combination down at the restart decision, which writes `auto` and does not count.
 
 ### 3.8 The restart: which case needs which
 
@@ -593,7 +593,7 @@ The confirm says which: "Change the video output?", then "NEPTRON restarts to ch
 
 ### 3.9 Rules for the start wiring
 
-The first steps (8.1, steps 2 to 3c) build the parts; the start uses them from steps 5 and 8. The wiring keeps these rules, each with its test:
+The wiring keeps these rules, each with its test:
 
 1. A value from `global.toml` or from `[display] output` (the migration, 2.6) goes through `VideoChoice::parse` and `validate`, the same path as a value of `[video]` in `choose`. No value reaches the include or the open of a connector by another path. Test: `an_old_place_value_is_validated_as_the_file_value` (a `DPI-1` and a board name in `display.output` give `auto` and the notice of 2.4). A value of an old place has no line in `[video]`, so its notice names the file with no line: `neptron.toml: output = "DPI-1" is the connector of an RGB board. Name the board: vga666, pi2scart, rgb-pi, rgb-dual or custom. The video output is auto.`
 2. A machine restart is asked only after the include is written, synced and read back with directive lines equal to the wanted text. The restart counter of 3.7 is read and written in the same step, before the restart. So an include that cannot be written never restarts the machine at every boot. Tests: `an_include_that_reads_back_different_does_not_restart` and `a_failed_include_write_does_not_restart`.
@@ -606,7 +606,7 @@ The first steps (8.1, steps 2 to 3c) build the parts; the start uses them from s
 
 | Phase | What the pins of a board carry | Why |
 | --- | --- | --- |
-| Power-on to the firmware | Inputs with the default pulls (GPIO 0 to 8 up, 9 to 27 down). No sync | LIKELY: BCM283x defaults. No sync is the safe state of the definition |
+| Power-on to the firmware | Inputs with the default pulls (GPIO 0 to 8 up, 9 to 27 down). No sync | LIKELY: BCM283x defaults. No sync is the safe state (`docs/safety.md`) |
 | The firmware | Nothing. It drives DPI only with the legacy keys (`enable_dpi_lcd`, `dpi_group`, `dpi_mode`, `dpi_timings`), which the image never writes. `dtoverlay=` stops a HAT overlay. `disable_fw_kms_setup=1` passes no `video=` | LIKELY: the Pi documentation; VERIFIED: `config.txt` |
 | The kernel | The DPI driver binds and moves the pins to their DPI function. No mode: the DPI block is off | VERIFIED: no fbdev, no console, no `simpledrm`, no DRM client in `video.config`. UNVERIFIED: the pin level with the block off (checklist) |
 | The frontend | Its first commit: a `ValidatedMode` for the monitor profile of the choice, through the guard (safe default, last known good, or the boot prompt) | The validator is the only gate |
@@ -658,7 +658,7 @@ A `DPI` connector has no EDID and is analog, so the guard never trusts it (displ
 
 The place alone already keeps a 15 kHz last known good away from a 31 kHz answer; the bound is the second wall, for a record entry that a bug or a hand edit put in the wrong place. Tier 1 tests in `apps/neptron` (with a fake record and the guard machine as it is): a 15 kHz last known good stored at `DPI-1`, `dpi-vga666-15khz`; the answer becomes `31khz`; on each guard path (`Guard::boot`, `Guard::continue_boot` after the boot prompt, `Guard::replug` of the display watch, and the safe mode entry `Safe(FailedBoots)` and `Safe(Recovery)`) the mode on the engine is never the 15 kHz mode, and the safe default is no signal (the rule of a 31 kHz preset with no EDID). The same test with the 15 kHz entry copied by hand to `dpi-vga666-31khz` checks the bound alone. The same pair for `15khz` after `31khz`.
 
-`docs/spec/display-guard.md` gets these two rules in its sections "A named preset bounds the safe default" and "Places" (8.2, step 7).
+`docs/spec/display-guard.md` holds these two rules in its sections "A named preset bounds the safe default" and "Places".
 
 ### 4.4 The confirm and the guard
 
@@ -724,7 +724,7 @@ The user instruction on a Pi: hold the buttons while you turn the machine on, an
   1. With no card that has a connector, the launcher starts the frontend with `NEPTRON_DRM_FD` set and empty (the variable is there, with the value `""`). An empty value is a list of no cards. A missing variable keeps its meaning of today (the frontend opens the device itself, for the tools).
   2. The first run of a boot with no card runs only the input and the sound for the power-on window, acts on a hold (5.5), and else exits with the no-display code 69. A later run of that boot with no card exits 69 at once.
   3. After exit 69 the launcher waits `NO_DISPLAY_WAIT_NS` (1 s), scans the cards again, and starts the frontend again, for the whole boot. A card that comes (a slow driver) is then used at the next run. The launcher never exits for "no card"; a power-off or reboot code ends it as today.
-  4. The launcher and every caller of `NEPTRON_DRM_FD` change in one small branch before T123 step 7b (run rule 4): the launcher, the frontend parser of the list, `kms_check` and the other tools that read the variable, `apps/neptron-launch/README.md`, and the tests of the empty form (the parser: empty is no card; the launcher: exit 69 then a respawn after 1 s, with a fake clock; a card that appears at the third scan is opened).
+  4. The launcher and every caller of `NEPTRON_DRM_FD` changed in one small branch of T123 (run rule 4): the launcher, the frontend parser of the list, `kms_check` and the other tools that read the variable, `apps/neptron-launch/README.md`, and the tests of the empty form (the parser: empty is no card; the launcher: exit 69 then a respawn after 1 s, with a fake clock; a card that appears at the third scan is opened).
 
 ### 5.4 What the user gets with no picture
 
@@ -874,53 +874,13 @@ All `needs-hardware`. Boards are untested until their line passes.
 
 ## 8. The tasks
 
-T123 comes first. Each step is one commit or a short series; each commit builds and passes T0, and the head passes T1.
+T123 built the output from the menu on every machine. T117 built the GPIO boards after the design of `docs/spec/rgb-boards.md`. The plan is in the git history before 2026-12-22.
 
-### 8.1 T123: the output from the menu on every machine
-
-| Step | Commit | Gate | Reviews |
-| --- | --- | --- | --- |
-| 1 | `docs(spec)`, `docs(adr)`: this spec, ADR 0032 | T0 | one |
-| 2 | `feat(app)`: `VideoChoice` with `Auto` and `Connector` (with the card prefix), `MachineFacts` (the model table and its fixtures), `validate`, `Applied`, `restart_kind`, the include forms of connectors; pure tests | `cargo xtask test -p neptron` | two: monitor safety |
-| 3a | `feat(app)`: the `[video]` section read, and the errors of 2.4 | `cargo xtask test -p neptron` | two: user data |
-| 3b | `feat(app)`: the writes with `toml_edit` (2.5): the keys of a pick, the `.bak`, the template when the file is missing | `cargo xtask test -p neptron` | two: user data |
-| 3c | `feat(app)`: the inbox fingerprint and the migration of 2.6, with the file that does not parse | `cargo xtask test -p neptron` | two: user data |
-| 4 | `feat(kms)`: every other CRTC of the chosen card off before the first commit (4.7) | `cargo xtask test -p neptron-kms`, `kms-check` | two: monitor safety |
-| 5 | `feat(app)`: the general boot writer (3.6) for both files, the marker of each platform, the leftover names, the loop guard, the restart counter and the recovery check before a restart (3.7) | `cargo xtask test -p neptron` | two: user data |
-| 6 | `build(os)`: the include as the last directive of `[pi3]`, `[pi4]`, `[pi5]`; the development lines in the order of 3.2; `.github/check-pi-image.sh` for both; `S07neptron-boot` checks every leftover; `fsck.fat` on the PC image; the shipped `neptron.toml` of 2.7 and its copy as the template | image builds (both), `os app-check` | one |
-| 7a | `feat(launch)`, on its own branch before 7b (run rule 4): the launcher with no card (5.3), the empty `NEPTRON_DRM_FD`, the respawn after exit 69 every 1 s, every caller of the variable, ADR 0028 amended in ADR 0032 | `cargo xtask test -p neptron-launch`, T1 | two: monitor safety |
-| 7b | `feat(app)`: the power-on listener: input during the wait, the run with no card, the cue (the logo, the Caps Lock LED), the window from the later of the first poll and the first cue | T2 | two: monitor safety |
-| 7c | `feat(app)`: the recovery feedback and writes: the LEDs, the writes of 5.5 | T2 | two: monitor safety, user data |
-| 8 | `feat(app)`: the Video output row writable everywhere (every connector of the cards, the card prefix, the confirm of 3.8, the writes, exit 75 or 80); tier 2 tests | T2 | two: monitor safety |
-| 9 | `docs`: the hardware checklist lines 13 and 14, the release notes text, `apps/neptron/README.md`, `apps/neptron-launch/README.md`, `crates/neptron-settings/README.md` (the line of `display.output`), `docs/flows` | T0 | one |
-
-The "Owns" column of T123: `apps/neptron`, `apps/neptron-launch`, `crates/neptron-kms` (step 4), `os`, `.github/check-pi-image.sh`, `crates/neptron-settings` (the README line of `display.output`; no schema change), `crates/neptron-input` (only if the listener of 7b needs a public item that it does not have; the recogniser is there already), `crates/neptron-video` (only if a guard path needs a change; 4.3 needs none), `docs/hardware-checklist.md`, `docs/flows`. Today T123 lists `apps/neptron-launch` but not the others.
-
-### 8.2 T117: the GPIO boards
-
-| Step | Commit | Gate | Reviews |
-| --- | --- | --- | --- |
-| 1 | `build(os)`: `DRM_PANEL_SIMPLE`, `DRM_RP1_DPI`, `RP1_PIO` built in; `check-kernel-config.sh` | image builds | one |
-| 2 | `build(os)`: the vc4 DPI interlace patch, alone; `check-kernel-patches.sh` | image builds | two: monitor safety |
-| 3 | `feat(data)`: the matrix fixes (replaced by `docs/spec/rgb-boards.md`, section 5.2: the clock grid on `pi_vc4_dpi` and `pi4_vc4_dpi`, and 1 000 000 on `pi5_rp1_dpi`; a quirk for 12-bit colour of mode 5 on the RP1). Before step 5, so the board steps test against the right capabilities | T1 | one |
-| 4 | `build(os)`: `dtoverlay=` first; the overlays on the boot partition; `neptron-dpi-pins` source and build; `check-device-trees.sh`: the board forms in both orders and the `compatible` check | image builds, boot checks | two: monitor safety |
-| 5 | `feat(app)`: `Board`, `MonitorAnswer`, the presets, the board include forms with their format line, the panel timings, the monitor bound of 4.3, the notices of 4.6, the untested marks; pure tests | `cargo xtask test -p neptron` | two: monitor safety |
-| 6 | `feat(app)`: the DPI place `dpi-<output>-<monitor>` and the default preset as the named setting on every guard path (4.3); the tests of every path | `cargo xtask test -p neptron` | two: monitor safety |
-| 7 | `docs(spec)`: `docs/spec/display-guard.md` gets the place of a DPI connector and the bound by the monitor answer (4.3) | T0 | one |
-| 8 | `feat(app)`: the HAT facts, the RGB Dual "found" mark and its notices, `rgb-dual` with its required answer | `cargo xtask test -p neptron` | two: monitor safety |
-| 9 | `feat(types)`, `feat(safety)`, `feat(kms)`: composite sync as a capability (4.2): `GpuCaps.sync_kind`, `Modeline.composite_sync`, the checks of `validate`, the flag mapping of the commit path; the tests of each crate | `cargo xtask test` for the three crates, `kms-check` | two: monitor safety |
-| 10 | `feat(app)`: `Custom`: the keys, the lists, the pin sets, the cross checks, the include form | `cargo xtask test -p neptron` | two: monitor safety |
-| 11 | `feat(app)`: the sound rule of section 6 | T2 | one |
-| 12 | `test(testkit)`: the screen simulator option and cases of 7.2 | `cargo xtask screen gate` | one, and the orchestrator's look |
-| 13 | `docs`: checklist lines 1 to 12 and 15 to 20; `os/README.md`; `xtask/README.md` | T0 | one |
-
-Step 9 changes the contract of `neptron-types` and `neptron-safety`. It goes on its own small branch with every caller fixed (run rule 4); ADR 0032 is its ADR.
-
-Gate of T117: T2; image builds; boot checks; the checklist lines. The "Owns" column of T117: `apps/neptron`, `os`, `crates/neptron-types`, `crates/neptron-safety`, `crates/neptron-kms` (step 9), `data/hardware` (step 3), `crates/neptron-testkit` (step 12), `xtask` (the simulator option), `docs/spec/display-guard.md` (step 7), `docs/hardware-checklist.md`. Today T117 does not own `data/hardware`, `crates/neptron-testkit`, `xtask` or `docs/hardware-checklist.md`.
+Not built: the custom choice and composite sync as a capability (4.2). `docs/spec/rgb-boards.md`, section 14, lists them with the other parts that are left out.
 
 ## 9. The ADR
 
-ADR 0032, "The video output is one choice in neptron.toml, validated against the machine, with a generated boot include", records: the type and `validate`, with `auto` that never drives a board; the `[video]` section as the one store and its migration; the inbox fingerprint; the include file and its forms; `dtoverlay=` against HAT overlays; the NEPTRON pin overlay; composite sync as a capability that the validator checks; the launcher with no card (an amendment of ADR 0028); the power-on hold that writes `auto` (an amendment of layer 6 of the safety model); and the choice of the button over an automatic revert.
+ADR 0032, "The video output is one choice in neptron.toml, validated against the machine, with a generated boot include". It amends ADR 0028 (the launcher with no card) and layer 6 of the safety model (the power-on hold writes `auto`).
 
 ## 10. Decisions and open points
 

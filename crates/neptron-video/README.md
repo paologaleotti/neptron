@@ -123,7 +123,7 @@ The blind recovery hold (5 s, `BLIND_RECOVERY_HOLD_NS`) belongs to `neptron-inpu
 
 The CRT safety model (rows 4 to 6) asks more than the guard does, on purpose:
 
-- Confirm or revert covers what the app sends to `propose`. The connector (`display.output`) is not an input of the engine: the menu shows it read only, and the settings file changes it. Signal geometry offsets do not exist in the MVP.
+- Confirm or revert covers what the app sends to `propose`. The connector (`display.output`) is not an input of the engine: a pick in the row "Video output" writes `neptron.toml` and starts the frontend or the machine again (ADR 0032). The picture position and width apply with no prompt, inside the limits of the profile (`docs/spec/picture-position.md`).
 - Last known good holds the monitor only, because the policy settings resolve per game. A revert restores the settings that were active before the change, from memory.
 - The guard starts at `Guard::boot`. The blind recovery before that belongs to the launcher and the app. Safe mode at boot comes from the record of an earlier boot.
 - A boot needs no confirmation for a known monitor: the safe default's, a trusted one (a TV output, an EDID flat panel on a digital link with `auto` or `flat`), or the last known good (ADR 0013).

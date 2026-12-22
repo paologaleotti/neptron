@@ -29,10 +29,10 @@ flowchart LR
 flowchart TD
     A["Request reaches the Shell"] --> B{"Command kind"}
     B -->|"hello, ui_tree, session_state,<br/>video_state, stats, settings_get,<br/>log_tail, wait"| C["Served in every build"]
-    B -->|"input_send, input_script,<br/>session_launch, settings_set"| D{"Feature control?"}
+    B -->|"input_send, input_script,<br/>session_launch, settings_set,<br/>screenshot ui and output"| D{"Feature control?"}
     D -->|"yes: dev image, os push"| E["Served"]
     D -->|"no: release image"| F["Error unavailable"]
-    B -->|"screenshot"| G["Error unavailable:<br/>no PNG encoder"]
+    B -->|"screenshot scanout"| G["Error unavailable:<br/>the scanout buffer is not read"]
     B -->|"clock_step"| H["Error unavailable:<br/>real time frontend"]
 ```
 
@@ -106,7 +106,7 @@ The socket is `--control-socket PATH`, else `$NEPTRON_CONTROL_SOCKET`, else `DEF
 | `input_script` | Queues a list of events, each at the next frame plus its `frame`. | Yes | `Shell::queue_input` |
 | `session_launch` | Launches a ROM of the library from the game list. Refused while a game runs ("a game runs; quit it first"), for a path outside a system folder, for a core that is not the system's core, and for a ROM not in the game list. | Yes | `Shell::launch_path` |
 | `settings_set` | Sets a value at the game, system or global level, as a menu does. Display settings go through the guard. `display.output` is refused. The `default` level is refused ("the default level is not written"). | Yes | `Shell::set_from_protocol` |
-| `screenshot` | Always `unavailable`: "this build has no PNG encoder; see the open points of the README". | (none) | `Handler::screenshot` |
+| `screenshot` | `ui` and `output`: the picture as a PNG, with the `control` feature only (`apps/neptron/README.md`, "Screenshots"). Without the feature, and for `scanout` in every build: `unavailable`. | (none) | `Handler::screenshot` |
 | `clock_step` | Always `unavailable`: "clock_step steps simulated time; this frontend runs in real time". | (none) | `ControlPort::serve` |
 
 Without the `control` feature, a dev-only command gets `unavailable` with "this server does not serve ..." from `neptron-ipc`.

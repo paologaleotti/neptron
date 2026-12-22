@@ -275,8 +275,8 @@ The overscan keys of FCEUmm, Snes9x and Genesis Plus GX in their `[options]` bec
 2. `data/cores`: `[machine.<class>]` and `[[option]]`, format 1.
 3. Settings files: `[core.<core id>]` at the game and the system level.
 4. `neptron-ui`: `MenuItem::opens_at` (the level of the page that a row opens), and a `title` and a cancel label for a notice with a choice; the panel `Systems`.
-. `neptron-session` re-exports `CoreOption`, `OptionError`, `LogLevel` and `LogSource` of the host for the app.
-7. The app: `Runtime::machine`.
+5. `neptron-session` re-exports `CoreOption`, `OptionError`, `LogLevel` and `LogSource` of the host for the app.
+6. The app: `Runtime::machine`.
 
 **Tests, as built.** The app tests of `apps/neptron/tests/app/core_options.rs` run the test core with `options_v2` on a test system whose core file owns the mode, shows the level (live, with a Pi 4 default), the restart option and an option that the test core does not declare.
 

@@ -1,6 +1,6 @@
 # Arcade
 
-This spec defines arcade games in NEPTRON 0.1: the core, the folders, the game list, the check of a ROM set before launch, the core host, vertical games, the rates and the controls.
+This spec defines arcade games in NEPTRON: the core, the folders, the game list, the check of a ROM set before launch, the core host, vertical games, the rates and the controls.
 
 The owner decided the main points on 2026-11-16. A statement about FinalBurn Neo (FBNeo) comes from a reading of its source at `libretro/FBNeo` `d7450cf1` (2026-11-15, the pin), of the RetroPie and Batocera sources and of the libretro documentation, unless it carries a mark:
 
@@ -653,7 +653,7 @@ What the game gets (`PadMask` in `neptron-session`), on each port of the core:
 
 ## 14. Save files
 
-- FBNeo writes NVRAM and EEPROM files itself (Cave high scores and settings) to `<save directory>/fbneo/`, that is `state/saves/arcade/fbneo/` or `state/saves/neogeo/fbneo/`. The same set in the two folders has two save places.
+- FBNeo writes NVRAM and EEPROM files itself (Cave high scores and settings) to `<save directory>/fbneo/`, that is `share/saves/arcade/fbneo/` or `share/saves/neogeo/fbneo/` (`docs/spec/saves-on-share.md`). The same set in the two folders has two save places.
 - FBNeo has no `RETRO_MEMORY_SAVE_RAM`. `copy_save_ram` gives 0 bytes. A test checks that a core with no save RAM gives no `.srm` file and no `.bak` (`crates/neptron-session/tests/integration/arcade.rs`).
 - The core's own writes are not atomic: a power cut during a write can damage an NVRAM file. NEPTRON cannot change this without a patch to the core. It is a risk (section 18), not a rule break: the code standard covers the files that NEPTRON writes.
 - Save states are after the MVP.
@@ -663,7 +663,7 @@ What the game gets (`PadMask` in `neptron-session`), on each port of the core:
 
 TATE is a screen turned on its side. It gives a vertical game its native mode: DoDonPachi as 320x240 at 57.55 Hz, 240p, every pixel exact, no flicker. This is the best picture a CRT can give a vertical game, and a strong reason for a vertical cabinet. It needs the UI turned too, so it is a separate task: the first task after version 0.1 (OP-107).
 
-The owner decided the shape of TATE on 2026-11-19 (OP-107). [`tate.md`](tate.md) is the spec: the decisions, the turn of every case, the mode policy, the turned UI, the input, the settings and the work packages. ADR 0020 records the turned UI canvas in `Scene`. The design notes of this section moved to that spec, section 14, each with its outcome. The player sets "Orientation" in Settings > Display (`display.orientation`) and "Game rotation" in Picture in the quick menu (`display.rotation`, at the game level only).
+The owner decided the shape of TATE on 2026-11-19 (OP-107). [`tate.md`](tate.md) is the spec: the decisions, the turn of every case, the mode policy, the turned UI, the input and the settings. ADR 0020 records the turned UI canvas in `Scene`. That spec settles the design notes that this section held. The player sets "Orientation" in Settings > Display (`display.orientation`) and "Game rotation" in Picture in the quick menu (`display.rotation`, at the game level only).
 
 ### The results on a turned screen
 
@@ -701,23 +701,11 @@ The turned output has its own goldens: the whole picture in scan-out pixels on f
 
 ## 17. Measurement plan
 
-### Free material
+The speed on real sets is measured with the owner's own sets, which stay outside the repository (OP-053). The lines are in `docs/hardware-checklist.md`, "Arcade set check". Facts for a test with free material:
 
-- MAME's free sets (mamedev.org/roms) are "approved for free distribution on this site only". They are downloaded to the development machine and never committed (OP-053 rule). FBNeo runs Gridlee, Robby Roto, Alien Arena, Targ, Spectar, Side Trak, Teeter Torture, Hard Hat, Circus, Robot Bowl, Rip Cord and Crash (research list). They are light 8-bit boards: they test the package, the scan, the set check, the options, the rates and the core trace, not the speed. The trace of the data files uses Robby Roto (`robby`).
-- The DAT has `test240p` (the 240p Test Suite for Neo Geo). Its licence is UNVERIFIED. It needs `neogeo.zip`, which is SNK code.
-- The NeoOpen BIOS (`neopen.sp1`, ISC) is an optional entry of FBNeo's `neogeo` set. Whether FBNeo boots with it in place of the SNK files is UNVERIFIED.
-- No free Cave, CPS or vertical set is known. `neptron-testcore` covers the rotation path: a 320x240 frame on its side with `SET_ROTATION` 1, 2 and 3 (`R90`, `R180`, `R270`), with an aspect of 3:4 and with no aspect.
-
-### What only the owner's sets show
-
-The owner's own sets and `neogeo.zip` stay outside the repository, on the development machine and the Pi. Section 2 has the first Pi 3 result. Still to do:
-
-1. The heaviest scenes (DoDonPachi late stages, Metal Slug X boss fights), with the owner's play input recorded once with `neptron-testkit` and replayed. Report p50, p99 and the maximum of the CPU time of `retro_run` against the core budget. The research estimates the budget at about 11 ms on the Pi 3 (UNVERIFIED); the frame statistics of OP-103 set it.
-2. The same on the PC.
-3. `fields_missed = 0` on HDMI.
-4. The 480i picture of DoDonPachi on the PC CRT and on the TV.
-
-The results go into `docs/hardware-checklist.md`. No hardware result is claimed before that.
+- FBNeo runs these free sets of MAME (mamedev.org/roms, "approved for free distribution on this site only", so never committed): Gridlee, Robby Roto, Alien Arena, Targ, Spectar, Side Trak, Teeter Torture, Hard Hat, Circus, Robot Bowl, Rip Cord and Crash. They are light 8-bit boards and prove no speed.
+- No free Cave, CPS or vertical set is known. `neptron-testcore` covers the rotation path.
+- UNVERIFIED: the licence of `test240p` (it needs `neogeo.zip`, which is SNK code), and whether FBNeo boots with the NeoOpen BIOS (`neopen.sp1`, ISC).
 
 ## 18. Risks
 

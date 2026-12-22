@@ -166,20 +166,7 @@ A `[core.<core id>]` value for the internal resolution key in a settings file st
 
 ## 7. Work packages
 
-Each package is one branch, mergeable alone, with its gate. Order: P1 and P2 in parallel, then P3, then P4 and P5 in parallel, then P6.
-
-| # | Package | Owns | Tests | Gate |
-| --- | --- | --- | --- | --- |
-| P1 | Setting: the schema entry `display.internal_resolution` (values, default `native`, levels game and system, live, label and help) | `crates/neptron-settings` | The entry, its levels, a refused value, a global value refused, the default with no file | T1 |
-| P2 | Core data: `machine_max` and `apply` (default `live`) in `[internal_resolution]`, append-only in format 1; the Flycast entry; the README text of the key (the rule of this spec in place of the old one) | `crates/neptron-library`, `data/cores` | Parser: each new key, each refused form (a class that is not known, 0, above 16, an `apply` that is not known); the data tests of both core files | T1 |
-| P3 | Rule: a pure `internal_scale` with the inputs of 2.2 in place of `Machine`; `ScaleRule` keeps `w`, the machine limit and the last `L`; `Session::set_internal_resolution`; a pick at a change of the placement; the log line of 2.3 | `crates/neptron-session`, `crates/neptron-video` | Unit tests of each step of 2.2 and of each table row of 4.1 (`k` and the destination); session tests with the GL test core: native by default on a panel; `3x` reaches the core (its option log line, then frames of 3 times the size); a CRT and scanlines give 1x; a live change in a game; a pick after a mode change; the same destination at 1x and 3x | T2 with the GL test core |
-| P4 | Pages: the row on the Game options page and on the page of the system (3.1, 3.2), the reasons of 3.3, the live apply in a game, the Systems panel, the speed notice text of 4.5 | `apps/neptron`, `crates/neptron-ui` | App tests through the rig: the row at each level, a quick menu change that reaches the core, the keep prompt, no row for a software core and on a class with limit 1, each reason; scenes with goldens of the page in landscape and portrait and of the option list with a value not available; the crawler reaches the row on both pages and the schema entry; the scene of the longest speed notice at 320x240 | T2 |
-| P5 | Screen simulator: a GL source at a whole scale (`--set display.internal_resolution=3x`), and stored cases on a 1080p, a 1440p and a 4K panel that prove the same destination and the same glass at 1x and 3x (the shape card of the test core, not noise) | `crates/neptron-testkit` (not in the owns of T141 today: the orchestrator adds it) | The stored cases and their goldens | the screen gate |
-| P6 | Real cores: the core trace in the guest of Flycast and Beetle PSX HW at 1x and 2x (the option value, the frame size, `SET_SYSTEM_AV_INFO` after a live change); hardware checklist lines for the PC cost at 4x and the Pi 4 and 5 at 2x | `tests/traces`, `docs/hardware-checklist.md` | core-trace | core-trace; needs-hardware |
-
-P3 changes the test `a_pc_panel_takes_the_largest_whole_internal_resolution` of `crates/neptron-session/tests/integration/gl.rs`: its behaviour is gone, so the test becomes `a_pc_panel_takes_the_value_of_the_player` with a test that a panel with no value takes 1x. This is a change of behaviour that the owner decided, not a weaker test.
-
-The other specs that state the old rule change with P2 and P3: `docs/spec/playstation.md` (the table of machines, "up to 4x on a panel") and `docs/spec/dreamcast.md`, 4.3.
+Built by T141. The plan is in the git history before 2026-12-22.
 
 ## 8. Choices made here (not for the owner)
 

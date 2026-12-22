@@ -251,7 +251,7 @@ The disk signature is fixed for each build variant: `4e505452` (release), `4e505
 | Request read | Formatted | Partition 4 matches the request and every rule holds | | `sfdisk --part-type <disk> 4 7` when the type differs, then `mkfs.exfat -L NEPTRON`. Line: `neptron-storage: <dev> is formatted exFAT on the request of the user`; `share_format = "done"` |
 | Request read | Refused | Any mismatch, or no partition 4 reaches the rules | | Nothing is formatted. Line: `neptron-storage: the format request is refused: <why>`; `share_format = "refused"`, `share_format_reason` |
 | Any | Status file | Always | | `/run/neptron/storage.toml`: `state` and `share`, each `partition` or `ram`, and `state_reason` or `share_reason` for a RAM folder: the `neptron-storage:` line that names the reason. The frontend reads it at boot (`StorageStatus::read`), logs `neptron: storage: <notice>` and shows the notice. |
-| Any | ROM folders | Always, also on a RAM folder | | `mkdir -p /share/roms/<id>` for each `/usr/share/neptron/systems/<id>.toml` (the files of `data/systems`: `arcade`, `megadrive`, `neogeo`, `nes`, `snes`), and `mkdir -p /share/bios` |
+| Any | ROM folders | Always, also on a RAM folder | | `mkdir -p /share/roms/<id>` for each `/usr/share/neptron/systems/<id>.toml` (the files of `data/systems`: `arcade`, `atomiswave`, `dreamcast`, `megadrive`, `naomi`, `neogeo`, `nes`, `psx`, `snes`), and `mkdir -p /share/bios` |
 
 ### Launcher
 

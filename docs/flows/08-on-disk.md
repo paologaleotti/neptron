@@ -109,7 +109,7 @@ flowchart LR
 | `/run/neptron/network.toml` | `version` = 1, `host_name`, one `[[address]]` table (`port`, `ipv4`) for each wired port with a lease | `net-address`, from the hook of `udhcpc` and from `S40neptron-network` | A temp file of its own (`.network.toml.<pid>.new`) and a rename, only when the content changes; a `flock` on `address.lock` | RAM only. The next lease event or boot writes it again |
 | `/run/neptron/hold` | Present: the launch script does not start the launcher | The `stop` script, the bench tools | `touch` | RAM only |
 | `/run/neptron/control.sock` | The control socket (`DEFAULT_SOCKET_PATH`) | The frontend | | See [Control and bench](09-control-and-bench.md) |
-| `/share/roms/<system>/` | The ROMs. The image makes one folder per file of `data/systems` (`arcade`, `megadrive`, `neogeo`, `nes`, `snes`) | The user; `S06neptron-storage` makes the folders | NEPTRON never writes or deletes a ROM | |
+| `/share/roms/<system>/` | The ROMs. The image makes one folder per file of `data/systems` (`arcade`, `atomiswave`, `dreamcast`, `megadrive`, `naomi`, `neogeo`, `nes`, `psx`, `snes`) | The user; `S06neptron-storage` makes the folders | NEPTRON never writes or deletes a ROM | |
 | `/share/bios/` | BIOS files. The cores get it as their system folder | The user | Never written by NEPTRON | |
 | `/usr/share/neptron/` | Monitor presets, the skin, the system definitions, the arcade index of each core (`arcade/<core>.idx`) | The image | Read-only | |
 | `/state/hot/` | Development image: `bin/neptron`, `bin/neptron-launch`, `bin/neptronctl`, `share/neptron` | `cargo xtask os push` | `.new` files moved in place, then `sync` | The image's own binaries run again |
@@ -130,11 +130,11 @@ The saves of the games are on the share, so a computer can copy them over the ne
 
 | Level | File | Keys that the level allows |
 | --- | --- | --- |
-| Game | `games/<system>/<game>.toml` | `display.style`, `display.refresh_policy`, `display.scanlines`, `display.scanline_strength`, `display.tv_width`, `display.vertical`, `display.panel_scale`, `audio.volume` |
-| System | `systems/<system>.toml` | The same eight keys |
-| Global | `global.toml` | Every key: also `display.output`, `display.monitor`, `display.tv`, `display.screensaver`, `display.screensaver_minutes`, `audio.output`, `input.menu_hold_start_seconds` |
+| Game | `games/<system>/<game>.toml` | `display.style`, `display.refresh_policy`, `display.scanlines`, `display.scanline_strength`, `display.tv_width`, `display.vertical`, `display.panel_scale`, `display.flicker_filter`, `display.picture_h`, `display.picture_v`, `display.picture_width`, `display.rotation`, `display.internal_resolution`, `audio.volume`, `input.pad_type`, `game.resume_on_start`, and the table `[core.<core>]` |
+| System | `systems/<system>.toml` | The keys of a game, without `display.rotation` |
+| Global | `global.toml` | The keys of a game, without `display.rotation`, `display.internal_resolution`, `input.pad_type`, `game.resume_on_start` and `[core.<core>]`. Also `display.output`, `display.monitor`, `display.tv`, `display.tv_60hz_games`, `display.screensaver`, `display.screensaver_minutes`, `display.orientation`, `display.scanout`, `display.interlace`, `audio.output`, `input.menu_hold_start_seconds`, `network.name` |
 
-A value resolves in this order: game, then system, then global, then the built-in default. The built-in defaults are `display.output` = `auto`, `display.monitor` = `auto`, `display.style` = `auto`, `display.refresh_policy` = `exact`, `input.menu_hold_start_seconds` = 0, `display.scanlines` = `auto`, `display.scanline_strength` = 75, `display.tv` = `auto`, `display.tv_width` = `aspect`, `display.vertical` = `exact`, `display.panel_scale` = `auto`, `display.screensaver` = `true`, `display.screensaver_minutes` = `5`, `audio.volume` = 80, `audio.output` = `auto`. `keys.txt` (see Source) lists every key with its levels and type. The key `display.style` is the key `style` in the table `[display]`. Each write adds `schema_version` = 1 at the top level. A new file gets mode `NEW_FILE_MODE` = `0o644`.
+A value resolves in this order: game, then system, then global, then the built-in default. The three picture position keys add instead (`docs/spec/picture-position.md`). The built-in default of each key is in `crates/neptron-settings/src/builtin.rs`. `keys.txt` (see Source) lists every key with its levels and type. The key `display.style` is the key `style` in the table `[display]`. Each write adds `schema_version` = 1 at the top level. A new file gets mode `NEW_FILE_MODE` = `0o644`.
 
 ## Transitions
 

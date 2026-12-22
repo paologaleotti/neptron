@@ -1,6 +1,6 @@
 # Dreamcast, Naomi and Atomiswave
 
-Task S11 of release 0.2. It adds three systems with one core, Flycast: `dreamcast`, `naomi` and `atomiswave`. The owner's decisions are in the S11 entry of `docs/taskboard.toml` and in ADR 0031. This spec records what is built, the facts it rests on and the work in steps. It writes no product code.
+Task S11 of release 0.2. It adds three systems with one core, Flycast: `dreamcast`, `naomi` and `atomiswave`. The owner's decisions are in the S11 entry of `docs/taskboard.toml` and in ADR 0031. This spec records what is built and the facts it rests on. S11 is merged.
 
 The mission is the same as for PlayStation: as plug and play as possible, and an accurate, sharp picture on a CRT. A game shows the frame that the console or the board sends, at its own rate, with no enhancement unless the player asks.
 
@@ -451,22 +451,7 @@ The `.hash` file holds a SHA-256 for the archive of the core, for each of the fi
 
 ## 11. The work in steps
 
-S11 owns `os`, `crates/neptron-library`, `apps/neptron` and `docs/spec`. The "Owns" column names the paths of each step. A path outside the owns of S11 is marked "(outside)": the orchestrator widens the owns list on the board or gives that part to a task of its own before the step starts.
-
-| Step | Work | Owns | Gate |
-| --- | --- | --- | --- |
-| 1 | This spec and ADR 0031 | `docs/spec/dreamcast.md`; `docs/adr/0031-flycast-core-and-licence.md`, `docs/adr/README.md` (outside) | review; `cargo xtask rules`; `cargo xtask verify --tier 0` |
-| 2 | The package and its hashes; the core in the PC, Pi and QEMU images; the licence lines and the notice files; the licence tests | `os/package/libretro-flycast/` (with `notices/`), `os/Config.in`, `os/configs/neptron_pc_x86_64_defconfig`, `os/configs/neptron_rpi_arm64_defconfig`, `os/configs/neptron_qemu_aarch64_defconfig`, `os/board/pc/LICENCES.txt`, `os/board/rpi/LICENCES.txt`; `xtask/src/os/defconfig.rs`, `xtask/src/os/licences.rs` (outside) | `cargo xtask test -p xtask`; image builds: `cargo xtask os build --arch x86_64`, then `--arch rpi-arm64`; in each image, `/usr/lib/libretro/flycast_libretro.so` exists, `legal/licenses/libretro-flycast-<commit>/` holds each file of `_LICENSE_FILES`, `legal/manifest.csv` has the package line, and `legal-info/sources` holds the six archives |
-| 3 | Trace step A (no GL): the trace case, the trace file | `xtask/src/os/trace.rs`, `tests/traces/` (outside) | image build: `cargo xtask os build --arch aarch64`; `cargo xtask core-trace`, the case passes, with the facts of section 9, step A |
-| 4a | Core and system files: the three system files, the core file with the key `licence`, the keys `bios_subfolder` and `own_system_folder`, the BIOS zips hidden, the scan of `gdi` and `cdi` | `crates/neptron-library`; `data/systems/`, `data/cores/` (outside) | `cargo xtask test -p neptron-library`; a test for each new key and each refusal |
-| 4b | The rules `cable` and `region`, and the key `tall_frame_scan` | `crates/neptron-library` (the parser); `crates/neptron-session`, `crates/neptron-settings`, `data/systems/README.md`, `data/cores/README.md` (outside) | `cargo xtask test -p neptron-library`, `-p neptron-session`, `-p neptron-settings`; the pure tests of section 4.2 |
-| 4c | The Naomi index: the `xtask` command and the `neptron.mk` hook | `os/package/neptron/neptron.mk`, `crates/neptron-library` (the reader); `xtask/src/main.rs` and the module of the index command (outside) | `cargo xtask test -p xtask`, `-p neptron-library`; tests on invented sets only |
-| 5 | Saves and folders: the `.bak` rule for the cards, the NVRAM and the flash; the folder answers of section 1.5; "not for this game" over 64 MiB | `crates/neptron-session`, `crates/neptron-libretro` (outside) | `cargo xtask test -p neptron-session`, `-p neptron-libretro`; tests with a fake core that writes the files; one test for each fallback of section 1.5 |
-| 6 | Picture: the sources and cases of section 4.5, the goldens | `docs/spec/video-policy-cases.md`; `crates/neptron-testkit/src/screen/`, `crates/neptron-modeline/tests` (with `tests/golden/policy_sources.toml`) | `cargo xtask screen gate`; `cargo xtask test -p neptron-testkit`, `-p neptron-modeline`; the orchestrator looks at every new picture |
-| 7 | Trace step B (GL): the example `core_trace_gl`, the shared trace writer, the SH4 ELF writer | `apps/neptron/examples/`, `apps/neptron/Cargo.toml`; `crates/neptron-libretro/examples/core_trace.rs` and its shared module, `xtask/src/os/trace.rs`, `xtask/src/os/dc_elf.rs`, `tests/traces/` (outside) | image build: `cargo xtask os build --arch aarch64`; `cargo xtask core-trace` with GL; the trace gives the facts of section 9, step B, and fails on any change in the content and BIOS folders |
-| 8 | The full gate; the hardware lines of section 13 | `docs/hardware-checklist.md` (outside) | `cargo xtask verify --tier 2`; `cargo xtask core-trace`; image builds of the PC and the Pi, one after the other |
-
-**Image builds.** Steps 2, 3, 7 and 8 build a Buildroot image; steps 4c and 5 do not. Only one Buildroot build runs at a time on the machine, for all tasks (`cargo xtask os build` runs one build at a time, `xtask/README.md`). A step that needs two images builds them one after the other. Only one QEMU guest runs at a time, with 2 GB of memory (CLAUDE.md rule 13).
+Built by S11 (steps 1 to 8). The plan is in the git history before 2026-12-22.
 
 ## 12. Open points of this task
 
@@ -487,22 +472,4 @@ The orchestrator records them in `docs/open-points.md` with their ids.
 
 ## 13. Hardware checklist lines
 
-For a later step, into `docs/hardware-checklist.md`, each labelled `needs-hardware`:
-
-- A Dreamcast game on an RGB cable on a 15 kHz CRT on a Pi 4 DPI with the vc4 DPI patch: 480i at 1:1, with no flicker beyond the game's own interlace. On a Pi 5 DPI: 480 lines fitted into 240, with the notice of an interlaced game on a GPU that sends no interlace.
-- The same game on Intel at 15 kHz: the notice "interlace not sent" shows, and the picture is soft but stable.
-- A Dreamcast game on a 31 kHz monitor: 480p at 1:1; a game that refuses VGA runs, with no notice.
-- A 240p Dreamcast game on 15 kHz: 240p at 1:1.
-- A Naomi game on a multi-sync arcade monitor: 480p at 1:1.
-- A vertical Naomi game (`ROT270`) on a horizontal 31 kHz tube and on a turned tube: upright, right way round.
-- A Dreamcast game on a TV on composite (Pi composite out): 480i.
-- A Dreamcast game on a 1080p panel: native by default; with the value 4x on the PC, 2x in a destination of 960 lines; native on a Pi 4 and a Pi 5.
-- The Pi 4 and the Pi 5 run a 3D Dreamcast game at full speed at 1x; the machine values of section 3.4 from the bench.
-- The Pi 4 with 1 GB: the core reserves its address space and loads a Naomi game.
-- A VMU save, then a restart: the card holds the save, and the `.bak` holds the state before the session.
-- Naomi coin on Select, test on L3, service on R3; the test menu writes the NVRAM, and the `.bak` holds the old one.
-- The save state size of a Naomi and a Naomi 2 game; "not for this game" for a state over 64 MiB.
-- The first frame of a GD-ROM Naomi game comes before the 15 s watchdog.
-- No file of the core outside `state/system/<system>/dc/` and the save folder after a session.
-- The `GL_VERSION` that Flycast sees on the Pi 4 and the Pi 5 (`v3d`): 3.0 or later, and the core takes the GLES 3 path (OP-149).
-- The `GL_VERSION` that Flycast sees on the PC (`iris`): 3.0 or later, and the core takes the GLES 3 path (OP-149).
+The lines are in `docs/hardware-checklist.md`, "Dreamcast, Naomi and Atomiswave (S11)".

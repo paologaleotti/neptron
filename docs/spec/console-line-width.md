@@ -1,6 +1,6 @@
 # The console's width on a 15 kHz RGB monitor
 
-This spec makes exact the owner's decisions of OP-122 for task T104 (2026-11-30). On a 15 kHz CRT, a console or a known arcade board gets the active time of the real hardware. Before T104 the preset set it: `generic_15` gave 48.86 µs of picture on a 63.56 µs line, where a PlayStation, SNES or Mega Drive draws 47.68 µs. Research and sources: `target/orchestrator/t104-research.md` of the main checkout. Every mode still goes through `neptron_safety::validate`, and `neptron-safety` does not change.
+This spec makes exact the owner's decisions of OP-122 for task T104 (2026-11-30). On a 15 kHz CRT, a console or a known arcade board gets the active time of the real hardware. Before T104 the preset set it: `generic_15` gave 48.86 µs of picture on a 63.56 µs line, where a PlayStation, SNES or Mega Drive draws 47.68 µs. `data/timing/README.md` gives the source of each value. Every mode still goes through `neptron_safety::validate`, and `neptron-safety` does not change.
 
 ## 1. The owner's decisions
 
