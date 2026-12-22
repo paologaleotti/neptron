@@ -24,6 +24,7 @@ mod dpi_guard;
 mod edid_notice;
 mod end_to_end;
 mod faults;
+mod game_controls;
 mod generic_pads;
 mod grid_pattern;
 mod hot_plug;

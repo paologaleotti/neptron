@@ -723,11 +723,16 @@ impl MappingRun {
 
     /// The number of raw buttons that the drawing of `Other` shows.
     fn buttons(&self) -> u8 {
-        let counts = self.facts.layout.map(|layout| layout.counts());
-        counts.map_or(0, |c| {
-            u8::try_from(c.buttons).map_or(MAX_RAW_BUTTONS, |n| n.min(MAX_RAW_BUTTONS))
-        })
+        raw_buttons(&self.facts)
     }
+}
+
+/// The number of raw buttons of a pad that the drawing of `Other` shows.
+pub(super) fn raw_buttons(facts: &PadFacts) -> u8 {
+    let counts = facts.layout.map(|layout| layout.counts());
+    counts.map_or(0, |c| {
+        u8::try_from(c.buttons).map_or(MAX_RAW_BUTTONS, |n| n.min(MAX_RAW_BUTTONS))
+    })
 }
 
 /// Draws the letters with an input at rest: outside the guided steps no
@@ -742,6 +747,6 @@ fn rest_done(drawing: &mut PadDrawing) {
     }
 }
 
-fn whole_seconds(ns: u64) -> u64 {
+pub(super) fn whole_seconds(ns: u64) -> u64 {
     ns.div_ceil(NANOS_PER_SECOND)
 }

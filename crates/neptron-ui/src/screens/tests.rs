@@ -4738,6 +4738,27 @@ fn leaving_with(names: &[&str]) -> (Run, Snapshot) {
 }
 
 #[test]
+fn changed_buttons_ask_for_their_level_and_a_wider_one_moves_them() {
+    for (moves, level) in [(0, Level::Game), (1, Level::System), (2, Level::Global)] {
+        let (mut run, snap) = leaving_with(&["Strong Punch"]);
+        assert_eq!(run.screen(), "quick-menu/keep");
+        for _ in 0..moves {
+            run.step(&snap, &[Right]);
+        }
+        run.step(&snap, &[Accept]);
+        let sent = run.intents();
+        assert_eq!(
+            sent.contains(&Intent::KeepControls(level)),
+            level != Level::Game,
+            "{sent:?}"
+        );
+        assert!(sent.contains(&Intent::Resume));
+    }
+    let (run, _) = leaving_with(&[]);
+    assert!(run.intents().contains(&Intent::Resume), "nothing to ask");
+}
+
+#[test]
 fn the_keep_prompt_names_three_changes_and_counts_the_others() {
     let long = "Heavy attack with the left arm";
     let (run, _) = leaving_with(&[long, long, long, "Jump", "Run"]);

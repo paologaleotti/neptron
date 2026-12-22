@@ -64,6 +64,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             let status = game.session.video_status(&mut self.status_text);
             copy_status(status, &mut self.snap.video);
         }
+        self.follow_menu_visit();
         self.refresh_mode();
     }
 

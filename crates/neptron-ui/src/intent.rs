@@ -53,6 +53,11 @@ pub enum Intent {
         /// The level to clear.
         level: Level,
     },
+    /// Move the buttons of the actions of the game that changed in this
+    /// visit of the quick menu
+    /// ([`crate::snapshot::SessionInfo::changed_controls`]) from the game
+    /// level to this wider level.
+    KeepControls(Level),
     /// Run a menu action.
     Action(ActionId),
     /// Change the monitor profile.

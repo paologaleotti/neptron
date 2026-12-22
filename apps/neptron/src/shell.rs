@@ -9,6 +9,7 @@ mod boot;
 mod controls;
 mod core_options;
 mod frame;
+mod game_controls;
 mod guard_events;
 mod intents;
 mod mapping;
@@ -276,6 +277,13 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     pad_test: Option<pad_test::TestRun>,
     /// The id of the last test of a controller.
     next_pad_test: u32,
+    /// The change of the button of an action of the game that runs.
+    button_choice: Option<game_controls::ButtonChoice>,
+    /// The overrides of the game when the quick menu opened, while it is
+    /// open: the keep prompt moves what changed since.
+    visit_overrides: Option<neptron_input::LetterOverrides>,
+    /// The moves of buttons that the writer thread did not answer yet.
+    button_moves: crate::button_moves::ButtonMoves,
     /// The notices of the input source of the frame, a buffer made at the
     /// start.
     input_notices: Vec<neptron_input::InputNotice>,

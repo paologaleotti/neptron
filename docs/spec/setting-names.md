@@ -34,7 +34,7 @@ This spec gives the names that the player reads in the settings: the row labels,
 | Auto | NEPTRON chooses. Always written `Auto`. The detail of the option says what Auto gives now. | `auto`, `Automatic` |
 | Controller | The device in the hands of the player. | "pad" on the screen |
 | Controller type | Which controller of the console the game sees: analog or digital. | "Controller" for `input.pad_type` |
-| Controls | The page of a game for its buttons: the layout and the test of the controller. | |
+| Controls | The page of a game for its buttons: the layout, the test of the controller and the button of each action. | |
 | Layout | Which button of the controller does what in the games of a system. `None` leaves the buttons as they are. | |
 | System | A console or an arcade family: a folder under `roms`. | |
 | Machine | The NEPTRON computer itself. | |

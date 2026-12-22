@@ -107,7 +107,15 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     None => self.change_setting(key, level, Some(value), now_ns),
                 }
             }
+            Intent::KeepControls(level) => {
+                if let Some(level) = pages::settings_level(level) {
+                    self.keep_controls(level);
+                }
+            }
             Intent::ResetValue { key: ui_key, level } => {
+                if self.reset_button(ui_key) {
+                    return;
+                }
                 let level_of = pages::settings_level(level);
                 if level_of.is_some_and(|l| self.core_option_change(ui_key, l, None)) {
                     return;
@@ -153,6 +161,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                     self.change_disc(index);
                 }
             }
+            Intent::Action(id) if self.controls_action(id, now_ns) => {}
             Intent::Action(id) => match crate::pad_page::pad_action(id) {
                 Some(crate::pad_page::PadAction::MapButtons(port)) => {
                     self.map_port(port, Self::start_mapping);
@@ -220,10 +229,17 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             Intent::KeepPadMapping => self.keep_mapping(),
             Intent::RedoPadMapping => self.redo_mapping(),
             Intent::ChoosePadKind(kind) => self.choose_kind(kind),
-            Intent::SwapPadInput => self.swap_inputs(now_ns),
+            Intent::SwapPadInput => {
+                if !self.swap_buttons() {
+                    self.swap_inputs(now_ns);
+                }
+            }
             Intent::MapMissingControls => self.map_missing(),
             Intent::LeavePadTest => self.end_pad_test(),
             Intent::CancelPadMapping => {
+                if self.end_button_choice() {
+                    return;
+                }
                 if self.mapping.is_some() {
                     self.log("the mapping is cancelled; nothing changed".to_owned());
                 }

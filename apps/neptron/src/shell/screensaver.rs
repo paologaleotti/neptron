@@ -68,12 +68,13 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// One frame of the screensaver, after the navigation of the frame and
     /// before the UI. It may show in the menus and in a paused game, and
     /// never under a dialog with a timeout: the confirm of a signal change
-    /// or a mapping that waits for the player. The input that wakes it is
-    /// consumed: the UI gets no action in this frame, and a control still
-    /// held gives none until its release. An action of the frame counts as
-    /// input too: a held direction repeats with no new event.
+    /// or a mapping or a button of a game that waits for the player. The
+    /// input that wakes it is consumed: the UI gets no action in this frame,
+    /// and a control still held gives none until its release. An action of
+    /// the frame counts as input too: a held direction repeats with no new
+    /// event.
     pub(super) fn step_screensaver(&mut self, now_ns: u64) {
-        let timed = self.mapping_is_timed();
+        let timed = self.mapping_is_timed() || self.button_choice.is_some();
         let saver = &mut self.screensaver;
         let (events, menus) = match &self.stage {
             Stage::List(_) => (saver.sticks.wakes(&self.events), true),

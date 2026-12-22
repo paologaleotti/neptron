@@ -74,7 +74,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         if shown.is_some_and(|head| self.pad_map_of(head.key).is_some_and(|map| map != head.map)) {
             self.reload_page();
         }
-        let taken = self.mapping.is_some() || self.pad_test.is_some();
+        let taken = self.watch_is_taken();
         let Some(head) = &mut self.head_pad else {
             return;
         };
@@ -110,11 +110,17 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
     }
 
-    /// Ends the watch of the head, unless a mapping or a test has it.
+    /// Ends the watch of the head, unless something else has it.
     fn stop_head_watch(&mut self) {
-        if self.mapping.is_none() && self.pad_test.is_none() {
+        if !self.watch_is_taken() {
             self.watch_pad(None);
         }
+    }
+
+    /// True while a mapping, a test or the change of a button of a game
+    /// has the one watch of the source.
+    fn watch_is_taken(&self) -> bool {
+        self.mapping.is_some() || self.pad_test.is_some() || self.button_choice.is_some()
     }
 
     /// The kind of `pad` and its source.

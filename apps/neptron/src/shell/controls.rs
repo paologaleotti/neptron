@@ -1,6 +1,6 @@
 //! The controls of the running game: the table of each port, from the
-//! layout of the settings and the kind of the controller on the port, and
-//! the Controls page.
+//! layout of the settings, the kind of the controller on the port and the
+//! buttons of the player, and the Controls page.
 
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::{ControlTable, PadRoster, SystemLayouts};
@@ -14,8 +14,8 @@ use crate::pages;
 
 impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> Shell<D, S, I, C> {
     /// Gives the session the table of each port. It runs when the game
-    /// starts, when the layout changes and when a controller comes, goes or
-    /// moves, and never in a steady frame.
+    /// starts, when the layout or a button changes and when a controller
+    /// comes, goes or moves, and never in a steady frame.
     pub(super) fn apply_controls(&mut self) {
         for port in 0..LAYOUT_PORTS {
             let table = self.control_table(port);
@@ -26,20 +26,19 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     }
 
     /// The table of `port` in the running game: the layout of the kind of
-    /// the controller there. A port with no controller keeps every letter:
-    /// the keyboard of player 1 has no kind.
+    /// the controller there, and the buttons of the player on top. A port
+    /// with no controller keeps every letter: the keyboard of player 1 has
+    /// no kind.
     pub(super) fn control_table(&self, port: u8) -> ControlTable {
-        let roster = self.roster();
-        let Some(entry) = roster.get(port).filter(|e| e.present) else {
+        if self.roster().get(port).is_none_or(|e| !e.present) {
             return ControlTable::SAME;
-        };
-        let (kind, _) = self.kind_of_pad(&entry.pad);
-        let chosen = self.config.text(CONTROLS_LAYOUT);
-        controls_page::table_of(self.game_layouts(), kind, &chosen)
+        }
+        let layout = self.layout_table(port);
+        self.config.overrides().resolve(&layout).table()
     }
 
     /// The layouts of the system and the core of the running game.
-    fn game_layouts(&self) -> Option<&SystemLayouts> {
+    pub(super) fn game_layouts(&self) -> Option<&SystemLayouts> {
         let Stage::Game(game) = &self.stage else {
             return None;
         };
@@ -58,7 +57,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             kind: self.kind_of_pad(&e.pad).0,
         });
         let words = self.game_words(0);
-        controls_page::controls_page(&self.config, self.game_layouts(), pad, words.as_deref())
+        let mut page =
+            controls_page::controls_page(&self.config, self.game_layouts(), pad, words.as_deref());
+        page.rows.extend(self.controls_rows());
+        page
     }
 
     /// Stores a pick of the `Layout` row. Returns false for a key of

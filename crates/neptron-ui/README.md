@@ -49,6 +49,7 @@ The UI chooses the view; the app owns the data. A screen asks for the data of it
 
 - `Intent::LoadGames { source, first, count }` asks for rows of a game list (`GameSource`: `System(id)`, `Favourites`, `Recents` or `Versions(id)`). The app puts a `GameWindow` with its `source`, `first`, `total` and rows in `Snapshot::games`. A list of 10,000 games costs one window of rows.
 - `Intent::LoadSettings { page }` asks for the rows of a settings page. The app puts a `SettingsPage` in `Snapshot::settings`.
+- An action row of the Controls page is a `MenuItem` with `with_button(ActionButton, level)`: accept sends its `Action`, and Menu sends `ResetValue` with the level of the row, unless that is `Default`.
 - Systems, profiles, display, confirm and session are small and always complete.
 
 `GameWindow::is_for`, `covers` and `SettingsPage::is_for` tell old data from current data. A screen asks again in each frame until the snapshot answers, at most one request per frame. The app drops a request that is already in flight. So the UI does no I/O, and the app has no screen logic.
@@ -108,7 +109,7 @@ The confirm dialog has the buttons Revert and Keep, in that order. The focus sta
 
 ### The quick menu
 
-`docs/spec/ui-navigation.md`, "The quick menu", gives the rows and the keep prompt. For System or All games the prompt sends `SetValue` at that level and `ResetValue` at the game level, for each noted change whose row scopes allow the level. With `MenuItem::keep_widest` (a layout), All games keeps the change at the system level when the row has no global level. "All games" writes the global level only, so a value set for the system still wins (OP-049). The app checks the scopes of every `SetValue` again. The UI notes at most `MAX_CHANGES` (16) settings per visit; a further one stays at the game level (OP-049). After Quit game the quick menu waits for the session to end and takes only back, which gives the quick menu back.
+`docs/spec/ui-navigation.md`, "The quick menu", gives the rows and the keep prompt. For System or All games the prompt sends `SetValue` at that level and `ResetValue` at the game level, for each noted change whose row scopes allow the level. With `MenuItem::keep_widest` (a layout), All games keeps the change at the system level when the row has no global level. The buttons of the actions of a game are in `SessionInfo::changed_controls`, and the prompt sends one `KeepControls(level)` for them. "All games" writes the global level only, so a value set for the system still wins (OP-049). The app checks the scopes of every `SetValue` again. The UI notes at most `MAX_CHANGES` (16) settings per visit; a further one stays at the game level (OP-049). After Quit game the quick menu waits for the session to end and takes only back, which gives the quick menu back.
 
 ### The video block
 

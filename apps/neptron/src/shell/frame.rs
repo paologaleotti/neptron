@@ -42,6 +42,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         while let Some(message) = self.outbox.failure() {
             self.notice(NoticeKind::Error, message);
         }
+        self.poll_button_moves();
         self.poll_format_request();
         self.poll_video_output();
         self.poll_library();
@@ -183,6 +184,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.nav.hold_back();
         }
         self.poll_pad_test(now_ns);
+        self.poll_button_choice(now_ns);
         self.poll_pad_page(now_ns);
         if let Stage::Game(game) = &self.stage {
             let start = self.actions.len();

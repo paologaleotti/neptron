@@ -130,9 +130,9 @@ The saves of the games are on the share, so a computer can copy them over the ne
 
 | Level | File | Keys that the level allows |
 | --- | --- | --- |
-| Game | `games/<system>/<game>.toml` | `display.style`, `display.refresh_policy`, `display.scanlines`, `display.scanline_strength`, `display.tv_width`, `display.vertical`, `display.panel_scale`, `display.flicker_filter`, `display.picture_h`, `display.picture_v`, `display.picture_width`, `display.rotation`, `display.internal_resolution`, `audio.volume`, `input.pad_type`, `game.resume_on_start`, `controls.layout`, and the table `[core.<core>]` |
+| Game | `games/<system>/<game>.toml` | `display.style`, `display.refresh_policy`, `display.scanlines`, `display.scanline_strength`, `display.tv_width`, `display.vertical`, `display.panel_scale`, `display.flicker_filter`, `display.picture_h`, `display.picture_v`, `display.picture_width`, `display.rotation`, `display.internal_resolution`, `audio.volume`, `input.pad_type`, `game.resume_on_start`, `controls.layout`, `[controls.letters]`, and the table `[core.<core>]` |
 | System | `systems/<system>.toml` | The keys of a game, without `display.rotation` |
-| Global | `global.toml` | The keys of a game, without `display.rotation`, `display.internal_resolution`, `input.pad_type`, `game.resume_on_start`, `controls.layout` and `[core.<core>]`. Also `display.output`, `display.monitor`, `display.tv`, `display.tv_60hz_games`, `display.screensaver`, `display.screensaver_minutes`, `display.orientation`, `display.scanout`, `display.interlace`, `audio.output`, `input.menu_hold_start_seconds`, `network.name` |
+| Global | `global.toml` | The keys of a game, without `display.rotation`, `display.internal_resolution`, `input.pad_type`, `game.resume_on_start`, `controls.layout` and `[core.<core>]`. With `[controls.letters]`. Also `display.output`, `display.monitor`, `display.tv`, `display.tv_60hz_games`, `display.screensaver`, `display.screensaver_minutes`, `display.orientation`, `display.scanout`, `display.interlace`, `audio.output`, `input.menu_hold_start_seconds`, `network.name` |
 
 A value resolves in this order: game, then system, then global, then the built-in default. The three picture position keys add instead (`docs/spec/picture-position.md`). The built-in default of each key is in `crates/neptron-settings/src/builtin.rs`. `keys.txt` (see Source) lists every key with its levels and type. The key `display.style` is the key `style` in the table `[display]`. Each write adds `schema_version` = 1 at the top level. A new file gets mode `NEW_FILE_MODE` = `0o644`.
 
@@ -187,7 +187,7 @@ Hand edits: the files are plain TOML. A hand edit takes effect at the next start
 - [record.rs](../../apps/neptron/src/record.rs): `load`, `decode`, `save`, `for_place`, `merge`.
 - [relaunch.rs](../../apps/neptron/src/relaunch.rs): `write`, `take`, `GameRef::check`.
 - [atomic.rs](../../apps/neptron/src/atomic.rs): `write`.
-- [outbox.rs](../../apps/neptron/src/outbox.rs): `Outbox::start`, `send`, `flush`, `failure`, `finish`, `write_jobs`, `write_cache`.
+- [outbox.rs](../../apps/neptron/src/outbox.rs): `Outbox::start`, `send`, `flush`, `failure`, `move_result`, `finish`, `write_jobs`, `write_cache`.
 - [boot.rs](../../apps/neptron/src/shell/boot.rs): `Shell::boot`, `load_record`, `launch`.
 - [logbook.rs](../../apps/neptron/src/logbook.rs): `LogLines::send`, `LogWriter`.
 - [storage.rs](../../crates/neptron-settings/src/storage.rs): `Storage::path`, `Storage::load`, `Storage::apply`.

@@ -303,6 +303,9 @@ impl QuickMenu {
     /// changes are, so for it there is nothing to send.
     fn keep_at(&mut self, level: Level, snap: &Snapshot, out: &mut Vec<Intent>) {
         self.forget_taken_back(snap);
+        if level != Level::Game && !changed_controls(snap).is_empty() {
+            out.push(Intent::KeepControls(level));
+        }
         for Change {
             key,
             value,

@@ -64,18 +64,18 @@ pub(crate) fn stick8() -> PadInfo {
     }
 }
 
-fn write(rig: &Rig, relative: &str, text: &str) {
+pub(crate) fn write(rig: &Rig, relative: &str, text: &str) {
     let path = rig.paths.config().join(relative);
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder");
     std::fs::write(path, text).expect("the settings");
 }
 
-fn read(rig: &Rig, relative: &str) -> String {
+pub(crate) fn read(rig: &Rig, relative: &str) -> String {
     std::fs::read_to_string(rig.paths.config().join(relative)).unwrap_or_default()
 }
 
 /// Stores that pad 2 is a 6-button pad.
-fn pad2_has_six_buttons(rig: &Rig) {
+pub(crate) fn pad2_has_six_buttons(rig: &Rig) {
     let identity = pad(2).identity.0;
     let text = format!(
         "version = 1\n\n[[controller]]\nidentity = \"{identity:016x}\"\nname = \"Pad 2\"\nkind = \"pad6\"\n"
@@ -83,23 +83,23 @@ fn pad2_has_six_buttons(rig: &Rig) {
     write(rig, "input/pads.toml", &text);
 }
 
-fn table(rig: &mut Rig, port: usize) -> ControlTable {
+pub(crate) fn table(rig: &mut Rig, port: usize) -> ControlTable {
     rig.shell().controls(port).expect("a player port")
 }
 
-fn row(rig: &mut Rig, label: &str) -> MenuItem {
+pub(crate) fn row(rig: &mut Rig, label: &str) -> MenuItem {
     let rows = &rig.shell().snapshot().settings.rows;
     let row = rows.iter().find(|r| r.label == label);
     row.cloned().unwrap_or_else(|| panic!("no row {label}"))
 }
 
-fn logged(rig: &mut Rig, text: &str) -> bool {
+pub(crate) fn logged(rig: &mut Rig, text: &str) -> bool {
     let lines = rig.shell().log_lines(usize::MAX);
     lines.iter().any(|l| l.contains(text))
 }
 
 /// Opens the Controls page of the quick menu with the keyboard.
-fn open_controls(rig: &mut Rig) {
+pub(crate) fn open_controls(rig: &mut Rig) {
     rig.open_menu();
     crate::tv::dismiss_notices(rig);
     assert_eq!(rig.screen(), "quick-menu");
@@ -128,7 +128,7 @@ fn pick(rig: &mut Rig, option: &str) {
 
 /// Leaves the Controls page and the quick menu, and answers the keep prompt
 /// with the button `level`.
-fn keep(rig: &mut Rig, level: &str) {
+pub(crate) fn keep(rig: &mut Rig, level: &str) {
     rig.tap(&[B]);
     rig.tap(&[B]);
     assert_eq!(rig.screen(), neptron_ui::screens::KEEP_SCREEN);

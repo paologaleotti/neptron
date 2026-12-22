@@ -1789,3 +1789,22 @@ The checks of the mapping (`apps/neptron/src/shell/mapping.rs`, `docs/spec/contr
   - Do: hold Select and Start, and use Accept and Back in the menu.
   - Expect: the quick menu opens, and Accept and Back are the same buttons as in the game list.
   - Record: the stick and the layout.
+
+### The controls of a game (T166)
+
+- [ ] `needs-hardware` **Change the button of an action at each level.** A game with named actions on the CRT, with a stick or a pad.
+  - Do: in `Controls`, give one action the button of another and answer `Swap`. Resume, answer `This game`, and press both buttons in the game. Do the same with a different action for `System` and for `All games`, then start another game of the system and a game of another system.
+  - Expect: the change acts at the resume. The rows show `Game`, `System` and `All`. Each other game has only the changes of its levels. The texts are easy to read at 240 lines.
+  - Record: the controller, the games, and each button that does not do what its row says.
+- [ ] `needs-hardware` **A change for all games in a system with another layout.** An 8-button stick, a Capcom game and a Neo Geo game.
+  - Do: swap two actions in the Capcom game and answer `All games`. Start the Neo Geo game, open `Controls`, and press each button in the game. Swap two other actions there and answer `All games`. Go back to the Capcom game and look at its rows. Then, in the Neo Geo game, press X on the row of one of the two letters of the first swap.
+  - Expect: the change is on the same letters, which can be other places in the Neo Geo game. The rows show the buttons as they act. The second swap changes no other letter in the Capcom game. X takes the whole first swap back, in the Capcom game too.
+  - Record: the two actions, the places that changed in the Neo Geo game, and whether that surprises.
+- [ ] `needs-hardware` **Reset at each level.** The same game.
+  - Do: press X on a changed action. Then use `Reset this game`, the reset of the system and `Reset all games`.
+  - Expect: X brings both actions of a swap back. Each reset removes only its level, and then its row says `Nothing to reset`.
+  - Record: the levels that stay after each reset.
+- [ ] `needs-hardware` **An action with no button, and the menus.** The same game, with the buttons of A and B swapped.
+  - Do: hold a button in the prompt until it closes. Then open the quick menu with Select and Start, and use Accept and Back.
+  - Expect: the row shows `none`, and the action has no button in the game. The quick menu opens, and Accept and Back are the same buttons as in the game list.
+  - Record: whether the hold is easy to find.

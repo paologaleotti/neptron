@@ -28,8 +28,15 @@ use crate::rig::{Rig, in_child, test_name};
 
 /// Screens the crawler records and does not enter further: a game list
 /// (accept launches), the options of a row (accept changes the value),
-/// the grid pattern, and the quick menu's keep prompt.
-const LEAVES: [&str; 4] = ["games", "options", "pattern/grid", "quick-menu/keep"];
+/// the grid pattern, the quick menu's keep prompt, and the question of a
+/// row, whose second button does the action.
+const LEAVES: [&str; 5] = [
+    "games",
+    "options",
+    "pattern/grid",
+    "quick-menu/keep",
+    "confirm-action",
+];
 
 /// Rows the crawler never accepts: they end the menu or the run, or, for
 /// the rescan row, open a notice when the scan ends, which takes the next
@@ -58,12 +65,16 @@ fn never_accept(label: &str) -> bool {
 }
 
 /// Action rows that open a screen with no arrow: the guided mapping and
-/// the test of a controller. The row of a control of a controller opens
+/// the test of a controller, and the questions of the resets of a game.
+/// The row of a control of a controller and of an action of a game opens
 /// [`CHANGE_SCREEN`]. The crawl taps from a device that is not the
 /// tested pad, so its back leaves the test as a keyboard does.
-const OPENS_A_DIALOG: [&str; 2] = [
+const OPENS_A_DIALOG: [&str; 5] = [
     neptron::pad_page::MAP_BUTTONS_LABEL,
     neptron::pad_page::TEST_LABEL,
+    neptron::game_controls::RESET_GAME_LABEL,
+    "Reset Test System",
+    neptron::game_controls::RESET_ALL_LABEL,
 ];
 
 /// The change of one button of a controller, which reads the pad and shows
@@ -817,6 +828,15 @@ fn the_controls_page_of_a_game_and_each_layout_are_reachable() {
     crate::rig::in_child_with(&name, SCRIPT, |dir| {
         let mut rig = fight_rig(dir, "neogeo", "fbneo");
         rig.plug(stick8());
+        // An action with no button, and something to reset at each level.
+        for (file, letters) in [
+            ("games/neogeo/Fight.toml", "l = \"\""),
+            ("systems/neogeo.toml", "a = \"b\""),
+            ("global.toml", "x = \"y\""),
+        ] {
+            let text = format!("schema_version = 1\n\n[controls.letters]\n{letters}\n");
+            crate::controls::write(&rig, file, &text);
+        }
         rig.boot(Some(fight("neogeo")));
         rig.frames(30);
         rig.open_menu();
@@ -837,9 +857,17 @@ fn the_controls_page_of_a_game_and_each_layout_are_reachable() {
             "A B C D in a row",
             "Box: A C over B D",
             NONE_OPTION,
+            "Strong Punch",
+            "Start",
+            "Right",
+            neptron::game_controls::RESET_GAME_LABEL,
+            "Reset Test System",
+            neptron::game_controls::RESET_ALL_LABEL,
         ] {
             assert!(found.labels.contains(label), "{label}: {:?}", found.labels);
         }
-        assert!(found.screens.contains("pad-test"), "{:?}", found.screens);
+        for screen in ["pad-test", CHANGE_SCREEN, "confirm-action"] {
+            assert!(found.screens.contains(screen), "{:?}", found.screens);
+        }
     });
 }

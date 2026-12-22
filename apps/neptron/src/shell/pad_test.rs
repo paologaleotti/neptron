@@ -51,7 +51,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// game. It opens with the pad present and no guided mapping; else it
     /// opens nothing and returns false.
     pub(super) fn start_pad_test(&mut self, port: u8, now_ns: u64) -> bool {
-        if self.mapping.is_some() || self.pad_test.is_some() {
+        if self.mapping.is_some() || self.pad_test.is_some() || self.button_choice.is_some() {
             return false;
         }
         let roster = self.roster();

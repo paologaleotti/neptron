@@ -1,6 +1,9 @@
 //! The settings of one run: the three layers of the context, read at
 //! start, and changed in memory as the frame loop writes them.
 
+mod letters;
+pub use letters::LetterChanges;
+
 use std::collections::BTreeMap;
 
 use neptron_platform::TimingFile;

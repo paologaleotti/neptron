@@ -584,6 +584,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             next_mapping: 0,
             pad_test: None,
             next_pad_test: 0,
+            button_choice: None,
+            visit_overrides: None,
+            button_moves: Default::default(),
             input_notices: Vec::with_capacity(INPUT_NOTICES_CAPACITY),
             next_notice: 1,
             unchecked_launch: None,
@@ -660,6 +663,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
         for issue in layouts_issues {
             shell.log(format!("input: layouts.toml: {issue}"));
+        }
+        for issue in shell.config.letter_issues() {
+            shell.log(format!("input: {issue}"));
         }
         shell.apply_controls();
         if let n @ 1.. = shell.pad_maps.unusable() {

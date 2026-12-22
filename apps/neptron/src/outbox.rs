@@ -8,9 +8,10 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::thread::JoinHandle;
 
 use neptron_library::Index;
-use neptron_settings::{Change, Schema, Storage, Target, Value};
+use neptron_settings::{Change, Schema, Storage, StorageError, Target, Value, WriteStep};
 use neptron_video::GuardRecord;
 
+use crate::config::LetterChanges;
 use crate::record;
 
 /// The jobs the channel holds. A job that finds it full waits in the
@@ -25,6 +26,10 @@ const REQUEST_RESULTS: usize = 1;
 /// The results of boot output writes the channel back holds, by the same
 /// rule.
 const OUTPUT_RESULTS: usize = 1;
+/// The results of moves of buttons that the channel back holds. The player
+/// makes one move for each visit of the quick menu, and the frame thread
+/// takes the results in each frame.
+const MOVE_RESULTS: usize = 16;
 
 /// The settings file of one level.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +74,39 @@ pub enum VideoWritten {
     NotWritten(String),
 }
 
+/// The write of a [`Job::Letters`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LettersWrite {
+    /// Set or unset letters by name: `None` unsets, and an empty name is no
+    /// button.
+    Change(LetterChanges),
+    /// Remove every letter, also a damaged one.
+    Clear,
+}
+
+/// The move of buttons from the file of the game to a wider one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LettersMove {
+    /// The number of the move, for its result.
+    pub id: u32,
+    /// The wider file, and what it gets.
+    pub wide: (FileTarget, LetterChanges),
+    /// The file of the game, and what it loses.
+    pub game: (FileTarget, LetterChanges),
+}
+
+/// What the files hold after a [`Job::MoveLetters`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveResult {
+    /// Both files have their new buttons.
+    Stored,
+    /// The wider file has its new buttons, and the file of the game kept its
+    /// old ones.
+    OnlyWide,
+    /// Both files have their old buttons.
+    Nothing,
+}
+
 /// One write.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Job {
@@ -89,6 +127,19 @@ pub enum Job {
         /// The keys and their new values.
         changes: Vec<(String, Option<String>)>,
     },
+    /// Set or unset the buttons of the actions of the games in one settings
+    /// file (`[controls.letters]`).
+    Letters {
+        /// The file.
+        target: FileTarget,
+        /// The write.
+        write: LettersWrite,
+    },
+    /// Write the wider file, then the file of the game. The file of the game
+    /// stays as it is when the first write fails, so no button is lost. The
+    /// result comes back through [`Outbox::move_result`], after the failure
+    /// message, if there is one.
+    MoveLetters(Box<LettersMove>),
     /// Write the guard record, with the place of its last known good.
     Record {
         /// The record.
@@ -165,6 +216,7 @@ pub struct Outbox {
     failures: Receiver<String>,
     requests: Receiver<Result<(), String>>,
     outputs: Receiver<VideoWritten>,
+    moves: Receiver<(u32, MoveResult)>,
     backlog: VecDeque<Job>,
     thread: Option<JoinHandle<()>>,
 }
@@ -215,10 +267,12 @@ impl Outbox {
         let (tx_fail, failures) = mpsc::sync_channel::<String>(FAILURE_MESSAGES);
         let (tx_request, requests) = mpsc::sync_channel(REQUEST_RESULTS);
         let (tx_output, outputs) = mpsc::sync_channel(OUTPUT_RESULTS);
+        let (tx_move, moves) = mpsc::sync_channel(MOVE_RESULTS);
         let replies = Replies {
             failures: tx_fail,
             requests: tx_request,
             outputs: tx_output,
+            moves: tx_move,
         };
         let thread = std::thread::Builder::new()
             .name("neptron-writer".to_owned())
@@ -228,6 +282,7 @@ impl Outbox {
             failures,
             requests,
             outputs,
+            moves,
             backlog: VecDeque::new(),
             thread: Some(thread),
         })
@@ -298,6 +353,12 @@ impl Outbox {
         }
     }
 
+    /// The number and the result of the next move of buttons that the writer
+    /// thread carried out, if any. It never waits.
+    pub fn move_result(&mut self) -> Option<(u32, MoveResult)> {
+        self.moves.try_recv().ok()
+    }
+
     /// Writes the backlog, stops the thread and waits for every write.
     /// For the end of a run, off the frame loop.
     pub fn finish(mut self) -> Vec<String> {
@@ -334,6 +395,58 @@ struct Replies {
     failures: SyncSender<String>,
     requests: SyncSender<Result<(), String>>,
     outputs: SyncSender<VideoWritten>,
+    moves: SyncSender<(u32, MoveResult)>,
+}
+
+/// Writes `changes` of the letters to the file `target`.
+fn write_letters(
+    schema: &Schema,
+    storage: &Storage,
+    target: &FileTarget,
+    changes: &LetterChanges,
+) -> Result<(), StorageError> {
+    let changes: Vec<Change<'_>> = changes
+        .iter()
+        .map(|(letter, button)| match button {
+            Some(button) => Change::SetLetter { letter, button },
+            None => Change::UnsetLetter { letter },
+        })
+        .collect();
+    storage.apply(schema, target.as_target(), &changes)
+}
+
+/// Carries out a [`Job::MoveLetters`]: what the files hold then, and the
+/// error.
+fn move_letters(
+    schema: &Schema,
+    storage: &Storage,
+    moved: &LettersMove,
+) -> (MoveResult, Result<(), StorageError>) {
+    let (target, changes) = &moved.wide;
+    if let Err(e) = write_letters(schema, storage, target, changes) {
+        // The new content can be lost with the power until the directory is
+        // on the disk, so the file of the game keeps its buttons.
+        let result = if has_new_content(&e) {
+            MoveResult::OnlyWide
+        } else {
+            MoveResult::Nothing
+        };
+        return (result, Err(e));
+    }
+    let (target, changes) = &moved.game;
+    let written = write_letters(schema, storage, target, changes);
+    let result = if written.as_ref().err().is_none_or(has_new_content) {
+        MoveResult::Stored
+    } else {
+        MoveResult::OnlyWide
+    };
+    (result, written)
+}
+
+/// True for a write that failed after the file got its new content.
+fn has_new_content(error: &StorageError) -> bool {
+    let step = WriteStep::SyncDir;
+    matches!(error, StorageError::Write { step: failed, .. } if *failed == step)
 }
 
 fn write_jobs(places: &Places, jobs: &Receiver<Job>, replies: &Replies) {
@@ -374,6 +487,27 @@ fn write_jobs(places: &Places, jobs: &Receiver<Job>, replies: &Replies) {
                 storage
                     .apply(&schema, target.as_target(), &changes)
                     .map_err(|e| e.to_string())
+            }
+            Job::Letters { target, write } => match write {
+                LettersWrite::Clear => storage
+                    .apply(&schema, target.as_target(), &[Change::ClearLetters])
+                    .map_err(|e| e.to_string()),
+                LettersWrite::Change(changes) => {
+                    write_letters(&schema, &storage, target, changes).map_err(|e| e.to_string())
+                }
+            },
+            Job::MoveLetters(moved) => {
+                let (result, written) = move_letters(&schema, &storage, moved);
+                let written = written.map_err(|e| e.to_string());
+                if let Err(message) = written {
+                    // As for every job: a full channel drops the message.
+                    let _ = replies.failures.try_send(message);
+                }
+                // The channel holds more results than a player can make in a
+                // frame. A result that finds it full is of a move whose
+                // buttons stay in memory as the player left them.
+                let _ = replies.moves.try_send((moved.id, result));
+                continue;
             }
             Job::Record {
                 record: r,
@@ -995,6 +1129,108 @@ mod tests {
         });
         assert_eq!(outbox.finish().len(), 1);
         assert!(!places.scanned.exists());
+    }
+
+    const SYSTEM_FILE: &str = "systems/arcade.toml";
+    const GAME_FILE: &str = "games/arcade/Fight.toml";
+
+    /// A move of one button from the file of the game to the file of the
+    /// system, and its result. True for each of the two files that holds the
+    /// button then, the wider one first.
+    fn moved_button(places: &Places) -> (MoveResult, [bool; 2], Vec<String>) {
+        let mut outbox = Outbox::start(places.clone()).expect("start");
+        let l = |button: Option<&str>| vec![("l", button.map(str::to_owned))];
+        outbox.send(Job::MoveLetters(Box::new(LettersMove {
+            id: 7,
+            wide: (FileTarget::System("arcade".to_owned()), l(Some("x"))),
+            game: (
+                FileTarget::Game {
+                    system: "arcade".to_owned(),
+                    game: "Fight".to_owned(),
+                },
+                l(None),
+            ),
+        })));
+        let (id, result) = loop {
+            if let Some(answer) = outbox.move_result() {
+                break answer;
+            }
+            std::thread::yield_now();
+        };
+        assert_eq!(id, 7);
+        let messages = outbox.finish();
+        // A file that holds nothing any more is removed.
+        let holds = |path| {
+            let text = std::fs::read_to_string(places.config.join(path));
+            text.is_ok_and(|text| text.contains("l = \"x\""))
+        };
+        (result, [holds(SYSTEM_FILE), holds(GAME_FILE)], messages)
+    }
+
+    fn with_files(name: &str, system: &str, game: &str) -> Places {
+        let places = places(name);
+        for (file, text) in [(SYSTEM_FILE, system), (GAME_FILE, game)] {
+            let file = places.config.join(file);
+            std::fs::create_dir_all(file.parent().expect("dir")).expect("dir");
+            std::fs::write(file, text).expect("a settings file");
+        }
+        places
+    }
+
+    const EMPTY: &str = "schema_version = 1\n";
+    const BUTTON: &str = "schema_version = 1\n[controls.letters]\nl = \"x\"\n";
+
+    #[test]
+    fn a_move_of_buttons_tells_what_the_two_files_hold() {
+        let broken = "[controls.letters\nl = \"x\"";
+        for (name, system, game, result, holds) in [
+            ("move", EMPTY, BUTTON, MoveResult::Stored, [true, false]),
+            (
+                "move-no-wide",
+                "[controls.letters\n",
+                BUTTON,
+                MoveResult::Nothing,
+                [false, true],
+            ),
+            (
+                "move-no-game",
+                EMPTY,
+                broken,
+                MoveResult::OnlyWide,
+                [true, true],
+            ),
+        ] {
+            let places = with_files(name, system, game);
+            let (got, files, messages) = moved_button(&places);
+            assert_eq!((got, files), (result, holds), "{name}");
+            let fails = usize::from(result != MoveResult::Stored);
+            assert_eq!(messages.len(), fails, "{messages:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_whose_folder_is_not_synced_has_its_new_buttons() {
+        use std::os::unix::fs::PermissionsExt;
+
+        for (name, file, failed) in [
+            ("sync-wide", SYSTEM_FILE, MoveResult::OnlyWide),
+            ("sync-game", GAME_FILE, MoveResult::Stored),
+        ] {
+            let places = with_files(name, EMPTY, BUTTON);
+            let file = places.config.join(file);
+            let dir = file.parent().expect("dir");
+            let mode = |mode| std::fs::set_permissions(dir, PermissionsExt::from_mode(mode));
+            // The folder takes a rename, and does not open for the sync.
+            mode(0o300).expect("mode");
+            // The super user opens it anyway, and then nothing fails.
+            let fails = std::fs::File::open(dir).is_err();
+            let (got, files, messages) = moved_button(&places);
+            mode(0o700).expect("mode");
+            let expected = if fails { failed } else { MoveResult::Stored };
+            assert_eq!(got, expected, "{name}");
+            assert_eq!(files, [true, got == MoveResult::OnlyWide], "{name}");
+            assert_eq!(messages.len(), usize::from(fails), "{messages:?}");
+        }
     }
 
     #[test]

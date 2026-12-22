@@ -61,7 +61,7 @@ flowchart TD
     Disp -->|"Back"| Set
     Aud -->|"Back"| Set
     Game -->|"Select+Start held 0.5 s, or Start hold"| QM
-    QM -->|"Accept on Controls"| Ctl["Controls page<br/>Layout, Test controller"]
+    QM -->|"Accept on Controls"| Ctl["Controls page<br/>Layout, Test controller,<br/>actions, resets"]
     Ctl -->|"Accept on Layout"| Opt
     Ctl -->|"Accept on Test controller"| Test
     Ctl -->|"Back"| QM
@@ -97,7 +97,7 @@ stateDiagram-v2
 ```
 
 - The grid pattern opens from the display panel, also when the quick menu opened that panel (`Settings > Display`).
-- The keep prompt sees only changes at the game level (the first page and the video page). A change on a panel of the Settings page never starts it.
+- The keep prompt sees only changes at the game level (the first page, the video page and the Controls page). A change on a panel of the Settings page never starts it.
 - The keep prompt forgets a change that the app took back (the guard reverted a display change that was not kept). When the player leaves the video page, and when the prompt would open, a change whose row no longer shows that value at the game level is not asked about and not moved.
 - The UI takes no more actions in the frame of a change at the game level, so a Back in the same frame does not leave the page before the snapshot shows the change.
 - The quick menu hotkey does nothing while the menu is open, at any depth: the session ignores it while the core is paused.
@@ -194,9 +194,11 @@ The screen id is the id in the widget tree (`out.tree.set_screen`).
 | Quick menu | `quick-menu` | Title: the game name. Right of the title: `Paused`. The rows `Resume`, `Volume`, `Controls`, `Controller type`, `Game options`, `Picture`, `Picture position`, `Disc` (only for a game whose core holds two discs or more), `Save state`, `Load state`, `Undo load` (while a load can be undone), `Continue next time`, `Settings`, `Quit game`. Under them the help box of the focused row. Hints of the focused row, `Back: resume`. | [quick-menu.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu.ppm), [quick-menu-volume.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-volume.ppm), [quick-menu-disc.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-disc.ppm) |
 | Disc page | `page` | Title `<game> > Disc`. One action row for each disc, `Disc 1`, `Disc 2`, ...; the disc in the drive is disabled with `In the drive`. Accept on another disc changes the disc. | [disc.ppm](../../crates/neptron-ui/tests/golden/screens/disc.ppm) |
 | Picture page | `quick-menu/video` | Title `<game> > Picture`. The video block (when a status exists and there is room), then the display rows of the game. Hints of the focused row, `Back: return`. | [quick-menu-video.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-video.ppm), [quick-menu-video-filtered.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-video-filtered.ppm), [quick-menu-video-long.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-video-long.ppm), [quick-menu-panel.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-panel.ppm), [breadcrumb-long.ppm](../../crates/neptron-ui/tests/golden/screens/breadcrumb-long.ppm) |
-| Controls page | `page` | Title `<game> > Controls`. The head line `Player 1` with the name of the controller, or `No controller`. Rows `Layout` (the layout in use and its level; `None for this system` or `No controller` when disabled) and `Test controller`. `docs/spec/controls.md`, 7.3, has the rules. | [quick-menu-controls.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-controls.ppm), [quick-menu-controls-none.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-controls-none.ppm) |
+| Controls page | `page` | Title `<game> > Controls`. The head line `Player 1` with the name of the controller, or `No controller`. Rows `Layout` (the layout in use and its level; `None for this system` or `No controller` when disabled) and `Test controller`, one row for each action of the game with its button, its place and its level, then the resets of the game, the system and all games. X on an action takes its change back. `docs/spec/controls.md`, 7.3, has the rules. | [quick-menu-controls.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-controls.ppm), [quick-menu-controls-none.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-controls-none.ppm) |
+| Change of a button | `pad-mapping/change` | The drawing of the controller with the button of the action in the accent colour, `Press the button for <action>`, `Now: <button>`, `No input: cancel in 12 s`. Hints `Hold: none`, `Keyboard Back: cancel`. | [controls-change.ppm](../../crates/neptron-ui/tests/golden/screens/controls-change.ppm) |
+| Question of the swap | `pad-mapping/shared` | A dialog over the Controls page. Title `Top row 4 does 3x Punch`, the message says what the swap gives. Buttons `Cancel` (focus), `Swap`. | [controls-swap.ppm](../../crates/neptron-ui/tests/golden/screens/controls-swap.ppm) |
 | Layout choice | `options` | Title `<game> > Controls > Layout`. The layouts for the kind of the controller of player 1, `Default` at the right of the default, then `None: my buttons as they are`. Under the list, the drawing of the controller with the actions of the game on the places of the focused option, and the name of the controller. Hints `Accept: use`, `Back: cancel`. `docs/spec/controls.md`, 7.4, has the rules. | [layout-neogeo.ppm](../../crates/neptron-ui/tests/golden/screens/layout-neogeo.ppm), [layout-neogeo-box.ppm](../../crates/neptron-ui/tests/golden/screens/layout-neogeo-box.ppm), [layout-neogeo-stick6.ppm](../../crates/neptron-ui/tests/golden/screens/layout-neogeo-stick6.ppm), [layout-capcom.ppm](../../crates/neptron-ui/tests/golden/screens/layout-capcom.ppm), [layout-megadrive.ppm](../../crates/neptron-ui/tests/golden/screens/layout-megadrive.ppm), [layout-gamepad.ppm](../../crates/neptron-ui/tests/golden/screens/layout-gamepad.ppm), [layout-naomi.ppm](../../crates/neptron-ui/tests/golden/screens/layout-naomi.ppm) |
-| Keep prompt | `quick-menu/keep` | A dialog over the quick menu. Title `Keep the changes?`. Message `Keep the new settings for this game only, for all games of this system, or for all games?`. Buttons `This game` (focus), `System`, `All games`. Hint `Accept: choose`. Back does nothing. | [quick-menu-keep.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-keep.ppm) |
+| Keep prompt | `quick-menu/keep` | A dialog over the quick menu. Title `Keep the changes?`. Message `Keep the new settings for this game only, for all games of this system, or for all games?`, then `Changed:` with the names of the changes. Buttons `This game` (focus), `System`, `All games`. Hint `Accept: choose`. Back does nothing. | [quick-menu-keep.ppm](../../crates/neptron-ui/tests/golden/screens/quick-menu-keep.ppm) |
 | Confirm dialog | `confirm` | A dialog over any screen, also over a running game. Title `Keep this picture?`. Message: `Keep the new picture?`, `No answer brings the old one back.`, an empty line, then `The old picture returns in N s.` (N counts down, rounded up to whole seconds), or `The old picture comes back now.` at 0. Buttons `Revert` (focus), `Keep`. Hints `Accept: revert`, `Right, then Accept: keep`. At 0 s only `Revert` shows, with the hint `Accept: revert`. In the frame of an answer the last line is `One moment.` and the hints are empty. | [confirm-10s.ppm](../../crates/neptron-ui/tests/golden/screens/confirm-10s.ppm), [confirm-3s.ppm](../../crates/neptron-ui/tests/golden/screens/confirm-3s.ppm), [confirm-0s.ppm](../../crates/neptron-ui/tests/golden/screens/confirm-0s.ppm) |
 | Notice | `notice` | A dialog over any screen except a game shown alone. Title `Note`, `Warning` or `Error`, coloured by kind (see [Notices](#notices)). The text. One button `OK` with the hint `Accept: OK`; or, for a notice with a choice, `Cancel` or `Later` (focus) and the choice (for example `Set up`), with the hint `Accept: choose`; Back does nothing there. | [notice.ppm](../../crates/neptron-ui/tests/golden/screens/notice.ppm) (error), [notice-warning.ppm](../../crates/neptron-ui/tests/golden/screens/notice-warning.ppm) (warning), [notice-new-controller.ppm](../../crates/neptron-ui/tests/golden/screens/notice-new-controller.ppm) (choice) |
 
@@ -251,6 +253,11 @@ Buttons: the menus use the RetroPad. `nav.rs` maps D-pad to Up, Down, Left, Righ
 | Quick menu | Controls page | Accept on `Controls` | none | `LoadSettings` for `CONTROLS_PAGE` |
 | Controls page | Layout choice | Accept on `Layout` | none | nothing until a choice. A choice is `SetValue` at the game level, and the game has the new buttons from its next frame |
 | Controls page | Test of a controller | Accept on `Test controller` | none | The core stays paused |
+| Controls page | Change of a button | Accept on an action | none | nothing until a press. The controller of player 1 sends no UI action |
+| Change of a button | Controls page | A press of a button that does nothing, or whose action the game does not name; a hold (no button); Back of a keyboard or another controller; no input | none | A press or a hold writes the game file, and the game has the button from its next frame. The other ways change nothing |
+| Change of a button | Question of the swap | A press of a button that does another action | none | nothing |
+| Question of the swap | Controls page | `Cancel`, `Swap`, or no answer for 15 s | none | `Swap` writes both actions to the game file |
+| Controls page | Question of a reset | Accept on `Reset this game`, the reset of the system or `Reset all games` | none | `Reset` removes the buttons of that level from its file |
 | Picture page | Option list | Accept on `Picture style`, `Refresh rate` or `Scanlines` | none | nothing until a choice |
 | Picture page | Quick menu | Back | none | The quick menu forgets a noted change that the app took back |
 | Quick menu | Game | Accept on `Resume`, or Back, no change noted | none | `Resume`: the core runs from the next frame. Buttons held now reach the core only after their release. A modeset that failed on the device is tried again. |
@@ -316,7 +323,7 @@ The display panel judges the picture options for every game (the running game an
 | --- | --- |
 | `Resume` | Leaves the menu (through the keep prompt when a change was made). |
 | `Volume` | The volume of the game. Left and Right step 5. Written at once. |
-| `Controls` | Opens the controls of the game: the layout of the buttons and the test of the controller. |
+| `Controls` | Opens the controls of the game: the layout of the buttons, the test of the controller, and the button of each action. |
 | `Controller type` | The controller of the console that this game sees: the pad of the core (for example `DualShock`) or `Digital`. From the next start. Disabled with `Not for this system` when the core names no analog pad. |
 | `Game options` | Opens the options of the emulator for this game. |
 | `Picture` | Opens the picture page of the game. |
@@ -377,7 +384,7 @@ Notices show oldest first, one at a time. Only Accept or Back dismisses one, so 
 | --- | --- | --- |
 | global | `global.toml` | The Settings panels, the keep prompt (`All games`), the revert of a boot prompt |
 | system | `systems/<system>.toml` | The keep prompt (`System`), only in a game run |
-| game | `games/<system>/<game>.toml` | The quick menu, its Picture page and their option lists, only in a game run |
+| game | `games/<system>/<game>.toml` | The quick menu, its Picture page and their option lists, and the Controls page, only in a game run |
 
 A value resolves game, then system, then global, then the built-in default. The source column shows where it comes from. For the folders see [on disk](08-on-disk.md).
 
@@ -385,6 +392,7 @@ A value resolves game, then system, then global, then the built-in default. The 
 | --- | --- |
 | `Scanlines`, `Scanline strength`, `Screensaver`, `Screensaver after`, `Hold Start for menu`, `Volume`, `Audio output` (safety none) | At once, on the writer thread. Applied live. |
 | `Picture style`, `Refresh rate`, `Picture shape` (safety validated), `Screen type`, `TV standard` (confirm or revert) | Only on `Confirmed` (Keep). Taken back in memory on a revert or safe mode. Written at once, with no dialog, when the new display configuration equals the active one and no prompt is open. |
+| The button of an action (`[controls.letters]`) | At once, in the file of the game. The answer of the keep prompt moves it to the file of the system or to `global.toml`: the wider file first. When a write fails, the button stays in the file of the game, and the menu shows the buttons that the files hold. |
 | `Video output` | In `[video]` of `neptron.toml`, after the confirm of the pick, before the restart. Never in `global.toml` from the menu. |
 
 All writes go to the writer thread (`outbox.rs`): temp file, fsync, rename. A failed write comes back as an Error notice.
