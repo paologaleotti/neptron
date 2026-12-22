@@ -6,7 +6,13 @@
 use std::ffi::CStr;
 use std::fmt;
 
-use neptron_libretro_sys::{RETRO_DEVICE_ANALOG, RETRO_DEVICE_JOYPAD, RETRO_DEVICE_TYPE_SHIFT};
+use neptron_libretro_sys::{
+    RETRO_DEVICE_ANALOG, RETRO_DEVICE_ID_JOYPAD_A, RETRO_DEVICE_ID_JOYPAD_B,
+    RETRO_DEVICE_ID_JOYPAD_DOWN, RETRO_DEVICE_ID_JOYPAD_L, RETRO_DEVICE_ID_JOYPAD_LEFT,
+    RETRO_DEVICE_ID_JOYPAD_R, RETRO_DEVICE_ID_JOYPAD_RIGHT, RETRO_DEVICE_ID_JOYPAD_SELECT,
+    RETRO_DEVICE_ID_JOYPAD_START, RETRO_DEVICE_ID_JOYPAD_UP, RETRO_DEVICE_ID_JOYPAD_X,
+    RETRO_DEVICE_ID_JOYPAD_Y, RETRO_DEVICE_JOYPAD, RETRO_DEVICE_TYPE_SHIFT,
+};
 
 /// The device id of the analog pad of the test core:
 /// `RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0)`, as a core numbers its
@@ -21,6 +27,24 @@ pub const CONTROLLER_PORTS: usize = 4;
 pub const CONTROLLER_TYPES: [(&CStr, u32); 2] = [
     (c"Test pad", RETRO_DEVICE_JOYPAD),
     (c"Test DualShock", TEST_DUALSHOCK),
+];
+
+/// The input descriptors of a script with `descriptors`: the joypad of
+/// port 0 with the words of a fighting game, as an arcade core names its
+/// buttons.
+pub const DESCRIPTORS: [(u32, &CStr); 12] = [
+    (RETRO_DEVICE_ID_JOYPAD_UP, c"Up"),
+    (RETRO_DEVICE_ID_JOYPAD_DOWN, c"Down"),
+    (RETRO_DEVICE_ID_JOYPAD_LEFT, c"Left"),
+    (RETRO_DEVICE_ID_JOYPAD_RIGHT, c"Right"),
+    (RETRO_DEVICE_ID_JOYPAD_Y, c"Weak Punch"),
+    (RETRO_DEVICE_ID_JOYPAD_X, c"Medium Punch"),
+    (RETRO_DEVICE_ID_JOYPAD_L, c"Strong Punch"),
+    (RETRO_DEVICE_ID_JOYPAD_B, c"Weak Kick"),
+    (RETRO_DEVICE_ID_JOYPAD_A, c"Medium Kick"),
+    (RETRO_DEVICE_ID_JOYPAD_R, c"Strong Kick"),
+    (RETRO_DEVICE_ID_JOYPAD_SELECT, c"Coin"),
+    (RETRO_DEVICE_ID_JOYPAD_START, c"Start"),
 ];
 
 /// What the core read on port 0 in one frame: the device the port got,

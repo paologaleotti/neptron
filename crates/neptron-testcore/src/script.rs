@@ -20,8 +20,9 @@ pub const HEADER_KEYWORD: &str = "neptron-testcore";
 /// `hw_render` and the actions `hw_null`, `hw_none`, `hw_dirty` and
 /// `hw_fbo0`, version 6 the setup line `discs`, version 7 the setup line
 /// `controllers`, version 8 the setup line `options_v2`, version 9 the
-/// setup line `states`, version 10 the setup line `scale_live`.
-pub const SCRIPT_VERSION: u32 = 10;
+/// setup line `states`, version 10 the setup line `scale_live`, version 11
+/// the setup line `descriptors`.
+pub const SCRIPT_VERSION: u32 = 11;
 /// The first script version with the setup lines `load` and `load_error`.
 pub const LOAD_LINES_VERSION: u32 = 2;
 /// The first script version with the actions `log` and `message`.
@@ -41,6 +42,8 @@ pub const OPTIONS_V2_VERSION: u32 = 8;
 pub const STATES_VERSION: u32 = 9;
 /// The first script version with the setup line `scale_live`.
 pub const SCALE_LIVE_VERSION: u32 = 10;
+/// The first script version with the setup line `descriptors`.
+pub const DESCRIPTORS_VERSION: u32 = 11;
 /// The most discs that a `discs` line gives the core at load.
 pub const MAX_DISCS: u32 = 16;
 /// Largest GL version number of a `hw_render` line, major or minor.
@@ -335,6 +338,9 @@ pub struct Script {
     /// A GL core reads its internal resolution again after each
     /// `GET_VARIABLE_UPDATE`, not only at load (`scale_live`).
     pub scale_live: bool,
+    /// The core names the buttons of the joypad of port 0 with
+    /// `SET_INPUT_DESCRIPTORS` in `retro_load_game` (`descriptors`).
+    pub descriptors: bool,
     /// A line that `retro_load_game` logs at error level, if any.
     pub load_error: Option<String>,
     /// The texts of the `log` and `message` actions.
@@ -668,6 +674,7 @@ struct Builder {
     options_v2: Option<()>,
     states: Option<()>,
     scale_live: Option<()>,
+    descriptors: Option<()>,
     texts: Vec<String>,
     max_line: usize,
     events: Vec<(usize, Event)>,
@@ -713,6 +720,7 @@ impl Builder {
             || (keyword == "options_v2" && self.version < OPTIONS_V2_VERSION)
             || (keyword == "states" && self.version < STATES_VERSION)
             || (keyword == "scale_live" && self.version < SCALE_LIVE_VERSION)
+            || (keyword == "descriptors" && self.version < DESCRIPTORS_VERSION)
         {
             return Err(ScriptError::UnknownKeyword {
                 line,
@@ -778,6 +786,7 @@ impl Builder {
             "options_v2" => set_once(&mut self.options_v2, &a, |a| a.count(0)),
             "states" => set_once(&mut self.states, &a, |a| a.count(0)),
             "scale_live" => set_once(&mut self.scale_live, &a, |a| a.count(0)),
+            "descriptors" => set_once(&mut self.descriptors, &a, |a| a.count(0)),
             _ => Err(ScriptError::UnknownKeyword {
                 line,
                 keyword: keyword.to_owned(),
@@ -984,6 +993,7 @@ impl Builder {
             options_v2: self.options_v2.is_some(),
             states: self.states.is_some(),
             scale_live: self.scale_live.is_some(),
+            descriptors: self.descriptors.is_some(),
             load_error: self.load_error,
             texts: self.texts,
             events: self.events.into_iter().map(|(_, e)| e).collect(),
@@ -1000,7 +1010,7 @@ fn hw_action_name(action: Action) -> &'static str {
     }
 }
 
-const SETUP_KEYWORDS: [&str; 17] = [
+const SETUP_KEYWORDS: [&str; 18] = [
     "pixel_format",
     "geometry",
     "max_size",
@@ -1018,6 +1028,7 @@ const SETUP_KEYWORDS: [&str; 17] = [
     "options_v2",
     "states",
     "scale_live",
+    "descriptors",
 ];
 
 /// The setup keywords that a script of version 1 does not have.
@@ -1665,10 +1676,10 @@ rotation 2"
             Err(ScriptError::Header { .. })
         ));
         assert_eq!(
-            Script::parse("neptron-testcore 11"),
+            Script::parse("neptron-testcore 12"),
             Err(ScriptError::Version {
                 line: 1,
-                version: 11
+                version: 12
             })
         );
         assert!(matches!(
@@ -2108,6 +2119,23 @@ rotation 2"
             "neptron-testcore 9\nscale_live\n",
             "neptron-testcore 10\nscale_live on\n",
             "neptron-testcore 10\nscale_live\nscale_live\n",
+        ] {
+            assert!(Script::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn version_11_has_the_descriptors_line() {
+        assert!(
+            Script::parse("neptron-testcore 11\ndescriptors\n")
+                .unwrap()
+                .descriptors
+        );
+        assert!(!parse("").unwrap().descriptors);
+        for bad in [
+            "neptron-testcore 10\ndescriptors\n",
+            "neptron-testcore 11\ndescriptors all\n",
+            "neptron-testcore 11\ndescriptors\ndescriptors\n",
         ] {
             assert!(Script::parse(bad).is_err(), "{bad}");
         }

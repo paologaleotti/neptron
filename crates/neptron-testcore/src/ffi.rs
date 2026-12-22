@@ -41,7 +41,7 @@ use crate::options::{
     CORE_OPTIONS, RESTART_KEY, V2_OPTIONS, VALUE_NOT_LISTED, VALUE_NOT_SET, restart_visible,
     scale_of, value_code,
 };
-use crate::pads::{CONTROLLER_PORTS, CONTROLLER_TYPES, InputReport};
+use crate::pads::{CONTROLLER_PORTS, CONTROLLER_TYPES, DESCRIPTORS, InputReport};
 use crate::script::{
     AudioMode, AvInfo, Geometry, HwContext, HwRender, LoadOutcome, LogLevel, OptionTiming,
     PixelFormat, Script, Size,
@@ -614,6 +614,9 @@ pub extern "C" fn retro_load_game(_game: *const retro_game_info) -> bool {
         if script.controllers {
             announce_controllers(&callbacks);
         }
+        if script.descriptors {
+            describe_buttons(&callbacks);
+        }
         if script.options_v2 {
             declare_v2_options(&callbacks);
             update_display(&callbacks);
@@ -1021,6 +1024,35 @@ fn announce_controllers(callbacks: &Callbacks) {
         callbacks,
         RETRO_ENVIRONMENT_SET_CONTROLLER_INFO,
         info.as_mut_ptr(),
+    );
+}
+
+/// Calls `SET_INPUT_DESCRIPTORS` with [`DESCRIPTORS`] for the joypad of
+/// port 0.
+fn describe_buttons(callbacks: &Callbacks) {
+    let entry = |(id, words): (u32, &CStr)| retro_input_descriptor {
+        port: 0,
+        device: RETRO_DEVICE_JOYPAD,
+        index: 0,
+        id,
+        description: words.as_ptr(),
+    };
+    let mut list = [retro_input_descriptor {
+        port: 0,
+        device: 0,
+        index: 0,
+        id: 0,
+        description: ptr::null(),
+    }; DESCRIPTORS.len() + 1];
+    for (slot, descriptor) in list.iter_mut().zip(DESCRIPTORS) {
+        *slot = entry(descriptor);
+    }
+    // The frontend copies the words during the call. A refusal leaves the
+    // core with no names, which a test of no names covers.
+    let _accepted = env(
+        callbacks,
+        RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS,
+        list.as_mut_ptr(),
     );
 }
 
