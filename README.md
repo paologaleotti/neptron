@@ -15,7 +15,7 @@ NEPTRON is an open-source retro-gaming OS for CRT monitors, TVs and flat panels.
 - **Vertical games.** The picture turns for a turned screen, and a vertical game fills it.
 - **A menu for a CRT.** A 320x240 interface that is sharp at 15 kHz, with every setting reachable from a controller.
 - **Games over the network.** The machine shares a folder (SMB). Copy games and BIOS files to it from another computer.
-- **Save states, favourites and recent games.** A picture test with a grid and a position setting. Controller mapping for unknown pads and arcade sticks.
+- **Save states.** Ten slots for each game, and a game can continue where you left it. A picture test with a grid and a position setting. Controller mapping for unknown pads and arcade sticks.
 
 ## Systems
 

@@ -68,18 +68,15 @@ flowchart TD
 ```mermaid
 flowchart TD
     TV{"TV output?<br/>TV mode property"} -->|"yes"| T["TV profile of NTSC,<br/>or the first standard offered"]
-    TV -->|"no"| A["EDID profile of the output"]
-    A -->|"CRT profile"| C["That CRT profile"]
-    A -->|"panel profile"| B["Trusted: digital link,<br/>display.monitor auto or flat"]
-    B -->|"yes"| P["That panel, native mode"]
-    B -->|"no"| G["Preset generic_15"]
-    A -->|"none"| G
-    T --> S
-    G -->|"preset missing"| E["BootError::Monitor NoSafeProfile<br/>exit code 1"]
-    C --> S["style auto, refresh exact"]
-    P --> S
-    G --> S
+    TV -->|"no"| P{"display.monitor names<br/>an installed preset?"}
+    P -->|"yes"| B["A profile inside the preset:<br/>its part in the EDID, generic_15,<br/>its 15 kHz ranges, or no signal"]
+    P -->|"no"| A{"EDID profile<br/>of the output?"}
+    A -->|"CRT, no converter"| C["That CRT profile"]
+    A -->|"trusted panel"| F["That panel, native mode"]
+    A -->|"any other case"| N["No signal<br/>auto@no_screen_type"]
 ```
+
+Every safe default has the style `auto` and the refresh `exact`. A run that drives no wire (a `Virtual` connector, the desktop window) takes `generic_15` in place of the no signal. A run with no wire or with a named preset reads `generic_15` for its safe default, so with no such preset it ends with `BootError::Monitor` and exit code 1. A named preset is never trusted, so on a flat panel it takes the branch of the preset.
 
 ### New boot or continued boot
 
@@ -157,9 +154,9 @@ So, for a display that is not trusted by its class, the prompt appears on the fi
 
 | Case | What the user sees | Way out |
 | --- | --- | --- |
-| A VGA (or other analog) connector with no EDID and `display.output` = `auto` | No picture from the frontend. The log line starts with "neptron: cannot open the display:" and carries the `ChoiceError` text "no connected display found; an analog connector that reports no EDID is used only when the settings name it; the connectors are: {available}". The frontend waits up to 15 s for a connector that qualifies, then exits with code 69. The run reaches no `Guard::boot`, so no boot is counted. The launcher restarts the frontend after 1 s, with no backoff. | Write `display.output` (for example `VGA-1`) in `state/config/global.toml`. |
+| A VGA (or other analog) connector with no EDID and `display.output` = `auto` | No picture from the frontend. The log line starts with "neptron: cannot open the display:" and carries the `ChoiceError` text "no connected display found; an analog connector that reports no EDID is used only when the settings name it; the connectors are: {available}". The frontend waits up to 15 s for a connector that qualifies, then exits with code 69. The run reaches no `Guard::boot`, so no boot is counted. The launcher restarts the frontend after 1 s, with no backoff. | In `neptron.toml` on the boot partition, set `[video] output` (for example `VGA-1`) and `[display] monitor`. With the output alone, the display opens and gets no signal. |
 | `display.output` names a connector that does not exist | No picture. The log line carries "no connector is named {name}; the connectors are: {available}". | Fix `display.output` in `global.toml`. |
-| No EDID and no `generic_15` preset in `data/monitors` | No picture. Log: "neptron: the frontend cannot start: no safe monitor profile: no EDID and no generic_15 preset in the monitor folder". | Restore the preset (it is on the image). |
+| A run that drives no wire, or a Screen type that names a preset, with no `generic_15` preset in `data/monitors` | No picture. Log: "neptron: the frontend cannot start: no safe monitor profile: no EDID and no generic_15 preset in the monitor folder". | Restore the preset (it is on the image). |
 | The EDID of the named output is broken or gives no profile | With a chosen Screen type, `flat`, or a TV output: no notice; the log line "display: the EDID of {connector} gives no profile ({e}); the Screen type {setting} is used" (`flat` with no panel profile: "...; the Screen type flat is set, with no panel modes", and the notice of `flat` with no panel modes below). With `auto` or a name with no preset: that log line with no end, and the notice "The EDID of {connector} is not usable and no Screen type is set, so the output is off. Set the Screen type: [display] monitor in neptron.toml." (on a run with no wire: "... so the 15 kHz safe start is used. Set the Screen type in Settings > Display."). Each notice of the display shows one time per boot (`run/display-notices.toml`), not in each run. | Set the Screen type in `display.monitor`. |
 | A DAC that shows its own digital EDID, with a CRT behind it, on a connected digital connector with no analog subconnector | It is taken for a flat panel. With `display.monitor` = `auto` it is trusted and driven as a panel with no prompt. A converter path (an analog subconnector, or a `DP` that reads `unknown`) is analog whatever its EDID says: its digital EDID builds no profile, and `auto` gives no signal. | Set a CRT preset in `display.monitor`. A preset always wins. |
 | A panel above the GPU limits | Notice "The panel's native mode ... is above what this system sends (...). It runs at ...". | None needed. The panel scales. |
@@ -188,11 +185,11 @@ So, for a display that is not trusted by its class, the prompt appears on the fi
 
 ## Differences from docs/definition
 
-- `05-crt-safety-model.md`, "First boot when the display is unknown": the definition describes `neptron.toml` on the boot partition and a blind probe (15 s at 15 kHz 240p, then 10 s at 31 kHz 480p, three rounds, then no signal). The code has no blind probe. The frontend imports `neptron.toml` into `global.toml` when the file has changed (`boot_file.rs`). With no EDID, `auto` is the preset `generic_15` under the boot prompt.
+- `05-crt-safety-model.md`, "First boot when the display is unknown": the definition describes `neptron.toml` on the boot partition and a blind probe (15 s at 15 kHz 240p, then 10 s at 31 kHz 480p, three rounds, then no signal). The code has no blind probe. The frontend imports `neptron.toml` into `global.toml` when the file has changed (`boot_file.rs`). With no usable EDID, `auto` gives no signal and one tone (ADR 0037).
 - `05-crt-safety-model.md`, "Which output is used": the definition says that with none named and one connector connected, that one is used. The code (`choose`) never takes an analog connector that reports no EDID unless `display.output` names it, also when it is the only one. Then the display does not open and the run exits with code 69.
 - `05-crt-safety-model.md`, row 7 "Supervisor": "the frontend's first action is to re-apply the last validated mode". The code does not re-apply a stored mode. It builds `wanted` from the settings and compares its monitor with the last known good monitor (`Guard::boot`); ODREN then decides a new mode for the source.
 - `05-crt-safety-model.md`, row 5 "Last known good": the definition says the last confirmed configuration is stored. The record stores only the monitor (`MonitorRef`: a preset id or an EDID profile id) and the connector (`output`). It drops the last known good when the connector differs.
-- `06-flat-panels-shaders-and-vertical-games.md`, "Flat-panel mode": "Starts in the panel's preferred EDID mode, up to 4K." In the code only a trusted panel (digital link, `display.monitor` `auto` or `flat`) does so with no prompt. A named preset on a panel EDID opens the boot prompt, with `generic_15` as the safe default. The preferred mode is also cut to the GPU caps; a GPU with no digital limits in the table (all but `intel_gen9`) gets 165 MHz and 1920x1200.
+- `06-flat-panels-shaders-and-vertical-games.md`, "Flat-panel mode": "Starts in the panel's preferred EDID mode, up to 4K." In the code only a trusted panel (digital link, `display.monitor` `auto` or `flat`) does so with no prompt. A named preset on a panel EDID opens the boot prompt, with a safe default inside the preset. The preferred mode is also cut to the GPU caps; a GPU with no digital limits in the table (all but `intel_gen9`) gets 165 MHz and 1920x1200.
 - `06-flat-panels-shaders-and-vertical-games.md`: "Another listed mode can be chosen in the Display panel". The monitor row offers `auto`, `flat` (when a panel profile exists) and the presets. No row picks one listed panel mode.
 - `08-frontend-and-ux.md`, "First-boot wizard": no wizard exists in the code. The first boot is the boot prompt.
 - `05-crt-safety-model.md`, row 4 "Confirm or revert" covers "output". In the code the output connector is not under the guard. The display panel shows it read only, and a new connector takes effect at the next start, where the boot prompt opens because the record's `output` differs.

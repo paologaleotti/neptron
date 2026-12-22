@@ -1,8 +1,8 @@
 # Hardware rendering of libretro cores: GL and GLES
 
-This spec defines how NEPTRON runs a libretro core that draws with OpenGL or OpenGL ES (`RETRO_ENVIRONMENT_SET_HW_RENDER`), so that milestone 0.2 can run PlayStation and Dreamcast with Naomi. Task S01 designs it. Task S02 builds it in the work packages of section 10. ADR 0022 (proposed) records the contract change.
+This spec defines how NEPTRON runs a libretro core that draws with OpenGL or OpenGL ES (`RETRO_ENVIRONMENT_SET_HW_RENDER`), so that release 0.2 runs PlayStation and Dreamcast with Naomi. ADR 0022 (accepted) records the contract change.
 
-Status: design, not accepted. Section 13 lists the questions for the owner. No implementer starts the work packages that section 13 shapes before the owner answers (run rule 20).
+Status: accepted by the owner on 2026-11-26, and built (task S02). Section 13 holds the questions and the owner's answers. Section 8 has measurements that are still open (task S12).
 
 ## 0. The owner's decisions for 0.2
 
@@ -11,7 +11,9 @@ Status: design, not accepted. Section 13 lists the questions for the owner. No i
 - PlayStation first, then Dreamcast with Naomi.
 - Machines: the PC (x86_64, Intel graphics, Mesa), the Raspberry Pi 3, and new images for the Pi 4 and the Pi 5.
 
-## 0.1 The facts of today (checked in the code)
+## 0.1 The facts that the design starts from
+
+This is the code as the design found it. Three facts changed since: the host answers the calls as section 1.3 says, `Scene::game` is an `Option<GamePicture>`, and the image of the Pi has the `v3d` driver.
 
 - The host refuses `SET_HW_RENDER`, `GET_HW_RENDER_INTERFACE`, `SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE` and `GET_PREFERRED_HW_RENDER` (`crates/neptron-libretro/src/ffi/env.rs`). `SET_HW_SHARED_CONTEXT` reaches the unknown arm and gets `false`. A frame of `RETRO_HW_FRAME_BUFFER_VALID` is the fault `HardwareFrame` (`docs/spec/libretro-host.md`, "Frames").
 - `retro_hw_render_callback` in `crates/neptron-libretro-sys/src/bindings.rs` has the fields `context_type`, `context_reset`, `get_current_framebuffer`, `get_proc_address`, `depth`, `stencil`, `bottom_left_origin`, `version_major`, `version_minor`, `cache_context`, `context_destroy`, `debug_context` (64 bytes). `RETRO_HW_FRAME_BUFFER_VALID` is `((void*)-1)` in `vendor/libretro.h` (a macro, so not in the bindings).

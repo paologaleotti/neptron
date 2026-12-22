@@ -191,7 +191,9 @@ The crash points of a write on the share:
 | 5 | The note set; `S` new; `L` old or new. | `L` and the notice; `S` kept beside. |
 | 6 | The note set or clear; `S` new; `L` new. | `L` (new) and the notice, or `S` (new). |
 
-In every row the next launch loads a whole save that NEPTRON wrote, and every newer file is kept on the share. After a restore, the first flush writes the restored save in the same order, so the note clears only after a whole write.
+The table holds when `L` is there. Then in every row the next launch loads a whole save that NEPTRON wrote, and every newer file is kept on the share.
+
+With no `L`, a cut from step 2 until `L` is written in step 5 is the case "nothing with no `L`" of section 5: the first write of a save that has no last good copy, for example a save copied in from a computer. The game starts with no save and with no notice. `S` is set aside as `k(S, n)`, and a whole `S.tmp` is kept too. The launch does not clear the note: the next share write that ends does. Until then a file that the player copies over `S` is set aside again. `S.bak` holds the save from before when step 3 ended. The first write after such a launch finds no `S`, so it leaves `S.bak`. A later backup (before a state load, or at the first write of the next session) replaces it. After a restore, the first flush writes the restored save in the same order, so the note clears only after a whole write.
 
 The backup job of a state load (`docs/spec/save-states.md`, section 8) copies the file of the place to its `.bak`, after the writes before it, as before.
 

@@ -27,12 +27,13 @@ A statement about libretro comes from `libretro.h` as `neptron-libretro-sys` hol
 The states of a game are in one folder beside its save RAM:
 
 ```text
-state/saves/<system>/<folders>/<save name>.states/
+<place>/<folders>/<save name>.states/
     slot-01.state ... slot-10.state
     resume.state
     <one of these>.tmp        only while a write runs, or after a crash in it
 ```
 
+- `<place>` is the save folder of the system: `share/saves/<system>`, or `state/saves/<system>` while the share does not work (`docs/spec/saves-on-share.md`, section 5).
 - `<folders>` and `<save name>` are those of the save RAM (`GameLaunch::save_folders`, `GameLaunch::save_name` or the stem of the content). So the discs of a disc game share one folder, and two games of one name in two folders keep two folders.
 - The session makes the folder at the first write, with no link followed (`neptron_libretro::save_folder`). A game whose content has no save name has no state folder, and both rows are disabled.
 - The undo state is not a file. It is held in memory for the rest of the session (section 6.3).

@@ -1,6 +1,6 @@
 # 8. Settings and files on disk
 
-This page says where NEPTRON keeps each file, who writes it, when, and how: the four partitions of the PC stick, the RAM folders, the settings files and their three levels, the guard record, the relaunch file, the save RAM with its `.bak`, the library cache, and the log and the hot folder of the development image. [Power-on to first picture](01-power-on.md) has the mounts at boot and the first-boot share partition. [The screens](07-screens.md) has the menu changes and the keep prompt.
+This page says where NEPTRON keeps each file, who writes it, when, and how: the four partitions of the PC stick, the RAM folders, the settings files and their three levels, the guard record, the relaunch file, the saves on the share with their `.bak` and their last good copy, the save states, the library cache, and the log and the hot folder of the development image. [Power-on to first picture](01-power-on.md) has the mounts at boot and the first-boot share partition. [The screens](07-screens.md) has the menu changes and the keep prompt.
 
 ## Diagrams
 
@@ -25,7 +25,8 @@ flowchart TD
     C --> GA["games/system/game.toml"]
     C --> IN["input/pads.toml"]
     C --> NO["notices.toml"]
-    S --> SV["saves/system<br/>game.srm, game.srm.bak"]
+    S --> SV["saves/system<br/>only while the share does not work"]
+    S --> LG["last-good/system<br/>game.srm, game.srm.write"]
     S --> V["video/guard.toml"]
     S --> CA["cache/library.cache"]
     S --> SP["share-pending<br/>first boot only"]
@@ -42,6 +43,8 @@ flowchart TD
     SH["/share"] --> R["roms"]
     R --> RS["one folder per system file<br/>made at every boot"]
     SH --> B["bios<br/>system folder of the cores"]
+    SH --> SV["saves/system<br/>game.srm, game.srm.bak"]
+    SV --> ST["game.states<br/>slot-01 to slot-10, resume"]
     DATA["/usr/share/neptron<br/>read-only"] --> M["monitors<br/>presets"]
     DATA --> SK["skins/default/skin.toml"]
     DATA --> SYS["systems"]
@@ -60,7 +63,10 @@ flowchart LR
     W -->|"record::save"| GR["video/guard.toml"]
     W -->|"write_cache"| LC["cache/library.cache"]
     FT -->|"save RAM copy, 2 buffers"| SR["save-ram thread"]
-    SR -->|"write_save_file"| SRM["saves/system/game.srm<br/>and .bak"]
+    SR -->|"SaveTarget::write"| SRM["share/saves/system/game.srm<br/>and .bak"]
+    SR -->|"SaveTarget::write"| LG["state/last-good/system<br/>note, then copy"]
+    FT -->|"state buffer"| SS["save-states thread"]
+    SS --> STF["share/saves/system/game.states"]
     FT -->|"log line, queue of 256"| LW["log writer thread"]
     LW -->|"standard error"| OUT["ttyS0, or svlogd<br/>on the development image"]
     BOOT["Shell::boot, before the first frame"] -->|"record::save"| GR
@@ -79,8 +85,13 @@ flowchart LR
 | `/state/config/input/pads.toml` | The controller layouts the player made: `version`, one `[[pad]]` per identity with its bindings. Not a schema key | The writer thread, at `Keep` of a guided mapping and at `Reset layout` | `atomic::write` | The pads go back to their known or generic layout. `docs/spec/input-remapping.md`, "Where the map is stored", has the format |
 | `/state/config/notices.toml` | The one-time notices shown already (`format`, `shown`) | The writer thread (`Job::Notices`) | `atomic::write` | The one-time notices show again |
 | `/state/video/guard.toml` | The guard record: `version`, `failed_boots`, `safe_mode`, `last_known_good` (`kind` = `profile` or `edid`, `id`), `output`, `monitor` (the identity of the monitor of the confirmation: `edid-` and the FNV-1a 64 hash of its EDID in hex, or `none`) | `Shell::boot` before the first modeset; later the writer thread | `atomic::write`: temp file, fsync, rename, fsync of the folder | No last known good, no failed boots: the next boot opens the boot prompt (see [the guard](03-guard.md)) |
-| `/state/saves/<system>/<game>.srm` | The save RAM of a game. `<system>` is the `folder` of the system file. `<game>` is the path of the ROM file below its system folder with no extension (for a zip, the archive name): `Chrono Trigger.srm` for a game at the top, as RetroArch names it, `hacks/Chrono Trigger.srm` for a game in the folder `hacks`. Two files with the same name in one folder (`.sfc` and `.zip`) share one save, as in RetroArch. A game in a folder with no save yet gets a copy of the flat save `<name>.srm` at its first launch, when no game of that name is at the top of the system folder; the flat save stays. The copy is made once (`<name>.srm.adopted` records it), so a save removed later does not come back; two games of one name in two folders each take one copy. A moved or renamed ROM or folder leaves its save behind | The `save-ram` thread | `write_save_file`: write `.srm.tmp` and sync, rename `.srm.tmp` to `.srm`, sync the folder. Before the first write of a game session it copies the old `.srm` to `.srm.bak.tmp`, syncs it and renames it to `.srm.bak` | The game's save is gone; the `.bak` holds the save from the start of the last session |
-| `/state/saves/<system>/<game>.srm.bak` | The save RAM as it was when the last game session started | As above | As above | Only the backup |
+| `/share/saves/<system>/<game>.srm` | The save RAM of a game. `<system>` is the `folder` of the system file. `<game>` is the path of the ROM file below its system folder with no extension (for a zip, the archive name): `Chrono Trigger.srm` for a game at the top, as RetroArch names it, `hacks/Chrono Trigger.srm` for a game in the folder `hacks`. Two files with the same name in one folder (`.sfc` and `.zip`) share one save, as in RetroArch. A game in a folder with no save yet gets a copy of the flat save `<name>.srm` at its first launch, when no game of that name is at the top of the system folder; the flat save stays. The copy is made once (`<name>.srm.adopted` records it), so a save removed later does not come back; two games of one name in two folders each take one copy. A moved or renamed ROM or folder leaves its save behind | The `save-ram` thread | The note is set, then a temp file, fsync, rename and fsync of the folder on the share, then the last good copy, then the note is removed. Before the first write of a game session the old `.srm` is copied to `.srm.bak`. A file that a computer changed during play is kept as `.srm.kept-<n>` first | The game starts with no save. NEPTRON puts the last good copy on the share as `<game>.srm.kept-<n>`; the `.bak` holds the save from the start of the last session |
+| `/share/saves/<system>/<game>.srm.bak` | The save RAM as it was when the last game session started, or just before the last load of a save state | As above | As above | Only the backup |
+| `/share/saves/<system>/<game>.states/` | The save states: `slot-01.state` to `slot-10.state` and `resume.state`, each with its picture. `docs/spec/save-states.md` has the format | The `save-states` thread | Temp file, fsync, rename, fsync of the folder | Only the states |
+| `/share/saves/<system>/` (other files) | The files that a core writes itself, for example `fbneo/<driver>.fs` | The core | The core's own | What the core kept there |
+| `/state/last-good/<system>/<game>.srm` | The last save RAM that NEPTRON wrote to the share with no error | The `save-ram` thread | Temp file, fsync, rename, fsync of the folder | The next write makes it again. Until then a cut write on the share has no copy to restore |
+| `/state/last-good/<system>/<game>.srm.write` | The note "a write to the share is in progress", with the length and the CRC-32 of the bytes | The `save-ram` thread | As above, and removed after the last good copy | A cut write on the share is not seen |
+| `/state/saves/<system>/` | The internal folder: the same files as on the share, while the share does not work. See "The place of the saves" | As on the share | Temp file, fsync, rename, one `.bak`; no note and no last good copy | The saves that did not move to the share yet |
 | `/state/cache/library.cache` | The game index: games with their size, and the time of each folder the scan read (format version 2) | The writer thread, after a scan | Temp file, sync, rename, sync of the folder. At most `MAX_CACHE_BYTES` = 16 MiB | Nothing: the list is empty until the scan ends, then the scan fills it, and the next refresh reads every folder |
 | `/state/share-pending` | The first-boot marker: `partition 4 made at <date>`, then `start=<sector>` and `size=<sectors>` of the planned partition 4 | `S06neptron-storage`, before `sfdisk`. Removed when partition 4 holds a filesystem signature, after the first mount, or when the table read back has no partition 4 as planned. Kept when the table cannot be read back, and after any other failed boot | `echo` and `sync` | Partition 4 is not formatted while it is empty. See [Power-on](01-power-on.md) |
 | `/state/log/storage.log` | The lines of `S06neptron-storage` of the last boots, each boot after a line `== boot <date>` | `S06neptron-storage`, at the end of each boot with `/state` on disk | Old lines and the new ones through `tail -n 300` to `storage.log.new`, then rename and sync. At most `STORAGE_LOG_LINES` = 300 lines | Nothing: a log only |
@@ -105,6 +116,15 @@ flowchart LR
 | `/state/log/neptron/current` | Development image: the output of the launcher and the frontend | `svlogd` | A new file at 4 MiB (`s4194304`), 2 old files kept (`n2`) | Only the log |
 | `/state/dropbear/` | Development image: the SSH host keys | Dropbear, at its first start | | A new host key at the next start |
 
+### The place of the saves
+
+The saves of the games are on the share, so a computer can copy them over the network or from the stick. `docs/spec/saves-on-share.md` has the full rules.
+
+- At each start, before the game list or the game, the frontend checks that the share works: it is a mounted partition, it is not read-only, and a small test file in `/share/saves` writes and reads back.
+- When the share works, every file of `/state/saves` moves to `/share/saves`, at the same relative path. A file is removed inside only after its copy was read back and synced. Two files of one name with different content are both kept: one gets the suffix `.kept-<n>`. The notice is "Saves moved to the share."
+- When the share does not work, or a file did not move, the saves stay in `/state/saves`, and the notice "Saves are kept inside the machine until the share works." shows once per power cycle. A game with a file left in `/state/saves` plays from there.
+- When a write to the share fails during play, the same bytes go to `/state/saves` at once, and so do all later writes of the session. The next start with a working share moves them.
+
 ### The three settings levels
 
 | Level | File | Keys that the level allows |
@@ -125,7 +145,8 @@ When each file is read and written.
 | `systems/<system>.toml`, `games/<system>/<game>.toml` | At the start of a game run only. The game list run reads the global layer only | As above | |
 | `guard.toml` | At each start (`record::load`). The start uses the `[[places]]` entry of its connector and monitor identity only (`record::for_place`); a file with no `places` is one place from its top `output`, `monitor` and `last_known_good`. The entries of other places stay in the file | At each new boot, before the first modeset; at a relaunch only when the record changed. Later, through the writer thread, each time the guard step has a record to save, and at the clean end of a run (the run marker `run_open`). Each write keeps every place (`record::merge`); the top fields repeat the place used last, so an older build reads the file | `RECORD_VERSION` = 1, `PLACES_MAX` = 8 |
 | `next.toml` | At each start, then removed (`relaunch::take`). A file that does not parse, has another version, or names a game path outside the ROM folder is removed and the start is a new boot | At the end of a run that relaunches: a game launch, the end of a game, a game that did not start | `RELAUNCH_VERSION` = 1, `RELAUNCH_EXIT_CODE` = 75 |
-| `<game>.srm` | At game launch, before the first frame. A file longer than the core's save RAM loads only the first part; the rest (the tail) is kept and written after the save RAM at each write | When the save RAM changed: every 30 s while the game runs, when the quick menu opens, and when the game ends (also on SIGTERM) | `SAVE_RAM_FLUSH_INTERVAL_NS` = 30 s, `MAX_SAVE_RAM_BYTES` = 16 MiB |
+| `<game>.srm` | At game launch, before the first frame, from the share folder or the internal folder (see "The place of the saves"). A file longer than the core's save RAM loads only the first part; the rest (the tail) is kept and written after the save RAM at each write | When the save RAM changed: every 30 s while the game runs, when the quick menu opens, and when the game ends (also on SIGTERM) | `SAVE_RAM_FLUSH_INTERVAL_NS` = 30 s, `MAX_SAVE_RAM_BYTES` = 16 MiB |
+| `<game>.states/*.state` | When the player opens a list of the slots or loads a slot, and at the launch of a game with "Resume on start" | On `Save state`, and at `Quit game` with "Resume on start" | |
 | `library.cache` | At each start (`Library::load`). A return to the list compares its folder times with the folders (`refresh`) | After a scan of `/share/roms`: at each start of the game list, and after `Rescan games` | `MAX_CACHE_BYTES` = 16 MiB, `CACHE_VERSION` = 2 |
 | `/state/hot/*` | By the development launch script, at each launcher start | By `cargo xtask os push` | |
 
@@ -142,22 +163,24 @@ Hand edits: the files are plain TOML. A hand edit takes effect at the next start
 | The guard record cannot be written at boot (full or read-only state) | `Safe mode: the guard record cannot be written (<error>). This start uses the safe picture.` | Free space on the state partition, or repair it |
 | A later write fails (settings, record, cache) | An error notice with the writer's text, for example `cannot write the guard record: <error>` or `cannot write the library cache: <error>`. At most `FAILURE_MESSAGES` = 16 wait; more are dropped | Free space on the state partition |
 | The writer thread stops | Error notice: `the writer thread stopped; changes are not saved` | Restart the machine |
-| The save folder cannot be made | The game does not start. The list shows `<game> did not start: cannot make the save folder <path>: <error>.` | Free space, or repair the state partition |
-| The save file cannot be read, or is over 16 MiB | The game does not start: `<game> did not start: cannot read the save file: <error>.` The core never writes over a save it did not load | Move the file away on a PC or over SSH |
-| A save RAM write fails during play | When the last flush at the end of the game also fails, the list shows `The game was not saved: <error>.` On a stop by SIGTERM, the log gets `neptron: The game was not saved: <error>.` A failure that a later write repaired gives no notice. | Free space; the `.bak` holds the save before the last write |
-| A power cut during play | The save RAM since the last flush is lost, at most 30 s of play. The `.srm` holds the old or the new content, never a broken one. `next.toml` is gone, so the next start is a new boot | None needed |
+| The save folder cannot be made or used | The game does not start. The list shows `<game> did not start: <reason>`, for example `cannot use the save folder of the game: ...`. | Free space, or repair the partition of the folder |
+| The save file on the share cannot be read or is over 16 MiB, or the last write to it was cut | The last good copy loads, with the notice "The last save was not written whole. The save from before is used." The suspect file stays beside it as `.srm.kept-<n>`. | None needed |
+| The first write of a save to the share was cut, so there is no last good copy yet (for example, a save that came from a computer) | The game starts with no save, and only the log says why. The `.srm` that was there is kept as `.srm.kept-<n>`, and so is a new write that was whole. | Copy the `.srm.bak` and `.srm.kept-<n>` files to a computer first. Start the game, save in it and leave it: this ends the state of the cut write. Then copy the right file over the `.srm`. A file that you copy before that write is set aside again |
+| A save file cannot be read, and there is no last good copy, or the file is in `/state/saves` | The game does not start: `<game> did not start: cannot use the save of the game: cannot read the save file <path>: <error>.` The core never writes over a save it did not load. | Move the file away on a computer or over SSH |
+| A save RAM write to the share fails during play | The save goes to `/state/saves`, with the notice "Saves are kept inside the machine until the share works." The game goes on. When the write inside fails too, and also the last one at the end of the game, the list shows `The game was not saved: <error>.` On a stop by SIGTERM, the log gets `neptron: The game was not saved: <error>.` A failure that a later write repaired gives no notice. | Free space on the share or repair it, then start again. The `.bak` holds the save from the start of the session |
+| A power cut during play | The save RAM since the last flush is lost, at most 30 s of play. exFAT has no journal, so a cut inside a write can damage the `.srm` on the share: the note is then still set, and the next launch loads the last good copy, or no save when there is no such copy yet (see the rows above). `next.toml` is gone, so the next start is a new boot | None needed, except after a cut first write (see the row above) |
 | The library cache is damaged or of a newer version | Warning: `library cache: <error>`. The list fills when the scan ends | None needed |
 | The library cache is of an older version (the first start after an update) | No notice. The list fills when the scan ends | None needed |
 | Games copied to the share while the list is on screen | The list does not change by itself (no file watch) | `Settings > Library`, `Rescan games`; or play a game and return: the return checks the folders |
 | The games folder is gone or cannot be read at a scan | Warning: `The game scan failed: cannot read the ROM folder <path>: <error>.` The list keeps the games it had | Mount or repair the share, then `Rescan games` |
 | A game file that a network copy still writes | The scan lists it with the size it has. A launch reads the part that is there: a zip that is cut does not open and the list shows why; a plain ROM that is cut runs badly or makes the core fail | Wait for the copy to end |
-| `/state` is a RAM folder (e2fsck failed, no partition 3) | A Warning notice with the reason, until OK. The guard record in RAM still counts the failed boots of this power cycle, so the guard boots as usual: the boot prompt, then the safe default with nothing kept. Settings, saves, the guard record and the cache work in RAM and are lost at power off | Repair the ext4 partition on a Linux PC |
-| `/share` is a RAM folder | A Warning notice with the reason, until OK. The game list is empty | See [Power-on](01-power-on.md), "What can go wrong" |
-| A re-flash with `dd` | The state partition is new: settings, saves and the guard record are gone. The share is kept when it starts at the planned place (see [Power-on](01-power-on.md)) | Copy `/state/saves` off before a re-flash (development image: over SSH) |
+| `/state` is a RAM folder (e2fsck failed, no partition 3) | A Warning notice with the reason, until OK. The guard record in RAM still counts the failed boots of this power cycle, so the guard boots as usual: the boot prompt, then the safe default with nothing kept. Settings, the guard record, the cache and the last good copies work in RAM and are lost at power off. The saves on a share that works are kept | Repair the ext4 partition on a Linux PC |
+| `/share` is a RAM folder | A Warning notice with the reason, until OK. The game list is empty. Saves stay in `/state/saves` | See [Power-on](01-power-on.md), "What can go wrong" |
+| A re-flash with `dd` | The state partition is new: the settings, the guard record, the last good copies and every save that is still in `/state/saves` are gone. The share, with its saves, is kept when it starts at the planned place (see [Power-on](01-power-on.md)) | Copy `saves` and `roms` off the share before a re-flash. When NEPTRON says that saves are kept inside the machine, first start it with a share that works, so that they move |
 
 ## Source
 
-- [paths.rs](../../apps/neptron/src/paths.rs): `Paths::image`, `config`, `saves`, `guard_record`, `library_cache`, `relaunch`, `skin`, `monitors`.
+- [paths.rs](../../apps/neptron/src/paths.rs): `Paths::image`, `config`, `saves`, `internal_saves`, `last_good`, `guard_record`, `library_cache`, `relaunch`, `skin`, `monitors`.
 - [config.rs](../../apps/neptron/src/config.rs): `Config::load`.
 - [kms.rs](../../apps/neptron/src/kms.rs): `run` (the early read of `display.output` and `display.monitor`).
 - [record.rs](../../apps/neptron/src/record.rs): `load`, `decode`, `save`, `for_place`, `merge`.
@@ -169,6 +192,8 @@ Hand edits: the files are plain TOML. A hand edit takes effect at the next start
 - [storage.rs](../../crates/neptron-settings/src/storage.rs): `Storage::path`, `Storage::load`, `Storage::apply`.
 - [keys.txt](../../crates/neptron-settings/tests/fixtures/keys.txt): every key with its levels.
 - [save.rs (session)](../../crates/neptron-session/src/save.rs): `SaveRamWriter`, `Flush`.
+- [saves/](../../crates/neptron-session/src/saves/): `share_works`, `move_saves`, `prepare`, `SaveTarget`; [share_saves.rs](../../apps/neptron/src/share_saves.rs): the notices.
+- [states/](../../crates/neptron-session/src/states/): the files of the save states.
 - [save.rs (libretro)](../../crates/neptron-libretro/src/save.rs): `save_file_path`, `read_save_file`, `write_save_file`.
 - [cache.rs](../../crates/neptron-library/src/cache.rs): `write`.
 - [launch (development)](../../os/board/pc/dev-overlay/usr/libexec/neptron/launch), [neptron-hot.sh](../../os/board/pc/dev-overlay/etc/profile.d/neptron-hot.sh), [S49neptron-ssh-keys](../../os/board/pc/dev-overlay/etc/init.d/S49neptron-ssh-keys).
@@ -181,9 +206,9 @@ Hand edits: the files are plain TOML. A hand edit takes effect at the next start
 2. `10-os-layer.md`, "How it behaves": core options are keys under `[core.<name>]` in the three levels. Code: the schema has fifteen keys and no core keys. Core options come from `data/cores` in the image.
 3. `10-os-layer.md`, "How it behaves": a hand edit takes effect at start and on "Reload settings" or `neptronctl settings reload`. Code: there is no reload. A hand edit takes effect at the next start of the frontend, which is also each game launch and each return to the list.
 4. `10-os-layer.md`, "How it behaves": `neptron.toml` is copied into `global.toml` when it changed. Code: the frontend imports it at each start, before the backend reads a setting, when its SHA-256 differs from `/state/neptron.toml.sha256`. The shipped file has every key commented out.
-5. `10-os-layer.md`, "Folder layout": `state/states/<system>/` holds save states. Code: there are no save states.
-6. `10-os-layer.md`, "Folder layout": `share/skins/<name>/` and `share/screenshots/`. Code: the skin comes from the image (`/usr/share/neptron/skins/default/skin.toml`); the share has `roms/` and `bios/` only.
+5. `10-os-layer.md`, "Folder layout": `state/states/<system>/` holds save states. Code: `share/saves/<system>/<game>.states/`.
+6. `10-os-layer.md`, "Folder layout": `share/skins/<name>/` and `share/screenshots/`. Code: the skin comes from the image (`/usr/share/neptron/skins/default/skin.toml`); the share has `roms/`, `bios/` and `saves/`.
 7. `10-os-layer.md`, "Configuration" table: the last known good video lives in an internal part of the state partition, not shared. Code: it is `/state/video/guard.toml`. No part of the state partition is shared: the SMB share serves `/share` only.
-8. `10-os-layer.md`, "Folder layout": `state/saves/<system>/<game>.srm`. Code: the same name, plus `<game>.srm.bak` from each write, and the cache `state/cache/library.cache`, which the definition does not list.
+8. `10-os-layer.md`, "Folder layout": `state/saves/<system>/<game>.srm`. Code: `share/saves/<system>/<game>.srm`, plus `<game>.srm.bak`, and the cache `state/cache/library.cache`, which the definition does not list.
 9. `10-os-layer.md`, "Folder layout": `gamelist.xml` in a ROM folder is imported. Code: no code reads it.
 10. `12-technology-choices.md`, "Logging": no constant writes to the card. Code: the development image writes the log to `/state/log/neptron` on the state partition, at most three files of 4 MiB.

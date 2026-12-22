@@ -12,14 +12,14 @@ A session is one game in one frontend process. It opens the core, loads the cont
 flowchart TD
     A["Relaunch file names a game"] --> B["Resolve system and core<br/>in the library"]
     B -->|"unknown system"| X["Relaunch to game list<br/>with notice"]
-    B -->|"found"| C["Make save folder<br/>state/saves/system"]
+    B -->|"found"| C["Choose and make the save folder<br/>share/saves/system, or<br/>state/saves/system"]
     C -->|"cannot make it"| X
     C --> D["Open core, set core options<br/>of data/cores"]
     D -->|"open fails"| X
     D --> E["Load content"]
     E -->|"load fails"| X
     E --> F["Read name.srm into save RAM"]
-    F -->|"file exists but cannot be read"| X
+    F -->|"cannot be read, no last good copy"| X
     F --> G["Settle: run core with no display"]
     G -->|"core frame fails"| X
     G -->|"6 equal frames or 30 frames"| H["Start audio pipeline"]
@@ -95,8 +95,8 @@ flowchart TD
     D --> F{"Same as last copy?"}
     F -->|"yes"| G["Unchanged: nothing written"]
     F -->|"no"| H["Send to writer thread"]
-    H --> I["Writer: name.tmp, fsync,<br/>old file to name.bak, rename"]
-    I -->|"write fails"| J["Forget last copy:<br/>next flush writes again"]
+    H --> I["Writer: first write copies<br/>the old file to name.bak;<br/>name.tmp, fsync, rename"]
+    I -->|"write fails, also inside"| J["Forget last copy:<br/>next flush writes again"]
     I -->|"ok"| K["written count up"]
 ```
 
@@ -154,11 +154,11 @@ flowchart TD
 
 ### Save RAM rules
 
-- The save file is `<save_dir>/<content file stem>.srm`, with `save_dir` = `state/saves/<system folder>`.
+- The save file is `<save_dir>/<folders>/<save name>.srm`. `save_dir` is `share/saves/<system folder>` when the share works and no save of the game is left inside, else `state/saves/<system folder>`. [Settings and files on disk](08-on-disk.md), "The place of the saves", has the rule.
 - A core with no save RAM, or content with no file stem: no writer, `Flush::NoSaveRam`.
 - A file longer than the save RAM: the core gets only its first bytes. The rest (the tail) is written back after the save RAM at every write, so the file never gets shorter (`kept_tail_bytes`).
 - A file shorter than the save RAM grows to the save RAM size.
-- Each write: `<name>.tmp` with fsync, the old file copied to `<name>.bak` (temp file, then rename), rename of `.tmp` over the file, fsync of the folder.
+- Each write: `<name>.tmp` with fsync, rename of `.tmp` over the file, fsync of the folder. The first write of a session copies the old file to `<name>.bak` before it. On the share, a note in `state/last-good` is set before the write, and the last good copy is written there after it. A write that fails on the share goes to `state/saves`, and every later write of the session too.
 - The writer has `BUFFERS` = 2 buffers on two bounded channels. The frame thread never blocks: with no free buffer the flush is `Busy`.
 - At exit, `quit()` waits for writes in flight, sends the last copy if it changed, joins the thread, and reports `Written`, `WriteFailed`, `Unchanged`, `Failed` or `NoSaveRam`.
 
@@ -168,15 +168,15 @@ flowchart TD
 | --- | --- | --- |
 | The system of the game is unknown | Game list with notice "`<game>` did not start: the system `<id>` is unknown." | Check the ROM folder and `data/systems`. |
 | Core cannot open or load the content | Game list with notice "`<game>` did not start: cannot open the core: ..." or "... the core cannot load the content: ..." | Check the core file and the ROM. |
-| Save file exists but cannot be read | Game list with notice "`<game>` did not start: cannot read the save file: ..." The save file is not touched. | Fix the file permissions or the file system. |
-| Save folder cannot be made (state partition full or read only) | Game list with notice "`<game>` did not start: cannot make the save folder ...". | Free or repair the state partition. |
-| Save folder exists but writes fail | The game runs. At exit, notice "The game was not saved: cannot write the save file: ...". A failed write is tried again at the next flush. Only the last flush decides the notice: a failure that a later write repaired gives none. | Free or repair the state partition. The `.bak` holds the file before the last good write. |
+| Save file exists but cannot be read, with no last good copy | Game list with notice "`<game>` did not start: cannot use the save of the game: cannot read the save file ..." The save file is not touched. With a last good copy, the game starts from it and the file is kept beside. | Fix the file permissions or the file system. |
+| Save folder cannot be made or used | Game list with notice "`<game>` did not start: cannot use the save folder of the game: ...". | Free or repair the partition of the folder. |
+| Writes fail on the share | The game runs, and the save goes to `state/saves` with the notice "Saves are kept inside the machine until the share works." When the writes fail there too, the end of the game gives the notice "The game was not saved: <error>.". A failed write is tried again at the next flush. Only the last flush decides the notice: a failure that a later write repaired gives none. | Free or repair the share. The `.bak` holds the save from the start of the session. |
 | No sound device at start | Notice "No sound: the audio device did not open (`<error>`)." The game runs with a silent sink (`MaybeSink::Silent`, `NULL_SINK_RATE_HZ` = 48 000 Hz). | Connect or fix the audio device and restart. |
 | Audio pipeline refuses the core timing at launch | Game list with notice "`<game>` did not start: cannot start the audio: ...". | A core or data problem: report it. |
 | Display stops flipping | Picture freezes, then after 10 frames the game ends: notice "The game stopped: no flip completed for 10 frames; the last error: ...". The run relaunches and opens the display again. | Automatic. |
 | Core call fails in the loop | Notice "The game stopped: the core failed: ...", then the game list. | Automatic. Save RAM is flushed at quit. |
 | Core crashes (signal) | The frontend process dies with the core. The launcher restarts it after its backoff (see [Power-on](01-power-on.md)). No relaunch file is left, so the start is a new boot with the game list. Save RAM is at most 30 s old. | Automatic. |
-| Power cut during play | On the next boot the save file is the last one written: at most `SAVE_RAM_FLUSH_INTERVAL_NS` = 30 s old, or the state at the last quick menu open. A cut during a write leaves the old file or the new one, plus `.bak`. | Nothing to do. |
+| Power cut during play | On the next boot the save file is the last one written: at most `SAVE_RAM_FLUSH_INTERVAL_NS` = 30 s old, or the state at the last quick menu open. A cut during a write on the share loads the last good copy at the next launch, with a notice, and keeps the suspect file beside it. | Nothing to do. |
 | Wrong picture or black screen during play | Hold Select and Start for 5 s. The quick menu opens at 0.5 s and pauses the game. At 5 s the safe default goes on the wire and the tone plays. The notice "Safe mode: the picture was reset. Keep a picture in Settings, Display to leave it." shows over the quick menu. | Keep a picture in Settings, Display to leave safe mode. |
 | Inputs refuse every mode | Output off, game frozen, no sound. | Blind recovery, or a guard revert, sets a mode again. |
 | A modeset failed on the device | The engine keeps the old mode and blocks that source. | Open and close the quick menu: `resume()` calls `retry()`. |
