@@ -124,6 +124,7 @@ These standards are binding for every task, and this is their only copy. T0 enfo
 
 **Unsafe**
 - `unsafe` only in every `-sys` crate and in `neptron-libretro`, `neptron-kms`, `neptron-gfx`, `neptron-audio`, `neptron-input` and `neptron-testcore` (only on its exported libretro functions). There it sits in one module (`ffi.rs` or equivalent) with a safe wrapper. Every other crate carries `#![forbid(unsafe_code)]` in every target root.
+- Use `unsafe` only where no safe way exists, in the smallest block that does the work.
 - Every `unsafe` block has a `// SAFETY:` comment that states the invariant. `unsafe_op_in_unsafe_fn` and `undocumented_unsafe_blocks` are denied.
 - Check a pointer or a length from a core (null, size, alignment) before use. A file descriptor has one owner (`OwnedFd`).
 
