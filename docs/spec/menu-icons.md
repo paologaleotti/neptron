@@ -169,6 +169,8 @@ The app gives each row its icon. A setting row gets it from one table by setting
 | Controls | `map_buttons` |
 | Layout (Controls page) | `layout` |
 | Test controller (Controls page) | `joystick` |
+| Reset this game, the reset of the system, Reset all games (Controls page) | `undo` |
+| The actions of a game (Controls page) | none: the letter of the button is the sign |
 | Controller type | `joystick` |
 | Game options | `options` |
 | Picture | `picture_style` |

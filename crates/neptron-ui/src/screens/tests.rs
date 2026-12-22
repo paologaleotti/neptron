@@ -1779,10 +1779,10 @@ mod fuzz {
 /// The footer hints: the labels in the form `Control: action`. A line of
 /// a row help can also hold `: `, so a part of a help line is not a hint.
 fn hints(run: &Run) -> Vec<&str> {
-    run.labels()
-        .into_iter()
-        .filter(|l| l.contains(": "))
-        .filter(|l| !super::row_help::ALL.iter().any(|help| help.contains(l)))
+    let band = run.screens.metrics().hint_band;
+    let rows = run.frame.tree.rows();
+    rows.filter(|r| r.rect.y >= band.y && r.label.contains(": "))
+        .map(|r| r.label)
         .collect()
 }
 
@@ -4660,4 +4660,92 @@ fn no_screen_reads_back_for_a_dialog() {
     let mut files: Vec<&str> = expected.iter().map(|(file, _)| *file).collect();
     files.sort_unstable();
     assert_eq!(checked, files);
+}
+
+/// The quick menu on the Controls page of a game with an action that the
+/// game set, one at its default, and a disabled reset.
+fn action_page() -> (Run, Snapshot) {
+    use super::layout_scenes::{STICK8, STREET, open};
+    use crate::snapshot::{ActionButton, ActionId};
+    let row = |key: u32, words: &str, letter: &str, level| {
+        let button = ActionButton {
+            letter: letter.to_owned(),
+            place: "top row 3".to_owned(),
+        };
+        MenuItem::new(SettingKey(key), words, SettingValue::Action(ActionId(key)))
+            .with_button(button, level)
+    };
+    let reset = SettingValue::Action(ActionId(7003));
+    let rows = vec![
+        row(7001, "Strong Punch", "R", Level::Game),
+        row(7002, "Weak Punch", "", Level::Default),
+        MenuItem::new(SettingKey(7003), "Reset this game", reset)
+            .with_confirm("Reset?", "The buttons are removed.", "Resetting...")
+            .with_go("Reset"),
+    ];
+    let mut run = Run::new();
+    let form = crate::metrics::Form::Landscape;
+    let names = (STREET, STICK8);
+    let (screens, snap) = open(&mut run.frame, &Theme::default(), form, names, rows);
+    run.screens = screens;
+    (run, snap)
+}
+
+#[test]
+fn an_action_row_opens_its_change_and_menu_removes_only_a_set_button() {
+    use crate::snapshot::ActionId;
+    let (mut run, snap) = action_page();
+    assert_eq!(run.focused(), Some("Strong Punch"));
+    run.step(&snap, &[Accept]);
+    assert!(run.intents().contains(&Intent::Action(ActionId(7001))));
+    run.step(&snap, &[Menu]);
+    let reset = Intent::ResetValue {
+        key: SettingKey(7001),
+        level: Level::Game,
+    };
+    assert!(run.intents().contains(&reset), "{:?}", run.intents());
+    run.step(&snap, &[Down]);
+    run.step(&snap, &[Menu]);
+    let sent = run.intents();
+    assert!(
+        !sent.iter().any(|i| matches!(i, Intent::ResetValue { .. })),
+        "a default has nothing to remove: {sent:?}"
+    );
+}
+
+#[test]
+fn a_reset_asks_with_its_own_word_and_opens_on_cancel() {
+    use crate::snapshot::ActionId;
+    let (mut run, snap) = action_page();
+    run.step(&snap, &[Down, Down, Accept]);
+    run.step(&snap, &[]);
+    assert_eq!(run.focused(), Some("Cancel"));
+    assert!(run.labels().contains(&"Reset"));
+    run.step(&snap, &[Right, Accept]);
+    assert!(run.intents().contains(&Intent::Action(ActionId(7003))));
+}
+
+/// The first page of the quick menu of a game whose buttons `names`
+/// changed, after back.
+fn leaving_with(names: &[&str]) -> (Run, Snapshot) {
+    let (mut run, mut snap) = quick_menu();
+    if let Some(session) = &mut snap.session {
+        session.changed_controls = names.iter().map(|&n| n.to_owned()).collect();
+    }
+    run.step(&snap, &[]);
+    run.step(&snap, &[Back]);
+    (run, snap)
+}
+
+#[test]
+fn the_keep_prompt_names_three_changes_and_counts_the_others() {
+    let long = "Heavy attack with the left arm";
+    let (run, _) = leaving_with(&[long, long, long, "Jump", "Run"]);
+    let text = run.labels().join(" ");
+    assert_eq!(text.matches("Heavy").count(), 3, "{text}");
+    assert!(text.contains("and 2 more."), "{text}");
+    assert!(!text.contains("Jump"), "{text}");
+    let (run, _) = leaving_with(&["Jump", "Run"]);
+    let text = run.labels().join(" ");
+    assert!(text.contains("Changed: Jump, Run."), "{text}");
 }

@@ -46,11 +46,16 @@ const NONE: &str = "None: my buttons as they are";
 
 /// An option: its name, its short name, and the letters of the game on the
 /// letters of the controller.
-type Choice<'a> = (&'a str, &'a str, &'a [(L, &'a str)]);
+pub(super) type Choice<'a> = (&'a str, &'a str, &'a [(L, &'a str)]);
 
 /// The options of a layout row on a controller of `kind`, with the option
 /// at `default` marked.
-fn options(kind: DrawKind, pad: &str, default: usize, choices: &[Choice<'_>]) -> Vec<ChoiceOption> {
+pub(super) fn options(
+    kind: DrawKind,
+    pad: &str,
+    default: usize,
+    choices: &[Choice<'_>],
+) -> Vec<ChoiceOption> {
     let menu = [L::Up, L::Down, L::Left, L::Right, L::Start, L::Select];
     let line = format!("Player 1: {pad}");
     (0..)
@@ -80,14 +85,14 @@ fn options(kind: DrawKind, pad: &str, default: usize, choices: &[Choice<'_>]) ->
         .collect()
 }
 
-/// The quick menu of the game `title`, opened on its Controls page. The
-/// page has the options of the layout, or the reason of a system with none.
-fn page(
+/// The quick menu of the game `title`, opened on its Controls page with
+/// `rows` and the controller `pad` in the head.
+pub(super) fn open(
     frame: &mut UiFrame,
     theme: &Theme,
     form: Form,
     (title, pad): (&str, &str),
-    layout: Result<Vec<ChoiceOption>, &str>,
+    rows: Vec<MenuItem>,
 ) -> (Screens, Snapshot) {
     let mut snap = in_game();
     snap.session = Some(SessionInfo::new(crate::snapshot::GameId(1), title));
@@ -101,6 +106,25 @@ fn page(
         UiAction::Accept,
     ];
     screens.update(&snap, &to_controls, frame);
+    snap.settings = scene_page(CONTROLS_PAGE, "Controls", rows).with_head("Player 1", pad);
+    screens.update(&snap, &[], frame);
+    (screens, snap)
+}
+
+/// The quick menu of the game `title`, opened on its Controls page. The
+/// page has the options of the layout, or the reason of a system with none.
+fn page(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    form: Form,
+    (title, pad): (&str, &str),
+    layout: Result<Vec<ChoiceOption>, &str>,
+) -> (Screens, Snapshot) {
+    open(frame, theme, form, (title, pad), layout_rows(layout))
+}
+
+/// The rows `Layout` and `Test controller`.
+pub(super) fn layout_rows(layout: Result<Vec<ChoiceOption>, &str>) -> Vec<MenuItem> {
     let (options, reason) = match layout {
         Ok(options) => (options, None),
         Err(reason) => (Vec::new(), Some(reason)),
@@ -125,10 +149,7 @@ fn page(
         "Test controller",
         SettingValue::Action(ActionId(key)),
     );
-    snap.settings =
-        scene_page(CONTROLS_PAGE, "Controls", vec![layout, test]).with_head("Player 1", pad);
-    screens.update(&snap, &[], frame);
-    (screens, snap)
+    vec![layout, test]
 }
 
 /// The option list of the layout, with the focus `down` rows under the
@@ -146,12 +167,12 @@ fn choice(
     screens.update(&snap, &vec![UiAction::Down; down], frame);
 }
 
-const KOF: &str = "The King of Fighters '98";
-const STREET: &str = "Street Fighter III: 3rd Strike";
-const STICK8: &str = "Qanba Drone 2";
+pub(super) const KOF: &str = "The King of Fighters '98";
+pub(super) const STREET: &str = "Street Fighter III: 3rd Strike";
+pub(super) const STICK8: &str = "Qanba Drone 2";
 const STICK6: &str = "USB Encoder";
 
-const CAPCOM_6: Choice<'_> = (
+pub(super) const CAPCOM_6: Choice<'_> = (
     "Capcom 6 buttons",
     "Capcom 6",
     &[
@@ -165,7 +186,7 @@ const CAPCOM_6: Choice<'_> = (
         (L::L2, "3K"),
     ],
 );
-const CAPCOM_NONE: Choice<'_> = (
+pub(super) const CAPCOM_NONE: Choice<'_> = (
     NONE,
     "None",
     &[
@@ -191,7 +212,7 @@ const NEO_GEO_BOX: Choice<'_> = (
     "Box",
     &[(L::Y, "A"), (L::B, "B"), (L::X, "C"), (L::A, "D")],
 );
-const NEO_GEO_NONE: Choice<'_> = (NONE, "None", NEO_GEO);
+pub(super) const NEO_GEO_NONE: Choice<'_> = (NONE, "None", NEO_GEO);
 
 fn neogeo_options() -> Vec<ChoiceOption> {
     let choices = [NEO_GEO_ROW, NEO_GEO_BOX, NEO_GEO_NONE];

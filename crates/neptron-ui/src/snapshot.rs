@@ -7,9 +7,10 @@ use crate::icons::Icon;
 mod pad_test;
 
 pub use pad_test::{
-    DRAW_KINDS, DrawKind, LayoutPicture, LineTone, PAD_LETTERS, PAD_NAME_BYTES, PAD_TEST_CELLS,
-    PAD_TEST_LINE_BYTES, PAD_TEST_LINES, PAD_TEST_NAME_BYTES, PadControl, PadDrawing, PadLetter,
-    PadNames, PadPage, PadRow, PadTest, PadTestCell, PadTestId, PadTestLine, PartLook, StickView,
+    ActionButton, DRAW_KINDS, DrawKind, LayoutPicture, LineTone, PAD_LETTERS, PAD_NAME_BYTES,
+    PAD_TEST_CELLS, PAD_TEST_LINE_BYTES, PAD_TEST_LINES, PAD_TEST_NAME_BYTES, PadControl,
+    PadDrawing, PadLetter, PadNames, PadPage, PadRow, PadTest, PadTestCell, PadTestId, PadTestLine,
+    PartLook, StickView,
 };
 
 /// The number of a system, given by the app.
@@ -282,6 +283,10 @@ pub struct MenuItem {
     pub icon: Option<Icon>,
     /// The control of a row of the page of a controller, and its place.
     pub pad: Option<PadRow>,
+    /// The button of an action of a game: the label is the words of the
+    /// game, and `source` is the level that set the button. Accept sends
+    /// the action of the row, and Menu resets the button at that level.
+    pub button: Option<ActionButton>,
     /// True for an action row that opens a screen of the app over the
     /// page: it has the arrow of a page row.
     pub opens: bool,
@@ -355,6 +360,10 @@ pub struct Confirmation {
     /// screen. The row can change while the box shows: the box keeps the
     /// label and the text it opened with.
     pub working: String,
+    /// The label of the button that sends the action. `None`: the label of
+    /// the row, which names what happens. A short word serves a row whose
+    /// label is too long for a button.
+    pub go: Option<String>,
 }
 
 /// The value of a settings row, with what the UI needs to change it.
@@ -580,6 +589,10 @@ pub struct SessionInfo {
     /// The levels of the keep prompt that the app cannot judge yet: their
     /// answers are in work. Their buttons take no choice until then.
     pub keep_waits: Scopes,
+    /// The actions of the game whose button changed at the game level in
+    /// this visit of the quick menu, in the order of their rows. The keep
+    /// prompt names them and asks for their level.
+    pub changed_controls: Vec<String>,
 }
 
 /// The video status of the running game, as text that the app makes. The
@@ -787,6 +800,7 @@ impl MenuItem {
             note: None,
             icon: None,
             pad: None,
+            button: None,
             opens: false,
         }
     }
@@ -795,6 +809,14 @@ impl MenuItem {
     /// letter, and `pad` gives its place.
     pub fn with_pad(mut self, pad: PadRow) -> Self {
         self.pad = Some(pad);
+        self
+    }
+
+    /// The same action row, for an action of a game: `button` does it, and
+    /// `source` set that button.
+    pub fn with_button(mut self, button: ActionButton, source: Level) -> Self {
+        self.button = Some(button);
+        self.source = source;
         self
     }
 
@@ -846,7 +868,17 @@ impl MenuItem {
             question: question.into(),
             message: message.into(),
             working: working.into(),
+            go: None,
         });
+        self
+    }
+
+    /// The same row, with `label` on the button of its confirm question that
+    /// sends the action. Nothing changes for a row with no question.
+    pub fn with_go(mut self, label: impl Into<String>) -> Self {
+        if let Some(confirm) = &mut self.confirm {
+            confirm.go = Some(label.into());
+        }
         self
     }
 
@@ -894,6 +926,7 @@ impl ChoiceOption {
             question: question.into(),
             message: message.into(),
             working: working.into(),
+            go: None,
         });
         self
     }
@@ -1023,6 +1056,7 @@ impl SessionInfo {
             title: title.into(),
             paused: false,
             keep_waits: Scopes::NONE,
+            changed_controls: Vec::new(),
         }
     }
 }

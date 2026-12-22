@@ -346,7 +346,7 @@ impl Page {
         let content = DialogContent {
             title: &confirmation.question,
             message: &confirmation.message,
-            buttons: &["Cancel", &row.label],
+            buttons: &["Cancel", confirmation.go.as_deref().unwrap_or(&row.label)],
             tone: DialogTone::Normal,
         };
         draw_dialog(&asking.dialog, &content, &[], theme, metrics, frame);

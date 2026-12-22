@@ -10,6 +10,7 @@
 
 mod breadcrumb;
 mod chrome;
+mod controls_scenes;
 mod display;
 mod game_list;
 mod home;
@@ -234,3 +235,6 @@ pub static PAD_SCENES: &[SceneDef] = pad_mapping_scenes::SCENES;
 
 /// The scenes of the controls of a game.
 pub static CONTROLS_SCENES: &[SceneDef] = layout_scenes::SCENES;
+
+/// The scenes of the actions of a game and of the change of a button.
+pub static ACTION_SCENES: &[SceneDef] = controls_scenes::SCENES;

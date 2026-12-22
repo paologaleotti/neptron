@@ -275,6 +275,7 @@ mod tests {
                         note: None,
                         icon: (k % 2 == 0).then_some(crate::icons::Icon::Options),
                         pad: None,
+                        button: None,
                         opens: false,
                     })
                     .collect();

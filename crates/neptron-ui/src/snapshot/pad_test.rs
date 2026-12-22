@@ -271,6 +271,17 @@ pub struct PadRow {
     pub place: String,
 }
 
+/// The button of a row of an action of a game: the letter of the
+/// controller that does it and its place.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ActionButton {
+    /// The letter: `R2`. Empty for a control whose place says it, such as
+    /// `Start`, and for an action with no button.
+    pub letter: String,
+    /// The place: `top row 3`, or `none`. Empty for a letter with no place.
+    pub place: String,
+}
+
 impl DrawKind {
     /// The name of the kind on screen.
     pub fn label(self) -> &'static str {

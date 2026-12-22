@@ -3,11 +3,14 @@
 //! changes when the player leaves. The pages that open from it note their
 //! changes here too.
 
+use core::fmt::Write;
+
 use crate::frame::UiFrame;
 use crate::input::UiAction;
 use crate::intent::{Intent, Value};
 use crate::metrics::Metrics;
 use crate::snapshot::{Level, MenuItem, PageId, Scopes, SettingKey, SettingValue, Snapshot};
+use crate::text::StackText;
 use crate::theme::Theme;
 use crate::widgets::{Dialog, DialogContent, DialogEvent, DialogTone};
 
@@ -25,6 +28,13 @@ pub const MAX_CHANGES: usize = 16;
 /// first has the focus, so a quick press keeps a change for this game only.
 const KEEP_BUTTONS: [&str; 3] = ["This game", "System", "All games"];
 const KEEP_LEVELS: [Level; 3] = [Level::Game, Level::System, Level::Global];
+
+/// The changes that the prompt names. It counts the others.
+const NAMED_CHANGES: usize = 3;
+/// The longest name of a change in the prompt, in bytes.
+const CHANGE_NAME_BYTES: usize = 24;
+/// The question of the prompt with its longest line of changes.
+const MESSAGE_BYTES: usize = 256;
 
 /// How the player leaves the quick menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +60,11 @@ struct Change {
     /// more actions in the frame of a change, so the snapshot shows the
     /// change before anything checks it.
     page: Option<PageId>,
+    /// The label of the row of the change, for the prompt.
+    name: ChangeName,
 }
+
+type ChangeName = StackText<CHANGE_NAME_BYTES>;
 
 pub(super) struct QuickMenu {
     page: Page,
@@ -109,6 +123,7 @@ impl QuickMenu {
                         scopes,
                         keep_widest: row.is_some_and(|r| r.keep_widest),
                         page: snap.settings.page,
+                        name: change_name(row.map_or("", |r| &r.label)),
                     });
                 }
             }
@@ -202,9 +217,10 @@ impl QuickMenu {
         if let Some((dialog, _)) = &self.prompt {
             frame.tree.clear();
             frame.tree.set_screen(KEEP_SCREEN);
+            let message = self.message(snap);
             let content = DialogContent {
                 title: "Keep the changes?",
-                message: "Keep the new settings for this game only, for all games of this system, or for all games?",
+                message: message.as_str(),
                 buttons: &KEEP_BUTTONS,
                 tone: DialogTone::Normal,
             };
@@ -214,9 +230,32 @@ impl QuickMenu {
         }
     }
 
+    /// The question of the prompt, and the names of the changes under it:
+    /// `Changed: Strong Punch, 3 Punches.`
+    fn message(&self, snap: &Snapshot) -> StackText<MESSAGE_BYTES> {
+        let settings = self.changes.iter().flatten().map(|c| c.name);
+        let controls = changed_controls(snap).iter().map(|n| change_name(n));
+        let names = settings.chain(controls).filter(|n| !n.as_str().is_empty());
+        let mut message = StackText::new();
+        message.push_cut(QUESTION);
+        let count = names.clone().count();
+        for (i, name) in names.take(NAMED_CHANGES).enumerate() {
+            message.push_cut(if i == 0 { "\nChanged: " } else { ", " });
+            message.push_cut(name.as_str());
+        }
+        if count > NAMED_CHANGES {
+            // `StackText` never fails; it drops what does not fit.
+            let _ = write!(message, " and {} more", count - NAMED_CHANGES);
+        }
+        if count > 0 {
+            message.push_cut(".");
+        }
+        message
+    }
+
     fn ask(&mut self, leave: Leave, snap: &Snapshot, out: &mut Vec<Intent>) -> Nav {
         self.forget_taken_back(snap);
-        if self.changes.iter().any(Option::is_some) {
+        if self.changes.iter().any(Option::is_some) || !changed_controls(snap).is_empty() {
             self.prompt = Some((Dialog::new(), leave));
             return Nav::Stay;
         }
@@ -287,6 +326,20 @@ impl QuickMenu {
             });
         }
     }
+}
+
+/// The question of the prompt.
+const QUESTION: &str =
+    "Keep the new settings for this game only, for all games of this system, or for all games?";
+
+fn changed_controls(snap: &Snapshot) -> &[String] {
+    snap.session.as_ref().map_or(&[], |s| &s.changed_controls)
+}
+
+fn change_name(label: &str) -> ChangeName {
+    let mut name = ChangeName::new();
+    name.push_cut(label);
+    name
 }
 
 /// Whether the app still judges a keep at `level`: its button takes no

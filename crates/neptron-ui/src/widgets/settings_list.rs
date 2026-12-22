@@ -5,7 +5,9 @@ use crate::icons::{self, ICON_ADVANCE_PX, ICON_CHARS};
 use crate::input::UiAction;
 use crate::intent::{Intent, Value};
 use crate::metrics::RowShape;
-use crate::snapshot::{ChoiceOption, Level, MenuItem, PadDrawing, PadRow, SettingValue};
+use crate::snapshot::{
+    ActionButton, ChoiceOption, Level, MenuItem, PadDrawing, PadRow, SettingValue,
+};
 use crate::text::{self, Align, StackText};
 use crate::theme::Theme;
 use crate::tree::{RowKind, TreeRow, WidgetKind};
@@ -164,7 +166,7 @@ impl SettingsList {
         match (self.kind(item), &item.value) {
             (RowKind::Disabled | RowKind::Info, _) => "",
             (RowKind::Page, _) => HINT_OPEN,
-            (RowKind::Action, _) if item.pad.is_some() => HINT_CHANGE,
+            (RowKind::Action, _) if item.pad.is_some() || item.button.is_some() => HINT_CHANGE,
             (RowKind::Action, _) => HINT_CHOOSE,
             (RowKind::Value, SettingValue::Number { .. }) => HINT_STEP,
             (RowKind::Value, _) => HINT_CHANGE,
@@ -246,6 +248,11 @@ impl SettingsList {
                     shown += 1;
                     continue;
                 }
+                if let Some(button) = &item.button {
+                    draw_action_row(frame, theme, row, line_px, (item, button), look);
+                    shown += 1;
+                    continue;
+                }
                 let beside = self.shape == RowShape::OneLine && keeps_columns(item);
                 if row_lines > 1 && !beside {
                     draw_tall_row(frame, theme, row, line_px, item, look);
@@ -277,6 +284,12 @@ impl SettingsList {
         };
         if item.pad.is_some() {
             return 1;
+        }
+        if item.button.is_some() {
+            return match self.shape {
+                RowShape::OneLine => 1,
+                RowShape::Stacked => MAX_ROW_LINES,
+            };
         }
         let one_line = match (&item.value, &item.unavailable) {
             (SettingValue::Text(text), None) => fits(text, padded),
@@ -549,6 +562,91 @@ fn draw_pad_row(
         look.kind,
         row,
         Some(input),
+        look.focused,
+        clipped,
+    );
+}
+
+/// The most characters of the words of an action in its row. Longer words
+/// are shortened there; the prompt of a change shows them whole.
+const ACTION_CHARS: usize = 18;
+/// The letter column of an action row with the space after it, in
+/// characters: the longest letter with a place, `R2`.
+const ACTION_LETTER_CHARS: usize = 3;
+
+/// Draws a row of an action of a game: its words, the letter and the place
+/// of its button, and the level that set it. A stacked row has the button
+/// on its second line. The words start at the edge of the row, also on a
+/// page with icons: the row needs the room.
+fn draw_action_row(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    row: Rect,
+    line_px: u32,
+    (item, button): (&MenuItem, &ActionButton),
+    look: Look,
+) {
+    let (color, dim) = row_colors(frame, theme, row, item, look.kind, look.focused);
+    let line = Rect::new(row.x, row.y, row.w, line_px.min(row.h));
+    let (_, inner) = columns(line, theme, false);
+    let source_w = font::char_count_width(SOURCE_CHARS);
+    let source_box = Rect::new(
+        add(inner.x, inner.w.saturating_sub(source_w)),
+        inner.y,
+        source_w.min(inner.w),
+        inner.h,
+    );
+    text::draw_in(
+        &mut frame.scene,
+        source_box,
+        Align::Right,
+        source_color(theme, item, look.focused, color, dim),
+        source_label(item.source),
+    );
+    let label_w = font::char_count_width(ACTION_CHARS);
+    let label = Rect::new(inner.x, inner.y, label_w.min(inner.w), inner.h);
+    text::draw_short(&mut frame.scene, label, Align::Left, color, &item.label);
+
+    let gap = font::ADVANCE;
+    let (x, y, right) = if row.h > line.h {
+        let indent = font::char_count_width(STACKED_INDENT_CHARS);
+        (indent, add(line.y, line_px), inner.w)
+    } else {
+        let right = inner.w.saturating_sub(source_w + gap);
+        (label_w + gap, line.y, right)
+    };
+    let room = Rect::new(add(inner.x, x), y, right.saturating_sub(x), line.h);
+    let letter_color = if look.focused {
+        color
+    } else {
+        theme.colors.accent
+    };
+    let mut clipped = text::draw_in(
+        &mut frame.scene,
+        room,
+        Align::Left,
+        letter_color,
+        &button.letter,
+    );
+    let place_x = font::char_count_width(ACTION_LETTER_CHARS);
+    let place = Rect::new(
+        add(room.x, place_x),
+        y,
+        room.w.saturating_sub(place_x),
+        line.h,
+    );
+    clipped |= text::draw_in(&mut frame.scene, place, Align::Left, color, &button.place);
+    let value = if button.place.is_empty() {
+        &button.letter
+    } else {
+        &button.place
+    };
+    push(
+        frame,
+        item,
+        look.kind,
+        row,
+        Some(value),
         look.focused,
         clipped,
     );
@@ -879,7 +977,7 @@ fn push(
             | SettingValue::Page(_)
             | SettingValue::Text(_)
             | SettingValue::Link { .. }
-    );
+    ) && item.button.is_none();
     frame.tree.push(TreeRow {
         widget: WidgetKind::SettingsList,
         kind: Some(kind),
@@ -894,7 +992,15 @@ fn push(
 
 fn intent_for(action: UiAction, item: &MenuItem, level: Level) -> Option<Intent> {
     if let SettingValue::Action(id) = item.value {
-        return (action == UiAction::Accept).then_some(Intent::Action(id));
+        let set = item.button.is_some() && item.source != Level::Default;
+        return match action {
+            UiAction::Accept => Some(Intent::Action(id)),
+            UiAction::Menu if set => Some(Intent::ResetValue {
+                key: item.key,
+                level: item.source,
+            }),
+            _ => None,
+        };
     }
     if !item.scopes.allows(level) {
         return None;
@@ -1016,6 +1122,7 @@ mod tests {
             note: None,
             icon: None,
             pad: None,
+            button: None,
             opens: false,
         }
     }

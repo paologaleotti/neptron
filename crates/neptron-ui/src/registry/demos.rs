@@ -171,6 +171,7 @@ fn setting(key: u32, label: &str, value: SettingValue, source: Level) -> MenuIte
         note: None,
         icon: None,
         pad: None,
+        button: None,
         opens: false,
     }
 }
