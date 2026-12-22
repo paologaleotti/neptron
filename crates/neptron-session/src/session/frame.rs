@@ -9,7 +9,7 @@ use neptron_video::{Directive, VideoError};
 
 use super::{FLIPLESS_FRAMES_LIMIT, Session, State};
 use crate::pacing;
-use crate::pads::CORE_PORTS;
+use crate::pads::translate;
 use crate::save::SAVE_RAM_FLUSH_INTERVAL_NS;
 use crate::source::{FrameRules, source_geometry};
 use crate::speed::{self, SOUND_MUTE_PERMILLE, SOUND_RESUME_PERMILLE};
@@ -78,8 +78,10 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
         // With the output off nothing paces the core, so it waits with the
         // game frozen until the engine sets a mode again.
         if self.state == State::Running && !self.engine.blanked() {
-            for port in 0..CORE_PORTS {
-                let pad = self.mask.pad(&self.ports, port);
+            for (port, table) in self.controls.iter().enumerate() {
+                // The mask reads the letters of the controller, so the table
+                // comes after it.
+                let pad = translate(self.mask.pad(&self.ports, port), table);
                 // `port` is below the host's port count.
                 let _ = self.host.set_pad(port, pad);
             }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use neptron_audio::{AudioPipeline, CoreTiming, FlipRateMeter};
 use neptron_backend::{AudioSink, Clock, ContextOffer, Display, InputSource};
-use neptron_input::{Hotkeys, PortStates};
+use neptron_input::{ControlTable, Hotkeys, PortStates};
 use neptron_libretro::{
     Backup, ContentRequest, Host, HostConfig, LOG_TEXT_MAX_BYTES, LoadError, MESSAGE_MAX_BYTES,
     SaveFileError, read_save_file, save_file_path, save_folder, write_save_file,
@@ -15,7 +15,7 @@ use neptron_video::{VideoEngine, cable_signal};
 use super::hw::ScaleRule;
 use super::{INPUT_EVENTS_CAPACITY, Session, State};
 use crate::pacing::{FlipClock, Pacing};
-use crate::pads::PadMask;
+use crate::pads::{CORE_PORTS, PadMask};
 use crate::picture::Picture;
 use crate::rules::LaunchRules;
 use crate::save::{SAVE_RAM_FLUSH_INTERVAL_NS, SaveRamWriter};
@@ -203,6 +203,7 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
             hotkeys,
             fired: Vec::with_capacity(INPUT_EVENTS_CAPACITY),
             mask: PadMask::new(game.pad.stick_dpad),
+            controls: [ControlTable::SAME; CORE_PORTS],
             picture: Picture::new(geometry.max_width, geometry.max_height),
             hw: None,
             picture_scale: 1,

@@ -11,6 +11,7 @@
 
 #[cfg(all(feature = "evdev", target_os = "linux"))]
 mod caps_lock;
+mod control_table;
 mod device;
 mod facts;
 #[cfg(feature = "sdl3")]
@@ -45,6 +46,7 @@ mod stick_dpad;
 
 #[cfg(all(feature = "evdev", target_os = "linux"))]
 pub use caps_lock::{CapsLockError, CapsLockLights};
+pub use control_table::{ControlTable, LETTER_COUNT, LETTERS, TableError};
 pub use device::{
     DeviceIdentity, GAMEPAD_DEVICE_BASE, KEYBOARD_DEVICE_BASE, MAX_KEYBOARDS, MAX_PORTS, port_of,
 };

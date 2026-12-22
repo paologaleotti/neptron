@@ -10,15 +10,15 @@ mod states;
 
 use neptron_audio::{AudioPipeline, AudioStats, FlipRateMeter, Resampling};
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
-use neptron_input::{Hotkey, Hotkeys, PadKey, PadRoster, PortStates, Watch};
-use neptron_libretro::{GameGeometry, Host, LogRecord, RunError, Timing};
+use neptron_input::{ControlTable, Hotkey, Hotkeys, PadKey, PadRoster, PortStates, Watch};
+use neptron_libretro::{GameGeometry, Host, InputDescriptor, LogRecord, RunError, Timing};
 use neptron_types::{FlipEvent, Frame, InputEvent, SourceGeometry};
 use neptron_video::{CableSignal, VideoEngine, VideoStatusText};
 
 pub use hw::CONTEXT_RECOVERIES_MAX;
 
 use crate::pacing::{FlipClock, Pacing};
-use crate::pads::PadMask;
+use crate::pads::{CORE_PORTS, PadMask};
 use crate::picture::Picture;
 use crate::save::SaveRamWriter;
 use crate::speed::Speed;
@@ -65,6 +65,8 @@ pub struct Session<D: Display, S: AudioSink, I: InputSource, C: Clock> {
     hotkeys: Hotkeys,
     fired: Vec<Hotkey>,
     mask: PadMask,
+    /// What the letters of the controller of each port are in the game.
+    controls: [ControlTable; CORE_PORTS],
     picture: Picture,
     /// The GL context of a core that draws with GL; `None` for a core
     /// that draws in memory.
@@ -265,6 +267,33 @@ impl<D: Display, S: AudioSink, I: InputSource, C: Clock> Session<D, S, I, C> {
     /// pass the setting every frame.
     pub fn set_start_hold_ns(&mut self, hold_ns: u64) {
         self.hotkeys.set_start_hold_ns(hold_ns);
+    }
+
+    /// Sets what the letters of the controller on `port` are in the game,
+    /// from the next core frame. A launch starts with
+    /// [`ControlTable::SAME`] on each port. Nothing happens for a port at
+    /// or above [`CORE_PORTS`], which the core does not read.
+    ///
+    /// Only the core gets the letters of the table. [`Session::ports`],
+    /// [`Session::input_events`] and the hotkeys keep the letters of the
+    /// controller, so no table changes what drives the menus or what opens
+    /// the quick menu.
+    pub fn set_controls(&mut self, port: usize, table: ControlTable) {
+        if let Some(controls) = self.controls.get_mut(port) {
+            *controls = table;
+        }
+    }
+
+    /// What the letters of the controller on `port` are in the game, or
+    /// `None` for a port that the core does not read.
+    pub fn controls(&self, port: usize) -> Option<ControlTable> {
+        self.controls.get(port).copied()
+    }
+
+    /// What each input does in the game, in the words of the core. Empty
+    /// for a core that says nothing.
+    pub fn input_descriptors(&self) -> &[InputDescriptor] {
+        self.host.input_descriptors()
     }
 
     /// Ends the session: the last save RAM flush, then the writer thread

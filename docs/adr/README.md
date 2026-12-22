@@ -57,3 +57,4 @@ An old ADR names "the Definition" or "the plan". These are the first design docu
 | [0037](0037-an-unknown-tube-gets-no-signal.md) | An unknown tube gets no signal, and an EDID allows no line rate under 30 kHz | accepted | T152 |
 | [0038](0038-a-source-can-watch-a-pad-that-keeps-its-events.md) | A source can watch a pad that keeps its events | accepted | T163 |
 | [0039](0039-a-source-gives-the-facts-of-a-pad.md) | A source gives the facts of a pad | accepted | T164 |
+| [0040](0040-the-game-gets-its-own-letters-and-the-menus-do-not.md) | The game gets its own letters, and the menus do not | accepted | T165 |

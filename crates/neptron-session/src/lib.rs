@@ -43,6 +43,9 @@ pub use frame_times::{
     FRAME_TIMES_WINDOW, FlipSample, FrameSample, FrameTimes, FrameTimesReport, Spread,
 };
 pub use gl_picture::GlPicture;
+/// What an input of the core does, for the screens that name the buttons
+/// of a game.
+pub use neptron_libretro::InputDescriptor;
 /// The error of a state call of the core host.
 pub use neptron_libretro::StateError;
 /// The options of the core and the log of its last call, for the Game

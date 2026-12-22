@@ -76,7 +76,7 @@ When the frontend hangs with the question open, the launcher ends it 10 s after 
 ## Ways back from a black screen
 
 1. **Wait.** A change goes back with no answer.
-2. **Hold Select and Start for 5 s.** The safe picture comes back with a tone. In a game the quick menu opens first, after 0.5 s. The next boots stay in safe mode until the user keeps a picture.
+2. **Hold Select and Start for 5 s.** The safe picture comes back with a tone. In a game the quick menu opens first, after 0.5 s. No button layout of a game changes these two buttons (ADR 0040). The next boots stay in safe mode until the user keeps a picture.
 3. **Hold them from power-on.** This also sets the video output back to `auto`, removes the monitor answer of a GPIO board, and restarts. When the output is `auto` already, it is way 2: nothing is written and nothing restarts. On a PC, `docs/spec/video-output.md`, section 5, says when the hold must start.
 4. **Edit `neptron.toml`** on the boot partition with another computer: `[display] monitor`, and also `[video] output` for a VGA CRT with no EDID.
 

@@ -1,10 +1,11 @@
 //! The RetroPad of each port as the core sees it: the port state, less the
-//! buttons that the quick menu holds back.
+//! buttons that the quick menu holds back, with the letters of the
+//! controller turned into the letters of the game.
 
-use neptron_libretro::Pad;
+use neptron_libretro::{ANALOG_BUTTON_DOWN, Pad};
 use neptron_types::Control;
 
-use neptron_input::{PortStates, QUICK_MENU_COMBO, StickDpad};
+use neptron_input::{ControlTable, PortStates, QUICK_MENU_COMBO, StickDpad};
 
 /// The ports the core gets: the ports of the libretro host.
 pub const CORE_PORTS: usize = neptron_libretro::MAX_PORTS;
@@ -209,6 +210,33 @@ impl PadMask {
     }
 }
 
+/// `pad` with the letters of the game that `table` gives. The mask made
+/// `pad` before, from the letters of the controller, so what it holds back
+/// stays held back whatever the table does.
+///
+/// The travel of a trigger of the game follows its letter: the travel of
+/// the trigger of the controller that feeds it, or the full travel while a
+/// button that feeds it is down. The sticks pass as they are.
+pub(crate) fn translate(pad: Pad, table: &ControlTable) -> Pad {
+    let down = |letter: Control| pad.buttons & mask_of(&[letter]) != 0;
+    let travel = |game: Control| match table.source(game) {
+        Some(Control::L2) => pad.triggers[0],
+        Some(Control::R2) => pad.triggers[1],
+        Some(letter) if down(letter) => ANALOG_BUTTON_DOWN,
+        Some(_) | None => 0,
+    };
+    let buttons = BUTTONS
+        .iter()
+        .enumerate()
+        .filter(|(_, game)| table.source(**game).is_some_and(down))
+        .fold(0, |bits, (bit, _)| bits | 1 << bit);
+    Pad {
+        buttons,
+        triggers: [travel(Control::L2), travel(Control::R2)],
+        ..pad
+    }
+}
+
 /// The button of a trigger axis: the core sees the axis at rest while the
 /// mask holds the button back.
 fn trigger_button(axis: Control) -> Option<Control> {
@@ -316,6 +344,66 @@ mod tests {
         set(&mut ports, 0, Control::L2Analog, 2_000);
         mask.release(&ports);
         assert_eq!(mask.pad(&ports, 0).triggers, [2_000, 9_000]);
+    }
+
+    #[test]
+    fn with_no_change_the_game_gets_the_letters_of_the_controller() {
+        let mut pad = pad_with(&BUTTONS);
+        pad.triggers = [9_000, 300];
+        pad.left = [-5, 7];
+        assert_eq!(translate(pad, &ControlTable::SAME), pad);
+        assert_eq!(
+            translate(Pad::default(), &ControlTable::SAME),
+            Pad::default()
+        );
+    }
+
+    #[test]
+    fn the_letters_of_the_game_come_from_the_table() {
+        use Control::{A, L, L2, LeftX, R, R2, Start};
+        let table = ControlTable::one_to_one(&[(L, R), (R, R2), (L2, L), (R2, L2)]).unwrap();
+        let mut pad = pad_with(&[R, A, Start]);
+        pad.apply(LeftX, 12_000);
+        let mut expected = pad_with(&[L, A, Start]);
+        expected.apply(LeftX, 12_000);
+        assert_eq!(translate(pad, &table), expected);
+        let none = ControlTable::SAME.with(A, None);
+        assert_eq!(translate(pad_with(&[A]), &none), Pad::default());
+    }
+
+    #[test]
+    fn the_travel_of_a_trigger_follows_its_letter() {
+        use Control::{L, L2, L2Analog, R2, R2Analog};
+        let table = ControlTable::one_to_one(&[(L2, R2), (R2, L), (L, L2)]).unwrap();
+        let mut pad = pad_with(&[L]);
+        pad.apply(L2Analog, 4_000);
+        pad.apply(R2Analog, 21_000);
+        let game = translate(pad, &table);
+        assert_eq!(
+            game.triggers,
+            [21_000, ANALOG_BUTTON_DOWN],
+            "L2 has the travel of R2, and R2 the full travel of the button L"
+        );
+        pad.apply(L, 0);
+        assert_eq!(translate(pad, &table).triggers, [21_000, 0]);
+        let none = ControlTable::SAME.with(L2, None);
+        assert_eq!(translate(pad, &none).triggers, [0, 21_000]);
+    }
+
+    #[test]
+    fn a_held_back_letter_stays_held_back_under_a_table() {
+        use Control::{A, B};
+        let table = ControlTable::one_to_one(&[(B, A), (A, B)]).unwrap();
+        let mut ports = PortStates::new();
+        set(&mut ports, 0, A, 1);
+        let mut mask = PadMask::default();
+        mask.hold_back_pressed(&ports);
+        assert_eq!(translate(mask.pad(&ports, 0), &table), Pad::default());
+        set(&mut ports, 0, A, 0);
+        mask.release(&ports);
+        set(&mut ports, 0, A, 1);
+        mask.release(&ports);
+        assert_eq!(translate(mask.pad(&ports, 0), &table), pad_with(&[B]));
     }
 
     #[test]
