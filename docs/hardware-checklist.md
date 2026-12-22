@@ -1710,3 +1710,24 @@ The checks of the grid pattern (`crates/neptron-ui/src/screens/pattern.rs`) that
 - [ ] `needs-hardware` **The grid pattern on a 31 kHz CRT.** PC i3-6100T with the VGA CRT (section 1), `pc_31_120`.
   - Do and Expect: as on a 15 kHz CRT, with the line rate of the mode (about `31.47 kHz`).
   - Record: as on a 15 kHz CRT.
+
+## The test of a controller (T163)
+
+The checks of the test screen (`apps/neptron/src/shell/pad_test.rs`, `apps/neptron/src/pad_test_view.rs`) that only a real controller can prove. The app tests prove the rules with scripted pads; a real pad and a real encoder show the raw numbers and the noise.
+
+- [ ] `needs-hardware` **A real gamepad lights each place.** Any SDL3 gamepad with two sticks and analog triggers.
+  - Do: `Settings > Input > Player 1 > Test controller`. Press each button, each D-pad direction, each trigger slowly, and move each stick to each edge.
+  - Expect: the kind is `Gamepad`. Each press lights the part of its letter. The `Last:` line names the standard input (`South button = B, bottom button`). The trigger bar grows with the travel. The dot of each stick follows the stick, and the percent under the box reaches about 100 at each edge. The A, B and D-pad of the pad do not move the menu.
+  - Record: the pad model, and any part that lights the wrong letter.
+- [ ] `needs-hardware` **An arcade stick on a generic encoder shows its raw names.** A stick on a generic USB encoder (for example a zero delay board), with no SDL3 gamepad mapping.
+  - Do: open the test of the stick. Press each button and move the lever in each direction.
+  - Expect: the kind is `8-button stick` (or `6-button stick` for an encoder with 6 to 9 buttons). Each button lights its place, and the `Last:` line gives its raw name and place (`Button 0 = Y, top row 1`). A button with no letter shows `Button 13 = not set` (buttons 0 to 11 have a letter). The `Lever:` line names the hat or the axes of the lever. The counts of the encoder give the kind: record them, because the thresholds of the kinds need a check on the bench.
+  - Record: the encoder, its button, hat and axis counts, the kind shown, and a photo of the screen.
+- [ ] `needs-hardware` **A worn stick gets the drift note.** A gamepad whose stick does not come back to the centre.
+  - Do: open the test, move the worn stick, release it, and touch nothing for 3 s.
+  - Expect: when the stick rests past the dead zone, its box and its numbers turn to the warning colour, and the note says `Left stick X drifts: N %.` A stick that comes back inside the dead zone gets no note.
+  - Record: the pad and the percent shown.
+- [ ] `needs-hardware` **A and B leave the test.** Any pad.
+  - Do: open the test with the pad. Hold A alone for 2 s, then A and B together.
+  - Expect: A alone does not leave. A and B leave after 1 s. The release of A and B does nothing in the menu, and the next press of A on the page opens the test again. A stick held to one side at the leave does not move the menu until it comes back to the centre. With no input for 30 s the test leaves by itself, and the hint band counts down.
+  - Record: pass or fail.
