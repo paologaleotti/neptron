@@ -1662,3 +1662,13 @@ The state column is one line. The full entry below is the reference.
 - Default: no. `display.refresh_policy` starts at `exact`, so a 31 kHz monitor shows a game at 480p and 60 Hz with the scan line effect at strength 75. The owner finds that picture exact but dim. With `exact_x2` on `pc_31_120` the owner finds the picture and the motion at 240p and about 120 Hz correct, with thin and sharp scan lines. The user chooses the doubled refresh in Settings > Display.
 - Where: the default of `display.refresh_policy` and the default strength of the scan line effect in the settings schema; the stored picture position, which is one value for each monitor profile.
 - How to change: make a task with three parts. A profile with a range at 100 Hz or more gets `exact_x2` as its default, for the games and the menus. The default strength of the scan line effect at 480p goes down to about 50. The picture position is stored for each signal class, because 240p and 480p can need different values. Ask the owner the questions of rule 20 first.
+
+### OP-171: Are the thresholds that propose the kind of a controller right on real devices?
+
+- Raised by: T163
+- Status: open
+- Question: Do the counts of axes and buttons that propose the kind of a controller (gamepad, 6-button stick, 8-button stick) fit real pads and real encoder boards?
+- Default: the proposal of `propose_kind`: a stick word in the name gives a stick; 4 axes or more give a gamepad; an encoder with no known map gives a stick by its count of buttons. A 6-button pad is never proposed. The proposal limits nothing: the test names every input in its `Last:` line.
+- Where: `crates/neptron-input/src/kind.rs`, the named thresholds.
+- How to change: change the constants and their table tests after the bench check in `docs/hardware-checklist.md`. T164 lets the player choose the kind, so a wrong proposal costs one choice.
+
