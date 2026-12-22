@@ -7,6 +7,17 @@ use crate::schema::{Invalid, Level, Schema, Value};
 /// (ADR 0025).
 pub const CORE_TABLE: &str = "core";
 
+/// The table of a settings file that holds the buttons that the player
+/// chose for the actions of the games, at every level. The key is the name
+/// of a letter of the game. The value is a name: the letter of the
+/// controller, an empty text for no button, or what the action got when a
+/// choice for another action took its button. The app gives the names their
+/// meaning.
+pub const LETTERS_TABLE: &str = "controls.letters";
+
+/// The longest name of a letter in [`LETTERS_TABLE`], in bytes.
+pub const LETTER_NAME_MAX_LEN: usize = 32;
+
 /// The longest key of a core option, in bytes.
 pub const CORE_KEY_MAX_LEN: usize = 128;
 
@@ -21,6 +32,11 @@ pub struct Layer {
     values: BTreeMap<&'static str, Value>,
     /// The user values of the core options: core id, then key, then value.
     core: BTreeMap<String, BTreeMap<String, String>>,
+    /// The values of [`LETTERS_TABLE`].
+    letters: BTreeMap<String, String>,
+    /// The file has a [`LETTERS_TABLE`] with content that is not in
+    /// `letters`: a damaged entry, or no table at all.
+    letters_damaged: bool,
 }
 
 /// Why a value cannot go into a layer.
@@ -65,6 +81,15 @@ pub enum SetError {
         /// What is wrong.
         reason: Invalid,
     },
+    /// The name or the value of a letter of [`LETTERS_TABLE`] has a form
+    /// that a settings file cannot hold.
+    #[error("{LETTERS_TABLE}.{letter}: {reason}")]
+    LetterInvalid {
+        /// The name of the letter.
+        letter: String,
+        /// What is wrong.
+        reason: Invalid,
+    },
 }
 
 impl Layer {
@@ -74,6 +99,8 @@ impl Layer {
             level,
             values: BTreeMap::new(),
             core: BTreeMap::new(),
+            letters: BTreeMap::new(),
+            letters_damaged: false,
         }
     }
 
@@ -164,6 +191,46 @@ impl Layer {
         old
     }
 
+    /// Every value of [`LETTERS_TABLE`] in this layer, `(letter of the
+    /// game, letter of the controller)` by name.
+    pub fn letters(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.letters.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    /// Sets the button of `letter` after a check of the form of both names;
+    /// an empty `button` is no button. The layer does not know the letters
+    /// of a controller: the app checks them when it uses them.
+    ///
+    /// # Errors
+    ///
+    /// [`SetError::LetterInvalid`]. Nothing changes.
+    pub fn set_letter(&mut self, letter: &str, button: &str) -> Result<(), SetError> {
+        check_letter(letter, button)?;
+        self.letters.insert(letter.to_owned(), button.to_owned());
+        Ok(())
+    }
+
+    /// Removes the button of `letter`.
+    pub fn remove_letter(&mut self, letter: &str) {
+        self.letters.remove(letter);
+    }
+
+    /// Whether the file holds a [`LETTERS_TABLE`] of any content, also a
+    /// damaged one.
+    pub fn has_letters_table(&self) -> bool {
+        self.letters_damaged || !self.letters.is_empty()
+    }
+
+    /// Removes [`LETTERS_TABLE`] whole, with what is damaged in it.
+    pub fn clear_letters(&mut self) {
+        self.letters.clear();
+        self.letters_damaged = false;
+    }
+
+    pub(crate) fn mark_letters_damaged(&mut self) {
+        self.letters_damaged = true;
+    }
+
     /// The number of keys set.
     pub fn len(&self) -> usize {
         self.values.len()
@@ -173,6 +240,25 @@ impl Layer {
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
+}
+
+/// Checks the form of a value of [`LETTERS_TABLE`].
+pub(crate) fn check_letter(letter: &str, button: &str) -> Result<(), SetError> {
+    let is_name = |s: &str| s.len() <= LETTER_NAME_MAX_LEN && crate::schema::is_segment(s);
+    let bad = if !is_name(letter) {
+        letter
+    } else if !button.is_empty() && !is_name(button) {
+        button
+    } else {
+        return Ok(());
+    };
+    Err(SetError::LetterInvalid {
+        letter: letter.to_owned(),
+        reason: Invalid::BadName {
+            value: bad.to_owned(),
+            max_len: LETTER_NAME_MAX_LEN,
+        },
+    })
 }
 
 /// Checks a core option value for a layer of `level`: not at the global

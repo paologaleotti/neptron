@@ -43,7 +43,10 @@ pub use builtin::{
     TV_WIDTHS, VERSION_KEY, VERTICAL_MODES, internal_resolution_scale,
 };
 pub use edit::{Change, EditError, edit};
-pub use layer::{CORE_KEY_MAX_LEN, CORE_TABLE, CORE_VALUE_MAX_LEN, Layer, SetError};
+pub use layer::{
+    CORE_KEY_MAX_LEN, CORE_TABLE, CORE_VALUE_MAX_LEN, LETTER_NAME_MAX_LEN, LETTERS_TABLE, Layer,
+    SetError,
+};
 pub use parse::{Issue, IssueKind, Parsed, parse_layer};
 pub use resolve::{LayerMismatch, Layers, Resolved, resolve, resolve_key};
 pub use schema::{

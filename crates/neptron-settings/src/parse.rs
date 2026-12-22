@@ -3,7 +3,7 @@ use std::fmt;
 use toml_edit::{Document, Item, TableLike};
 
 use crate::builtin::VERSION_KEY;
-use crate::layer::{CORE_TABLE, Layer, SetError};
+use crate::layer::{CORE_TABLE, LETTERS_TABLE, Layer, SetError};
 use crate::schema::{Entry, Invalid, Level, Schema, Value, ValueType, is_segment};
 
 /// The result of reading one settings file: the valid values, and a report of everything
@@ -163,10 +163,18 @@ impl Parser<'_> {
                 Some(prefix) => format!("{prefix}.{name}"),
                 None => name.to_owned(),
             };
+            // A quoted key of one segment, `"controls.letters"`, has the same
+            // path and is not the table.
+            let letters = prefix.is_some() && path == LETTERS_TABLE;
+            if letters && item.as_table_like().is_none_or(|t| t.is_empty()) {
+                self.parsed.layer.mark_letters_damaged();
+            }
             if prefix.is_none() && name == VERSION_KEY {
                 self.version(item, line);
             } else if let (None, CORE_TABLE, Some(cores)) = (prefix, name, item.as_table_like()) {
                 self.core(cores);
+            } else if let (true, Some(letters)) = (letters, item.as_table_like()) {
+                self.letters(letters);
             } else if !is_segment(name) {
                 self.issue(line, path, IssueKind::UnknownKey);
             } else if let Some(entry) = self.schema.get(&path) {
@@ -211,7 +219,8 @@ impl Parser<'_> {
                     }
                     Err(SetError::UnknownKey { .. })
                     | Err(SetError::CoreLevelNotAllowed { .. })
-                    | Err(SetError::CoreInvalid { .. }) => IssueKind::UnknownKey,
+                    | Err(SetError::CoreInvalid { .. })
+                    | Err(SetError::LetterInvalid { .. }) => IssueKind::UnknownKey,
                 },
             }
         };
@@ -248,6 +257,27 @@ impl Parser<'_> {
                 };
                 self.issue(line, path, kind);
             }
+        }
+    }
+
+    /// The `[controls.letters]` table: a damaged value loses only itself.
+    fn letters(&mut self, letters: &dyn TableLike) {
+        for (letter, item) in letters.iter() {
+            let reason = match item.as_str() {
+                None => Invalid::WrongType {
+                    expected: ValueType::Text,
+                    found: item.type_name(),
+                },
+                Some(button) => match self.parsed.layer.set_letter(letter, button) {
+                    Err(SetError::LetterInvalid { reason, .. }) => reason,
+                    // The form of the names is the only check of a letter.
+                    _ => continue,
+                },
+            };
+            self.parsed.layer.mark_letters_damaged();
+            let line = self.line_of(letters, letter, item);
+            let path = format!("{LETTERS_TABLE}.{letter}");
+            self.issue(line, path, IssueKind::Invalid { reason });
         }
     }
 
@@ -334,6 +364,62 @@ mod tests {
             ),
         ])
         .unwrap()
+    }
+
+    #[test]
+    fn the_letters_of_the_controls_are_read_at_every_level() {
+        let src = "[controls]\nlayout = \"box\"\n[controls.letters]\nl = \"r\"\nr3 = \"\"\n";
+        for level in Level::ORDER {
+            let parsed = parse_layer(&Schema::builtin(), level, src);
+            let letters: Vec<_> = parsed.layer.letters().collect();
+            assert_eq!(letters, [("l", "r"), ("r3", "")], "{level}");
+            let issues = usize::from(level == Level::Global);
+            assert_eq!(parsed.issues.len(), issues, "only the layout: {level}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_letter_loses_only_itself() {
+        let src = "[controls.letters]\na = 3\n\"B b\" = \"a\"\nx = \"y!\"\nl = \"r\"\n";
+        let parsed = parse_layer(&Schema::builtin(), Level::Game, src);
+        assert_eq!(parsed.layer.letters().collect::<Vec<_>>(), [("l", "r")]);
+        let keys: Vec<_> = parsed.issues.iter().map(|i| i.key.as_deref()).collect();
+        assert_eq!(
+            keys,
+            [
+                Some("controls.letters.a"),
+                Some("controls.letters.B b"),
+                Some("controls.letters.x")
+            ]
+        );
+        assert!(parsed.layer.has_letters_table());
+        for (src, held) in [
+            ("[controls]\nletters = 3\n", true),
+            ("[controls.letters]\n", true),
+            ("[controls.letters]\na = 3\n", true),
+            ("[controls.letters]\na = \"wheel\"\n", true),
+            ("[controls]\nlayout = \"box\"\n", false),
+            ("controls = 1\n", false),
+            ("[\"controls.letters\"]\nl = \"r\"\n", false),
+        ] {
+            let mut layer = parse_layer(&Schema::builtin(), Level::Game, src).layer;
+            assert_eq!(layer.has_letters_table(), held, "{src}");
+            layer.clear_letters();
+            assert!(!layer.has_letters_table(), "{src}");
+        }
+        let long = "m".repeat(crate::LETTER_NAME_MAX_LEN + 1);
+        for src in [
+            "[controls]\nletters = 3\n",
+            "controls = 1\n",
+            "[\"controls.letters\"]\nl = \"r\"\n",
+            "\"controls.letters\" = 3\n",
+            &format!("[controls.letters]\nl = \"{long}\"\n"),
+            &format!("[controls.letters]\n{long} = \"l\"\n"),
+        ] {
+            let parsed = parse_layer(&Schema::builtin(), Level::Game, src);
+            assert_eq!(parsed.layer.letters().count(), 0);
+            assert_eq!(parsed.issues.len(), 1, "{src}");
+        }
     }
 
     #[test]

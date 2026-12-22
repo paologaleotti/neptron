@@ -1,7 +1,7 @@
 use toml_edit::{DocumentMut, InlineTable, Item, Table, TableLike};
 
 use crate::builtin::{SCHEMA_VERSION, VERSION_KEY};
-use crate::layer::{CORE_TABLE, Layer, SetError, check_core};
+use crate::layer::{CORE_TABLE, LETTERS_TABLE, Layer, SetError, check_core, check_letter};
 use crate::parse::{LineIndex, strip_bom};
 use crate::schema::{Level, Schema, Value};
 
@@ -36,6 +36,21 @@ pub enum Change<'a> {
         /// The key of the core option.
         key: &'a str,
     },
+    /// Sets the button of a letter in `[controls.letters]`; an empty text
+    /// is no button.
+    SetLetter {
+        /// The name of the letter of the game.
+        letter: &'a str,
+        /// The name of the letter of the controller.
+        button: &'a str,
+    },
+    /// Removes the button of a letter, so the level below applies.
+    UnsetLetter {
+        /// The name of the letter of the game.
+        letter: &'a str,
+    },
+    /// Removes `[controls.letters]` whole, also a damaged one.
+    ClearLetters,
 }
 
 /// Why a settings file cannot be edited. The file text stays as it was.
@@ -99,6 +114,13 @@ pub fn edit(
                 &Value::Text((*value).to_owned()),
             )?,
             Change::UnsetCore { core, key } => unset(doc.as_table_mut(), &core_path(core, key))?,
+            Change::SetLetter { letter, button } => set(
+                doc.as_table_mut(),
+                &letter_path(letter),
+                &Value::Text((*button).to_owned()),
+            )?,
+            Change::UnsetLetter { letter } => unset(doc.as_table_mut(), &letter_path(letter))?,
+            Change::ClearLetters => clear(doc.as_table_mut(), LETTERS_TABLE),
         }
     }
     record_version(doc.as_table_mut())?;
@@ -121,6 +143,9 @@ fn check(schema: &Schema, level: Level, change: &Change<'_>) -> Result<(), SetEr
         Change::SetCore { core, key, value } => check_core(level, core, key, value),
         // A removal needs only a path that a set could have written.
         Change::UnsetCore { core, key } => check_core(Level::Game, core, key, "x"),
+        Change::SetLetter { letter, button } => check_letter(letter, button),
+        Change::UnsetLetter { letter } => check_letter(letter, ""),
+        Change::ClearLetters => Ok(()),
     }
 }
 
@@ -128,6 +153,26 @@ fn check(schema: &Schema, level: Level, change: &Change<'_>) -> Result<(), SetEr
 /// proves.
 fn core_path(core: &str, key: &str) -> String {
     format!("{CORE_TABLE}.{core}.{key}")
+}
+
+/// The dotted path of a letter: its name is a key segment, as
+/// `check_letter` proves.
+fn letter_path(letter: &str) -> String {
+    format!("{LETTERS_TABLE}.{letter}")
+}
+
+/// Removes the item at `path` whatever it holds, then its table when the
+/// removal left it with no item and no comment. A parent that is no table
+/// holds no such item.
+fn clear(root: &mut Table, path: &str) {
+    let (parents, last) = path.split_once('.').unwrap_or(("", path));
+    let Some(parent) = root.get_mut(parents).and_then(Item::as_table_like_mut) else {
+        return;
+    };
+    parent.remove(last);
+    if parent.is_empty() && !has_comment(root, parents) {
+        root.remove(parents);
+    }
 }
 
 fn set(root: &mut Table, key: &str, value: &Value) -> Result<(), EditError> {
@@ -445,6 +490,73 @@ fceumm_palette = \"raw\"
             assert_eq!(parsed.layer.get("a.b.c"), Some(&Value::Bool(true)), "{out}");
             assert_eq!(parsed.issues.len(), usize::from(src.contains('x')), "{out}");
         }
+    }
+
+    #[test]
+    fn a_letter_is_set_unset_and_cleared_beside_the_layout() {
+        let src = "schema_version = 1\n\n[controls]\nlayout = \"box\"\n";
+        let set = [
+            Change::SetLetter {
+                letter: "l",
+                button: "r",
+            },
+            Change::SetLetter {
+                letter: "r3",
+                button: "",
+            },
+        ];
+        let out = global(src, &set).unwrap();
+        assert_eq!(
+            out,
+            format!("{src}\n[controls.letters]\nl = \"r\"\nr3 = \"\"\n")
+        );
+        let one = global(&out, &[Change::UnsetLetter { letter: "r3" }]).unwrap();
+        assert!(one.contains("l = \"r\"") && !one.contains("r3"), "{one}");
+        assert_eq!(global(&out, &[Change::ClearLetters]).unwrap(), src);
+        let bad = Change::SetLetter {
+            letter: "l.x",
+            button: "r",
+        };
+        assert!(matches!(global(src, &[bad]), Err(EditError::Rejected(_))));
+    }
+
+    #[test]
+    fn a_letters_write_keeps_the_comments_and_the_unknown_keys() {
+        let head = "schema_version = 1\n\n# my controls\n[controls]\nlayout = \"box\" # a box\nfuture = 1\n\n[controls.other]\nx = 2\n";
+        let src = format!(
+            "{head}\n# my buttons\n[controls.letters]\n# the punch\nl = \"r\" # was l\nwheel = \"w\"\nnew_key = 3\n"
+        );
+        let changes = [
+            Change::SetLetter {
+                letter: "l",
+                button: "x",
+            },
+            Change::SetLetter {
+                letter: "x",
+                button: "moved_r_by_l",
+            },
+        ];
+        let out = global(&src, &changes).unwrap();
+        let set = src.replace("l = \"r\"", "l = \"x\"");
+        assert_eq!(out, format!("{set}x = \"moved_r_by_l\"\n"));
+        let out = global(&out, &[Change::UnsetLetter { letter: "x" }]).unwrap();
+        assert_eq!(out, set);
+        assert_eq!(global(&out, &[Change::ClearLetters]).unwrap(), head);
+    }
+
+    #[test]
+    fn a_reset_removes_damaged_letters_too() {
+        for src in [
+            "schema_version = 1\n[controls]\nletters = 3\n",
+            "schema_version = 1\n[controls.letters]\nl = 3\n[controls.letters.x]\ny = 1\n",
+            "schema_version = 1\ncontrols = { letters = { l = \"r\" } }\n",
+            "schema_version = 1\n",
+        ] {
+            let out = global(src, &[Change::ClearLetters]).unwrap();
+            assert_eq!(out, "schema_version = 1\n", "{src}");
+        }
+        let src = "schema_version = 1\ncontrols = 3\n";
+        assert_eq!(global(src, &[Change::ClearLetters]).unwrap(), src);
     }
 
     #[test]
