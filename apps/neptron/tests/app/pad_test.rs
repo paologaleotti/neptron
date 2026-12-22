@@ -12,7 +12,7 @@ use neptron_ui::snapshot::{DrawKind, PadLetter, PadTest, PartLook};
 
 use crate::players::pad;
 use crate::remapping::open_pad_page;
-use crate::rig::{Rig, in_child, test_name};
+use crate::rig::{Rig, in_child, in_child_with, test_name};
 
 const MS: u64 = 1_000_000;
 
@@ -477,6 +477,213 @@ fn a_controller_of_the_kind_other_shows_the_grid_of_its_raw_inputs() {
         rig.frames(2);
         rig.tap(&[Control::B]);
         assert!(!is_open(&mut rig));
+        rig.finish();
+    });
+}
+
+/// The script of a game whose core names its buttons and reports the
+/// stick it reads on port 0.
+const NAMED: &str = "neptron-testcore 11\ncontrollers\ndescriptors\n";
+
+/// The part of the report of the core that says that the left stick is up.
+/// The dead zone changes the number, so the sign alone counts.
+const STICK_UP: &str = " ly -";
+
+/// The script of a game whose core names no button.
+const UNNAMED: &str = "neptron-testcore 11\ncontrollers\n";
+
+/// A rig with the test game `Racer` of the system `testpad`, whose
+/// script is `script`.
+fn game_rig(dir: &std::path::Path, script: &str) -> Rig {
+    let mut rig = crate::pads::pad_rig(dir);
+    let roms = rig.paths.roms().join("testpad");
+    std::fs::write(roms.join("Racer.ntc"), script).expect("the game");
+    rig.boot(Some(crate::pads::racer()));
+    assert!(rig.shell().in_game());
+    rig
+}
+
+/// Runs `frames` frames and counts those whose call into the core reported
+/// the left stick up. The core log holds the lines of one call only.
+fn frames_with_stick_up(rig: &mut Rig, frames: u32) -> usize {
+    (0..frames)
+        .filter(|_| {
+            rig.frames(1);
+            rig.shell().core_log().iter().any(|l| l.contains(STICK_UP))
+        })
+        .count()
+}
+
+const A_BIT: u16 = 1 << 8;
+const B_BIT: u16 = 1;
+
+/// Which of A and B the core read for the frame on screen. The core mixes
+/// its buttons into the noise of its picture.
+fn core_buttons(rig: &mut Rig) -> u16 {
+    let scene = rig.display.frames().last().expect("a frame").scene;
+    let screen = rig.display.screen().expect("the screen");
+    let (dest, crop) = (scene.dest, scene.crop);
+    let shows = |frame: u64, buttons: u16| {
+        [(5, 7), (100, 40), (160, 120), (31, 200), (300, 90)]
+            .into_iter()
+            .all(|(x, y)| {
+                let sx = dest.x as u32 + (2 * x + 1) * dest.w / (2 * crop.w);
+                let sy = dest.y as u32 + (2 * y + 1) * dest.h / (2 * crop.h);
+                let (x, y) = (crop.x as u32 + x, crop.y as u32 + y);
+                let v = neptron_testcore::pixel(
+                    neptron_testcore::PixelFormat::Xrgb8888,
+                    frame,
+                    buttons,
+                    x,
+                    y,
+                );
+                screen.pixel(sx, sy) == Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+            })
+    };
+    let masks = [0, A_BIT, B_BIT, A_BIT | B_BIT];
+    (0..2_000)
+        .find_map(|n| masks.into_iter().find(|m| shows(n, *m)))
+        .expect("the screen shows a frame of the core")
+}
+
+/// Opens the test of player 1 from the quick menu, with the keyboard.
+fn open_test_in_game(rig: &mut Rig) {
+    rig.open_menu();
+    crate::tv::dismiss_notices(rig);
+    assert_eq!(rig.screen(), "quick-menu");
+    rig.focus("Settings");
+    rig.tap(&[Control::A]);
+    rig.focus("Input");
+    rig.tap(&[Control::A]);
+    rig.focus("Player 1");
+    rig.tap(&[Control::A]);
+    rig.frames(2);
+    open_test(rig);
+}
+
+#[test]
+#[ignore = "tier 2"]
+fn in_a_game_the_test_gives_the_words_of_the_game_and_the_game_reads_nothing() {
+    let name = test_name(
+        module_path!(),
+        "in_a_game_the_test_gives_the_words_of_the_game_and_the_game_reads_nothing",
+    );
+    in_child_with(&name, NAMED, |dir| {
+        let mut rig = game_rig(dir, NAMED);
+        let one = rig.plug(pad(1));
+        rig.frames(10);
+        open_test_in_game(&mut rig);
+        let test = shown(&mut rig);
+        assert_eq!(line(&test, "Game:"), None, "no letter yet");
+
+        rig.pads.set(one, PadButton::West, true);
+        rig.frames(2);
+        assert_eq!(
+            line(&shown(&mut rig), "Game:").as_deref(),
+            Some("Weak Punch")
+        );
+        rig.pads.set(one, PadButton::West, false);
+        rig.pads.set(one, PadButton::LeftStick, true);
+        rig.frames(2);
+        assert_eq!(line(&shown(&mut rig), "Game:").as_deref(), Some("not used"));
+        rig.pads.set(one, PadButton::LeftStick, false);
+
+        // The game is paused under the test: it reads no input of it.
+        rig.pads.set_axis(one, PadAxis::LeftY, -20_000);
+        let mut read = frames_with_stick_up(&mut rig, 10);
+        rig.pads.set_axis(one, PadAxis::LeftY, 0);
+        rig.frames(2);
+        rig.tap(&[Control::B]);
+        assert!(!is_open(&mut rig));
+        for _ in 0..3 {
+            rig.tap(&[Control::B]);
+        }
+        rig.focus("Resume");
+        rig.hold(&[Control::A]);
+        read += frames_with_stick_up(&mut rig, 1);
+        rig.release(&[Control::A]);
+        read += frames_with_stick_up(&mut rig, 10);
+        assert!(!rig.shell().paused(), "the game runs");
+        assert_eq!(read, 0, "the game read the stick of the test");
+
+        // The same move reaches the running game, so its report shows a leak.
+        rig.pads.set_axis(one, PadAxis::LeftY, -20_000);
+        assert!(frames_with_stick_up(&mut rig, 5) > 0);
+        rig.finish();
+    });
+}
+
+#[test]
+#[ignore = "tier 2"]
+fn with_no_names_from_the_core_the_test_in_a_game_has_no_game_line() {
+    let name = test_name(
+        module_path!(),
+        "with_no_names_from_the_core_the_test_in_a_game_has_no_game_line",
+    );
+    in_child_with(&name, UNNAMED, |dir| {
+        let mut rig = game_rig(dir, UNNAMED);
+        let one = rig.plug(pad(1));
+        rig.frames(10);
+        open_test_in_game(&mut rig);
+        rig.pads.set(one, PadButton::West, true);
+        rig.frames(2);
+        let test = shown(&mut rig);
+        assert_eq!(
+            line(&test, "Last:").as_deref(),
+            Some("West button = Y, left button")
+        );
+        assert_eq!(line(&test, "Game:"), None);
+        rig.pads.set(one, PadButton::West, false);
+        rig.frames(2);
+        rig.tap(&[Control::B]);
+        assert!(!is_open(&mut rig));
+        rig.finish();
+    });
+}
+
+#[test]
+#[ignore = "tier 2"]
+fn the_a_and_b_that_leave_the_test_do_not_reach_the_game_after_resume() {
+    let name = test_name(
+        module_path!(),
+        "the_a_and_b_that_leave_the_test_do_not_reach_the_game_after_resume",
+    );
+    in_child_with(&name, UNNAMED, |dir| {
+        let mut rig = game_rig(dir, UNNAMED);
+        let one = rig.plug(pad(1));
+        rig.frames(10);
+        assert_eq!(core_buttons(&mut rig), 0);
+        open_test_in_game(&mut rig);
+        rig.pads.set(one, PadButton::East, true);
+        rig.pads.set(one, PadButton::South, true);
+        rig.until(120, "the leave", |r| !is_open(r));
+        rig.frames(5);
+        assert_eq!(
+            rig.focused().as_deref(),
+            Some(neptron::pad_page::TEST_LABEL),
+            "the hold does nothing in the menu"
+        );
+
+        // The pad keeps A and B down while the keyboard resumes the game.
+        for _ in 0..3 {
+            rig.tap(&[Control::B]);
+        }
+        rig.focus("Resume");
+        rig.tap(&[Control::A]);
+        assert!(!rig.shell().paused(), "the game runs");
+        for _ in 0..30 {
+            assert_eq!(core_buttons(&mut rig), 0, "the hold reached the game");
+            rig.frames(1);
+        }
+
+        // After the release the same buttons reach the game.
+        rig.pads.set(one, PadButton::East, false);
+        rig.pads.set(one, PadButton::South, false);
+        rig.frames(3);
+        rig.pads.set(one, PadButton::East, true);
+        rig.pads.set(one, PadButton::South, true);
+        rig.frames(5);
+        assert_eq!(core_buttons(&mut rig), A_BIT | B_BIT);
         rig.finish();
     });
 }

@@ -31,7 +31,7 @@ fn catalog() -> Catalog {
     .expect("the test catalog")
 }
 
-fn pad_rig(dir: &std::path::Path) -> Rig {
+pub(crate) fn pad_rig(dir: &std::path::Path) -> Rig {
     let mut rig = Rig::new(dir);
     rig.catalog = Some(catalog());
     let link = rig.paths.cores.join("testpad_libretro.so");
@@ -44,7 +44,7 @@ fn pad_rig(dir: &std::path::Path) -> Rig {
     rig
 }
 
-fn racer() -> NextRun {
+pub(crate) fn racer() -> NextRun {
     NextRun {
         pads: Vec::new(),
         game: Some(GameRef {
