@@ -60,15 +60,16 @@ pub enum DialogEvent {
 ///
 /// The first button is the safe choice: the one that changes nothing or
 /// that gives the old state back (`Cancel`, `Later`, `Revert`). Every
-/// dialog opens with the focus on it.
+/// dialog but [`Dialog::on_trial`] opens with the focus on it.
 ///
 /// Back never chooses in a dialog with two buttons or more: a player who
 /// maps a pad can have accept and back swapped, and must not cancel or
 /// confirm by mistake. Only accept chooses there, the focused button. A
 /// dialog with one button closes on accept or back, because both can only
 /// mean that button. A dialog with no buttons closes on back.
-/// [`Dialog::reverting`] is the one other rule: back chooses the safe
-/// button at any focus.
+/// Two dialogs have another rule, because a countdown gives the old state
+/// back with no answer: [`Dialog::reverting`] and [`Dialog::on_trial`].
+/// There back chooses the safe button at any focus.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Dialog {
     focus: usize,
@@ -110,7 +111,20 @@ impl Dialog {
         }
     }
 
-    /// True for a dialog made by [`Dialog::reverting`].
+    /// A dialog with the focus on the button `keep`, where back chooses the
+    /// safe first button at once, at any focus. It is for the trial of a
+    /// controller map alone: the new map drives the dialog and a countdown
+    /// gives the old map back, so an accept that arrives says that the map
+    /// works, and a player whose map does not work needs no answer.
+    pub fn on_trial(keep: usize) -> Self {
+        Self {
+            focus: keep,
+            back: BackRule::ChoosesSafe,
+        }
+    }
+
+    /// True for a dialog made by [`Dialog::reverting`] or
+    /// [`Dialog::on_trial`].
     pub fn reverts_on_back(&self) -> bool {
         self.back == BackRule::ChoosesSafe
     }
@@ -123,8 +137,8 @@ impl Dialog {
     /// Applies one action to a dialog with `buttons` buttons: left and
     /// right move the focus, and accept chooses the focused button. Back
     /// closes a dialog with no buttons, chooses the button of a dialog that
-    /// has one, and does nothing in any other dialog, unless the dialog is
-    /// [`Dialog::reverting`]. Every other action does nothing.
+    /// has one, and does nothing in any other dialog, unless
+    /// [`Self::reverts_on_back`]. Every other action does nothing.
     pub fn handle(&mut self, action: UiAction, buttons: usize) -> DialogEvent {
         self.focus = self.focus.min(buttons.saturating_sub(1));
         let target = match action {
@@ -274,7 +288,9 @@ impl Dialog {
         clipped
     }
 
-    fn draw_buttons(
+    /// Draws the row of `buttons` alone, centred at the bottom of `area`,
+    /// for a screen that asks its question with no box.
+    pub(crate) fn draw_buttons(
         &self,
         frame: &mut UiFrame,
         theme: &Theme,

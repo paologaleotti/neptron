@@ -54,8 +54,9 @@ pub use generic_layout::{
     JoystickCounts, MIN_GENERIC_BUTTONS, NotAGamepad, dpad_axis_values,
 };
 pub use guided::{
-    GUIDED_STEPS, Guided, GuidedMapping, GuidedNote, MAP_AXIS_RELEASE, MAP_IDLE_TIMEOUT_NS,
+    AxisEnd, Guided, GuidedMapping, GuidedNote, MAP_AXIS_RELEASE, MAP_IDLE_TIMEOUT_NS,
     MAP_RELEASE_HINT_NS, MAP_SKIP_HOLD_NS, MAP_SKIP_REST_HOLD_NS, MAP_TOTAL_TIMEOUT_NS, Prompt,
+    guided_steps,
 };
 pub use hotkeys::{
     BLIND_RECOVERY_COMBO, BLIND_RECOVERY_HOLD_NS, Hotkey, Hotkeys, QUICK_MENU_COMBO,
@@ -66,7 +67,8 @@ pub use key_map::{KEY_MAP, key_control, looks_like_keyboard, mapped_keys_down};
 pub use keyboards::{EvdevKeyboards, INPUT_DIR, KEYBOARD_SCAN_INTERVAL_POLLS};
 pub use kind::{
     ControllerKind, KIND_PAD_MIN_AXES, KIND_STICK_MAX_AXES, KIND_STICK6_MAX_BUTTONS,
-    KIND_STICK6_MIN_BUTTONS, KIND_STICK8_MIN_BUTTONS, KINDS, Place, STICK_WORDS, propose_kind,
+    KIND_STICK6_MIN_BUTTONS, KIND_STICK8_MIN_BUTTONS, KINDS, KindSource, ListedController, Place,
+    STICK_WORDS, kind_of, propose_kind,
 };
 pub use mapper::{Mapper, MapperError};
 pub use mapping_file::{

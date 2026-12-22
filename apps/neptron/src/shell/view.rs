@@ -202,7 +202,11 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             ),
             AUDIO_PAGE => pages::audio_page(&self.config, names),
             ADVANCED_PAGE => pages::advanced_page(&self.config, names),
-            INPUT_PAGE => pages::input_page(&self.config, names, &self.roster()),
+            INPUT_PAGE => {
+                let roster = self.roster();
+                let kinds = self.known_kinds(&roster);
+                pages::input_page(&self.config, names, &roster, &kinds)
+            }
             QUICK_MENU_PAGE => {
                 let machine = self.machine();
                 let shown = self.game_core().is_some_and(|(system, core)| {
@@ -294,21 +298,6 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             Some(&self.guard.active().monitor.profile().kind),
             &self.offers,
         )
-    }
-
-    /// The page of the controller on `port`, from the roster and the map
-    /// that the source reads.
-    fn pad_page(&self, page: PageId, port: u8) -> SettingsPage {
-        let roster = self.roster();
-        let entry = roster.get(port);
-        let map = entry.and_then(|e| match &self.stage {
-            Stage::List(list) => list.input.pad_map(e.pad.key()),
-            Stage::Game(game) => game.session.input().pad_map(e.pad.key()),
-            Stage::Ended => None,
-        });
-        let label = pages::port_label(port);
-        let writable = self.pad_maps.locked().is_none();
-        crate::pad_page::pad_page_rows(page, &label, entry, map, (self.in_game(), writable))
     }
 
     /// The class of the monitor that the guard gave the engine: the one

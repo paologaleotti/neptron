@@ -10,8 +10,8 @@
 
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
 use neptron_input::{
-    ControllerKind, GAMEPAD_DEVICE_BASE, PLAYER_PORTS, PadKey, PadRoster, PadTest as Model,
-    TestLeave, TestStep, Watch, propose_kind,
+    ControllerKind, GAMEPAD_DEVICE_BASE, PLAYER_PORTS, PadFacts, PadKey, PadRoster,
+    PadTest as Model, TestLeave, TestStep, Watch,
 };
 use neptron_ui::snapshot::NoticeKind;
 
@@ -37,10 +37,8 @@ pub(super) struct TestRun {
     changes: u64,
     /// The name on screen.
     name: String,
-    /// The whole name: its last word can be the one that tells the kind.
-    full_name: String,
-    /// The kind, from the first watched state.
-    kind: Option<ControllerKind>,
+    kind: ControllerKind,
+    facts: PadFacts,
     model: Model,
     /// The words of the game for the port, in a game whose core gave
     /// input descriptors for it.
@@ -62,6 +60,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         let key = entry.pad.key();
         let name = fit_name(&entry.pad.name, TEST_NAME_MAX_CHARS);
         let game = self.game_words(port);
+        let (kind, _) = self.kind_of_pad(&entry.pad);
+        let facts = self.pad_facts_of(key).unwrap_or_default();
         if !self.watch_pad(Some(key)) {
             return false;
         }
@@ -74,8 +74,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             port,
             changes: self.roster_changes(),
             name,
-            full_name: entry.pad.name.clone(),
-            kind: None,
+            kind,
+            facts,
             model: Model::new(now_ns),
             game,
         });
@@ -104,9 +104,6 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
             Watch::Pad(pad) => pad,
         };
-        let kind = *run
-            .kind
-            .get_or_insert_with(|| propose_kind(pad.layout, &run.full_name));
         match run.model.update(&pad, now_ns) {
             TestStep::Stay => {}
             TestStep::Leave(why) => {
@@ -128,7 +125,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 0
             },
             name: &run.name,
-            kind,
+            kind: run.kind,
+            pad: run.facts,
             game: run.game.as_deref(),
         };
         self.snap.pad_test = Some(test_view(&run.model, &facts, now_ns));
@@ -186,7 +184,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
 
     /// Sets the pad that the source of the stage watches. False when the
     /// stage has no source.
-    fn watch_pad(&mut self, pad: Option<PadKey>) -> bool {
+    pub(super) fn watch_pad(&mut self, pad: Option<PadKey>) -> bool {
         match &mut self.stage {
             Stage::List(list) => list.input.watch(pad),
             Stage::Game(game) => game.session.watch(pad),

@@ -5,7 +5,7 @@ use crate::icons::{self, ICON_ADVANCE_PX, ICON_CHARS};
 use crate::input::UiAction;
 use crate::intent::{Intent, Value};
 use crate::metrics::RowShape;
-use crate::snapshot::{ChoiceOption, Level, MenuItem, SettingValue};
+use crate::snapshot::{ChoiceOption, Level, MenuItem, PadDrawing, PadRow, SettingValue};
 use crate::text::{self, Align, StackText};
 use crate::theme::Theme;
 use crate::tree::{RowKind, TreeRow, WidgetKind};
@@ -145,6 +145,7 @@ impl SettingsList {
         match item.value {
             SettingValue::Page(_) | SettingValue::Link { .. } => RowKind::Page,
             SettingValue::Choice { .. } if self.pickers => RowKind::Page,
+            SettingValue::Action(_) if item.opens => RowKind::Page,
             SettingValue::Action(_) => RowKind::Action,
             SettingValue::Text(_) => RowKind::Info,
             SettingValue::Toggle(_) | SettingValue::Number { .. } | SettingValue::Choice { .. } => {
@@ -163,6 +164,7 @@ impl SettingsList {
         match (self.kind(item), &item.value) {
             (RowKind::Disabled | RowKind::Info, _) => "",
             (RowKind::Page, _) => HINT_OPEN,
+            (RowKind::Action, _) if item.pad.is_some() => HINT_CHANGE,
             (RowKind::Action, _) => HINT_CHOOSE,
             (RowKind::Value, SettingValue::Number { .. }) => HINT_STEP,
             (RowKind::Value, _) => HINT_CHANGE,
@@ -207,6 +209,18 @@ impl SettingsList {
 
     /// Draws the visible rows.
     pub fn draw(&self, frame: &mut UiFrame, theme: &Theme, items: &[MenuItem]) {
+        self.draw_live(frame, theme, items, None);
+    }
+
+    /// Draws the visible rows, with a mark on each row whose control is
+    /// held in `live`.
+    pub fn draw_live(
+        &self,
+        frame: &mut UiFrame,
+        theme: &Theme,
+        items: &[MenuItem],
+        live: Option<&PadDrawing>,
+    ) {
         let len = items.len();
         let icons = items.iter().any(|item| item.icon.is_some());
         let lines = |i: usize, scrolls: bool| {
@@ -227,6 +241,11 @@ impl SettingsList {
                     labels: self.labels,
                     icons,
                 };
+                if let Some(pad) = &item.pad {
+                    draw_pad_row(frame, theme, row, (item, pad), look, live);
+                    shown += 1;
+                    continue;
+                }
                 let beside = self.shape == RowShape::OneLine && keeps_columns(item);
                 if row_lines > 1 && !beside {
                     draw_tall_row(frame, theme, row, line_px, item, look);
@@ -256,6 +275,9 @@ impl SettingsList {
             };
             need <= room.w
         };
+        if item.pad.is_some() {
+            return 1;
+        }
         let one_line = match (&item.value, &item.unavailable) {
             (SettingValue::Text(text), None) => fits(text, padded),
             (SettingValue::Link { text, .. }, None) => fits(text, inner),
@@ -457,6 +479,81 @@ fn draw_tall_row(
     }
 }
 
+/// The characters of the letter column of a row of a controller: the
+/// longest letter, `Select`.
+const LETTER_CHARS: usize = 6;
+/// The space between the letter and the place of such a row, in pixels:
+/// less than a character, so the longest place and input fit a portrait
+/// row.
+const PAD_COLUMN_GAP_PX: u32 = 3;
+/// The side of the mark of a held control, in pixels.
+const HELD_MARK_PX: u32 = 7;
+
+/// Draws a row of the page of a controller: the letter, its place and its
+/// input, which ends at the edge of the row: such a row has no arrow. A
+/// row with no place starts after the room of an icon, which holds a mark
+/// while the control is held.
+fn draw_pad_row(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    row: Rect,
+    (item, pad): (&MenuItem, &PadRow),
+    look: Look,
+    live: Option<&PadDrawing>,
+) {
+    let (color, dim) = row_colors(frame, theme, row, item, look.kind, look.focused);
+    let drawn = live.is_some_and(|d| d.kind != crate::snapshot::DrawKind::Other);
+    let (inner, _) = columns(row, theme, !drawn);
+    let letter_color = match (look.focused, drawn) {
+        (false, true) => theme.colors.accent,
+        _ => color,
+    };
+    if !drawn && live.is_some_and(|d| d.is_held(pad.control)) {
+        let (padded, _) = columns(row, theme, false);
+        let y = add(row.y, row.h.saturating_sub(HELD_MARK_PX) / 2);
+        let mark = Rect::new(add(padded.x, 1), y, HELD_MARK_PX, HELD_MARK_PX);
+        let mark_color = if look.focused {
+            color
+        } else {
+            theme.colors.accent
+        };
+        frame.scene.rect(mark, mark_color);
+    }
+    let letter_clipped = text::draw_in(
+        &mut frame.scene,
+        inner,
+        Align::Left,
+        letter_color,
+        &item.label,
+    );
+    let place_x = font::char_count_width(LETTER_CHARS) + PAD_COLUMN_GAP_PX;
+    let mut used = font::text_width(&item.label);
+    let mut clipped = letter_clipped;
+    if !pad.place.is_empty() {
+        let room = inner.w.saturating_sub(place_x);
+        let place = Rect::new(add(inner.x, place_x), row.y, room, row.h);
+        clipped |= text::draw_in(&mut frame.scene, place, Align::Left, color, &pad.place);
+        used = place_x + font::text_width(&pad.place);
+    }
+    let input = match (&item.value, &item.note) {
+        (_, Some(note)) => note.as_str(),
+        (SettingValue::Text(text), None) => text.as_str(),
+        _ => "",
+    };
+    let gap = used + font::ADVANCE;
+    let input_box = Rect::new(add(inner.x, gap), row.y, inner.w.saturating_sub(gap), row.h);
+    text::draw_short(&mut frame.scene, input_box, Align::Right, dim, input);
+    push(
+        frame,
+        item,
+        look.kind,
+        row,
+        Some(input),
+        look.focused,
+        clipped,
+    );
+}
+
 /// Fills the bar of a focused row and gives the colours of its text and
 /// of its dim text.
 fn row_colors(
@@ -560,15 +657,7 @@ fn draw_row(
     if let (SettingValue::Action(_), Some(note), None) =
         (&item.value, &item.note, &item.unavailable)
     {
-        draw_link(
-            frame,
-            row,
-            inner,
-            item,
-            (note, RowKind::Action),
-            color,
-            focused,
-        );
+        draw_link(frame, row, inner, item, (note, kind), color, focused);
         return;
     }
     if let (SettingValue::Action(_) | SettingValue::Page(_), None) =
@@ -923,6 +1012,8 @@ mod tests {
             picture: None,
             note: None,
             icon: None,
+            pad: None,
+            opens: false,
         }
     }
 

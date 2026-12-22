@@ -2,7 +2,8 @@
 //! acts itself.
 
 use crate::snapshot::{
-    ActionId, GameId, GameSource, Level, NoticeId, PageId, PictureScope, ProfileId, SettingKey,
+    ActionId, DrawKind, GameId, GameSource, Level, NoticeId, PageId, PictureScope, ProfileId,
+    SettingKey,
 };
 
 /// A request from the UI to the app.
@@ -71,10 +72,18 @@ pub enum Intent {
     /// The player chose the second button of a notice with a choice
     /// ([`crate::snapshot::Notice::choice`]). The app removes the notice.
     AcceptNotice(NoticeId),
-    /// Keep the map of the guided mapping on show.
+    /// Keep the map on trial of the mapping on show.
     KeepPadMapping,
-    /// End the guided mapping on show with no change.
+    /// End the mapping on show with no change.
     CancelPadMapping,
+    /// Start the guided mapping again, from the trial of its map.
+    RedoPadMapping,
+    /// Give the controller of the mapping on show this kind.
+    ChoosePadKind(DrawKind),
+    /// The new input has a letter already: the two letters swap inputs.
+    SwapPadInput,
+    /// Map only the letters that the new map lacks for the menus.
+    MapMissingControls,
     /// Leave the test screen of a controller.
     LeavePadTest,
     /// A step of the picture position screen.

@@ -96,6 +96,11 @@ impl Paths {
         self.config().join("input").join("pads.toml")
     }
 
+    /// `data/input/controllers.toml`, the controllers whose kind is known.
+    pub fn controllers(&self) -> PathBuf {
+        self.data.join("input").join("controllers.toml")
+    }
+
     /// `state/config/notices.toml`, the one-time notices shown already.
     pub fn notices(&self) -> PathBuf {
         self.config().join("notices.toml")

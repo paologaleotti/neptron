@@ -45,13 +45,13 @@ The community database `SDL_GameControllerDB` knows many more pads than the buil
 - **The order of the files.** `SdlGamepads::open` takes the mapping files in priority order: the NEPTRON file, then the community file. It gives the lines to SDL3 in the reverse order, the community file first. Because the later call wins for a GUID, a NEPTRON line replaces a community line, and both replace a built-in line.
 - **The platform.** The file has lines for every platform. The same parser reads it, and keeps only the lines with `platform:Linux` (the platform name that SDL3 gives on the image). At the pin there are 752 Linux lines of 2329.
 - **A pad that SDL3 knows already.** A community line for a GUID replaces the built-in line of that GUID. This is intended: the community database is newer and wider than the built-in database of a pinned SDL3, and it gets its corrections first. Example: for the Mad Catz stick `0738:8838` (GUID `03000000380700003888000010010000`) the built-in line of SDL 3.4.12 also binds the left stick press to axis 0; the community line does not.
-- **A wrong community line.** The player maps the pad again with `Set up this controller`: the map of the player comes first of all the sources. A line that is wrong for every owner of a pad goes to the NEPTRON file, with the source cited, and is reported upstream.
+- **A wrong community line.** The player maps the pad again with `Set up`: the map of the player comes first of all the sources. A line that is wrong for every owner of a pad goes to the NEPTRON file, with the source cited, and is reported upstream.
 - **A missing file.** An image built without the package, or a run on a host, has no community file. That is not an error: one notice goes to the log, and input opens. A damaged line is skipped with a notice, as in the NEPTRON file.
 - **The cost.** The source reads the file once per run, when it opens, before the first frame and off the frame loop; this is accepted. The pure parse of the file at the pin (606 kB, 2329 mappings, 752 for Linux) takes 10.4 ms on the development host (Apple M1 Pro, dev profile with no optimisation, at the low priority of xtask). The estimate for the release profile of the image is 1 ms or less on the host and 5 to 10 ms on a Raspberry Pi 3 (Cortex-A53, 1.2 GHz). The 752 calls of `SDL_AddGamepadMapping` add a few milliseconds on the Pi 3: each call searches some 1000 mappings of SDL3 for the GUID. A measure on the Pi is in `docs/hardware-checklist.md`. When it shows more than 50 ms, the parser checks the platform of a line before its pairs, so the lines of other platforms (two thirds of the file) cost almost nothing; a further step is a Linux-only copy of the file made by the package.
 
 ## The path of a pad
 
-The path keeps two pads of one model apart (the port rules, the pad notices, the focus of `Set up this controller`). The source reads it with `SDL_GetJoystickPathForID`, for a plain joystick and a gamepad alike, through a small safe wrapper (`ffi.rs` of `neptron-input`): the wrapper checks the pointer for null, copies the text with a lossy conversion, and keeps no pointer. The `sdl3` crate wraps only the gamepad call of it, which panics on text that is not UTF-8.
+The path keeps two pads of one model apart (the port rules, the pad notices, the focus of `Set up`). The source reads it with `SDL_GetJoystickPathForID`, for a plain joystick and a gamepad alike, through a small safe wrapper (`ffi.rs` of `neptron-input`): the wrapper checks the pointer for null, copies the text with a lossy conversion, and keeps no pointer. The `sdl3` crate wraps only the gamepad call of it, which panics on text that is not UTF-8.
 
 In SDL 3.4 (3.4.12 in the image), `SDL_GetGamepadPathForID` only calls `SDL_GetJoystickPathForID`; the direct joystick call avoids a dependency on that detail and the UTF-8 unwrap. The Linux joystick driver gives every device its node path. A joystick for which SDL3 gives no path gets the empty path.
 
@@ -98,7 +98,7 @@ A pad with 10 buttons or more has Select (8) and Start (9). So the quick menu co
 
 - drive the menus with it: the D-pad, A (accept) and B (back) need 3 buttons at most;
 - open the quick menu with a keyboard (Right Shift and Enter held together for 0.5 s) or with another pad: the hotkeys fire on any port;
-- choose its buttons with `Set up this controller` (`docs/spec/input-remapping.md`).
+- choose its buttons with `Set up` of the notice, or with `Map buttons` on its page (`docs/spec/input-remapping.md`).
 
 The tests show what holds: a pad with 8 buttons drives the menus and has no Start or Select.
 
@@ -118,20 +118,22 @@ The source gives each notice once, when it happens. The app takes them in the fr
 
 | When | Kind | Text | Second button |
 | --- | --- | --- | --- |
-| A pad opens with the generic layout | Info | `<name> has no known layout, so it uses a generic one. Some buttons can be in other places.` | `Set up this controller` |
-| A joystick is not a gamepad | Info | `<name> is not used: it does not look like a gamepad.` | none |
+| A pad opens with the generic layout, in the game list, and the player did not answer this notice, choose its kind or map it | Info, title `New controller` | `<name>`, an empty line, `Set up its buttons now?` | `Set up` (the first button is `Later`) |
+| A pad whose stored layout lacks a direction, A or B, in the game list | Info, title `Layout not complete` | `<name>`, an empty line, `Missing: Left, B.` | `Set up` (the first button is `Later`) |
+| A joystick is not a gamepad | Info | `<name> has too few inputs to drive the menus.` | none |
 | A pad finds every port in use (a ninth pad) | Info | `<name> is not used: 8 controllers are in use.` | none |
 | A pad sends no input (rule below) | Info | `<name> is connected but sends no input. Try another USB port or a USB hub.` | none |
 
 - `<name>` is the name of the pad, cut to 32 characters with `...`, with `?` for a character that the font does not have (as on the Input panel).
 - **Once.** A run is one process, and each run opens the pads again. So the app keeps, for this power cycle, the pads that it told already: the kind of notice, the identity and the path. A pad is told when the player answers its notice (either button), not when the notice is queued: in a game a notice waits for the quick menu, and a run that ends first shows it again in the next run. While a notice of a pad waits, the same pad gives no second one. The writer thread writes the list to `run/pad-notes.toml` in the RAM folder when it grows, and the next run reads it at boot. A file of its own, and not a field of the relaunch file, because the list must also survive a run that ends with no relaunch file, and the frame thread writes no file. A damaged file reads as an empty list: a notice can show again, and nothing else is lost. A pad that is plugged again at a new path is a new plug and gets its notices again.
-- The second button is wider than half of the dialog. A dialog button gets the width of its label when the labels of the row fit with their own widths; a dialog whose labels fit an equal share keeps equal widths.
-- **In a game** the UI shows a notice only while the quick menu is open (the rule of every notice). The pad notices follow that rule.
+- The first two notices are told one time for each model, not for each plug: the answer is for the model. `pads.toml` stores that the player answered `New controller`, so no later start tells it again (`docs/spec/controls.md`, section 5).
+- A dialog button gets the width of its label when the labels of the row fit with their own widths; a dialog whose labels fit an equal share keeps equal widths.
+- **In a game** the UI shows a notice only while the quick menu is open (the rule of every notice). The pad notices follow that rule. The first two rows of the table do not show in a game run at all: their button works only in the game list, so they wait for it.
 - The mapping file notices, a failed joystick list, and a defect of the source go to the log only.
 
-### Set up this controller
+### Set up
 
-In the game list the button starts the guided mapping of that pad (`docs/spec/input-remapping.md`). In a game, or when the pad has no port any more, the button opens `Settings > Input` with the focus on the row of that pad: the app finds the port of the pad by its identity and path in the roster, and asks the UI to open the Input panel with the focus on the row of that port (`Screens::open_panel`). When the pad has no port, the panel opens on its first row.
+In the game list the button `Set up` starts the mapping of that pad (`docs/spec/input-remapping.md`). When the pad has no port any more, or when the file of the layouts cannot be written, the button opens `Settings > Input` with the focus on the row of that pad: the app finds the port of the pad by its identity and path in the roster, and asks the UI to open the Input panel with the focus on the row of that port (`Screens::open_panel`). When the pad has no port, the panel opens on its first row.
 
 The button always shows the panel. The UI opens it in its next frame, by this rule:
 
@@ -157,7 +159,7 @@ A pad that the kernel enumerates can send only neutral reports: a PS3 arcade sti
 
 ## The Input panel
 
-A player row and an extra pad row of a pad with the generic layout show ` (generic)` after the name: `USB Joystick (generic)`. A known pad shows its name alone, and a pad with a map of the player ` (custom)`. A present pad opens the page of its controller, so its row has the arrow and keeps a fit of 43 characters: `Player 1`, a space, and 34 characters, so the name before ` (generic)` has at most 24. A longer name is cut, and the note stays (`docs/spec/input-players.md`). A held pad shows ` (away)`, with no kind, and the fit of 44 characters.
+A player row and an extra pad row of a pad with the generic layout show ` (generic)` after the name: `USB Joystick (generic)`. A known pad shows its name alone, and a pad with a map of the player ` (custom)`. A kind that the player or the list of NEPTRON gave shows in place of these (`USB Joystick (8-button stick)`). A present pad opens the page of its controller, so its row has the arrow and keeps a fit of 43 characters: `Player 1`, a space, and 34 characters, so the name before ` (generic)` has at most 24. A longer name is cut, and the note stays (`docs/spec/input-players.md`). A held pad shows ` (away)`, with no kind, and the fit of 44 characters.
 
 ## Tests
 
@@ -166,10 +168,10 @@ A player row and an extra pad row of a pad with the generic layout show ` (gener
 - The image: the three images enable the community package; it is pinned to a commit, with the hash of its archive and of its licence file, and installs the file at the path that the frontend reads; the image check fails with the package and no file.
 - The mapper: a generic pad gives its buttons, its hat and its axes; a generic pad gives the quick menu combination to the hotkeys, which fires after a hold of 0.5 s and not after a shorter one; the roster says the kind.
 - The silent pad rule with the simulated clock: no notice before the time, no notice without presses of other devices, no notice for a heard pad, once per plug, none in a game run.
-- App: the notices once per pad, across a relaunch (the pad notes file); the second button opens the Input panel on the row of the pad; the Input row with the generic suffix; the key of the row of a port.
+- App: the notices once per pad, across a relaunch (the pad notes file); the second button starts the mapping of the pad; the Input row with the generic suffix; the key of the row of a port.
 - UI: `Screens::open_panel` from home and from the quick menu, never over a running game; a long dialog button gets its own width.
 - Tier 2, with scripted pads: a scripted plain joystick plugs, gives its notice, drives the menus, and opens the quick menu in a game with a hold of Select and Start for 0.5 s.
-- Scenes and goldens: `screens/input` gets a pad with the generic layout; `screens/notice-generic-pad` shows the notice with its button.
+- Scenes and goldens: `screens/input` gets a pad with the generic layout; `screens/notice-new-controller` shows the notice with its button.
 
 ## Hardware checks
 

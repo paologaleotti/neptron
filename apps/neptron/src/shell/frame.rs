@@ -4,12 +4,11 @@
 //! the guard, the hotkeys and the navigation of the frame.
 
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
-use neptron_input::Hotkey;
-use neptron_input::PadRoster;
+use neptron_input::{Hotkey, InputNotice, PadRoster};
 use neptron_session::{EndReason, PacingChange, SessionError};
 use neptron_types::{Control, Frame, PixelFormat};
 use neptron_ui::screens::{INPUT_PAGE, KEEP_SCREEN, NETWORK_PAGE, NETWORK_SCREEN};
-use neptron_ui::snapshot::NoticeKind;
+use neptron_ui::snapshot::{Notice, NoticeId, NoticeKind};
 use neptron_ui::{CpuCanvas, Form, SceneCanvas, UiAction};
 
 use super::intents::EndNotice;
@@ -27,7 +26,7 @@ use crate::notices::{
     machine_name_new_text, machine_name_refused_text,
 };
 use crate::outbox::Job;
-use crate::pad_notes::{NoteKind, SET_UP_CONTROLLER, silent_text};
+use crate::pad_notes::{LATER, PlayerNotice, SET_UP, silent_text};
 use crate::speed_notice::cause_slot;
 use crate::start_failure;
 
@@ -120,6 +119,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         self.events.clear();
         let mut recover = false;
         if let Stage::List(list) = &mut self.stage {
+            if std::mem::take(&mut self.pads_reread) {
+                self.nav.remapped();
+            }
             list.input.poll(&mut self.events);
             list.ports.apply(&self.events);
             list.fired.clear();
@@ -134,6 +136,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
         self.poll_mapping(now_ns);
         self.poll_pad_test(now_ns);
+        self.poll_pad_page(now_ns);
         self.nav.update(&self.events, now_ns, &mut self.actions);
         self.step_screensaver(now_ns);
         self.update_ui(now_ns);
@@ -179,6 +182,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             self.nav.hold_back();
         }
         self.poll_pad_test(now_ns);
+        self.poll_pad_page(now_ns);
         if let Stage::Game(game) = &self.stage {
             let start = self.actions.len();
             self.nav
@@ -435,6 +439,9 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             if self.snap.settings.is_for(INPUT_PAGE) || pad_page {
                 self.reload_page();
             }
+            if check {
+                self.notice_incomplete_maps();
+            }
         }
         if !self.input_notices.is_empty() {
             self.take_input_notices();
@@ -454,21 +461,55 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
     /// Logs each notice of the input source, and shows the ones a player
     /// needs. A pad is told once its player answers its notice, so a
     /// notice that waits in a game for the menu, when the run ends first,
-    /// shows in the next run. The notice of a pad with the generic layout
-    /// has the second button that opens the Input panel on its row.
+    /// shows in the next run. The notice of a new controller offers its
+    /// mapping, which runs only in the game list: in a game it waits for
+    /// the next run. A controller that the player told of is not new.
     fn take_input_notices(&mut self) {
         let mut notices = std::mem::take(&mut self.input_notices);
         for notice in &notices {
             self.log(format!("input: {notice}"));
-            let Some(player) = self.pad_notes.player_notice(notice) else {
+            if let InputNotice::GenericLayout { pad, .. } = notice
+                && (self.in_game() || self.pad_maps.asked(pad.identity))
+            {
                 continue;
-            };
-            let choice = (player.kind == NoteKind::Generic).then_some(SET_UP_CONTROLLER);
-            let id = self.push_notice(NoticeKind::Info, player.text.clone(), choice);
-            self.pad_notes.show(id, &player);
+            }
+            if let Some(player) = self.pad_notes.player_notice(notice) {
+                self.show_pad_notice(&player);
+            }
         }
         notices.clear();
         self.input_notices = notices;
+    }
+
+    /// Tells once of each connected pad whose stored map cannot drive the
+    /// menus, so the pad does not use it, and offers to map what it lacks.
+    fn notice_incomplete_maps(&mut self) {
+        if self.pad_maps.unusable() == 0 {
+            return;
+        }
+        for entry in self.roster().ports().iter().flatten() {
+            let map = self.fitted_map(entry.pad.key());
+            let Some(map) = map.filter(|_| entry.present) else {
+                continue;
+            };
+            if let Some(player) = self.pad_notes.incomplete_notice(&entry.pad, &map) {
+                self.show_pad_notice(&player);
+            }
+        }
+    }
+
+    fn show_pad_notice(&mut self, player: &PlayerNotice) {
+        let id = NoticeId(self.next_notice);
+        self.next_notice = self.next_notice.wrapping_add(1);
+        let mut notice = Notice::new(id, player.text.clone(), NoticeKind::Info);
+        if let Some(title) = player.kind.title() {
+            notice = notice
+                .with_title(title)
+                .with_cancel(LATER)
+                .with_choice(SET_UP);
+        }
+        self.add_notice(notice);
+        self.pad_notes.show(id, player);
     }
 
     fn poll_network(&mut self, now_ns: u64) {

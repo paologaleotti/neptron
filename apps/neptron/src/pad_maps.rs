@@ -1,19 +1,20 @@
-//! The maps of the player in `config/input/pads.toml`: read at the start
-//! of a run, and written whole by the writer thread when the player keeps
-//! or resets a map.
+//! The maps of the player and the kinds of his controllers in
+//! `config/input/pads.toml`: read at the start of a run, and written whole
+//! by the writer thread when the player keeps or resets a map, or a kind
+//! is set.
 //!
 //! The format is append-only. A write starts from the file as the run
-//! read it and changes only the one `[[pad]]` table of the identity, so a
-//! table or a key of a newer build survives. An entry with a key `system`
-//! or `game` is a map for one system or one game: this build skips it and
-//! keeps it.
+//! read it and changes only the one `[[pad]]` or `[[controller]]` table of
+//! the identity, so a table or a key of a newer build survives. An entry
+//! with a key `system` or `game` is a map for one system or one game: this
+//! build skips it and keeps it.
 //!
 //! A file of a newer version is not used: this build cannot know what its
 //! bindings mean. A write then starts a new file, and the writer keeps the
 //! newer file as `pads.toml.bak` first ([`PadMapsFile::backs_up`]). So the
 //! player can still map and reset a pad, and the newer file is not lost.
 
-use neptron_input::{Binding, CONTROL_KEYS, DeviceIdentity, PlayerMap, PlayerMaps};
+use neptron_input::{Binding, CONTROL_KEYS, ControllerKind, DeviceIdentity, PlayerMap, PlayerMaps};
 use toml::{Table, Value};
 
 /// The version of the layout of the file that this build writes.
@@ -25,6 +26,19 @@ const VERSION_KEY: &str = "version";
 /// The key of the array of the maps.
 const PAD_KEY: &str = "pad";
 
+/// The key of the array of the controllers and their kinds.
+const CONTROLLER_KEY: &str = "controller";
+
+/// The key of the kind in a controller entry.
+const KIND_KEY: &str = "kind";
+
+/// The key in a controller entry that says that the player answered the
+/// notice of a new controller. An entry can have it and no kind.
+const ASKED_KEY: &str = "asked";
+
+/// The key of the identity in every entry.
+const IDENTITY_KEY: &str = "identity";
+
 /// The keys that make an entry a map for one system or one game.
 const SCOPE_KEYS: [&str; 2] = ["system", "game"];
 
@@ -32,6 +46,9 @@ const SCOPE_KEYS: [&str; 2] = ["system", "game"];
 #[derive(Debug, Clone)]
 pub struct PadMapsFile {
     maps: PlayerMaps,
+    kinds: Vec<(DeviceIdentity, ControllerKind)>,
+    /// The models whose notice of a new controller the player answered.
+    asked: Vec<DeviceIdentity>,
     /// The file as read, or an empty table for a newer file; `None` when
     /// it cannot be written: it did not parse, or this build cannot keep
     /// all of it.
@@ -52,6 +69,8 @@ impl Default for PadMapsFile {
     fn default() -> Self {
         Self {
             maps: PlayerMaps::new(),
+            kinds: Vec::new(),
+            asked: Vec::new(),
             table: None,
             locked: None,
             newer: None,
@@ -106,15 +125,17 @@ impl PadMapsFile {
             Some(Value::Integer(v)) => Some(*v),
             Some(_) => None,
         };
-        let entries_ok = table.get(PAD_KEY).is_none_or(Value::is_array);
-        let locked = match version {
+        let bad_key = [PAD_KEY, CONTROLLER_KEY]
+            .into_iter()
+            .find(|key| !table.get(*key).is_none_or(Value::is_array));
+        let locked = match (bad_key, version) {
             // A write would replace the key, so a value that this build
             // does not read could be lost: the file stays as it is.
-            _ if !entries_ok => Some(format!(
-                "the key {PAD_KEY} of the file of the controller layouts is not a list"
+            (Some(key), _) => Some(format!(
+                "the key {key} of the file of the controller layouts is not a list"
             )),
-            Some(_) => None,
-            None => {
+            (None, Some(_)) => None,
+            (None, None) => {
                 Some("the version of the file of the controller layouts is not a number".to_owned())
             }
         };
@@ -157,9 +178,27 @@ impl PadMapsFile {
                 None => continue,
             }
         }
+        let mut kinds = Vec::new();
+        let mut asked = Vec::new();
+        let entries = table.get(CONTROLLER_KEY).and_then(Value::as_array);
+        for (entry, n) in entries.into_iter().flatten().zip(1..) {
+            match read_controller(entry) {
+                Ok(controller) => {
+                    if let Some(kind) = controller.kind {
+                        set_kind(&mut kinds, controller.identity, kind);
+                    }
+                    if controller.asked {
+                        asked.push(controller.identity);
+                    }
+                }
+                Err(reason) => issues.push(format!("controller {n}: {reason}")),
+            }
+        }
         (
             Self {
                 maps,
+                kinds,
+                asked,
                 table: Some(table),
                 ..Self::default()
             },
@@ -170,6 +209,22 @@ impl PadMapsFile {
     /// The maps of the player.
     pub fn maps(&self) -> &PlayerMaps {
         &self.maps
+    }
+
+    /// The kind that the file has for the controller model `identity`.
+    pub fn kind(&self, identity: DeviceIdentity) -> Option<ControllerKind> {
+        self.kinds
+            .iter()
+            .find(|(id, _)| *id == identity)
+            .map(|(_, kind)| *kind)
+    }
+
+    /// True when the player answered the notice of a new controller for
+    /// the model `identity`, or set its kind or its buttons.
+    pub fn asked(&self, identity: DeviceIdentity) -> bool {
+        self.asked.contains(&identity)
+            || self.kind(identity).is_some()
+            || self.maps.get(identity).is_some()
     }
 
     /// Why the file cannot be written, or `None` when it can.
@@ -189,10 +244,10 @@ impl PadMapsFile {
         self.newer.is_some()
     }
 
-    /// The maps that the source does not give their pad: each lacks a
-    /// direction, A or B, so the pad could not drive the menus. A hand
-    /// edit or a damaged binding can leave one. The map stays in the
-    /// file.
+    /// The maps that the source does not give their pad: each has a menu
+    /// gap ([`PlayerMap::menu_gaps`]), so the pad could not drive the
+    /// menus. A hand edit or a damaged binding can leave one. The map stays
+    /// in the file.
     pub fn unusable(&self) -> usize {
         self.maps
             .iter()
@@ -233,7 +288,7 @@ impl PadMapsFile {
         map: &PlayerMap,
     ) -> Result<String, PadMapsError> {
         let mut table = self.writable()?.clone();
-        let mut entries = take_entries(&mut table);
+        let mut entries = take_entries(&mut table, PAD_KEY);
         // The parse keeps the last entry of an identity in memory, so the
         // write replaces that one.
         let at = entries.iter().rposition(|e| is_entry_of(e, identity));
@@ -245,7 +300,7 @@ impl PadMapsFile {
         for (_, key) in CONTROL_KEYS {
             entry.remove(key);
         }
-        entry.insert("identity".to_owned(), Value::String(hex(identity)));
+        entry.insert(IDENTITY_KEY.to_owned(), Value::String(hex(identity)));
         entry.insert("name".to_owned(), Value::String(name.to_owned()));
         for (control, binding) in map.bindings() {
             entry.insert(
@@ -272,6 +327,71 @@ impl PadMapsFile {
         Ok(text)
     }
 
+    /// Sets the kind of `identity` and returns the text of the new file.
+    /// The map of the controller does not change.
+    ///
+    /// # Errors
+    ///
+    /// [`PadMapsError::Locked`] when the file cannot be written, and
+    /// [`PadMapsError::Render`] when its text cannot be made. Nothing
+    /// changes then.
+    pub fn store_kind(
+        &mut self,
+        identity: DeviceIdentity,
+        name: &str,
+        kind: ControllerKind,
+    ) -> Result<String, PadMapsError> {
+        let value = Value::String(kind.key().to_owned());
+        let text = self.store_controller(identity, name, (KIND_KEY, value))?;
+        set_kind(&mut self.kinds, identity, kind);
+        Ok(text)
+    }
+
+    /// Keeps that the player answered the notice of a new controller for
+    /// the model `identity`, and returns the text of the new file. It is
+    /// no choice of a kind.
+    ///
+    /// # Errors
+    ///
+    /// [`PadMapsError::Locked`] when the file cannot be written, and
+    /// [`PadMapsError::Render`] when its text cannot be made. Nothing
+    /// changes then.
+    pub fn store_asked(
+        &mut self,
+        identity: DeviceIdentity,
+        name: &str,
+    ) -> Result<String, PadMapsError> {
+        let text = self.store_controller(identity, name, (ASKED_KEY, Value::Boolean(true)))?;
+        self.asked.push(identity);
+        Ok(text)
+    }
+
+    /// Sets one key of the controller entry of `identity`.
+    fn store_controller(
+        &mut self,
+        identity: DeviceIdentity,
+        name: &str,
+        (key, value): (&str, Value),
+    ) -> Result<String, PadMapsError> {
+        let mut table = self.writable()?.clone();
+        let mut entries = take_entries(&mut table, CONTROLLER_KEY);
+        // The parse keeps the last entry of an identity in memory.
+        let mut entry = entries
+            .iter()
+            .rev()
+            .filter_map(Value::as_table)
+            .find(|e| identity_of(e) == Some(identity))
+            .cloned()
+            .unwrap_or_default();
+        entries.retain(|e| e.as_table().and_then(identity_of) != Some(identity));
+        entry.insert(IDENTITY_KEY.to_owned(), Value::String(hex(identity)));
+        entry.insert("name".to_owned(), Value::String(name.to_owned()));
+        entry.insert(key.to_owned(), value);
+        entries.push(Value::Table(entry));
+        table.insert(CONTROLLER_KEY.to_owned(), Value::Array(entries));
+        self.commit(table)
+    }
+
     /// Removes the map of `identity` and returns the text of the new
     /// file.
     ///
@@ -282,7 +402,7 @@ impl PadMapsFile {
     /// changes then.
     pub fn remove(&mut self, identity: DeviceIdentity) -> Result<String, PadMapsError> {
         let mut table = self.writable()?.clone();
-        let mut entries = take_entries(&mut table);
+        let mut entries = take_entries(&mut table, PAD_KEY);
         entries.retain(|e| !is_entry_of(e, identity));
         put_entries(&mut table, entries);
         let text = self.commit(table)?;
@@ -315,11 +435,10 @@ fn render_toml(table: &Table) -> Result<String, String> {
     toml::to_string(table).map_err(|e| e.to_string())
 }
 
-/// Takes the array of the maps out of `table`: empty when it is missing.
-/// A file whose key is no array is never written (see
-/// [`PadMapsFile::parse`]). [`put_entries`] puts it back.
-fn take_entries(table: &mut Table) -> Vec<Value> {
-    match table.remove(PAD_KEY) {
+/// Takes the array `key` out of `table`: empty when it is missing. A file
+/// whose key is no array is never written (see [`PadMapsFile::parse`]).
+fn take_entries(table: &mut Table, key: &str) -> Vec<Value> {
+    match table.remove(key) {
         Some(Value::Array(entries)) => entries,
         _ => Vec::new(),
     }
@@ -334,12 +453,49 @@ fn is_entry_of(entry: &Value, identity: DeviceIdentity) -> bool {
     let Some(entry) = entry.as_table() else {
         return false;
     };
-    !SCOPE_KEYS.iter().any(|k| entry.contains_key(*k))
-        && entry
-            .get("identity")
-            .and_then(Value::as_str)
-            .and_then(parse_identity)
-            == Some(identity)
+    !SCOPE_KEYS.iter().any(|k| entry.contains_key(*k)) && identity_of(entry) == Some(identity)
+}
+
+fn identity_of(entry: &Table) -> Option<DeviceIdentity> {
+    entry
+        .get(IDENTITY_KEY)
+        .and_then(Value::as_str)
+        .and_then(parse_identity)
+}
+
+fn set_kind(
+    kinds: &mut Vec<(DeviceIdentity, ControllerKind)>,
+    identity: DeviceIdentity,
+    kind: ControllerKind,
+) {
+    match kinds.iter_mut().find(|(id, _)| *id == identity) {
+        Some(slot) => slot.1 = kind,
+        None => kinds.push((identity, kind)),
+    }
+}
+
+/// A controller entry.
+struct Controller {
+    identity: DeviceIdentity,
+    kind: Option<ControllerKind>,
+    asked: bool,
+}
+
+/// Reads a controller entry, or gives why it is not used.
+fn read_controller(entry: &Value) -> Result<Controller, String> {
+    let entry = entry.as_table().ok_or("not a table")?;
+    let identity = identity_of(entry).ok_or("no identity of 16 hex digits")?;
+    let asked = entry.get(ASKED_KEY).and_then(Value::as_bool) == Some(true);
+    let key = entry.get(KIND_KEY).and_then(Value::as_str);
+    let kind = key.and_then(ControllerKind::from_key);
+    if kind.is_none() && !(asked && key.is_none()) {
+        return Err(format!("no kind that is known: {}", key.unwrap_or("none")));
+    }
+    Ok(Controller {
+        identity,
+        kind,
+        asked,
+    })
 }
 
 /// An identity from its 16 hex digits, in either case.
@@ -351,17 +507,14 @@ fn parse_identity(text: &str) -> Option<DeviceIdentity> {
 }
 
 /// The identity and the map of one entry. A damaged binding loses only
-/// itself; an entry with no valid identity is skipped.
+/// itself, and so does the later one of two bindings with one input; an
+/// entry with no valid identity is skipped.
 fn read_entry(
     entry: &Table,
     n: usize,
     issues: &mut Vec<String>,
 ) -> Option<(DeviceIdentity, PlayerMap)> {
-    let identity = entry
-        .get("identity")
-        .and_then(Value::as_str)
-        .and_then(parse_identity);
-    let Some(identity) = identity else {
+    let Some(identity) = identity_of(entry) else {
         issues.push(format!(
             "controller layout {n}: no identity of 16 hex digits"
         ));
@@ -513,6 +666,115 @@ a = "b1"
         assert!(issues.iter().any(|i| i.contains("button 99")), "{issues:?}");
     }
 
+    #[test]
+    fn a_kind_is_stored_beside_the_maps_and_reads_back() {
+        let (mut file, _) = PadMapsFile::parse(None);
+        file.store(ID, "USB Encoder", &sample()).unwrap();
+        let text = file
+            .store_kind(ID, "USB Encoder", ControllerKind::Stick6)
+            .unwrap();
+        assert!(text.contains("version = 1"), "{text}");
+        let text = file
+            .store_kind(ID, "USB Encoder", ControllerKind::Stick8)
+            .unwrap();
+        assert_eq!(text.matches("[[controller]]").count(), 1, "{text}");
+        assert!(text.contains("kind = \"stick8\""), "{text}");
+        let (mut again, issues) = PadMapsFile::parse(Some(&text));
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(again.kind(ID), Some(ControllerKind::Stick8));
+        assert_eq!(again.kind(DeviceIdentity(1)), None);
+        assert_eq!(again.maps().get(ID), Some(&sample()), "the map stays");
+        let text = again.remove(ID).unwrap();
+        let (again, _) = PadMapsFile::parse(Some(&text));
+        assert_eq!(
+            again.kind(ID),
+            Some(ControllerKind::Stick8),
+            "a reset of the map keeps it"
+        );
+    }
+
+    #[test]
+    fn an_answered_notice_is_stored_with_no_kind_and_a_kind_keeps_it() {
+        let (mut file, _) = PadMapsFile::parse(None);
+        assert!(!file.asked(ID));
+        let text = file.store_asked(ID, "USB Encoder").unwrap();
+        assert!(!text.contains("kind"), "{text}");
+        let (mut again, issues) = PadMapsFile::parse(Some(&text));
+        assert!(issues.is_empty(), "{issues:?}");
+        assert!(file.asked(ID) && again.asked(ID));
+        assert_eq!(again.kind(ID), None, "a proposal is no choice");
+        assert!(!again.asked(DeviceIdentity(1)));
+        let text = again
+            .store_kind(ID, "USB Encoder", ControllerKind::Pad6)
+            .unwrap();
+        assert!(text.contains("asked = true"), "{text}");
+        assert_eq!(text.matches("[[controller]]").count(), 1, "{text}");
+        let kind = "[[controller]]\nidentity = \"8f3a2b1c0d4e5f60\"\nkind = \"pad6\"\n";
+        assert!(PadMapsFile::parse(Some(kind)).0.asked(ID), "a set kind");
+        let not = kind.replace("kind = \"pad6\"", "asked = false");
+        let (file, issues) = PadMapsFile::parse(Some(&not));
+        assert!(!file.asked(ID));
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        let (mut locked, _) = PadMapsFile::parse(Some("pad = 1\n"));
+        assert!(locked.store_asked(ID, "x").is_err());
+        assert!(!locked.asked(ID));
+    }
+
+    #[test]
+    fn a_damaged_controller_entry_loses_only_itself() {
+        let text = r#"
+[[controller]]
+identity = "8f3a2b1c0d4e5f60"
+kind = "stick8"
+colour = "red"
+
+[[controller]]
+identity = "0000000000000001"
+kind = "wheel"
+
+[[controller]]
+kind = "pad6"
+
+[[pad]]
+identity = "8f3a2b1c0d4e5f60"
+a = "b2"
+left_x = "b4,b5"
+left_y = "b4,"
+"#;
+        let (mut file, issues) = PadMapsFile::parse(Some(text));
+        assert_eq!(issues.len(), 3, "{issues:?}");
+        assert_eq!(file.kind(ID), Some(ControllerKind::Stick8));
+        assert_eq!(file.kind(DeviceIdentity(1)), None);
+        let map = file.maps().get(ID).copied().unwrap();
+        assert_eq!(map.get(Control::LeftX), Binding::parse("b4,b5").ok());
+        assert_eq!(map.get(Control::LeftY), None);
+        let text = file.store_kind(ID, "Stick", ControllerKind::Other).unwrap();
+        assert!(
+            text.contains("wheel"),
+            "a kind of a newer build stays: {text}"
+        );
+        assert!(text.contains("colour"), "{text}");
+        assert!(text.contains("left_x = \"b4,b5\""), "{text}");
+    }
+
+    #[test]
+    fn a_kind_of_a_locked_or_newer_file_follows_the_rules_of_a_map() {
+        let (mut file, issues) = PadMapsFile::parse(Some("controller = 3\n"));
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(file.locked().is_some_and(|r| r.contains("controller")));
+        assert!(file.store_kind(ID, "x", ControllerKind::Pad6).is_err());
+        assert_eq!(file.kind(ID), None);
+        let newer =
+            "version = 2\n[[controller]]\nidentity = \"8f3a2b1c0d4e5f60\"\nkind = \"pad6\"\n";
+        let (mut file, _) = PadMapsFile::parse(Some(newer));
+        assert_eq!(file.kind(ID), None);
+        assert!(file.store_kind(ID, "x", ControllerKind::Pad6).is_ok());
+        assert!(file.backs_up());
+        file.render = fails;
+        assert!(file.store_kind(ID, "x", ControllerKind::Other).is_err());
+        assert_eq!(file.kind(ID), Some(ControllerKind::Pad6), "nothing changed");
+    }
+
     fn fails(_: &Table) -> Result<String, String> {
         Err("no text".to_owned())
     }
@@ -639,6 +901,31 @@ a = "b1"
         let (mut file, _) = PadMapsFile::parse(None);
         let text = file.store(ID, "x", &full).unwrap();
         assert_eq!(PadMapsFile::parse(Some(&text)).0.unusable(), 0);
+        let opposed = text.replace("up = \"h0up\"", "up = \"a1-\"");
+        assert_ne!(opposed, text);
+        let (file, issues) = PadMapsFile::parse(Some(&opposed));
+        assert!(issues.is_empty(), "each binding is good: {issues:?}");
+        assert_eq!(file.unusable(), 1, "the stick reads Up as Down");
+    }
+
+    #[test]
+    fn an_input_on_two_letters_stays_on_the_first_one() {
+        let (mut file, _) = PadMapsFile::parse(None);
+        let text = file.store(ID, "x", &sample_with_menus()).unwrap();
+        let shared = format!("{text}l = \"b5\"\n").replace("left = \"b3\"", "left = \"b1\"");
+        let (file, issues) = PadMapsFile::parse(Some(&shared));
+        assert_eq!(
+            issues,
+            [
+                "controller layout 1, left: b1 drives Down already, so it cannot drive Left too",
+                "controller layout 1, l: b5 drives B already, so it cannot drive L too",
+            ]
+        );
+        let map = file.maps().get(ID).unwrap();
+        assert_eq!(map.get(Control::Down), Some(Binding::Button(1)));
+        assert_eq!(map.get(Control::Left), None);
+        assert_eq!(map.get(Control::L), None);
+        assert_eq!(file.unusable(), 1, "the menus lack Left");
     }
 
     fn sample_with_menus() -> PlayerMap {

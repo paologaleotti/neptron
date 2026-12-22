@@ -272,6 +272,8 @@ mod tests {
                         picture: None,
                         note: None,
                         icon: (k % 2 == 0).then_some(crate::icons::Icon::Options),
+                        pad: None,
+                        opens: false,
                     })
                     .collect();
                 let mut settings = SettingsList::new(rng.rect(), rng.u32());

@@ -20,11 +20,11 @@ Relation to the other specs:
 7. No note at the start of a game. The UI shows which level set each button, and the player can reset each level at any time.
 8. The test screen ends with A and B held together for 1 s, or 30 s with no input, or Back on a keyboard or another controller. The screen always shows the rule.
 9. Detection: NEPTRON proposes the kind when it can know it, and asks with the shortest guided mapping when it cannot (section 5).
-10. In a dialog with choices only Accept acts. "Keep this layout?" is a timed trial.
-11. No hard rails (owner, 2026-12-21): the kind, the drawing, the detection and the layouts are helpers. They never limit the player. Each one can be changed or ignored. Any input can become any letter. A letter can have no input. An unknown shape is normal. No text says that a layout is wrong or not supported.
+10. In a dialog with choices only Accept acts. "Keep this layout?" and "Keep this picture?" are timed trials: Back gives the old one back.
+11. No hard rails (owner, 2026-12-21): the kind, the drawing, the detection and the layouts are helpers. They never limit the player. Each one can be changed or ignored. Any input can be any letter, every step can be skipped, and one input has one letter (owner, 2026-12-22). An unknown shape is normal. No text says that a layout is wrong or not supported.
 12. The one rail: a map of a controller has the four directions, A and B, or it is not kept (owner, 2026-12-21). This minimum is the only hard rule of a map. The reason: a controller alone can always drive the menus. Layers 2 and 3 are not bound by it, because they never change the menus.
 13. Neo Geo on a 6-button stick or pad: A B on the bottom row, C D above (owner, Q1).
-14. Back in the trial `Keep this layout?` gives the old layout back at once, as in `Keep this picture?` (owner, Q2).
+14. Back in the trial `Keep this layout?` gives the old layout back at once, as in `Keep this picture?` (owner, Q2). The trial opens on `Keep` (2026-12-22).
 15. The level of a change (this game, this system, all games) is asked once, in the keep prompt at resume (owner, Q3).
 16. Overrides: one set for all players (owner, Q4).
 
@@ -64,7 +64,7 @@ The session applies layers 2 and 3 to the pad of each port after the menu mask a
 
 The player has a stick with a lever and two rows of four buttons, wired to a USB encoder that SDL3 does not know (`USB Encoder`, 12 buttons, 2 axes).
 
-**Layer 1.** The stick connects. NEPTRON has no map for it, so the generic layout drives the menus. The notice `New controller` offers `Set up`. The player accepts. The kind picker proposes `8-button stick` (12 buttons, 2 axes, no hat). The guided mapping asks `Press the lever up`, `Press the lever right`, then `Press top row 1 (Y)` to `Press bottom row 4 (L2)`, then Start and Select: 12 presses. The axes give Down and Left with no step. The trial shows the test drawing, and the player keeps the map. `pads.toml` now has the map (letters as keys) and a `[[controller]]` entry with `kind = "stick8"`. The second stick of the same model gets the same map.
+**Layer 1.** The stick connects. NEPTRON has no map for it, so the generic layout drives the menus. The notice `New controller` offers `Set up`. The player accepts. The kind picker proposes `8-button stick` (12 buttons, 2 axes, no hat). The guided mapping asks `Press the lever up`, `Press the lever right`, then `Press top row 1 (Y)` to `Press bottom row 4 (L2)`, then Start and Select: 12 presses. The axes give Down and Left with no step. The trial shows the test drawing, and Accept keeps the map. `pads.toml` now has the map (letters as keys) and a `[[controller]]` entry with `kind = "stick8"`. The second stick of the same model gets the same map.
 
 | Place | Raw input (this encoder) | Letter (layer 1) |
 | --- | --- | --- |
@@ -143,8 +143,8 @@ NEPTRON cannot know the wiring of a generic encoder board: the player plugs each
 | # | What NEPTRON sees | Kind | Map | What the player sees |
 | --- | --- | --- | --- | --- |
 | 1 | The player has set the kind (`[[controller]]` in `pads.toml`) | the player's | as today | nothing new |
-| 2 | A known map, and the vendor and product are in `data/input/controllers.toml` | from the list | the known map, with the fix of the list if it has one | nothing; the page shows the kind |
-| 3 | A known map, and the name has a word of a stick: `arcade`, `fight`, `fighting`, `stick` as a whole word (not `joystick`), `hitbox`, `panel` | `8-button stick` | the known map | once, a notice: `Qanba Drone 2 is set as an 8-button stick.` with `OK` and `Change` (opens its page) |
+| 2 | A known map, and the vendor and product are in `data/input/controllers.toml` | from the list | the known map | nothing; the page shows the kind |
+| 3 | A known map, and the name has a word of a stick: `arcade`, `fight`, `fighting`, `stick` as a whole word (not `joystick`), `hitbox`, `panel` | `8-button stick` | the known map | nothing; the page shows the kind |
 | 4 | A known map, nothing else | `Gamepad` | the known map | nothing |
 | 5 | No known map, and the device has a direction and 2 buttons or more | proposed from the counts: 4 axes or more: `Gamepad`; 12 buttons or more and at most 2 axes: `8-button stick` (most encoder boards); 6 to 9 buttons and at most 2 axes: `6-button stick`; else `Gamepad` (a USB SNES pad reports 10 buttons and 2 axes). The thresholds need a check on the bench. | the generic layout, so the menus work now | the notice `New controller`: `Later` or `Set up` (section 7.5) |
 | 6 | No known map, fewer than 2 buttons or no direction | `Other` | none: it cannot reach the minimum | the notice of today, in neutral words: `USB Switch has too few inputs to drive the menus.` |
@@ -152,8 +152,11 @@ NEPTRON cannot know the wiring of a generic encoder board: the player plugs each
 
 - Case 3 is only for a known map: a generic `USB Joystick` is case 5.
 - A proposal of case 5 is the focus of the kind picker. The player can choose any kind.
-- The notices of cases 3 and 5 show once per model: the answer writes the `[[controller]]` entry (`Later` writes it too, with the proposed kind), so the notice does not come back. `Set up this controller` on the page stays available.
-- `data/input/controllers.toml` starts with the sticks and 6-button pads that the owner or a cited source checks. Each entry names its source. An entry with no source is not added.
+- A controller with a known map gets no notice: it works, and the row `Kind` of its page is the way to change the kind.
+- The notice of case 5 shows once per model. Each answer stores that the player answered (`asked = true` in `[[controller]]`), so the notice does not come back in a later start. A model with a map of the player gets no notice either. The answer stores no kind: the kind stays a proposal until the player chooses one, so a better proposal of a later version can apply. In a game the notice does not show, because its mapping runs only in the game list: it shows when the player is back there.
+- A controller with no known map takes nothing from `controllers.toml`: its wiring can be any.
+- `data/input/controllers.toml` starts with the stick that the bench checked. Each entry names its source. An entry with no source is not added, and the parser skips it.
+- The kind comes from pure code (`kind_of` in `neptron-input`): the choice of the player, else the list, else the proposal.
 
 ## 6. The map of a controller (layer 1)
 
@@ -166,11 +169,11 @@ The sources of a map, the bindings, cancel (Back from another device, 15 s idle,
 | Rail of today | Decision | Reason |
 | --- | --- | --- |
 | The minimum: four directions, A, B | Kept | Owner, 2026-12-21. A controller alone can always drive the menus. |
-| A stored map below the minimum is not used; the pad gets its default map | Kept | Same reason. The boot notice gets `Set up`, which maps the missing controls only. |
-| A press used twice is refused | Changed: in the guided mapping a second press of the same input uses it for both (6.4); in the change of one button it is allowed at once | No hard rails. A refusal in the guided flow stays the default, because a press twice is most often a slip. |
+| A stored map below the minimum is not used; the pad gets its default map | Kept | Same reason. When its controller is connected in the game list, the notice `Layout not complete` names what is missing (`Missing: Left, B.`), and its `Set up` maps the missing controls only. |
+| A press used twice is refused | Kept: the step stays and names the letter that has the input (6.4). New: the change of one button offers `Swap` (6.6) | Owner, 2026-12-22. One input has one letter. A press twice is most often a slip. |
 | 20 steps in a fixed order | Changed: steps by kind, place first (6.3) | Fewer steps, and the drawing shows where. |
 | A stick axis control takes only an axis | Changed: it also takes two digital inputs (6.6) | A button as a stick direction. |
-| A joystick with fewer than 2 buttons or no direction is not a gamepad | Kept, neutral text | It cannot meet the minimum. Section 13. |
+| A joystick with fewer than 2 buttons or no direction is not a gamepad | Kept, neutral text (`<name> has too few inputs to drive the menus.`) | It cannot meet the minimum. Section 13. |
 | Without Start and Select a map can be kept, with a note | Kept | The quick menu opens from another device. |
 | Mapping only in the game list | Kept for layer 1. The test screen is allowed in a game (read only). Layers 2 and 3 work in a game. | A change of the device map under a paused core is a risk for no gain. |
 
@@ -202,34 +205,37 @@ Map buttons                         Step 5 of 12
 |   +----+                                    |
 |#########  Press top row 3  (R)  ###########|
 | [==========                              ] |
-| Top row 2 is X: Button 3.                  |
-| Hold a button of this controller to skip it.|
-| Back on a keyboard or another pad: cancel. |
-| No input: cancel in 12 s.                  |
+| That is X.                                 |
+| No input: cancel in 12 s                   |
 +--------------------------------------------+
-Back: cancel                          Hold: skip
+Hold: skip             Keyboard Back: cancel
 ```
 
 Texts:
 
 - Title: `Map buttons`, right: `Step 5 of 12`.
-- Prompt: `Press top row 3  (R)`, `Press the lever up`, `Press the bottom button  (B)`, `Move the left stick right`, `Press Up` (kind `Other`).
-- Note, one of: `Top row 2 is X: Button 3.` (the step before, so the player sees what was taken); `Top row 1 uses it already. Press it again to use it for both.`; `Release every control.`; `Move a stick, or hold a button to skip.`; `L2 is skipped. Hold longer to skip the rest.`
-- Help: `Hold a button of this controller to skip it.`, `Back on a keyboard or another pad: cancel.`, `No input: cancel in 12 s.`
+- Prompt: `Press top row 3  (R)`, `Press the lever up`, `Press the bottom button  (B)`, `Move the left stick right`, `Press Up` (kind `Other`). A long prompt takes two lines in portrait.
+- Note, only when there is one: `That is X.`; `Release every control.`; `Move a stick, or hold a button to skip.`; `L2 skipped. Hold: skip the rest.`
+- Hint band: `Hold: skip` and `Keyboard Back: cancel`. The hint names the keyboard, because the controller of the mapping sends no action. No key `Esc` is bound to Back, so the hint names the action and not a key. Back of another controller cancels too.
+- The last line of the box: `No input: cancel in 12 s`.
+- There is no sentence that explains the screen: the drawing and the prompt say what to do.
 
-A press used twice: the step stays and the note asks. The same input pressed again within the step is bound to both letters. Any other input is taken as usual.
+A press used twice: one input has one letter, so the step stays and the note names the letter that has the input. The drawing lights that letter. The player presses another input, or holds to skip.
+
+The one input with two letters is the axis of the left stick on a pad that has its D-pad there: it can be the stick and the two directions along it. Both must move the same way. A left stick moved against the D-pad on that axis is refused with the same note, because the menus read both and one push would give two opposite moves.
 
 ### 6.5 The end: the trial on the test screen
 
-After the last step the test screen opens in trial mode with the new map (section 7), with a row of three choices under the drawing: `Cancel` (focus), `Redo`, `Keep`, and the line `Keep this layout? No input: old layout in 15 s.`
+After the last step the test screen opens in trial mode with the new map (section 7). Its title is `Keep this layout?`. Under the lines of the test it has a row of three choices: `Cancel`, `Redo`, `Keep`, with the focus on `Keep`, and the hint band says `Accept: choose` and `No input: old layout in 15 s`.
 
-- The new map goes to the pad when the pad is neutral, as today.
+- The new map goes to the pad when the pad is neutral. A button that is held through the change gives no action until its release.
 - The drawing lights each input of the new map, so the player sees the result before he keeps it.
-- Left and Right move the focus, Accept acts. Only Right, then Accept on `Keep`, keeps. `Redo` starts the guided mapping again. `Cancel` gives the old map back.
-- 15 s with no input of the pad gives the old map back. Each input of the pad starts the 15 s again, because the player tests.
-- Back gives the old map back at once, as in `Keep this picture?` (`Dialog::reverting`). Owner decision Q2: Back is either the real Back (the player wants out) or a swapped Accept on `Cancel`, and both mean the old map.
-- Below the minimum: the trial does not open. A dialog says what is missing and offers to map only that: title `Layout not complete`; text `This layout has no Left and no B. A controller needs the four directions, A and B to drive the menus.`; buttons `Cancel` (focus), `Map them`. `Map them` runs the steps of the missing letters only, then the trial.
-- Without Start and Select the trial line adds: `Without Start and Select it cannot open the quick menu.`
+- **The focus starts on `Keep`.** In the other dialogs the focus starts on the choice that changes nothing. Here the time is the safety: no answer gives the old map back. So one press of A keeps it. The press proves that some device can still choose: it can come from the controller, a keyboard or another pad. The time protects a player who has only this controller. `Keep this picture?` keeps its own rule.
+- Left and Right move the focus, Accept acts. `Redo` starts again: the change of the one button after a change, else the guided mapping from its first step. `Cancel` gives the old map back.
+- Back gives the old map back at once, as in `Keep this picture?` (`Dialog::on_trial`). Owner decision Q2: Back is either the real Back (the player wants out) or a swapped Accept, and both mean the old map.
+- `MAP_REVIEW_TIMEOUT_NS` (15 s) with no input of the pad gives the old map back. Each input of the pad starts the 15 s again, because the player tests. `MAP_TRIAL_TOTAL_NS` (300 s) ends the trial also while the pad gives input, so an input that chatters never keeps a bad map.
+- Below the minimum the trial does not open. A direction that the left stick moves against (6.4) is missing too. A dialog names what is missing and offers to map only that: title `Layout not complete`; text `Missing: Left, B.` and `The menus need the four directions, A and B.` (the reason stays, because without it the player cannot know why the map is not kept); buttons `Cancel` (focus), `Map them`. `Map them` runs the steps of the missing letters only, then the trial. 15 s with no answer cancels.
+- Without Start or Select the trial has the note `No Start and Select: no quick menu.`
 
 ### 6.6 Change one button
 
@@ -244,19 +250,22 @@ Change one button                       Player 1
 |   |  o |   [B] [A] [R2][L2]                 |
 |   +----+                                    |
 |###  Press the button for top row 3  (R)  ###|
-| Now: Button 7.                             |
-| Hold a button: top row 3 gets no input.    |
-| Back on a keyboard or another pad: cancel. |
-| No input: cancel in 12 s.                  |
+| Now: Button 7                              |
+| No input: cancel in 12 s                   |
 +--------------------------------------------+
-Back: cancel                          Hold: none
+Hold: none             Keyboard Back: cancel
 ```
 
-- The press binds that input to the letter, also when another letter uses it (no question: the page then shows both rows with the same raw name).
+- The press binds that input to the letter. When the input drives another letter already, a question says what the swap gives: title `Button 7 is R`; text `Swap: Button 7 is L, Button 6 is R.`; buttons `Cancel` (focus), `Swap`. 15 s with no answer cancels.
+- The other letter gets the old input of the changed letter. When there is none, or when it does not fit (a button for a stick), the other letter has no input, and the text says it: `Swap: Button 7 is L, R has no input.` The minimum then applies.
+- An input for an axis can take the inputs of more than one letter. The title is then `Already in use`, and the text names each letter.
 - A hold of 2 s leaves the letter with no input.
-- An axis control (`Left stick X`) takes an axis, or two digital inputs one after the other: `Press the input for left`, then `Press the input for right`. The binding text is `b4,b5` (minus, plus), a new form; an older build reads it as a damaged binding and loses only that binding.
-- A change of Up, Down, Left, Right, A or B goes through the trial (6.5), because it can take the menus away. A change of any other letter applies at once: it cannot.
+- An axis control (`Left stick X`) takes an axis, or two digital inputs one after the other: `Press left for the left stick`, then `Press right for the left stick`. The binding text is `b4,b5` (minus, plus), a new form; an older build reads it as a damaged binding and loses only that binding. The same input for both ends is not taken: `The same input. Press another one.`
+- A change that can change a menu action goes through the trial (6.5): a change of or a swap with Up, Down, Left, Right, A, B, X (the menu button) or the left stick, which moves as the D-pad. A change of any other letter applies at once.
+- The first change of a pad with a known map goes through the trial too, for any letter: it moves the whole pad to a map of raw inputs.
 - A change that leaves the map below the minimum shows `Layout not complete` with `Map them`.
+- A pad with a known map keeps its other buttons: the change starts from the known map as raw inputs (`PadFacts::raw_map`, ADR 0039). When the backend does not give it, the rows are information, and `Map buttons` maps all of them.
+- When the controller goes away at any point of 6.3 to 6.6, the mapping ends with no change, and a notice says `The controller went away. Its layout did not change.`
 
 ## 7. The screens
 
@@ -266,7 +275,7 @@ A screen shows no sentence that explains itself. A text is on the screen only wh
 
 ### 7.1 The Input panel and the page of a controller
 
-The Input panel keeps its rows (`Player 1` to `Player 4`, `Extra controller`, `Keyboard`, `Hold Start for menu`). The note of a row becomes the kind when the player or the list set it: `Qanba Drone 2 (8-button stick)`; else as today (` (generic)`, ` (custom)`).
+The Input panel keeps its rows (`Player 1` to `Player 4`, `Extra controller`, `Keyboard`, `Hold Start for menu`). The note of a row becomes the kind when the player or the list set it: `Qanba Drone 2 (8-button stick)`; else as today (` (generic)`, ` (custom)`, nothing for a known map).
 
 The page of a controller (picture 01; `Other`: picture 11):
 
@@ -274,9 +283,9 @@ The page of a controller (picture 01; `Other`: picture 11):
 Settings > Input > Player 1
 +--------------------------------------------+
 |           Select[=]Start[=]  Qanba Drone 2   |
-|  +----+  [Y][X][R][L]        8-button stick  |
-|  | o  |  [B][A][R2][L2]      Layout: built-in|
-|  +----+                      Press: it lights|
+|  +----+  [Y][X][R][L]       Layout: built-in |
+|  | o  |  [B][A][R2][L2]                      |
+|  +----+                                      |
 |##Test controller###########################|
 | Kind                       8-button stick > |
 | Map buttons                                 |
@@ -290,11 +299,13 @@ Settings > Input > Player 1
 Accept: choose                      Back: return
 ```
 
-- The drawing lights each input live, as the test does.
-- Rows: `Test controller` (opens the test); `Kind` (opens the kind picker); `Map buttons` (the guided mapping); `Reset layout` (as today, with its question); then one row per place: the letter in the accent colour, the place, and the raw input at the right (`Button 0`, `Hat 0 up`, `Axis 2 + (from its end)`, `Axis 1 inverted`, `Buttons 4 and 5`, `South button` for a known pad, `None`). Accept on a place row changes that one button (6.6).
+- The head has the drawing, the name and where the layout comes from (the kind is in its row): `Layout: built-in`, `Layout: custom` or `Layout: generic`. The drawing lights each input live, as the test does. It reads the pad through the same watch (ADR 0038).
+- Rows: `Test controller` (opens the test); `Kind` (opens the kind picker); `Map buttons` (the guided mapping); `Reset layout` (removes the map of the player, with its question; the kind stays; disabled with `Already default` when there is no map); then one row per place: the letter in the accent colour, the place, and the raw input at the right (`Button 0`, `Hat 0 up`, `Axis 2 +`, `Axis 1 inverted`, `Buttons 4 and 5`, `South button` for a known pad, `None`). The letters with no place follow, then the sticks, so every input can be changed. Accept on a place row changes that one button (6.6).
+- A known pad whose face button has another print shows it in place of the raw name: `Marked A` in the row of B of an Xbox pad. The print comes from SDL3 (ADR 0039). With no label from SDL3, or with the same letter, the row shows the raw name (`South button`).
 - The kind `Other` has no drawing: a mark at the left of each letter row lights while its input is held. Its rows are the letters in RetroPad order.
-- In a game, the page is read only: the actions are disabled with `Not during a game`, except `Test controller`.
-- The kind picker (picture 10b) is a list: `Gamepad`, `6-button pad`, `6-button stick`, `8-button stick`, `Other`, with `Proposed` at the right of the proposal, and the drawing of the focused kind under it with one line: `A lever and two rows of four buttons.` A change of kind keeps the map: the same raw inputs keep their letters, and the places follow the new kind.
+- In a game, the page is read only: `Kind`, `Map buttons` and `Reset layout` are disabled with `Not during a game`, and the place rows are information. `Test controller` works. While `pads.toml` cannot be written, the same rows are disabled with `File cannot be written`.
+- With no controller on the port the page has no head and no place rows, and its actions are disabled with `No controller`.
+- The kind picker (picture 10b) is a list: `Gamepad`, `6-button pad`, `6-button stick`, `8-button stick`, `Other`, with `In use` at the right of the kind in use (`Proposed` when it comes from the notice of a new controller), and the drawing of the focused kind under it. Back leaves with no change. The picker has no limit of time. A change of kind keeps the map: the same raw inputs keep their letters, and the places follow the new kind.
 
 ### 7.2 The test screen
 
@@ -317,7 +328,7 @@ Hold A+B: leave          No input: leave in 24 s
 ```
 
 - **Drawing**: each part lights while its input is held. A gamepad shows the two sticks as boxes with the dead zone square (`STICK_DEAD_ZONE`) and the dot, the percent of each axis under each box (`-3 % 28 %`), and the two triggers as bars with the threshold mark (`TRIGGER_THRESHOLD`). A stick press lights its box.
-- **Last input line**: the raw name, the letter and the place of the last input that went down: `Button 0 = Y, top row 1`; `South button = B, bottom button` for a known pad; `Axis 5 = R2, R trigger, 62 %`; `Button 13 = not set` for an input with no letter. For a direction the place is the area alone: `Hat 0 left = Left, D-pad` (picture 04). A letter or a place that says the same as the raw name is left out: `Left stick Y, -40 %`, `R trigger = R2, 62 %`, `Start button = Start`. The percent of an axis is live: signed for a stick (up and left are negative), the travel for a trigger. The line keeps the last input after its release, with the side that the axis was on. The names of the inputs have one rule, for this line, the notes and the place rows. A pad with a known map has the names of the standard layout (`South button`, `Left stick Y`, `R trigger`), because its map reads the standard layout. A pad with no known map, and a pad with a map of the player, has the raw names (`Button 0`, `Hat 0 left`, `Axis 1`), because that map reads raw indices. A letter that has no input is drawn as an outline with a dim letter.
+- **Last input line**: the raw name, the letter and the place of the last input that went down: `Button 0 = Y, top row 1`; `South button = B, bottom button` for a known pad, or `Marked A = B, bottom button` when the button has another print (7.1); `Axis 5 = R2, R trigger, 62 %`; `Button 13 = not set` for an input with no letter. For a direction the place is the area alone: `Hat 0 left = Left, D-pad` (picture 04). A letter or a place that says the same as the raw name is left out: `Left stick Y, -40 %`, `R trigger = R2, 62 %`, `Start button = Start`. The percent of an axis is live: signed for a stick (up and left are negative), the travel for a trigger. The line keeps the last input after its release, with the side that the axis was on. The names of the inputs have one rule, for this line, the notes and the place rows. A pad with a known map has the names of the standard layout (`South button`, `Left stick Y`, `R trigger`), because its map reads the standard layout. A pad with no known map, and a pad with a map of the player, has the raw names (`Button 0`, `Hat 0 left`, `Axis 1`), because that map reads raw indices. A letter that has no input is drawn as an outline with a dim letter.
 - **Lever line** (stick kinds): `Lever: Hat 0, up`, the raw input of the lever direction held now, or `Lever: centre`. The directions come from their letters, or from the left stick past `STICK_DPAD_PRESS`: some sticks send the lever as the left stick (`Lever: Left stick Y, up`). The lever and the D-pad of a kind with no stick light the same way.
 - **Letters with no place**: a letter that has an input and no place in the drawing shows in a short line under the drawing, `Also: L2 R2`, and lights when held. So no input with a letter is dark: a 6-button stick on an encoder with 8 buttons has two of them. The right stick is in the line as `Right stick`. The line is absent when every letter has a place.
 - **In a game** a second line gives the action with the words of the game: `Game: Weak Punch` (through layers 2 and 3). An input that the game does not use: `Game: not used`.
@@ -327,7 +338,7 @@ Hold A+B: leave          No input: leave in 24 s
 - **Leave**: A and B (layer 1) held together for `TEST_LEAVE_HOLD_NS` (1 s), counted only for presses that start after the test opens; or `TEST_IDLE_TIMEOUT_NS` (30 s) with no input of this controller (noise inside the dead zone is no input); or the test runs for `TEST_TOTAL_TIMEOUT_NS` (300 s, as the guided mapping), also with input, so a player with one controller, a dead B and an input that chatters gets out (the hint band does not show this limit); or Back from a keyboard or another controller; or the controller goes away. The hint band always says `Hold A+B: leave` and `No input: leave in 24 s` (portrait: `No input: 24 s`). While the test shows, the tested controller sends no UI action: its A, B and D-pad are test inputs, and the hold of A and B is the only action it gives. The test belongs to the controller, not to its port: when another controller goes away and the ports move, the test follows, with the new player number. A control that is held when the test ends gives no action until its release; the other controls act at once, so a stuck button or a drifting stick does not lock the menus. The hotkeys keep working (the blind recovery is a safety rule).
 - **The raw watch**: the test reads the raw state of the controller through `PadRoster::watch` (ADR 0038). The pad keeps sending its events, so the menus of the other devices and the hotkeys go on as usual.
 - **In a game**: the test opens from the page of a controller (quick menu, `Settings`, `Input`, `Player 1`, `Test controller`). The game is paused under the quick menu, so it sees no input of the test; at resume the buttons still held are held back until their release, as for every quick menu. The `Game:` line reads the input descriptors of the core for the port of the controller, device `RETRO_DEVICE_JOYPAD`; with no descriptor for that port the line is absent. Until layers 2 and 3 exist (T165), the letter of the game is the letter of the controller.
-- In trial mode (6.5) the choices stand under the lines of the test, and the hint band says `Accept: choose`.
+- In trial mode (6.5) the choices stand under the lines of the test, and the hint band says `Accept: choose`. The controller drives the choices, so the hold of A and B does not leave.
 
 ### 7.3 The Controls page of a game
 
@@ -396,22 +407,22 @@ Accept: use                         Back: cancel
 
 ### 7.5 The notice of a new controller
 
-Picture 10, over any screen (in a game too):
+Picture 10, over any screen of the game list run:
 
 ```
 +-------------------------------------+
 |New controller                       |
-|USB Encoder is new. It works in the  |
-|menus now. To put each button in     |
-|its place, set it up: press each     |
-|button when the screen asks.         |
+|USB Encoder                          |
+|                                     |
+|Set up its buttons now?              |
 |                                     |
 |      [Later]          [Set up]      |
 +-------------------------------------+
 ```
 
-- `Later` (focus) closes it and stores the proposed kind. `Set up` opens the kind picker with the proposal focused, then the guided mapping. In a game `Set up` is disabled with `Not during a game`; the notice says `Set it up from the game list.` as its last line.
-- Case 3 of the detection table: title `Controller`, text `Qanba Drone 2 is set as an 8-button stick.`, buttons `OK` (focus), `Change`.
+- `Later` (focus) closes it. `Set up` opens the kind picker with the proposal focused, then the guided mapping. Both store that the player answered, and no kind (section 5).
+- It does not show in a game (section 5), so it has no disabled button.
+- A stored layout below the minimum has the same dialog with the title `Layout not complete` and the text `<name>` and `Missing: Left, B.` (6.2).
 
 ### 7.6 The level of a change
 
@@ -501,7 +512,7 @@ pad6 = { b = "y", y = "x", a = "b", x = "a" }
 - Kind keys: `gamepad`, `pad6`, `stick6`, `stick8`, `other`. A layout without a table for a kind is not offered for that kind. An empty table is a layout that changes nothing.
 - The default for a kind is the first layout in the file that has a table for it and no `needs_check = true`. None: `None`.
 - `format` follows the rules of `data/cores`: a new optional key keeps 1. The parser is pure and tested; a damaged entry loses only itself, with a log line, and the game gets `None`.
-- `data/input/controllers.toml`, format 1: `[[controller]]` with `vendor`, `product` (hex), `name` (for the reader), `kind`, `source`, and an optional map fix in the binding texts of `pads.toml`.
+- `data/input/controllers.toml`, format 1: `[[controller]]` with `vendor`, `product` (hex), `name` (for the reader), `kind` and `source`. It has no map fix: a different button order of a known controller is a line in `data/input/gamecontrollerdb.txt`, so one file holds every map that NEPTRON ships.
 
 ## 9. The stored formats
 
@@ -516,7 +527,7 @@ name = "USB Encoder"
 kind = "stick8"
 ```
 
-- A new table: an older build keeps it as an unknown table and writes it back.
+- A new table: an older build keeps it as an unknown table and writes it back. A file with no such table loads as before, with the kind from the list or the proposal. A damaged entry loses only itself. The identity rules of a `[[pad]]` hold (one value in any case, the last entry wins, unknown keys are kept).
 - A new binding text for an axis control: `b4,b5` (two digital inputs, minus then plus); also `h0left,h0right`. An older build reads it as a damaged binding and loses only that one.
 - The reserved keys `system` and `game` of a `[[pad]]` stay reserved and unused. Overrides are not device maps: a per-game device map would also change the quick menu of that game on that controller, which breaks the rule of section 3. Overrides go to the settings, with the levels, the keep prompt and the resets that the settings have.
 
@@ -540,16 +551,16 @@ r3 = ""               # the game's R3 gets no button
 
 | Part | Crate | Notes |
 | --- | --- | --- |
-| `Kind`, the places of each kind, the proposal of section 5, the steps of 6.3, the parse of `controllers.toml` and `layouts.toml`, `ControlTable` and its resolution (overrides over layout over the same letter) | `neptron-input` | pure, tested with no I/O |
+| `Kind`, the places of each kind, the proposal of section 5, the steps of 6.3, the lookup of a controller by vendor and product, `ControlTable` and its resolution (overrides over layout over the same letter) | `neptron-input` | pure, tested with no I/O |
 | `watch(Option<PadKey>)` and `watched()` on `PadRoster`: the raw state of a pad that keeps sending its events | `neptron-input` (`sdl.rs`, `scripted.rs`) | ADR 0038 |
 | `pad_facts(PadKey)` on `PadRoster`: the USB ids, the printed labels and the known map of a pad | `neptron-input` (`facts.rs`, `sdl.rs`, `scripted.rs`) | ADR 0039 |
-| The guided mapping by kind, a second press for both, two inputs for an axis | `neptron-input` (`guided.rs`, `player_map.rs`) | |
+| The guided mapping by kind, one letter for each input, two inputs for an axis | `neptron-input` (`guided.rs`, `player_map.rs`) | |
 | The game pad of each port: `PadMask::pad`, then the `ControlTable` of the port, then `host.set_pad` | `neptron-session` (`pads.rs`, `session/frame.rs`) | `Session::set_controls(port, table)` at launch and at a change; `Session::watch` in a game. ADR A |
 | A trigger follows its letter: the game's L2Analog takes the travel of the controller letter that feeds L2 (0 or 32767 for a button) | `neptron-session` | |
 | The input descriptors to the app | `neptron-libretro` (exists), re-exported through `neptron-session` | no change of the host |
 | `[controls]` in the settings files, its levels and reset | `neptron-settings` | like `[core.<id>]` |
 | The drawings, the test screen, the steps with a drawing, the Controls rows, the kind picker | `neptron-ui` | own types; `Snapshot::pad_test` is `Copy` |
-| The pages, the files, the notices, the keep prompt line | `apps/neptron` | |
+| The pages, the files, the notices, the keep prompt line | `apps/neptron` | It parses `controllers.toml` (`controllers.rs`) and `pads.toml` (`pad_maps.rs`) and gives `neptron-input` plain data. A missing or damaged `controllers.toml` gives log lines and an empty list, and never stops the boot |
 | `layouts.toml`, `controllers.toml` | `data/input` | |
 
 The frame thread allocates nothing for this work: `ControlTable` is a fixed array per port (`Copy`), resolved off the frame (at launch and at a change); the test reads `RawState` and the port state (`Copy`); its texts are built again each frame, into fixed buffers of the snapshot.
@@ -562,7 +573,7 @@ The frame thread allocates nothing for this work: `ControlTable` is a fixed arra
 | `PadRoster` | adds `pad_facts`: the layout, the USB vendor and product, the printed labels of the face buttons and the known map as raw inputs. A source with no facts gives `None`. The facts help and limit nothing | ADR 0039 |
 | `Session` API | adds `set_controls`, `watch`, `watched`, `input_descriptors` | ADR A |
 | The rule "the menus read layer 1 only" | a new safety rule of the input path | ADR A |
-| `pads.toml` | new table `[[controller]]`, new binding text; version 1 | ADR A (format) |
+| `pads.toml` | new table `[[controller]]`, new binding text; version 1 | none (append-only) |
 | Settings files | new table `[controls]` | append, no ADR of its own (in ADR A) |
 | `data/input/*.toml` | new files, format 1 | none |
 | `Snapshot` of `neptron-ui` | new `Copy` fields | none (API of a crate) |
@@ -572,16 +583,16 @@ The frame thread allocates nothing for this work: `ControlTable` is a fixed arra
 
 ### T163: the test screen (and this spec)
 
-- Delivers: this spec and its pictures; ADR B (ADR 0038); `watch` and `watched` in the SDL3 source and the scripted pads; `Kind`, its places and the proposal (pure, no storage yet: the test draws the proposed kind of rows 3 to 6 of section 5); the drawings of the five kinds; the row `Test controller` first on the page of a controller; the test screen from that row, in the game list and in a game (read only), with the last input line, the letters with no place, sticks, triggers, stuck and drift notes, the leave rules. The drawing header and the place rows of the page (picture 01) come with T164. No controller gets the kind `6-button pad` in T163: detection never proposes it, and only the kind picker of T164 gives it. Its drawing and its scene exist now.
+- Delivers: this spec and its pictures; ADR 0038; `watch` and `watched` in the SDL3 source and the scripted pads; `Kind`, its places and the proposal (pure, no storage yet: the test draws the proposed kind of rows 3 to 6 of section 5); the drawings of the five kinds; the row `Test controller` first on the page of a controller; the test screen from that row, in the game list and in a game (read only), with the last input line, the letters with no place, sticks, triggers, stuck and drift notes, the leave rules. The drawing header and the place rows of the page (picture 01) come with T164. No controller gets the kind `6-button pad` in T163: detection never proposes it, and only the kind picker of T164 gives it. Its drawing and its scene exist now.
 - Tests: the watch does not stop the events of the pad; the proposal of each row of section 5; leave by A+B held 1 s, not by a stuck A; the 30 s idle; the 300 s total; the test follows its pad when the ports move; no note is cut; Back from the keyboard; drift above and below the dead zone; a stuck input; the snapshot is `Copy` and the frame allocates nothing; the crawler reaches `pad-test` and leaves it.
 - Goldens: `screens/pad-test-stick8`, `-stick6`, `-pad6` (with a stuck button), `-gamepad` (with a drifting stick), `-other`, `-in-game`, `-stuck` (a gamepad with a stuck button in a game, the most lines under the largest drawing), `-other-full` (32 inputs), in landscape; `-stick8`, `-gamepad`, `-other`, `-in-game`, `-stuck` and `-other-full` also in portrait.
 - Hardware: an 8-button stick on a generic encoder and a known fight stick; an Xbox or DualShock pad (sticks, triggers); a worn stick (drift) on a CRT at 240 lines.
 
 ### T164: a mapping that shows where to press
 
-- Delivers: the `[[controller]]` kind in `pads.toml`; `controllers.toml`; the `Kind` row and picker; the notices of section 5; the guided mapping by kind with the drawing; a second press for both; two inputs for an axis; change one button; the printed label of a button of a known pad in the place rows and the last input line, when SDL3 gives one that differs from the letter; the trial on the test screen with `Cancel`, `Redo`, `Keep`; `Layout not complete` with `Map them`; `input-remapping.md` and `pad-model.md` (Q4) brought to the behaviour as built.
-- Tests: the steps of each kind and the derived directions (hat, axis, buttons); skip and skip the rest; the second press; the minimum and `Map them`; a change of one button with and without the trial; the file with the new table and binding text, read by the rules of an older build (unknown table kept, damaged binding lost alone); Back in the trial gives the old map back (Q2).
-- Goldens: `screens/pad-mapping-stick8`, `-gamepad`, `-other`, `-twice`, `screens/pad-change-one`, `screens/pad-trial`, `screens/pad-incomplete`, `screens/pad-kind`, `screens/pad-page-stick8`, `screens/pad-page-other`, `screens/notice-new-controller`.
+- Delivers: ADR 0039 and `pad_facts`; the `[[controller]]` kind in `pads.toml`; `controllers.toml`; the `Kind` row and picker; the notices `New controller` and `Layout not complete`; the guided mapping by kind with the drawing; one letter for each input; two inputs for an axis; change one button; the printed label of a button of a known pad in the place rows and the last input line, when SDL3 gives one that differs from the letter; the trial on the test screen with `Cancel`, `Redo`, `Keep`; `Layout not complete` with `Map them`; `input-remapping.md` and `pad-model.md` (Q4) brought to the behaviour as built.
+- Tests: the steps of each kind and the derived directions (hat, axis, buttons); skip and skip the rest; an input that has a letter already; the minimum and `Map them`; a change of one button with and without the trial; the file with the new table and binding text, read by the rules of an older build (unknown table kept, damaged binding lost alone); Back in the trial gives the old map back (Q2); A at once keeps; no input gives the old map back; a pad that goes away on each screen; the notice waits for the game list.
+- Goldens: `screens/pad-page-stick8`, `-gamepad`, `-other`; `screens/pad-kind`, `-gamepad`, `-other`; `screens/pad-mapping-lever`, `-stick8`, `-gamepad`, `-stick-move`, `-other`, `-skip`, `-taken`; `screens/pad-change-one`, `screens/pad-change-shared`; `screens/pad-trial`, `-gamepad`; `screens/pad-incomplete`; `screens/notice-new-controller`. The crowded ones are also in portrait.
 - Hardware: map two identical sticks once; a 6-button pad; a dance mat or an adapter as `Other`.
 
 ### T165: each system gets the right buttons
@@ -614,16 +625,19 @@ In `target/ui/controls-design/`, PNG at 3x, made with the real font and palette 
 | `07-game-controls@3x.png`, `-portrait` | Controls page of a game with one override |
 | `08-keep-level@3x.png` | the level question after a change |
 | `09-layout-neogeo@3x.png` | the layout choice of a Neo Geo game |
-| `10-new-controller-notice@3x.png` | the notice of a new controller |
+| `10-new-controller-notice@3x.png` | the notice of a new controller. The text as built is shorter (7.5) |
 | `10b-kind-picker@3x.png` | the kind picker |
 | `11-controller-page-other@3x.png` | page of a controller of the kind `Other` |
 | `11b-test-other@3x.png` | test of a controller of the kind `Other` |
+
+The screens as built are the goldens of section 11. They differ from the pictures in the texts that the owner removed (no explaining sentence), in the first focus of the trial, and in the question of 6.6.
 
 ## 13. Known limits
 
 - A device that cannot meet the minimum (one button, no direction: a single switch box) gets no map. A later item can join such a device to the port of another controller, as keyboards join port 0.
 - A two-player encoder that shows as one device plays as one port.
 - The overrides cover the buttons and the directions. The sticks and the trigger travel pass as they are.
+- A controller of a known map whose SDL3 mapping is not readable cannot change one button alone (6.6).
 - Turbo and macros of the player are not built.
 
 ## 14. The answers of the owner

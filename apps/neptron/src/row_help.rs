@@ -21,9 +21,7 @@ use neptron_ui::snapshot::{MenuItem, PageId, SettingValue, SettingsPage};
 
 use crate::config::Config;
 use crate::core_pages::{GAME_OPTIONS_LABEL, system_of_page};
-use crate::pad_page::{
-    LAYOUT_LABEL, MAP_BUTTONS_LABEL, PAD_LABEL, RESET_LAYOUT_LABEL, TEST_LABEL, port_of_page,
-};
+use crate::pad_page::{MAP_BUTTONS_LABEL, RESET_LAYOUT_LABEL, TEST_LABEL, port_of_page};
 use crate::pages::{
     ADDRESS_LABEL, ADVANCED_LABEL, BIOS_FILES_LABEL, DISC_LABEL, EXTRA_PAD_LABEL,
     FORMAT_SHARE_LABEL, GRID_LABEL, KEEP_PICTURE_LABEL, KEYBOARD_LABEL, LOCAL_NAME_LABEL,
@@ -60,7 +58,7 @@ pub enum Row {
 
 /// The help line of each row: the pages, the row, and the line. The first
 /// line that fits a row is its line.
-pub const HELPS: [(On, Row, &str); 65] = [
+pub const HELPS: [(On, Row, &str); 63] = [
     (
         On::Page(DISPLAY_PAGE),
         Row::Setting(DISPLAY_OUTPUT),
@@ -213,8 +211,6 @@ pub const HELPS: [(On, Row, &str); 65] = [
         help::HOLD_START,
     ),
     (On::PadPage, Row::Label(TEST_LABEL), help::TEST_CONTROLLER),
-    (On::PadPage, Row::Label(PAD_LABEL), help::CONTROLLER),
-    (On::PadPage, Row::Label(LAYOUT_LABEL), help::LAYOUT),
     (
         On::PadPage,
         Row::Label(MAP_BUTTONS_LABEL),

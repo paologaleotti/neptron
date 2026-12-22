@@ -1,5 +1,6 @@
-//! The guided mapping: the player presses each RetroPad control in turn on
-//! one pad, and the result is a map of the player.
+//! The guided mapping: the player presses the controls of a pad in turn,
+//! by its kind, or the new input of one control, and the result is a map
+//! of the player.
 //!
 //! The rules are pure. The input is the whole raw state of the pad in each
 //! frame and the time of the frame; the output is the prompt and, at the
@@ -7,7 +8,8 @@
 
 use neptron_types::Control;
 
-use crate::player_map::{Binding, HatDirection, MAP_AXIS_THRESHOLD, PlayerMap, is_axis};
+use crate::kind::ControllerKind;
+use crate::player_map::{Binding, Digital, HatDirection, MAP_AXIS_THRESHOLD, PlayerMap, is_axis};
 use crate::raw_state::{MAX_RAW_AXES, MAX_RAW_HATS, RawState};
 
 /// How long an input of the pad must stay down to skip a step, in
@@ -40,38 +42,123 @@ pub const MAP_RELEASE_HINT_NS: u64 = 1_000_000_000;
 /// of its travel next to its rest.
 pub const MAP_AXIS_RELEASE: i16 = 8_192;
 
-/// The controls of the guided mapping, in order: the D-pad first, so the
-/// player can drive the menus with it soon, then accept and back, Start
-/// and Select, the other buttons, and the sticks. A stick step asks for a
-/// move right (X) or down (Y).
-pub const GUIDED_STEPS: [Control; 20] = [
+/// The steps of the kind [`ControllerKind::Other`]: every control, with no
+/// place to follow.
+const OTHER_STEPS: [Control; 20] = [
     Control::Up,
     Control::Down,
     Control::Left,
     Control::Right,
     Control::A,
     Control::B,
-    Control::Start,
-    Control::Select,
-    Control::Y,
     Control::X,
+    Control::Y,
     Control::L,
     Control::R,
     Control::L2,
     Control::R2,
     Control::L3,
     Control::R3,
+    Control::Start,
+    Control::Select,
     Control::LeftX,
     Control::LeftY,
     Control::RightX,
     Control::RightY,
 ];
 
-/// A guided mapping of one pad.
+const GAMEPAD_STEPS: [Control; 18] = [
+    Control::Up,
+    Control::Right,
+    Control::B,
+    Control::A,
+    Control::Y,
+    Control::X,
+    Control::L,
+    Control::R,
+    Control::L2,
+    Control::R2,
+    Control::Start,
+    Control::Select,
+    Control::LeftX,
+    Control::LeftY,
+    Control::L3,
+    Control::RightX,
+    Control::RightY,
+    Control::R3,
+];
+
+const PAD6_STEPS: [Control; 12] = [
+    Control::Up,
+    Control::Right,
+    Control::Y,
+    Control::X,
+    Control::L,
+    Control::B,
+    Control::A,
+    Control::R,
+    Control::Start,
+    Control::Select,
+    Control::L2,
+    Control::R2,
+];
+
+const STICK6_STEPS: [Control; 10] = [
+    Control::Up,
+    Control::Right,
+    Control::Y,
+    Control::X,
+    Control::L,
+    Control::B,
+    Control::A,
+    Control::R,
+    Control::Start,
+    Control::Select,
+];
+
+const STICK8_STEPS: [Control; 12] = [
+    Control::Up,
+    Control::Right,
+    Control::Y,
+    Control::X,
+    Control::R,
+    Control::L,
+    Control::B,
+    Control::A,
+    Control::R2,
+    Control::L2,
+    Control::Start,
+    Control::Select,
+];
+
+/// The controls that a guided mapping of `kind` asks for, in order. A
+/// stick step asks for a move right (X) or down (Y). A kind with a lever
+/// or a D-pad asks for Up and Right alone: Down and Left follow from them,
+/// or get a step when Up or Right is no hat and no half axis.
+pub fn guided_steps(kind: ControllerKind) -> &'static [Control] {
+    match kind {
+        ControllerKind::Gamepad => &GAMEPAD_STEPS,
+        ControllerKind::Pad6 => &PAD6_STEPS,
+        ControllerKind::Stick6 => &STICK6_STEPS,
+        ControllerKind::Stick8 => &STICK8_STEPS,
+        ControllerKind::Other => &OTHER_STEPS,
+    }
+}
+
+/// A guided mapping of one pad: every control of its kind, the controls
+/// that a map lacks for the menus, or one control.
 #[derive(Debug, Clone)]
 pub struct GuidedMapping {
+    steps: Vec<Control>,
     step: usize,
     map: PlayerMap,
+    /// Down and Left follow from Up and Right.
+    derives: bool,
+    /// The change of one control: any input is taken, and a hold leaves
+    /// the control with no input.
+    single: bool,
+    /// The first half of an axis control that gets two digital inputs.
+    minus: Option<Digital>,
     /// The rest of each axis, from the first raw state.
     rests: Option<[Rest; MAX_RAW_AXES as usize]>,
     phase: Phase,
@@ -100,11 +187,17 @@ pub enum Guided {
 /// The prompt of one step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Prompt {
-    /// The step, from 0, in [`GUIDED_STEPS`].
+    /// The step, from 0.
     pub step: usize,
-    /// The control to press. An axis control asks for a move of a stick
-    /// right (X) or down (Y).
+    /// The number of steps. It grows when Up or Right is a button, which
+    /// gives no opposite direction.
+    pub steps: usize,
+    /// The control to press. In a guided mapping an axis control asks for
+    /// a move of a stick right (X) or down (Y).
     pub control: Control,
+    /// The end of an axis control that the change of one control asks for,
+    /// else `None`.
+    pub end: Option<AxisEnd>,
     /// What happened at the last input, if it needs saying.
     pub note: Option<GuidedNote>,
     /// The time left before the timeout, in nanoseconds.
@@ -117,15 +210,27 @@ pub struct Prompt {
     pub release: bool,
 }
 
+/// One end of an axis control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AxisEnd {
+    /// Left or up.
+    Minus,
+    /// Right or down.
+    Plus,
+}
+
 /// What the screen says about the last input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuidedNote {
-    /// The input drives this other control already, so it was refused.
+    /// The input drives this other control already, so the step does not
+    /// take it.
     Taken(Control),
     /// A button in a stick step: only a stick move counts there.
     NeedsStick,
     /// The step before was skipped by a hold.
     Skipped(Control),
+    /// The input is the other end of the same axis control already.
+    SameInput,
 }
 
 /// The rest of an axis.
@@ -173,22 +278,57 @@ enum Phase {
     TimedOut,
 }
 
-impl Default for GuidedMapping {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl GuidedMapping {
-    /// A mapping at its first step. The first raw state that it reads
-    /// gives the rest of each axis, and the pad must be neutral before the
-    /// first step takes an input.
-    pub fn new() -> Self {
+    /// A mapping of every control of `kind`, from an empty map. The first
+    /// raw state that it reads gives the rest of each axis, and the pad
+    /// must be neutral before the first step takes an input.
+    pub fn new(kind: ControllerKind) -> Self {
+        Self::with(guided_steps(kind).to_vec(), PlayerMap::new(), kind)
+    }
+
+    /// A mapping of only the controls that `map` lacks to drive the menus
+    /// ([`PlayerMap::menu_gaps`]), in the order of `kind`. Every other
+    /// control keeps its input. With nothing missing it is done at once.
+    pub fn missing(kind: ControllerKind, map: PlayerMap) -> Self {
+        let mut steps = guided_steps(kind).to_vec();
+        if let Some(right) = steps.iter().position(|c| *c == Control::Right)
+            && kind != ControllerKind::Other
+        {
+            steps.splice(right + 1..right + 1, [Control::Down, Control::Left]);
+        }
+        let gaps: Vec<Control> = map.menu_gaps().collect();
+        steps.retain(|c| gaps.contains(c));
+        let mut kept = map;
+        for control in gaps {
+            // Every control takes no binding, so `set` cannot refuse it.
+            let _ = kept.set(control, None);
+        }
+        Self::with(steps, kept, kind)
+    }
+
+    /// The change of the input of `control` in `map`. Any input is taken,
+    /// also one that drives another control: the map at the end is
+    /// [`PlayerMap::swapped`]. A hold of [`MAP_SKIP_HOLD_NS`] leaves the control with no
+    /// input. An axis control takes the move of an axis, or two digital
+    /// inputs one after the other.
+    pub fn single(control: Control, map: PlayerMap) -> Self {
         Self {
+            single: true,
+            ..Self::with(vec![control], map, ControllerKind::Other)
+        }
+    }
+
+    fn with(steps: Vec<Control>, map: PlayerMap, kind: ControllerKind) -> Self {
+        let done = steps.is_empty();
+        Self {
+            steps,
             step: 0,
-            map: PlayerMap::new(),
+            map,
+            derives: kind != ControllerKind::Other,
+            single: false,
+            minus: None,
             rests: None,
-            phase: Phase::Neutral,
+            phase: if done { Phase::Done } else { Phase::Neutral },
             last: None,
             last_change_ns: None,
             started_ns: None,
@@ -244,7 +384,7 @@ impl GuidedMapping {
                 if !presses.has(press) {
                     self.phase = Phase::Neutral;
                 } else if now_ns.saturating_sub(since_ns) >= MAP_SKIP_REST_HOLD_NS {
-                    self.step = GUIDED_STEPS.len();
+                    self.step = self.steps.len();
                     self.phase = Phase::Done;
                 }
             }
@@ -280,12 +420,14 @@ impl GuidedMapping {
 
     /// What to show, with `left` nanoseconds before the timeout.
     fn view(&self, left: u64, release: bool) -> Guided {
-        match (self.phase, GUIDED_STEPS.get(self.step)) {
+        match (self.phase, self.steps.get(self.step)) {
             (Phase::TimedOut, _) => Guided::TimedOut,
             (Phase::Done, _) | (_, None) => Guided::Done(self.map),
             (phase, Some(control)) => Guided::Prompt(Prompt {
                 step: self.step,
+                steps: self.steps.len(),
                 control: *control,
+                end: self.end(*control),
                 note: self.note,
                 remaining_ns: left,
                 holding: matches!(phase, Phase::Held { .. } | Phase::Skipped { .. }),
@@ -294,12 +436,27 @@ impl GuidedMapping {
         }
     }
 
+    /// The end of the axis `control` that the change of one control asks
+    /// for.
+    fn end(&self, control: Control) -> Option<AxisEnd> {
+        (self.single && is_axis(control)).then_some(match self.minus {
+            None => AxisEnd::Minus,
+            Some(_) => AxisEnd::Plus,
+        })
+    }
+
     /// Skips the step of `press`, held since `since_ns`. The next step
     /// waits for its release, or for the hold that skips the rest.
     fn skip(&mut self, press: Press, since_ns: u64) {
-        if let Some(control) = GUIDED_STEPS.get(self.step) {
-            self.note = Some(GuidedNote::Skipped(*control));
+        let Some(control) = self.steps.get(self.step).copied() else {
+            return;
+        };
+        if self.single {
+            // Every control takes no binding, so `set` cannot refuse it.
+            let _ = self.map.set(control, None);
         }
+        self.note = Some(GuidedNote::Skipped(control));
+        self.follow_direction(control);
         self.next();
         if self.phase == Phase::Neutral {
             self.phase = Phase::Skipped { press, since_ns };
@@ -310,49 +467,172 @@ impl GuidedMapping {
     /// refuses it with a note.
     fn take(&mut self, press: Press, rests: &[Rest; MAX_RAW_AXES as usize]) {
         self.phase = Phase::Neutral;
-        let Some(control) = GUIDED_STEPS.get(self.step).copied() else {
+        let Some(control) = self.steps.get(self.step).copied() else {
             return;
         };
-        let Some(binding) = binding_for(control, press, rests) else {
-            self.note = Some(GuidedNote::NeedsStick);
-            return;
+        let binding = match self.end(control) {
+            Some(end) => match self.end_binding(end, press, rests) {
+                Some(binding) => binding,
+                None => return,
+            },
+            None => match binding_for(control, press, rests) {
+                Some(binding) => binding,
+                None => {
+                    self.note = Some(GuidedNote::NeedsStick);
+                    return;
+                }
+            },
         };
-        if let Some(other) = self.taken_by(control, binding) {
-            self.note = Some(GuidedNote::Taken(other));
+        if self.single {
+            // The binding fits the control and has an index of a raw
+            // state, so the swap cannot refuse it.
+            if let Ok(map) = self.map.swapped(control, binding) {
+                self.map = map;
+                self.note = None;
+                self.next();
+            }
             return;
         }
-        // `binding_for` gives a binding that fits the control, with an
-        // index of a raw state, so `set` cannot refuse it.
-        if self.map.set(control, Some(binding)).is_ok() {
+        if let Some(map) = self.with_input(control, binding) {
+            self.map = map;
             self.note = None;
+            self.follow_direction(control);
             self.next();
+        } else {
+            let pressed = digital_of(press, rests).into();
+            let other = self.holder(control, pressed, binding);
+            self.note = other.map(GuidedNote::Taken);
+        }
+    }
+
+    /// The map with `binding` on `control`, or `None` when its input has a
+    /// letter, or when it moves the left stick against the D-pad.
+    fn with_input(&self, control: Control, binding: Binding) -> Option<PlayerMap> {
+        let opposed = |map: &PlayerMap| map.menu_gaps().filter(|c| map.get(*c).is_some()).count();
+        let mut map = self.map;
+        map.set(control, Some(binding)).ok()?;
+        (opposed(&map) <= opposed(&self.map)).then_some(map)
+    }
+
+    /// The control that has the input `pressed`. `binding`, what the input
+    /// gives `control`, can also read the other side of its axis.
+    fn holder(&self, control: Control, pressed: Binding, binding: Binding) -> Option<Control> {
+        [pressed, binding].into_iter().find_map(|input| {
+            self.map
+                .bindings()
+                .find(|(other, existing)| *other != control && existing.overlaps(&input))
+                .map(|(other, _)| other)
+        })
+    }
+
+    /// The binding of an axis control from the press for `end`: an axis
+    /// that rests at the centre is the whole control. A digital input is
+    /// one end: `None` until both are known.
+    fn end_binding(
+        &mut self,
+        end: AxisEnd,
+        press: Press,
+        rests: &[Rest; MAX_RAW_AXES as usize],
+    ) -> Option<Binding> {
+        if let Press::Axis { index, positive } = press
+            && rest_of(rests, index) == Rest::Centre
+        {
+            return Some(Binding::Stick {
+                index,
+                inverted: positive == (end == AxisEnd::Minus),
+            });
+        }
+        let digital = digital_of(press, rests);
+        let Some(minus) = self.minus else {
+            self.minus = Some(digital);
+            self.note = None;
+            return None;
+        };
+        if minus == digital {
+            self.note = Some(GuidedNote::SameInput);
+            return None;
+        }
+        Some(Binding::Pair {
+            minus,
+            plus: digital,
+        })
+    }
+
+    /// After the step of Up or Right: gives the opposite direction the
+    /// other side of the same hat or axis, or asks for it.
+    fn follow_direction(&mut self, control: Control) {
+        let opposite = match control {
+            Control::Up => Control::Down,
+            Control::Right => Control::Left,
+            _ => return,
+        };
+        if !self.derives || self.map.get(opposite).is_some() {
+            return;
+        }
+        let pending = self
+            .steps
+            .iter()
+            .skip(self.step + 1)
+            .position(|c| *c == opposite)
+            .map(|at| self.step + 1 + at);
+        // The other side of the hat or the axis can have a letter: then
+        // the step asks.
+        let derived = self
+            .map
+            .get(control)
+            .and_then(opposite_of)
+            .and_then(|binding| self.with_input(opposite, binding));
+        match (derived, pending) {
+            (Some(map), _) => {
+                self.map = map;
+                if let Some(at) = pending {
+                    self.steps.remove(at);
+                }
+            }
+            (None, Some(_)) => {}
+            (None, None) => {
+                let directions = [Control::Right, Control::Down];
+                let at = (self.step + 1..self.steps.len())
+                    .find(|i| self.steps.get(*i).is_none_or(|c| !directions.contains(c)))
+                    .unwrap_or(self.steps.len());
+                self.steps.insert(at, opposite);
+            }
         }
     }
 
     fn next(&mut self) {
         self.step += 1;
-        self.phase = if self.step >= GUIDED_STEPS.len() {
+        self.phase = if self.step >= self.steps.len() {
             Phase::Done
         } else {
             Phase::Neutral
         };
     }
+}
 
-    /// The control of the same kind that `binding` drives already. A
-    /// stick conflicts with a stick on the same axis, either way round.
-    fn taken_by(&self, control: Control, binding: Binding) -> Option<Control> {
-        self.map
-            .bindings()
-            .find(|(other, existing)| {
-                *other != control
-                    && match (existing, binding) {
-                        (Binding::Stick { index: a, .. }, Binding::Stick { index: b, .. }) => {
-                            *a == b
-                        }
-                        _ => *existing == binding,
-                    }
-            })
-            .map(|(other, _)| other)
+/// The other side of the hat or the axis of a direction, or `None` for a
+/// button and for an axis that rests at one end.
+fn opposite_of(binding: Binding) -> Option<Binding> {
+    match binding {
+        Binding::Hat { index, direction } => Some(Binding::Hat {
+            index,
+            direction: match direction {
+                HatDirection::Up => HatDirection::Down,
+                HatDirection::Down => HatDirection::Up,
+                HatDirection::Left => HatDirection::Right,
+                HatDirection::Right => HatDirection::Left,
+            },
+        }),
+        Binding::HalfAxis {
+            index,
+            positive,
+            full: false,
+        } => Some(Binding::HalfAxis {
+            index,
+            positive: !positive,
+            full: false,
+        }),
+        _ => None,
     }
 }
 
@@ -450,10 +730,9 @@ fn binding_for(
     press: Press,
     rests: &[Rest; MAX_RAW_AXES as usize],
 ) -> Option<Binding> {
-    let rest = |index: u8| rests.get(usize::from(index)).copied().unwrap_or_default();
     if is_axis(control) {
         return match press {
-            Press::Axis { index, positive } if rest(index) == Rest::Centre => {
+            Press::Axis { index, positive } if rest_of(rests, index) == Rest::Centre => {
                 Some(Binding::Stick {
                     index,
                     inverted: !positive,
@@ -462,510 +741,25 @@ fn binding_for(
             _ => None,
         };
     }
-    Some(match press {
-        Press::Button(index) => Binding::Button(index),
-        Press::Hat(index, direction) => Binding::Hat { index, direction },
-        Press::Axis { index, positive } => Binding::HalfAxis {
+    Some(digital_of(press, rests).into())
+}
+
+fn rest_of(rests: &[Rest; MAX_RAW_AXES as usize], index: u8) -> Rest {
+    rests.get(usize::from(index)).copied().unwrap_or_default()
+}
+
+/// `press` as a digital input.
+fn digital_of(press: Press, rests: &[Rest; MAX_RAW_AXES as usize]) -> Digital {
+    match press {
+        Press::Button(index) => Digital::Button(index),
+        Press::Hat(index, direction) => Digital::Hat { index, direction },
+        Press::Axis { index, positive } => Digital::HalfAxis {
             index,
             positive,
-            full: rest(index) != Rest::Centre,
+            full: rest_of(rests, index) != Rest::Centre,
         },
-    })
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::raw::{HatState, RawInput};
-    use crate::raw_state::RawReads;
-
-    const MS: u64 = 1_000_000;
-
-    /// A pad and a guided mapping, with the time of the frame.
-    struct Rig {
-        state: RawState,
-        guided: GuidedMapping,
-        now: u64,
-    }
-
-    impl Rig {
-        fn new(axes: &[(u8, i16)]) -> Self {
-            let mut state = RawState::new(RawReads {
-                buttons: 12,
-                hats: 1,
-                axes: 6,
-            });
-            for (index, value) in axes {
-                state.apply(RawInput::JoyAxis {
-                    index: *index,
-                    value: *value,
-                });
-            }
-            let mut rig = Self {
-                state,
-                guided: GuidedMapping::new(),
-                now: 1_000 * MS,
-            };
-            rig.frame(0);
-            rig
-        }
-
-        fn frame(&mut self, after_ms: u64) -> Guided {
-            self.now += after_ms * MS;
-            self.guided.update(&self.state, self.now)
-        }
-
-        fn set(&mut self, input: RawInput) -> Guided {
-            self.state.apply(input);
-            self.frame(16)
-        }
-
-        fn button(&mut self, index: u8) -> Guided {
-            self.set(RawInput::JoyButton {
-                index,
-                pressed: true,
-            });
-            self.set(RawInput::JoyButton {
-                index,
-                pressed: false,
-            })
-        }
-
-        fn hat(&mut self, bits: u8) -> Guided {
-            self.set(RawInput::JoyHat {
-                index: 0,
-                hat: HatState(bits),
-            });
-            self.set(RawInput::JoyHat {
-                index: 0,
-                hat: HatState::default(),
-            })
-        }
-
-        fn axis(&mut self, index: u8, value: i16, rest: i16) -> Guided {
-            self.set(RawInput::JoyAxis { index, value });
-            self.set(RawInput::JoyAxis { index, value: rest })
-        }
-
-        fn hold(&mut self, index: u8, ms: u64) -> Guided {
-            self.set(RawInput::JoyButton {
-                index,
-                pressed: true,
-            });
-            let shown = self.frame(ms);
-            self.set(RawInput::JoyButton {
-                index,
-                pressed: false,
-            });
-            shown
-        }
-
-        fn prompt(&mut self) -> Prompt {
-            match self.frame(0) {
-                Guided::Prompt(prompt) => prompt,
-                other => panic!("no prompt: {other:?}"),
-            }
-        }
-    }
-
-    fn up(index: u8) -> Binding {
-        Binding::Hat {
-            index,
-            direction: HatDirection::Up,
-        }
-    }
-
-    #[test]
-    fn the_steps_start_with_the_d_pad_then_accept_back_start_and_select() {
-        assert_eq!(
-            GUIDED_STEPS[..8],
-            [
-                Control::Up,
-                Control::Down,
-                Control::Left,
-                Control::Right,
-                Control::A,
-                Control::B,
-                Control::Start,
-                Control::Select
-            ]
-        );
-        let mut seen = GUIDED_STEPS.to_vec();
-        seen.sort_by_key(|c| crate::state::index(*c));
-        seen.dedup();
-        assert_eq!(seen.len(), 20, "every control once");
-    }
-
-    #[test]
-    fn a_full_mapping_records_hats_buttons_axes_and_sticks() {
-        let mut rig = Rig::new(&[(4, -32_768)]);
-        let prompt = rig.prompt();
-        assert_eq!((prompt.step, prompt.control), (0, Control::Up));
-        for bits in [
-            HatState::UP,
-            HatState::DOWN,
-            HatState::LEFT,
-            HatState::RIGHT,
-        ] {
-            rig.hat(bits);
-        }
-        for index in [2, 1, 9, 8, 0, 3, 4, 5] {
-            rig.button(index);
-        }
-        assert_eq!(rig.prompt().control, Control::L2);
-        rig.axis(4, 32_767, -32_768);
-        rig.axis(5, -20_000, 0);
-        rig.button(10);
-        rig.button(11);
-        assert_eq!(rig.prompt().control, Control::LeftX);
-        rig.axis(0, 32_767, 0);
-        rig.axis(1, -32_768, 0);
-        rig.axis(2, 30_000, 0);
-        let done = rig.axis(3, 30_000, 0);
-        let Guided::Done(map) = done else {
-            panic!("{done:?}");
-        };
-        assert_eq!(map.get(Control::Up), Some(up(0)));
-        assert_eq!(
-            map.get(Control::Right),
-            Some(Binding::Hat {
-                index: 0,
-                direction: HatDirection::Right
-            })
-        );
-        assert_eq!(map.get(Control::A), Some(Binding::Button(2)));
-        assert_eq!(map.get(Control::Select), Some(Binding::Button(8)));
-        assert_eq!(
-            map.get(Control::L2),
-            Some(Binding::HalfAxis {
-                index: 4,
-                positive: true,
-                full: true
-            }),
-            "a trigger at full travel counts from its rest"
-        );
-        assert_eq!(
-            map.get(Control::R2),
-            Some(Binding::HalfAxis {
-                index: 5,
-                positive: false,
-                full: false
-            })
-        );
-        assert_eq!(
-            map.get(Control::LeftX),
-            Some(Binding::Stick {
-                index: 0,
-                inverted: false
-            })
-        );
-        assert_eq!(
-            map.get(Control::LeftY),
-            Some(Binding::Stick {
-                index: 1,
-                inverted: true
-            }),
-            "a move up for a prompt of down is an inverted axis"
-        );
-        assert_eq!(map.menu_gaps().count(), 0);
-        assert!(map.has_menu_combo());
-    }
-
-    #[test]
-    fn the_pad_must_be_neutral_before_a_step_takes_an_input() {
-        let mut rig = Rig::new(&[]);
-        rig.guided = GuidedMapping::new();
-        rig.set(RawInput::JoyButton {
-            index: 2,
-            pressed: true,
-        });
-        rig.set(RawInput::JoyButton {
-            index: 2,
-            pressed: false,
-        });
-        assert_eq!(
-            rig.prompt().step,
-            0,
-            "the release of a press from before the start counts for nothing"
-        );
-        rig.set(RawInput::JoyHat {
-            index: 0,
-            hat: HatState(HatState::UP),
-        });
-        rig.set(RawInput::JoyButton {
-            index: 3,
-            pressed: true,
-        });
-        rig.set(RawInput::JoyHat {
-            index: 0,
-            hat: HatState::default(),
-        });
-        assert_eq!(rig.prompt().step, 1, "up is taken");
-        rig.set(RawInput::JoyButton {
-            index: 3,
-            pressed: false,
-        });
-        assert_eq!(rig.prompt().step, 1, "a held button does not fill Down");
-        rig.hat(HatState::DOWN);
-        assert_eq!(rig.prompt().step, 2);
-    }
-
-    #[test]
-    fn a_hold_skips_a_step_and_a_shorter_press_records_it() {
-        let mut rig = Rig::new(&[]);
-        let shown = rig.hold(0, 1_900);
-        assert!(matches!(shown, Guided::Prompt(p) if p.holding && p.step == 0));
-        assert_eq!(rig.guided.map().get(Control::Up), Some(Binding::Button(0)));
-        let shown = rig.hold(1, 2_000);
-        assert!(
-            matches!(shown, Guided::Prompt(p) if p.step == 2 && p.note == Some(GuidedNote::Skipped(Control::Down))),
-            "{shown:?}"
-        );
-        assert_eq!(rig.guided.map().get(Control::Down), None);
-        assert_eq!(
-            rig.prompt().step,
-            2,
-            "the release of the hold counts for nothing"
-        );
-    }
-
-    #[test]
-    fn a_hold_to_the_rest_limit_skips_every_step_that_is_left() {
-        let mut rig = Rig::new(&[]);
-        rig.hat(HatState::UP);
-        rig.set(RawInput::JoyButton {
-            index: 3,
-            pressed: true,
-        });
-        let shown = rig.frame(2_000);
-        assert!(
-            matches!(shown, Guided::Prompt(p) if p.step == 2 && p.holding && p.note == Some(GuidedNote::Skipped(Control::Down))),
-            "{shown:?}"
-        );
-        let shown = rig.frame(2_900);
-        assert!(
-            matches!(shown, Guided::Prompt(p) if p.step == 2 && p.holding),
-            "not yet: {shown:?}"
-        );
-        let Guided::Done(map) = rig.frame(100) else {
-            panic!("the rest is skipped")
-        };
-        assert_eq!(map.bindings().count(), 1, "only Up is set");
-        assert!(!rig.guided.neutral(), "the button of the skip is down");
-    }
-
-    #[test]
-    fn a_release_after_a_skip_goes_on_with_the_next_step() {
-        let mut rig = Rig::new(&[]);
-        rig.hold(0, 2_000);
-        let shown = rig.frame(4_000);
-        assert!(
-            matches!(shown, Guided::Prompt(p) if p.step == 1 && !p.holding),
-            "the release ended the hold: {shown:?}"
-        );
-        rig.button(1);
-        assert_eq!(
-            rig.guided.map().get(Control::Down),
-            Some(Binding::Button(1))
-        );
-    }
-
-    #[test]
-    fn a_last_skip_ends_with_the_pad_held_and_neutral_follows_the_release() {
-        let mut rig = Rig::new(&[]);
-        for _ in 1..GUIDED_STEPS.len() {
-            rig.hold(0, 2_000);
-        }
-        assert!(rig.guided.neutral());
-        rig.set(RawInput::JoyButton {
-            index: 1,
-            pressed: true,
-        });
-        let shown = rig.frame(2_000);
-        assert!(matches!(shown, Guided::Done(_)), "{shown:?}");
-        assert!(!rig.guided.neutral(), "the button of the skip is down");
-        let shown = rig.set(RawInput::JoyButton {
-            index: 1,
-            pressed: false,
-        });
-        assert!(matches!(shown, Guided::Done(_)), "{shown:?}");
-        assert!(rig.guided.neutral());
-    }
-
-    #[test]
-    fn an_input_used_twice_is_refused_and_the_step_stays() {
-        let mut rig = Rig::new(&[]);
-        rig.hat(HatState::UP);
-        rig.hat(HatState::UP);
-        let prompt = rig.prompt();
-        assert_eq!(prompt.step, 1);
-        assert_eq!(prompt.note, Some(GuidedNote::Taken(Control::Up)));
-        rig.hat(HatState::DOWN);
-        let prompt = rig.prompt();
-        assert_eq!((prompt.step, prompt.note), (2, None));
-    }
-
-    #[test]
-    fn a_stick_step_takes_only_a_centred_axis_and_shares_it_with_the_d_pad() {
-        let mut rig = Rig::new(&[(4, -32_768)]);
-        rig.axis(1, -32_768, 0);
-        rig.axis(1, 32_767, 0);
-        rig.axis(0, -32_768, 0);
-        rig.axis(0, 32_767, 0);
-        for _ in 0..12 {
-            rig.hold(0, 2_000);
-        }
-        assert_eq!(rig.prompt().control, Control::LeftX);
-        rig.button(5);
-        assert_eq!(rig.prompt().note, Some(GuidedNote::NeedsStick));
-        rig.axis(4, 32_767, -32_768);
-        let prompt = rig.prompt();
-        assert_eq!(
-            (prompt.control, prompt.note),
-            (Control::LeftX, Some(GuidedNote::NeedsStick)),
-            "a trigger is no stick"
-        );
-        rig.axis(0, 32_767, 0);
-        assert_eq!(
-            rig.prompt().control,
-            Control::LeftY,
-            "the D-pad axis is the stick too"
-        );
-        rig.axis(0, 32_767, 0);
-        assert_eq!(
-            rig.prompt().note,
-            Some(GuidedNote::Taken(Control::LeftX)),
-            "one axis is one stick axis"
-        );
-    }
-
-    #[test]
-    fn an_axis_that_shakes_at_the_threshold_gives_one_press() {
-        let mut rig = Rig::new(&[(4, -32_768)]);
-        for value in [
-            MAP_AXIS_THRESHOLD,
-            MAP_AXIS_THRESHOLD - 100,
-            MAP_AXIS_THRESHOLD,
-        ] {
-            rig.set(RawInput::JoyAxis { index: 0, value });
-        }
-        assert!(matches!(rig.frame(0), Guided::Prompt(p) if p.step == 0 && p.holding));
-        let held = rig.prompt().remaining_ns;
-        rig.frame(1_000);
-        assert_eq!(
-            rig.prompt().remaining_ns,
-            held - 1_000 * MS,
-            "a shake above the release level is no release"
-        );
-        rig.set(RawInput::JoyAxis {
-            index: 0,
-            value: MAP_AXIS_RELEASE,
-        });
-        assert_eq!(rig.prompt().step, 1, "released at the release level");
-        // A trigger that rests low stays pressed until its low quarter.
-        rig.set(RawInput::JoyAxis { index: 4, value: 0 });
-        rig.set(RawInput::JoyAxis {
-            index: 4,
-            value: -10_000,
-        });
-        assert_eq!(rig.prompt().step, 1, "not released yet");
-        rig.set(RawInput::JoyAxis {
-            index: 4,
-            value: -MAP_AXIS_THRESHOLD,
-        });
-        assert_eq!(rig.prompt().step, 2);
-    }
-
-    #[test]
-    fn a_pad_held_between_steps_asks_for_a_release() {
-        let mut rig = Rig::new(&[]);
-        rig.guided = GuidedMapping::new();
-        rig.set(RawInput::JoyButton {
-            index: 2,
-            pressed: true,
-        });
-        assert!(!rig.prompt().release);
-        rig.frame(MAP_RELEASE_HINT_NS / MS - 1);
-        assert!(!rig.prompt().release, "not before the hint time");
-        rig.frame(1);
-        assert!(rig.prompt().release);
-        rig.set(RawInput::JoyButton {
-            index: 2,
-            pressed: false,
-        });
-        assert!(!rig.prompt().release, "the pad is neutral");
-        rig.set(RawInput::JoyButton {
-            index: 3,
-            pressed: true,
-        });
-        rig.frame(3_000);
-        assert!(!rig.prompt().release, "a hold to skip is no wait");
-    }
-
-    #[test]
-    fn a_mapping_ends_at_its_total_time_even_with_input() {
-        let mut rig = Rig::new(&[]);
-        let start = rig.now;
-        loop {
-            rig.set(RawInput::JoyButton {
-                index: 11,
-                pressed: true,
-            });
-            let shown = rig.set(RawInput::JoyButton {
-                index: 11,
-                pressed: false,
-            });
-            if shown == Guided::TimedOut {
-                break;
-            }
-            let Guided::Prompt(prompt) = shown else {
-                panic!("{shown:?}");
-            };
-            let total_left = MAP_TOTAL_TIMEOUT_NS - (rig.now - start);
-            assert_eq!(prompt.remaining_ns, total_left.min(MAP_IDLE_TIMEOUT_NS));
-            // Button 11 is Up after its first press: each later press is
-            // refused, so the mapping gets input and stays on its step.
-            rig.frame(5_000);
-        }
-        let ran = rig.now - start;
-        assert!(
-            (MAP_TOTAL_TIMEOUT_NS..MAP_TOTAL_TIMEOUT_NS + 6_000 * MS).contains(&ran),
-            "{ran}"
-        );
-    }
-
-    #[test]
-    fn the_mapping_times_out_with_no_press_and_counts_down() {
-        let mut rig = Rig::new(&[]);
-        assert_eq!(rig.prompt().remaining_ns, MAP_IDLE_TIMEOUT_NS);
-        assert_eq!(
-            rig.frame(5_000),
-            Guided::Prompt(Prompt {
-                step: 0,
-                control: Control::Up,
-                note: None,
-                remaining_ns: MAP_IDLE_TIMEOUT_NS - 5_000 * MS,
-                holding: false,
-                release: false,
-            })
-        );
-        rig.button(4);
-        assert_eq!(
-            rig.prompt().remaining_ns,
-            MAP_IDLE_TIMEOUT_NS,
-            "a release starts it again"
-        );
-        rig.state.apply(RawInput::JoyAxis {
-            index: 0,
-            value: 3_000,
-        });
-        rig.frame(14_999);
-        assert!(
-            matches!(rig.frame(0), Guided::Prompt(_)),
-            "noise is no input"
-        );
-        assert_eq!(rig.frame(1), Guided::TimedOut);
-        rig.button(5);
-        assert_eq!(rig.frame(0), Guided::TimedOut, "it stays over");
-    }
-}
+mod tests;

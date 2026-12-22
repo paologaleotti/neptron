@@ -8,7 +8,7 @@ use super::*;
 use crate::core_pages::{NONE_YET, RESOLUTION_LABEL, systems_page};
 use crate::display::Detected;
 use crate::network::{NameInfo, NetworkInfo};
-use crate::pad_page::{pad_page, pad_page_rows};
+use crate::pad_page::{PageOf, pad_page, pad_page_rows};
 use crate::pages::{
     FormatRow, Names, Scope, advanced_page, audio_page, display_page, input_page, library_page,
     network_page, port_label, quick_menu_page, safe_mode_rows, system_page, video_page,
@@ -17,11 +17,17 @@ use crate::presets::Presets;
 use crate::storage::FormatOffer;
 
 /// The rows that have no help line: the placeholder of a Systems panel
-/// with no system, and the Internal resolution of a system, whose help is
-/// in the help of each option. The rows of the options of a core have the
-/// texts of the core file, and a pad page of a known pad lists its controls;
-/// neither shows on the pages that [`real_pages`] builds.
-const NO_HELP: [&str; 2] = [NONE_YET, RESOLUTION_LABEL];
+/// with no system, the Internal resolution of a system, whose help is in
+/// the help of each option, and the Kind of a controller, which names it. The rows of the options of a core have the
+/// texts of the core file, and do not show on the pages that [`real_pages`]
+/// builds.
+const NO_HELP: [&str; 3] = [NONE_YET, RESOLUTION_LABEL, crate::pad_page::KIND_LABEL];
+
+/// True for a row of [`NO_HELP`], and for the row of a control of a pad:
+/// its place and its input say what it is.
+fn has_no_help(row: &neptron_ui::snapshot::MenuItem) -> bool {
+    NO_HELP.contains(&row.label.as_str()) || row.pad.is_some()
+}
 
 fn config() -> Config {
     Config::load(&Storage::new("/nonexistent/config"), None).0
@@ -145,15 +151,19 @@ fn real_pages() -> Vec<SettingsPage> {
     for (port, name) in [(0, "Pad A"), (1, "Pad B"), (5, "Pad F")] {
         roster.set(port, Some(pad(name))).expect("a port");
     }
-    pages.push(input_page(&config, names, &roster));
+    pages.push(input_page(&config, names, &roster, &[None; 8]));
     for port in 0..neptron_input::MAX_PORTS {
         let label = port_label(port);
-        let entry = roster.get(port);
+        let pad = roster.get(port).map(|entry| PageOf {
+            entry,
+            map: neptron_input::PadMap::Known,
+            kind: neptron_input::ControllerKind::Gamepad,
+            facts: neptron_input::PadFacts::default(),
+        });
         pages.push(pad_page_rows(
             pad_page(port),
             &label,
-            entry,
-            None,
+            pad.as_ref(),
             (false, true),
         ));
     }
@@ -204,7 +214,7 @@ fn every_row_of_every_real_page_has_a_help_line_or_is_named_as_one_with_none() {
     for page in real_pages() {
         for row in &page.rows {
             assert!(
-                !row.help.is_empty() || NO_HELP.contains(&row.label.as_str()),
+                !row.help.is_empty() || has_no_help(row),
                 "{:?} {}: no help line",
                 page.page,
                 row.label
@@ -215,10 +225,9 @@ fn every_row_of_every_real_page_has_a_help_line_or_is_named_as_one_with_none() {
 
 /// The rows of a pad page with an icon. Its other rows list the buttons
 /// of the pad: data, with no icon.
-const PAD_PAGE_ICON_ROWS: [&str; 5] = [
+const PAD_PAGE_ICON_ROWS: [&str; 4] = [
     crate::pad_page::TEST_LABEL,
-    crate::pad_page::PAD_LABEL,
-    crate::pad_page::LAYOUT_LABEL,
+    crate::pad_page::KIND_LABEL,
     crate::pad_page::MAP_BUTTONS_LABEL,
     crate::pad_page::RESET_LAYOUT_LABEL,
 ];

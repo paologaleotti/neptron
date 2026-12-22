@@ -168,6 +168,8 @@ fn setting(key: u32, label: &str, value: SettingValue, source: Level) -> MenuIte
         picture: None,
         note: None,
         icon: None,
+        pad: None,
+        opens: false,
     }
 }
 

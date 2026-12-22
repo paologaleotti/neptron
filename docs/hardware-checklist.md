@@ -525,9 +525,9 @@ Use a USB pad that SDL3 has no mapping for: a cheap "USB Joystick" or "Generic U
   - Do: the same on the Raspberry Pi image.
   - Expect: the same result as on the PC.
   - Record: the same as on the PC.
-- [ ] `needs-hardware` **The notice of the generic layout and its button.**
-  - Do: plug the unmapped pad in the game list. Choose `Set up this controller` in the notice. Then start a game, quit, and plug the pad again into another USB port.
-  - Expect: one notice with the name of the pad. The button opens `Settings > Input` with the focus on the row of the pad, which reads `<name> (generic layout)`. No notice at the launch and the quit. One notice again after the plug into another port.
+- [ ] `needs-hardware` **The notice of a new controller and its button.**
+  - Do: plug the unmapped pad in the game list. Choose `Later` in the notice. Start a game, quit, and plug the pad again into another USB port. Then remove its `[[controller]]` table from `/state/config/input/pads.toml`, restart the machine, plug the pad during a game, and quit the game.
+  - Expect: one notice `New controller` with the name of the pad. No notice after `Later`, on any port and after a restart. In the game no notice; it comes back in the game list. `Set up` opens the choice of the kind.
   - Record: the notice text as shown.
 - [ ] `needs-hardware` **A pad that sends no input.**
   - Do: plug a pad that enumerates but sends only neutral reports (the PS3 arcade stick of the bench straight into the PC). Use the keyboard or another pad in the game list for more than 20 seconds.
@@ -535,7 +535,7 @@ Use a USB pad that SDL3 has no mapping for: a cheap "USB Joystick" or "Generic U
   - Record: the pad, the port, and whether the pad works behind a hub.
 - [ ] `needs-hardware` **Two pads of one unknown model across a launch.**
   - Do: plug two pads of one model that SDL3 has no mapping for. Mark which is player 1 on `Settings > Input`. Start a game, check which pad drives player 1, quit, and read the panel again.
-  - Expect: each pad keeps its port in the menus, in the game and after the quit. Each pad gives its own notice of the generic layout once.
+  - Expect: each pad keeps its port in the menus, in the game and after the quit. The two pads give one notice `New controller` together.
   - Record: the model, and the paths of the two pads (the `input:` lines of the log, or `ls -l /dev/input/by-path` over SSH on a development image).
 - [ ] `needs-hardware` **A generic pad whose triggers rest at full travel.**
   - Do: plug a pad with no mapping whose axes 2 and 3 are analog triggers (many PS3-type pads report a released trigger at one end of the axis). Leave it untouched in the game list for a minute, then play a game.
@@ -547,11 +547,11 @@ Use a USB pad that SDL3 has no mapping for: a cheap "USB Joystick" or "Generic U
   - Record: the lines about the mapping files, if any.
 - [ ] `needs-hardware` **A pad that only the community database knows.**
   - Do: plug a pad that has a `platform:Linux` line in `/usr/share/sdl-gamecontrollerdb/gamecontrollerdb.txt` and no line in the built-in database of SDL 3.4 (compare the GUID of the `input:` line of the log with both). Use it in the game list and in a game.
-  - Expect: no notice of the generic layout. Its row on `Settings > Input` has no ` (generic layout)` suffix. Its face buttons, D-pad, Start and Select are where the standard layout puts them.
+  - Expect: no notice `New controller`. Its row on `Settings > Input` has no ` (generic)` suffix. Its face buttons, D-pad, Start and Select are where the standard layout puts them.
   - Record: the pad, its GUID, and any button in the wrong place.
 - [ ] `needs-hardware` **Pads that work today keep their layout with the community database.**
   - Do: on an image with the community database, plug an Xbox 360 pad, then an 8BitDo pad. With each, use every button and the D-pad in the game list and in a game, and compare with an image with no community database (or with notes of such an image).
-  - Expect: each pad opens with a known layout and no notice of the generic layout. Every button and the D-pad work in the menus and in the game. The face buttons are in the same places as with no database: the same button accepts and the same button goes back in the menus, and each face button gives the same RetroPad button in the game.
+  - Expect: each pad opens with a known layout and no notice `New controller`. Every button and the D-pad work in the menus and in the game. The face buttons are in the same places as with no database: the same button accepts and the same button goes back in the menus, and each face button gives the same RetroPad button in the game.
   - Record: each pad, its GUID (the `input:` line of the log), and any button that moved.
 - [ ] `needs-hardware` **The load time of the mapping files on the Pi 3.**
   - Do: build two development images of the Pi, one with `BR2_PACKAGE_SDL_GAMECONTROLLERDB` off. On each, read the time from the start of the frontend to its first frame in the log of a boot.
@@ -592,8 +592,8 @@ Results recorded:
 `docs/spec/input-remapping.md` has the flow. Use a 240-line CRT picture (the 15 kHz safe start) for every check, so the texts of the mapping screen show at their real size. Use one pad that SDL3 has no mapping for and one known pad (an Xbox or 8BitDo pad). Keep a USB keyboard plugged.
 
 - [ ] `needs-hardware` **An unknown pad mapped on the PC.**
-  - Do: on the x86_64 image, plug the unknown pad in the game list. Choose `Set up this controller` in its notice. Answer each prompt on the pad; hold a button for 2 s on a control the pad lacks. Choose `Keep` with the D-pad and A of the new map.
-  - Expect: the mapping screen names the pad and each control, and every text is whole and sharp at 240 lines. A press moves to the next step at its release; a hold skips. After `Keep` the pad drives the menus with its new map at once, and `Settings > Input` shows `<name> (your layout)`. In a game every mapped button drives its control.
+  - Do: on the x86_64 image, plug the unknown pad in the game list. Choose `Set up` in its notice, then its kind. Answer each prompt on the pad; hold a button for 2 s on a control the pad lacks. Press A of the new map on `Keep`.
+  - Expect: the mapping screen names the pad and each control, and every text is whole and sharp at 240 lines. A press moves to the next step at its release; a hold skips. After `Keep` the pad drives the menus with its new map at once, and `Settings > Input` shows `<name>` with its kind. In a game every mapped button drives its control.
   - Record: the pad, its counts (the `input:` lines of the log), and the content of `/state/config/input/pads.toml`.
 - [ ] `needs-hardware` **An unknown pad mapped on the Pi.**
   - Do: the same on the Raspberry Pi image, on its composite output.
@@ -601,23 +601,23 @@ Results recorded:
   - Record: the same as on the PC.
 - [ ] `needs-hardware` **A known pad remapped.**
   - Do: open `Settings > Input`, the row of the known pad, `Map buttons`. Swap A and B in the answers, and keep.
-  - Expect: the page shows `Yours`, and A and B are swapped in the menus and in a game. The gamepad is read by the raw indices of its joystick: every other button stays where its answer put it. `Reset to default` brings the standard layout back at once.
+  - Expect: the page shows `Layout: custom`, and A and B are swapped in the menus and in a game. The gamepad is read by the raw indices of its joystick: every other button stays where its answer put it. `Reset layout` brings the standard layout back at once.
   - Record: the pad, and the binding of each control on its page before and after.
 - [ ] `needs-hardware` **No dialog takes the wrong button.**
-  - Do: on a real pad with Accept and Back swapped (a remap of A and B, or its review), open each dialog with a choice: the review `Keep this layout?`, a confirm of `Restart`, the keep prompt of the quick menu, a notice with `Set up this controller`. Press the physical button that is now Back in each.
-  - Expect: no dialog is cancelled or confirmed by the wrong button. Back does nothing in a dialog with two buttons or more; only Accept chooses, on the focused button, and the focus starts on the safe choice. A notice with `OK` alone closes on either button. The review still gives the old layout back at the end of its 15 s with no answer. `Keep this picture?` stays as before: Back reverts there.
+  - Do: on a real pad with Accept and Back swapped (a remap of A and B), open each dialog with a choice: a confirm of `Restart`, the keep prompt of the quick menu, a notice with `Set up`, the trial `Keep this layout?`. Press the physical button that is now Back in each.
+  - Expect: no dialog is cancelled or confirmed by the wrong button. Back does nothing in a dialog with two buttons or more; only Accept chooses, on the focused button, and the focus starts on the safe choice. A notice with `OK` alone closes on either button. The two trials differ: Back gives the old layout or the old picture back at once. The trial of a layout starts on `Keep`, and gives the old layout back after 15 s with no input.
   - Record: the pad, the dialogs tried, and what each press did.
 - [ ] `needs-hardware` **A trigger that rests at full travel.**
   - Do: map a pad whose triggers report their rest at one end of an axis. Press each trigger at its prompt.
-  - Expect: L2 and R2 read `Axis N + (from its end)` on the page, a released trigger is never down, and no prompt moves on by itself.
+  - Expect: L2 and R2 read `Axis N +` on the page, a released trigger is never down, and no prompt moves on by itself.
   - Record: the pad and the axes of its triggers.
 - [ ] `needs-hardware` **Cancel with no working button.**
-  - Do: start `Map buttons`, then press Esc on the keyboard (back). Start it again and touch nothing for 15 s. Start it again, answer every prompt, and do not answer the review.
-  - Expect: each time the old layout comes back and nothing is written. The countdown of the prompt and of the review counts down each second.
+  - Do: start `Map buttons`, then press the Back key of the keyboard (the Z key by position). Start it again and touch nothing for 15 s. Start it again, answer every prompt, and touch nothing in the trial.
+  - Expect: each time the old layout comes back and nothing is written. The countdown of the prompt and of the trial counts down each second.
   - Record: what the screen showed at each end.
 - [ ] `needs-hardware` **The layout after a reboot.**
   - Do: keep a layout, reboot the machine, and plug the pad into another USB port.
-  - Expect: the pad has its layout at once, with no notice of the generic layout. Two pads of the model both have it.
+  - Expect: the pad has its layout at once, with no notice `New controller`. Two pads of the model both have it.
   - Record: the pad and the ports.
 
 ### Input: 3D pads (S03)
@@ -1737,3 +1737,32 @@ The checks of the test screen (`apps/neptron/src/shell/pad_test.rs`, `apps/neptr
   - Do: open the test with the pad. Hold A alone for 2 s, then A and B together.
   - Expect: A alone does not leave. A and B leave after 1 s. The release of A and B does nothing in the menu, and the next press of A on the page opens the test again. A stick held to one side at the leave does not move the menu until it comes back to the centre. With no input for 30 s the test leaves by itself, and the hint band counts down.
   - Record: pass or fail.
+
+## The mapping of a controller (T164)
+
+The checks of the mapping (`apps/neptron/src/shell/mapping.rs`, `docs/spec/controls.md`, sections 5 and 6) that only real controllers can prove. The app tests run the whole flow with scripted pads.
+
+- [ ] `needs-hardware` **Two identical sticks are mapped one time.** Two arcade sticks on the same generic encoder, on a 15 kHz CRT at 240 lines.
+  - Do: plug both in the game list. Choose `Set up`, take the proposed kind, and press each place as the drawing shows. Press A on `Keep`. Use the second stick in the menus and in a game.
+  - Expect: one notice for both. The lit target is easy to see from the couch, and no text is cut. The lever takes 2 steps on a hat or on axes, 4 on buttons. Both sticks have the map at once and after a restart.
+  - Record: the encoder, its counts, the kind proposed, the number of steps, and a photo of a step.
+- [ ] `needs-hardware` **A 6-button pad.** A Mega Drive or Saturn style USB pad.
+  - Do: open its page, set `Kind` to `6-button pad`, and look at the drawing. Then `Map buttons`, and skip the shoulders if the pad has none.
+  - Expect: the change of the kind changes no button. The places are the places of the pad. The skipped shoulders show as outlines.
+  - Record: the pad, the kind proposed, and any place with a wrong name.
+- [ ] `needs-hardware` **A dance mat or an adapter as `Other`.**
+  - Do: set `Kind` to `Other` and map it by letter. Press one input for two letters.
+  - Expect: the second press of the input is not taken, and the note names its letter. The map is kept when the directions, A and B have an input, and the menus work with it.
+  - Record: the device, its counts and its map.
+- [ ] `needs-hardware` **The printed labels of known pads.** An Xbox pad, a PlayStation pad and a Nintendo style pad, each with an SDL3 mapping.
+  - Do: open the page of each pad and its test. Press the four face buttons.
+  - Expect: the row and the `Last:` line name the print where it is not the letter (`Marked A` for B on an Xbox pad, `Marked Cross` on a PlayStation pad), and no wrong print anywhere. A clone with a wrong print is a fault of the SDL3 type: record it.
+  - Record: each pad, its USB id and the four prints shown.
+- [ ] `needs-hardware` **One changed button of a known pad.** An Xbox or DualShock pad with analog triggers.
+  - Do: on its page change X to another button, answer `Swap`, and choose `Keep`. Play a game that uses every button, the sticks and the triggers.
+  - Expect: only the two buttons changed. The sticks, the D-pad and the travel of the triggers work as before. `Reset layout` brings the built-in layout back.
+  - Record: the pad, and the raw input of each row before and after.
+- [ ] `needs-hardware` **A known fight stick has its kind.** A stick with an SDL3 mapping (the list has the Mad Catz `0738:8838`).
+  - Do: plug it and open its page.
+  - Expect: no notice. The kind is `8-button stick`, and the drawing lights each button at its place.
+  - Record: the stick, its name, its USB id (for an entry of `data/input/controllers.toml`), and the kind shown.

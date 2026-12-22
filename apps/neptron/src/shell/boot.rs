@@ -188,16 +188,7 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 "{reason}. Its controller layouts are not used. A new layout starts a new file and keeps the old one as pads.toml.bak."
             ));
         }
-        match pad_maps.unusable() {
-            0 => {}
-            1 => found.warn(
-                "A controller layout has no direction, A or B. Its controller uses its default layout."
-                    .to_owned(),
-            ),
-            n => found.warn(format!(
-                "{n} controller layouts have no direction, A or B. Their controllers use their default layout."
-            )),
-        }
+        let (controllers, controllers_issues) = crate::controllers::load(&paths.controllers());
         if let Some(notice) = next.as_ref().and_then(|n| n.notice.clone()) {
             found.issues.push((NoticeKind::Error, notice));
         }
@@ -584,7 +575,10 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             shown_notices,
             pad_notes,
             pad_maps,
+            controllers,
+            head_pad: None,
             mapping: None,
+            pads_reread: false,
             next_mapping: 0,
             pad_test: None,
             next_pad_test: 0,
@@ -658,6 +652,14 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
         for issue in pad_maps_issues {
             shell.log(format!("input: {issue}"));
+        }
+        for issue in controllers_issues {
+            shell.log(format!("input: controllers.toml: {issue}"));
+        }
+        if let n @ 1.. = shell.pad_maps.unusable() {
+            shell.log(format!(
+                "input: {n} stored layouts lack a direction, A or B and are not used"
+            ));
         }
         if let Some(NetworkInfo::Unknown { reason }) = &shell.network_info {
             // The panel shows `Not known` for this run; the run goes on.

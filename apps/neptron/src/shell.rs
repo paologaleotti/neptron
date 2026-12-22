@@ -11,6 +11,7 @@ mod frame;
 mod guard_events;
 mod intents;
 mod mapping;
+mod pad_page;
 mod pad_test;
 mod pair;
 
@@ -257,9 +258,16 @@ pub struct Shell<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock 
     pad_notes: crate::pad_notes::PadNotes,
     /// The controller layouts of the player, as the file holds them.
     pad_maps: crate::pad_maps::PadMapsFile,
-    /// The guided mapping that runs, in the game list.
+    /// The controllers whose kind NEPTRON knows.
+    controllers: Vec<neptron_input::ListedController>,
+    /// The pad of the head of the page of a controller in the snapshot.
+    head_pad: Option<pad_page::HeadPad>,
+    /// The mapping that runs, in the game list.
     mapping: Option<mapping::MappingRun>,
-    /// The id of the last guided mapping.
+    /// The next poll of the input source in the game list reads a pad with
+    /// another map, or again after a capture.
+    pads_reread: bool,
+    /// The id of the last mapping.
     next_mapping: u32,
     /// The test of a controller that shows.
     pad_test: Option<pad_test::TestRun>,

@@ -17,6 +17,7 @@ use crate::widgets::{Dialog, DialogContent, DialogEvent, DialogTone, SettingsEve
 use super::RESERVED_ID_MIN;
 use super::chrome;
 use super::overlays::{choice_hints, draw_dialog};
+use super::pad_page;
 use super::router::{Nav, Target};
 
 /// The longest part of a breadcrumb that a screen keeps, in bytes. A row
@@ -88,6 +89,9 @@ pub(super) struct Page {
     /// A row of the page has a picture: the help box holds the picture of
     /// the focused row at its left.
     pictured: bool,
+    /// The height of the head of the page of a controller, in the box
+    /// above the rows; 0 for any other page.
+    head_px: u32,
     /// The confirm question of an action row while it shows.
     asking: Option<Asking>,
 }
@@ -134,6 +138,7 @@ impl Page {
             asks_help: false,
             bare: false,
             pictured: false,
+            head_px: 0,
             asking: None,
         }
     }
@@ -172,6 +177,12 @@ impl Page {
         self.asks_help = helped;
         self.pictured = pictured;
         let (list_box, list, help) = layout(self.area, theme, helped && !self.bare, pictured);
+        let list = Rect::new(
+            list.x,
+            chrome::offset(list.y, self.head_px),
+            list.w,
+            list.h.saturating_sub(self.head_px),
+        );
         self.list.relayout(list, self.shape);
         self.list_box = list_box;
         self.help = help;
@@ -283,7 +294,12 @@ impl Page {
     ) {
         let rows = self.rows(snap);
         chrome::boxed(frame, theme, self.list_box);
-        self.list.draw(frame, theme, rows);
+        let head = pad_page::of(snap, self.id);
+        if let Some(head) = head {
+            pad_page::draw_head(frame, theme, metrics, self.list_box, head);
+        }
+        self.list
+            .draw_live(frame, theme, rows, head.map(|h| &h.drawing));
         if let Some((help_box, help)) = self.help {
             chrome::boxed(frame, theme, help_box);
             let focused = rows.get(self.list.cursor());
@@ -335,7 +351,10 @@ impl Page {
         let rows = self.rows(snap);
         let pictured = rows.iter().any(|r| r.picture.is_some());
         let helped = pictured || rows.iter().any(|r| !r.help.is_empty());
-        if helped != self.asks_help || pictured != self.pictured {
+        let head_px = pad_page::of(snap, self.id)
+            .map_or(0, |h| pad_page::head_height(h, self.list_box, theme));
+        if helped != self.asks_help || pictured != self.pictured || head_px != self.head_px {
+            self.head_px = head_px;
             self.lay_out(theme, helped, pictured);
         }
         let closes = self.asking.as_ref().is_some_and(|a| match a.sent {

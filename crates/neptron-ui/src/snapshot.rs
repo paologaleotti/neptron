@@ -8,8 +8,8 @@ mod pad_test;
 
 pub use pad_test::{
     DRAW_KINDS, DrawKind, LineTone, PAD_LETTERS, PAD_TEST_CELLS, PAD_TEST_LINE_BYTES,
-    PAD_TEST_LINES, PAD_TEST_NAME_BYTES, PadLetter, PadTest, PadTestCell, PadTestId, PadTestLine,
-    PartLook, StickView,
+    PAD_TEST_LINES, PAD_TEST_NAME_BYTES, PadControl, PadDrawing, PadLetter, PadPage, PadRow,
+    PadTest, PadTestCell, PadTestId, PadTestLine, PartLook, StickView,
 };
 
 /// The number of a system, given by the app.
@@ -124,6 +124,9 @@ pub struct Snapshot {
     /// The test screen of a controller, while it shows. It shows over
     /// every screen, under the guided mapping and a pending confirmation.
     pub pad_test: Option<PadTest>,
+    /// The head of the page of a controller, while its rows are in
+    /// [`Snapshot::settings`]: the drawing lights the inputs held now.
+    pub pad_page: Option<PadPage>,
     /// The values of the picture position screen on show, from the
     /// [`crate::Intent::Picture`] that opened it until it closes.
     pub picture: Option<PicturePosition>,
@@ -256,6 +259,11 @@ pub struct MenuItem {
     /// The icon before the label. A page in which a row has an icon keeps
     /// the room of an icon on every row, so the labels line up.
     pub icon: Option<Icon>,
+    /// The control of a row of the page of a controller, and its place.
+    pub pad: Option<PadRow>,
+    /// True for an action row that opens a screen of the app over the
+    /// page: it has the arrow of a page row.
+    pub opens: bool,
 }
 
 /// The picture of a settings row: XRGB8888 pixels, rows first.
@@ -456,6 +464,13 @@ pub struct PadMapping {
     pub id: MappingId,
     /// The name of the controller.
     pub pad: String,
+    /// The player of the controller, from 1; 0 for none.
+    pub player: u8,
+    /// The drawing of the controller with the place that the prompt asks
+    /// for, or with the inputs held now in the trial.
+    pub drawing: PadDrawing,
+    /// The lines under the drawing in the trial.
+    pub lines: [PadTestLine; PAD_TEST_LINES],
     /// What the player does now.
     pub stage: MappingStage,
     /// Time left before the mapping ends with no change, in nanoseconds.
@@ -466,29 +481,61 @@ pub struct PadMapping {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MappingId(pub u32);
 
-/// The part of a guided mapping on show.
+/// The part of the mapping of a controller on show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MappingStage {
-    /// One control to press.
-    Prompt {
-        /// What to do, for example `Press Up`.
+    /// The choice of the kind of the controller.
+    Kind {
+        /// The kind that has the focus when the list opens.
+        focus: DrawKind,
+        /// What the row of that kind says, for example `Proposed`.
+        note: &'static str,
+    },
+    /// One place to press.
+    Step {
+        /// What to do: `Press top row 3  (R)`.
         prompt: String,
         /// The step, from 1.
         step: u32,
         /// The number of steps.
         steps: u32,
-        /// What happened at the last input, for example `Up uses it
-        /// already. Try another.`; empty for nothing.
+        /// What the player must know to go on, for example `L2 skipped.`;
+        /// empty for nothing.
         note: String,
     },
-    /// The end: keep or cancel the new map.
-    Review {
-        /// What the map has and lacks.
-        message: String,
-        /// False when the map lacks what the menus need: the review then
-        /// offers `Cancel` alone.
-        can_keep: bool,
+    /// The change of one button.
+    Change {
+        /// What to do: `Press the button for top row 3  (R)`.
+        prompt: String,
+        /// The input that the letter has now: `Now: Button 7`.
+        now: String,
     },
+    /// The new input has another letter already.
+    Shared {
+        /// The title: `Button 4 is L`.
+        title: String,
+        /// What the swap gives.
+        message: String,
+    },
+    /// The trial of the new map: the test with its three choices, and
+    /// [`PadMapping::lines`] under the drawing.
+    Trial,
+    /// The new map lacks a control that the menus need.
+    Incomplete {
+        /// What is missing: `Missing: Left, B.`
+        message: String,
+    },
+}
+
+impl MappingStage {
+    /// True for a stage that asks the player to choose a button of a
+    /// dialog.
+    pub fn is_question(&self) -> bool {
+        matches!(
+            self,
+            Self::Shared { .. } | Self::Trial | Self::Incomplete { .. }
+        )
+    }
 }
 
 /// The number of a confirmation, given by the app.
@@ -701,7 +748,22 @@ impl MenuItem {
             picture: None,
             note: None,
             icon: None,
+            pad: None,
+            opens: false,
         }
+    }
+
+    /// The same row, for a control of a controller: its label is the
+    /// letter, and `pad` gives its place.
+    pub fn with_pad(mut self, pad: PadRow) -> Self {
+        self.pad = Some(pad);
+        self
+    }
+
+    /// The same action row, with the arrow of a row that opens a screen.
+    pub fn with_arrow(mut self) -> Self {
+        self.opens = true;
+        self
     }
 
     /// The same row, with `icon` before its label.
@@ -899,6 +961,9 @@ impl PadMapping {
         Self {
             id,
             pad: pad.into(),
+            player: 0,
+            drawing: PadDrawing::default(),
+            lines: [PadTestLine::default(); PAD_TEST_LINES],
             stage,
             remaining_ns,
         }

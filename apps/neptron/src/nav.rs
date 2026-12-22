@@ -1,7 +1,7 @@
 //! The navigation of the menus: RetroPad buttons to UI actions, with key
 //! repeat for the directions.
 
-use neptron_input::StickDpad;
+use neptron_input::{GAMEPAD_DEVICE_BASE, KEYBOARD_DEVICE_BASE, StickDpad};
 use neptron_types::{Control, InputEvent};
 use neptron_ui::UiAction;
 
@@ -45,9 +45,9 @@ pub fn action_of(control: Control) -> Option<UiAction> {
 /// when a confirmation appears never reaches it.
 ///
 /// The left stick of each device moves as the D-pad (OP-125): its
-/// directions ([`StickDpad`]) are held and repeat as D-pad presses of
-/// their own, so a stick and a D-pad held together do not release each
-/// other.
+/// directions ([`StickDpad`]) are held as D-pad presses of their own, so a
+/// stick and a D-pad held together do not release each other. One axis can
+/// be both, so a direction that both hold gives one action and one repeat.
 ///
 /// [`Navigator::mute`] takes the actions from one device: the controller
 /// under test, whose buttons are test inputs. What it holds when the mute
@@ -61,6 +61,9 @@ pub struct Navigator {
     /// The device whose mute ended or moved since the last update: the
     /// events of that frame still belong to the mute.
     was_muted: Option<u32>,
+    /// The presses of the pads in the next update are inputs held since
+    /// before.
+    remapped: bool,
 }
 
 /// The bit that marks the directions of a left stick in [`Held`]: device
@@ -92,6 +95,7 @@ impl Navigator {
             sticks: Vec::with_capacity(HELD_MAX),
             muted: None,
             was_muted: None,
+            remapped: false,
         }
     }
 
@@ -104,6 +108,7 @@ impl Navigator {
             }
         }
         self.was_muted = None;
+        self.remapped = false;
         self.repeat(now_ns, out);
     }
 
@@ -117,6 +122,15 @@ impl Navigator {
         for held in &mut self.held {
             held.ignored |= Some(held.device & !STICK_DEVICE_BIT) == device;
         }
+    }
+
+    /// The events of the next update come after a change of the map of a
+    /// pad, or after the end of its capture: a button that the player holds
+    /// through it comes as a new press, with another letter. The presses of
+    /// the pads in that update give no action until their release. A
+    /// keyboard has no map, so it is not affected.
+    pub fn remapped(&mut self) {
+        self.remapped = true;
     }
 
     /// Stops every repeat and ignores every control held now until it is
@@ -184,14 +198,18 @@ impl Navigator {
         match (event.value != 0, at) {
             (true, None) if self.held.len() < HELD_MAX => {
                 let device = Some(event.device & !STICK_DEVICE_BIT);
-                let muted = device == self.muted || device == self.was_muted;
+                let pads = GAMEPAD_DEVICE_BASE..KEYBOARD_DEVICE_BASE;
+                let muted = device == self.muted
+                    || device == self.was_muted
+                    || (self.remapped && device.is_some_and(|id| pads.contains(&id)));
+                let held_too = self.moves_too(self.held.len(), event.device, event.control);
                 self.held.push(Held {
                     device: event.device,
                     control: event.control,
                     next_repeat_ns: now_ns.saturating_add(REPEAT_DELAY_NS),
                     ignored: muted,
                 });
-                if !muted {
+                if !muted && !held_too {
                     out.push(action);
                 }
             }
@@ -204,19 +222,41 @@ impl Navigator {
 
     /// Repeats each direction held past its time.
     fn repeat(&mut self, now_ns: u64, out: &mut Vec<UiAction>) {
-        for held in self.held.iter_mut().filter(|h| !h.ignored) {
-            let repeats = matches!(
-                held.control,
-                Control::Up | Control::Down | Control::Left | Control::Right
-            );
-            if repeats && now_ns >= held.next_repeat_ns {
-                held.next_repeat_ns = now_ns.saturating_add(REPEAT_INTERVAL_NS);
-                if let Some(action) = action_of(held.control) {
-                    out.push(action);
-                }
+        for i in 0..self.held.len() {
+            let Some(held) = self.held.get(i).copied() else {
+                return;
+            };
+            if held.ignored || !is_direction(held.control) || now_ns < held.next_repeat_ns {
+                continue;
+            }
+            let held_too = self.moves_too(i, held.device, held.control);
+            if let Some(slot) = self.held.get_mut(i) {
+                slot.next_repeat_ns = now_ns.saturating_add(REPEAT_INTERVAL_NS);
+            }
+            if let Some(action) = action_of(held.control).filter(|_| !held_too) {
+                out.push(action);
             }
         }
     }
+
+    /// True when one of the first `count` held controls moves the same way
+    /// as `control` of `device`, from the same pad.
+    fn moves_too(&self, count: usize, device: u32, control: Control) -> bool {
+        let pad = device & !STICK_DEVICE_BIT;
+        is_direction(control)
+            && self
+                .held
+                .iter()
+                .take(count)
+                .any(|h| !h.ignored && h.control == control && h.device & !STICK_DEVICE_BIT == pad)
+    }
+}
+
+fn is_direction(control: Control) -> bool {
+    matches!(
+        control,
+        Control::Up | Control::Down | Control::Left | Control::Right
+    )
 }
 
 #[cfg(test)]
@@ -245,6 +285,32 @@ mod tests {
             control,
             value,
         }
+    }
+
+    #[test]
+    fn a_button_held_through_a_change_of_its_map_gives_no_action_until_its_release() {
+        const PAD: u32 = GAMEPAD_DEVICE_BASE + 1;
+        let mut nav = Navigator::new();
+        assert_eq!(
+            step(&mut nav, &[of(PAD, Control::B, 1)], 0),
+            [UiAction::Back]
+        );
+        nav.remapped();
+        let change = [
+            of(PAD, Control::B, 0),
+            of(PAD, Control::A, 1),
+            of(3, Control::Up, 1),
+        ];
+        assert_eq!(step(&mut nav, &change, MS), [UiAction::Up]);
+        assert_eq!(
+            step(&mut nav, &[of(PAD, Control::Down, 1)], 2 * MS),
+            [UiAction::Down]
+        );
+        assert_eq!(step(&mut nav, &[of(PAD, Control::A, 0)], 3 * MS), []);
+        assert_eq!(
+            step(&mut nav, &[of(PAD, Control::A, 1)], 4 * MS),
+            [UiAction::Accept]
+        );
     }
 
     #[test]
@@ -421,16 +487,31 @@ mod tests {
                 &[event(Control::Down, 1), event(Control::LeftY, 30_000)],
                 0
             ),
-            [UiAction::Down, UiAction::Down]
+            [UiAction::Down],
+            "one pad moves once"
         );
-        let _ = step(&mut nav, &[event(Control::LeftY, 0)], 10 * MS);
         assert_eq!(
             step(&mut nav, &[], 400 * MS),
             [UiAction::Down],
+            "and repeats once"
+        );
+        let _ = step(&mut nav, &[event(Control::LeftY, 0)], 410 * MS);
+        assert_eq!(
+            step(&mut nav, &[], 470 * MS),
+            [UiAction::Down],
             "the D-pad still repeats"
         );
+        let _ = step(&mut nav, &[event(Control::LeftY, 30_000)], 480 * MS);
+        let _ = step(&mut nav, &[event(Control::Down, 0)], 490 * MS);
+        assert_eq!(
+            step(&mut nav, &[], 880 * MS),
+            [UiAction::Down],
+            "the stick repeats when the D-pad is up"
+        );
+        assert!(step(&mut nav, &[event(Control::LeftY, 0)], 890 * MS).is_empty());
+        let _ = step(&mut nav, &[event(Control::Down, 1)], 895 * MS);
         nav.hold_back();
-        assert!(step(&mut nav, &[event(Control::LeftY, 30_000)], 500 * MS).len() == 1);
+        assert!(step(&mut nav, &[event(Control::LeftY, 30_000)], 900 * MS).len() == 1);
     }
 
     #[test]

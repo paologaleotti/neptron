@@ -21,7 +21,7 @@ use super::{
 };
 
 /// The screen id of a page that has no id of its own.
-const PAGE_SCREEN: &str = "page";
+pub const PAGE_SCREEN: &str = "page";
 
 pub(super) struct PagePanel {
     page: Page,

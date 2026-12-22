@@ -1,0 +1,10 @@
+# The kind of controllers that a known map alone cannot tell. README.md of
+# this folder has the rules. Add an entry only with a source.
+format = 1
+
+[[controller]]
+vendor = "0738"
+product = "8838"
+name = "Mad Catz FightStick Tournament Edition (PS3)"
+kind = "stick8"
+source = "The bench: docs/open-points.md, OP-112. Its name has no word that the detection reads as a stick."

@@ -6,14 +6,11 @@ use crate::input::UiAction;
 use crate::metrics::Form;
 use crate::registry::{BOTH, LANDSCAPE, SceneDef};
 use crate::snapshot::{
-    ActionId, MappingId, MappingStage, PadMapping, PageId, PicturePosition, PictureScope,
-    SessionInfo, VideoStatus,
-};
-use crate::snapshot::{
     ChoiceOption, ConfirmId, DisplayInfo, GameEntry, GameId, GameMarks, GameSource, GameWindow,
     Level, MenuItem, Notice, NoticeId, NoticeKind, PendingConfirm, ProfileEntry, ProfileId, Scopes,
     SettingKey, SettingValue, SettingsPage, Snapshot, SystemEntry, SystemId,
 };
+use crate::snapshot::{PageId, PicturePosition, PictureScope, SessionInfo, VideoStatus};
 use crate::theme::Theme;
 
 use super::game_list::WINDOW_ROWS;
@@ -230,11 +227,6 @@ pub(super) const SCENES: &[SceneDef] = &[
         forms: LANDSCAPE,
     },
     SceneDef {
-        name: "screens/notice-generic-pad",
-        build: notice_generic_pad,
-        forms: LANDSCAPE,
-    },
-    SceneDef {
         name: "screens/notice-set-files",
         build: notice_set_files,
         forms: LANDSCAPE,
@@ -432,31 +424,6 @@ pub(super) const SCENES: &[SceneDef] = &[
     SceneDef {
         name: "screens/input-empty",
         build: input_empty,
-        forms: LANDSCAPE,
-    },
-    SceneDef {
-        name: "screens/pad-page",
-        build: pad_page,
-        forms: LANDSCAPE,
-    },
-    SceneDef {
-        name: "screens/pad-mapping",
-        build: pad_mapping,
-        forms: BOTH,
-    },
-    SceneDef {
-        name: "screens/pad-mapping-note",
-        build: pad_mapping_note,
-        forms: LANDSCAPE,
-    },
-    SceneDef {
-        name: "screens/pad-mapping-review",
-        build: pad_mapping_review,
-        forms: BOTH,
-    },
-    SceneDef {
-        name: "screens/pad-mapping-incomplete",
-        build: pad_mapping_incomplete,
         forms: LANDSCAPE,
     },
     SceneDef {
@@ -2286,128 +2253,7 @@ fn input(frame: &mut UiFrame, theme: &Theme, form: Form) {
 }
 
 /// The first page id of the page of a controller in the fixtures.
-const PAD_PAGE_FIRST: u32 = 100;
-
-/// The page of the controller of player 1, as the app gives it.
-pub(super) fn pad_page_rows() -> Vec<MenuItem> {
-    let text = |key: u32, label: &str, text: &str| {
-        MenuItem::new(SettingKey(key), label, SettingValue::Text(text.to_owned()))
-    };
-    let action = |key: u32, label: &str| {
-        MenuItem::new(SettingKey(key), label, SettingValue::Action(ActionId(key)))
-    };
-    let mut rows = vec![
-        action(59, "Test controller"),
-        text(60, "Controller", "Arcade Stick"),
-        text(61, "Layout", "Custom"),
-        action(62, "Map buttons"),
-        action(63, "Reset layout").with_confirm(
-            "Reset the layout?",
-            "Your layout of this model is removed. The default layout comes back.",
-            "Resetting...",
-        ),
-    ];
-    let bindings = [
-        ("Up", "Hat 0 up"),
-        ("Down", "Hat 0 down"),
-        ("Left", "Hat 0 left"),
-        ("Right", "Hat 0 right"),
-        ("A", "Button 2"),
-        ("B", "Button 1"),
-        ("Start", "Button 9"),
-        ("Select", "Button 8"),
-        ("L2", "Axis 4 + (from its end)"),
-        ("Left stick X", "Axis 0"),
-        ("Left stick Y", "Axis 1 inverted"),
-        ("R3", "None"),
-    ];
-    rows.extend(
-        bindings
-            .iter()
-            .zip(64..)
-            .map(|((label, binding), key)| text(key, label, binding)),
-    );
-    rows
-}
-
-/// The page of a controller, opened from its row on the Input panel.
-fn pad_page(frame: &mut UiFrame, theme: &Theme, form: Form) {
-    let mut snap = with_systems();
-    snap.settings = scene_page(
-        INPUT_PAGE,
-        "Input",
-        input_rows(["Arcade Stick (custom)", "None", "None", "None"], &[]),
-    );
-    let mut screens = Screens::with_form(theme.clone(), form);
-    screens.update(&snap, &TO_INPUT, frame);
-    screens.update(&snap, &[UiAction::Accept], frame);
-    snap.settings = scene_page(PageId(PAD_PAGE_FIRST + 41), "Player 1", pad_page_rows());
-    screens.update(&snap, &[], frame);
-}
-
-/// The guided mapping over the page of the controller, at `stage`.
-fn pad_mapping_at(
-    frame: &mut UiFrame,
-    theme: &Theme,
-    form: Form,
-    stage: MappingStage,
-    remaining_ns: u64,
-) {
-    let mut snap = with_systems();
-    let mut screens = Screens::with_form(theme.clone(), form);
-    screens.update(&snap, &[], frame);
-    snap.pad_mapping = Some(PadMapping::new(
-        MappingId(1),
-        "Arcade Stick",
-        stage,
-        remaining_ns,
-    ));
-    screens.update(&snap, &[], frame);
-}
-
-/// The third step, with 12 s left.
-fn pad_mapping(frame: &mut UiFrame, theme: &Theme, form: Form) {
-    let stage = MappingStage::Prompt {
-        prompt: "Press Left".to_owned(),
-        step: 3,
-        steps: 20,
-        note: String::new(),
-    };
-    pad_mapping_at(frame, theme, form, stage, 11_200_000_000);
-}
-
-/// A press that the mapping refused, at the longest note the app gives.
-fn pad_mapping_note(frame: &mut UiFrame, theme: &Theme, form: Form) {
-    let stage = MappingStage::Prompt {
-        prompt: "Press L2 (left trigger)".to_owned(),
-        step: 13,
-        steps: 20,
-        note: "Select uses it already. Try another.".to_owned(),
-    };
-    pad_mapping_at(frame, theme, form, stage, 15_000_000_000);
-}
-
-/// The review of a map that can be kept, with the focus on Cancel.
-fn pad_mapping_review(frame: &mut UiFrame, theme: &Theme, form: Form) {
-    let stage = MappingStage::Review {
-        message: "16 of 20 controls are set. Skipped: L3, R3, Right stick X, Right stick Y."
-            .to_owned(),
-        can_keep: true,
-    };
-    pad_mapping_at(frame, theme, form, stage, 15_000_000_000);
-}
-
-/// The review of a map that lacks what the menus need, with its warning
-/// about the quick menu.
-fn pad_mapping_incomplete(frame: &mut UiFrame, theme: &Theme, form: Form) {
-    let stage = MappingStage::Review {
-        message:
-            "This layout has no Left and no B. A controller needs the four directions, A and B."
-                .to_owned(),
-        can_keep: false,
-    };
-    pad_mapping_at(frame, theme, form, stage, 9_000_000_000);
-}
+pub(super) const PAD_PAGE_FIRST: u32 = 100;
 
 /// No pad: the four player rows stay, so the panel has one shape.
 fn input_empty(frame: &mut UiFrame, theme: &Theme, form: Form) {
@@ -2658,18 +2504,6 @@ fn notice_choice(frame: &mut UiFrame, theme: &Theme, form: Form) {
     notice_over_list_with(frame, theme, form, notice);
 }
 
-/// A pad with no gamepad mapping came: the notice of the generic layout,
-/// with the button that opens its row of the Input panel.
-fn notice_generic_pad(frame: &mut UiFrame, theme: &Theme, form: Form) {
-    let notice = Notice::new(
-        NoticeId(1),
-        "USB Joystick has no known layout, so it uses a generic one. Some buttons can be in other places.",
-        NoticeKind::Info,
-    )
-    .with_choice("Set up this controller");
-    notice_over_list_with(frame, theme, form, notice);
-}
-
 /// The set check of an arcade game found a few files missing or wrong:
 /// the message names two, at the longest the app gives, and the sets the
 /// image needs.
@@ -2814,7 +2648,12 @@ pub(super) fn notice_over_list(
     notice_over_list_with(frame, theme, form, Notice::new(NoticeId(1), text, kind));
 }
 
-fn notice_over_list_with(frame: &mut UiFrame, theme: &Theme, form: Form, notice: Notice) {
+pub(super) fn notice_over_list_with(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    form: Form,
+    notice: Notice,
+) {
     let mut snap = with_systems();
     let mut screens = Screens::with_form(theme.clone(), form);
     screens.update(&snap, &[UiAction::Accept], frame);

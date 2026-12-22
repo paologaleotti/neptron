@@ -1,7 +1,7 @@
 //! The intents of the UI, and the settings changes they ask for.
 
 use neptron_backend::{AudioSink, Clock, Display, InputSource};
-use neptron_input::PadRoster;
+use neptron_input::{PadKey, PadRoster};
 use neptron_session::{ExitReport, Flush, FrameTimesReport};
 use neptron_settings::{
     AUDIO_VOLUME, DISPLAY_INTERLACE, DISPLAY_MONITOR, DISPLAY_ORIENTATION, DISPLAY_OUTPUT,
@@ -18,7 +18,8 @@ use super::{Outcome, PendingChange, PictureNotice, Shell, Stage, proposal_hash};
 use crate::library::{CheckStart, ScanKind, ScanStart};
 use crate::outbox::Job;
 use crate::pad_notes::NoteKind;
-use crate::pages::{self, Gate, Names, ORIENTATION_KEYS};
+use crate::pad_page::MAPPING_NAME_MAX_CHARS;
+use crate::pages::{self, Gate, Names, ORIENTATION_KEYS, fit_name};
 use crate::power::{self, PowerRequest};
 use crate::relaunch::{NextRun, PadRecord};
 
@@ -151,10 +152,13 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
             Intent::Action(id) => match crate::pad_page::pad_action(id) {
                 Some(crate::pad_page::PadAction::MapButtons(port)) => {
-                    let key = self.roster().get(port).map(|e| e.pad.key());
-                    if !key.is_some_and(|key| self.start_mapping(key)) {
-                        self.log(format!("no guided mapping for port {port}"));
-                    }
+                    self.map_port(port, Self::start_mapping);
+                }
+                Some(crate::pad_page::PadAction::Kind(port)) => {
+                    self.map_port(port, |shell, key| shell.start_kind(key, false));
+                }
+                Some(crate::pad_page::PadAction::Change(port, control)) => {
+                    self.map_port(port, |shell, key| shell.start_change(key, control));
                 }
                 Some(crate::pad_page::PadAction::Test(port)) => {
                     if !self.start_pad_test(port, now_ns) {
@@ -204,16 +208,21 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
             }
             Intent::DismissNotice(id) => {
                 self.snap.notices.retain(|n| n.id != id);
-                self.pad_notes.answered(id);
+                let told = self.pad_notes.answered(id);
+                self.pad_told(told, false);
                 self.unchecked_launch.take_if(|(notice, _)| *notice == id);
                 self.restart_answer(id, false);
             }
             Intent::Picture(intent) => self.picture_intent(intent, now_ns),
             Intent::KeepPadMapping => self.keep_mapping(),
+            Intent::RedoPadMapping => self.redo_mapping(),
+            Intent::ChoosePadKind(kind) => self.choose_kind(kind),
+            Intent::SwapPadInput => self.swap_inputs(now_ns),
+            Intent::MapMissingControls => self.map_missing(),
             Intent::LeavePadTest => self.end_pad_test(),
             Intent::CancelPadMapping => {
                 if self.mapping.is_some() {
-                    self.log("the guided mapping is cancelled; nothing changed".to_owned());
+                    self.log("the mapping is cancelled; nothing changed".to_owned());
                 }
                 self.end_mapping();
             }
@@ -222,9 +231,8 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
                 if self.restart_answer(id, true) {
                     return;
                 }
-                if let Some((NoteKind::Generic, pad)) = self.pad_notes.answered(id) {
-                    self.set_up_pad(pad);
-                }
+                let told = self.pad_notes.answered(id);
+                self.pad_told(told, true);
                 if let Some((_, game)) = self.unchecked_launch.take_if(|(notice, _)| *notice == id)
                 {
                     self.log("an arcade game starts with no set check".to_owned());
@@ -234,15 +242,43 @@ impl<D: Display, S: AudioSink, I: InputSource + PadRoster, C: Clock + Clone> She
         }
     }
 
-    /// The answer "Set up this controller" of the notice of a pad with the
-    /// generic layout: in the game list the guided mapping of that pad
-    /// starts. Else, or when it cannot start, the Input panel opens with
-    /// the focus on the row of that pad, or on its first row when the pad
-    /// has no port now.
-    fn set_up_pad(&mut self, (identity, path): crate::pad_notes::PadKey) {
-        if self.start_mapping(neptron_input::PadKey { identity, path }) {
-            return;
+    /// Starts a mapping of the pad on `port` with `start`.
+    fn map_port(&mut self, port: u8, start: impl FnOnce(&mut Self, PadKey) -> bool) {
+        let key = self.roster().get(port).map(|e| e.pad.key());
+        if !key.is_some_and(|key| start(self, key)) {
+            self.log(format!("no mapping for port {port}"));
         }
+    }
+
+    /// The answer of the notice of a pad, `Set up` or `Later`. Both keep
+    /// that the player answered for a new controller, so its notice does
+    /// not come back.
+    fn pad_told(&mut self, told: Option<(NoteKind, crate::pad_notes::PadKey)>, set_up: bool) {
+        let Some((kind, (identity, path))) = told else {
+            return;
+        };
+        let key = PadKey { identity, path };
+        if kind == NoteKind::Generic && self.pad_maps.locked().is_none() {
+            let roster = self.roster();
+            let mut pads = roster.ports().iter().flatten().map(|entry| &entry.pad);
+            if let Some(pad) = pads.find(|pad| pad.key() == key) {
+                self.store_asked(key, &fit_name(&pad.name, MAPPING_NAME_MAX_CHARS));
+            }
+        }
+        let started = !set_up
+            || match kind {
+                NoteKind::Generic => self.start_kind(key, true),
+                NoteKind::Incomplete => self.start_missing(key),
+                NoteKind::Ignored | NoteKind::Checked => true,
+            };
+        if !started {
+            self.open_pad_row(key);
+        }
+    }
+
+    /// Opens the Input panel with the focus on the row of the pad `key`,
+    /// or on its first row when the pad has no port now.
+    fn open_pad_row(&mut self, PadKey { identity, path }: PadKey) {
         let roster = self.roster();
         let port = (0u8..).zip(roster.ports()).find_map(|(port, entry)| {
             entry

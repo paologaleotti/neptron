@@ -7,19 +7,31 @@ use core::fmt::Write;
 
 use crate::frame::UiFrame;
 use crate::geom::{Color, Rect};
-use crate::snapshot::{DrawKind, PAD_LETTERS, PadLetter, PadTest, PartLook, StickView};
+use crate::snapshot::{DrawKind, PAD_LETTERS, PadDrawing, PadLetter, PartLook, StickView};
 use crate::text::{self, Align, StackText};
 use crate::theme::Theme;
 use crate::tree::{TreeRow, WidgetKind};
 
-use super::super::chrome::offset;
+use super::chrome::offset;
+
+/// What a drawing shows beyond its parts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Detail {
+    /// The values of a test: the dead zone and the percent of each stick,
+    /// the travel and the threshold of each trigger.
+    Values,
+    /// The parts and their letters alone.
+    Letters,
+}
 
 /// The size of a drawing in pixels: the room it takes on the screen.
-pub(super) fn size(kind: DrawKind, cells: usize, width: u32) -> (u32, u32) {
-    match kind {
+pub(super) fn size(test: &PadDrawing, width: u32, detail: Detail) -> (u32, u32) {
+    let cells = test.cells().len();
+    match test.kind {
         DrawKind::Stick8 => (stick_width(4), STICK_H_PX),
         DrawKind::Stick6 => (stick_width(3), STICK_H_PX),
         DrawKind::Pad6 => (PAD6_W_PX, PAD6_H_PX),
+        DrawKind::Gamepad if detail == Detail::Letters => (GAMEPAD_W_PX, GAMEPAD_PLAIN_H_PX),
         DrawKind::Gamepad => (GAMEPAD_W_PX, GAMEPAD_H_PX),
         DrawKind::Other => {
             let grid = Grid::of(cells, width);
@@ -40,11 +52,12 @@ pub(super) fn size(kind: DrawKind, cells: usize, width: u32) -> (u32, u32) {
 pub(super) fn draw(
     frame: &mut UiFrame,
     theme: &Theme,
-    test: &PadTest,
+    test: &PadDrawing,
     (x, y): (i32, i32),
     width: u32,
+    detail: Detail,
 ) {
-    let pen = Pen { theme };
+    let pen = Pen { theme, detail };
     match test.kind {
         DrawKind::Stick8 => stick(frame, &pen, test, (x, y), 4),
         DrawKind::Stick6 => stick(frame, &pen, test, (x, y), 3),
@@ -55,14 +68,23 @@ pub(super) fn draw(
 }
 
 /// True when the controller has an input that the drawing has no place for.
-pub(super) fn has_also(test: &PadTest) -> bool {
+pub(super) fn has_also(test: &PadDrawing) -> bool {
     PAD_LETTERS.into_iter().any(|l| is_also(test, l)) || right_stick_look(test).is_some()
 }
 
 /// Draws the letters that the drawing has no place for, and the right stick
 /// of a kind with no stick, as a row of small blocks `h` pixels high.
-pub(super) fn also(frame: &mut UiFrame, theme: &Theme, test: &PadTest, (x, y): (i32, i32), h: u32) {
-    let pen = Pen { theme };
+pub(super) fn also(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    test: &PadDrawing,
+    (x, y): (i32, i32),
+    h: u32,
+) {
+    let pen = Pen {
+        theme,
+        detail: Detail::Values,
+    };
     let letters = PAD_LETTERS
         .into_iter()
         .filter(|l| is_also(test, *l))
@@ -80,7 +102,7 @@ pub(super) fn also(frame: &mut UiFrame, theme: &Theme, test: &PadTest, (x, y): (
 }
 
 /// True for a letter that has an input and no place in the drawing.
-fn is_also(test: &PadTest, letter: PadLetter) -> bool {
+fn is_also(test: &PadDrawing, letter: PadLetter) -> bool {
     let placed = match letter {
         PadLetter::L3 | PadLetter::R3 => {
             matches!(test.kind, DrawKind::Gamepad | DrawKind::Other)
@@ -93,7 +115,7 @@ fn is_also(test: &PadTest, letter: PadLetter) -> bool {
 
 /// The look of the right stick for a kind whose drawing has no stick, or
 /// `None` when it is drawn or has no input.
-fn right_stick_look(test: &PadTest) -> Option<PartLook> {
+fn right_stick_look(test: &PadDrawing) -> Option<PartLook> {
     let [_, stick] = test.sticks;
     let drawn = matches!(test.kind, DrawKind::Gamepad | DrawKind::Other);
     match stick.look {
@@ -141,6 +163,8 @@ const PAD6_H_PX: u32 = PAD6_TOP_PX + PAD6_BODY_H_PX;
 
 const GAMEPAD_W_PX: u32 = 200;
 const GAMEPAD_H_PX: u32 = 96;
+/// The height with no values under the sticks.
+const GAMEPAD_PLAIN_H_PX: u32 = 82;
 /// The side of the box of a gamepad stick.
 const STICK_BOX_PX: u32 = 32;
 /// The side of the dot of a gamepad stick.
@@ -217,7 +241,7 @@ impl Grid {
 }
 
 /// True when `stick` is past its dead zone.
-fn is_moved(test: &PadTest, stick: StickView) -> bool {
+fn is_moved(test: &PadDrawing, stick: StickView) -> bool {
     let dead = i32::from(test.stick_dead_zone.max(0));
     i32::from(stick.x).abs() > dead || i32::from(stick.y).abs() > dead
 }
@@ -233,6 +257,7 @@ pub(super) fn rest_color(theme: &Theme) -> Color {
 /// The colours of the looks.
 struct Pen<'a> {
     theme: &'a Theme,
+    detail: Detail,
 }
 
 impl Pen<'_> {
@@ -248,6 +273,8 @@ impl Pen<'_> {
             PartLook::Held => (c.focus, c.focus_text),
             PartLook::Warning => (c.warning, c.focus_text),
             PartLook::Unbound => (c.border, c.text_dim),
+            PartLook::Target => (c.accent, c.focus_text),
+            PartLook::Done => (c.border, c.text),
         }
     }
 }
@@ -289,8 +316,8 @@ fn part(frame: &mut UiFrame, pen: &Pen<'_>, rect: Rect, cut: &[u32], look: PartL
     ink
 }
 
-/// Adds a part to the tree: its letter, its look, and focus while held,
-/// so a test reads the drawing with no pixels.
+/// Adds a part to the tree: its letter and its look, so a test reads the
+/// drawing with no pixels. A held part is not the focus of the screen.
 fn tree_part(frame: &mut UiFrame, rect: Rect, label: &str, look: PartLook) {
     frame.tree.push(TreeRow {
         widget: WidgetKind::Grid,
@@ -299,7 +326,7 @@ fn tree_part(frame: &mut UiFrame, rect: Rect, label: &str, look: PartLook) {
         value: Some(look_word(look)),
         source: None,
         rect,
-        focused: look == PartLook::Held,
+        focused: false,
         clipped: false,
     });
 }
@@ -310,11 +337,13 @@ fn look_word(look: PartLook) -> &'static str {
         PartLook::Held => "held",
         PartLook::Warning => "warning",
         PartLook::Unbound => "none",
+        PartLook::Target => "target",
+        PartLook::Done => "done",
     }
 }
 
 /// A square button with its letter.
-fn key(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, letter: PadLetter, rect: Rect) {
+fn key(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, letter: PadLetter, rect: Rect) {
     let look = test.part(letter);
     let ink = part(frame, pen, rect, KEY_CUT, look);
     text::draw_in(&mut frame.scene, rect, Align::Center, ink, letter.name());
@@ -322,7 +351,7 @@ fn key(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, letter: PadLetter, re
 }
 
 /// A pill with no letter: Select, Start, Mode, a shoulder.
-fn pill(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, letter: PadLetter, rect: Rect) {
+fn pill(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, letter: PadLetter, rect: Rect) {
     let look = test.part(letter);
     part(frame, pen, rect, PILL_CUT, look);
     tree_part(frame, rect, letter.name(), look);
@@ -341,8 +370,9 @@ fn dim_text(frame: &mut UiFrame, pen: &Pen<'_>, (x, y): (i32, i32), text: &str) 
 }
 
 /// The look of a lever or a D-pad as one part: held when a direction is
-/// held, a warning when one is stuck, no input when no direction has one.
-fn directions_look(test: &PadTest) -> PartLook {
+/// held, a warning when one is stuck, no input when no direction has one,
+/// the target when the prompt asks for one.
+fn directions_look(test: &PadDrawing) -> PartLook {
     let looks = [
         PadLetter::Up,
         PadLetter::Down,
@@ -350,12 +380,16 @@ fn directions_look(test: &PadTest) -> PartLook {
         PadLetter::Right,
     ]
     .map(|l| test.part(l));
-    if looks.contains(&PartLook::Warning) {
+    if looks.contains(&PartLook::Target) {
+        PartLook::Target
+    } else if looks.contains(&PartLook::Warning) {
         PartLook::Warning
     } else if looks.contains(&PartLook::Held) {
         PartLook::Held
     } else if looks.iter().all(|l| *l == PartLook::Unbound) {
         PartLook::Unbound
+    } else if looks.contains(&PartLook::Done) {
+        PartLook::Done
     } else {
         PartLook::Rest
     }
@@ -363,7 +397,7 @@ fn directions_look(test: &PadTest) -> PartLook {
 
 /// A lever and two rows of `columns` buttons, with Select and Start above
 /// the right end.
-fn stick(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32), columns: u32) {
+fn stick(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, (x, y): (i32, i32), columns: u32) {
     let top = offset(y, STICK_TOP_PX);
     lever(
         frame,
@@ -410,14 +444,17 @@ fn stick(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32),
 }
 
 /// The gate of a lever with its ball, moved to the directions held.
-fn lever(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, gate: Rect) {
+fn lever(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, gate: Rect) {
     let c = &pen.theme.colors;
     let look = directions_look(test);
     block(frame, gate, &[4, 2, 1], c.border);
     block(frame, gate.inset(2), &[3, 1], c.panel);
     let travel = i32::try_from((LEVER_PX - BALL_PX) / 2 - 4).unwrap_or(0);
     let way = |minus: PadLetter, plus: PadLetter| {
-        let held = |l| matches!(test.part(l), PartLook::Held | PartLook::Warning);
+        let held = |l| match look {
+            PartLook::Target => test.part(l) == PartLook::Target,
+            _ => matches!(test.part(l), PartLook::Held | PartLook::Warning),
+        };
         i32::from(held(plus)) - i32::from(held(minus))
     };
     let dx = way(PadLetter::Left, PadLetter::Right) * travel;
@@ -432,6 +469,8 @@ fn lever(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, gate: Rect) {
     let color = match look {
         PartLook::Held => c.focus,
         PartLook::Warning => c.warning,
+        PartLook::Target => c.accent,
+        PartLook::Done => c.border,
         PartLook::Rest | PartLook::Unbound => c.text_dim,
     };
     block(frame, ball, KEY_CUT, color);
@@ -440,7 +479,7 @@ fn lever(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, gate: Rect) {
 
 /// A D-pad cross with arms of `arm` pixels, each arm in the look of its
 /// direction.
-fn dpad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32), arm: u32) {
+fn dpad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, (x, y): (i32, i32), arm: u32) {
     let rest = pen.rest();
     frame
         .scene
@@ -461,10 +500,14 @@ fn dpad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32), 
             PartLook::Rest => None,
             PartLook::Held => Some(pen.theme.colors.focus),
             PartLook::Warning => Some(pen.theme.colors.warning),
-            PartLook::Unbound => Some(pen.theme.colors.panel),
+            PartLook::Unbound | PartLook::Done => Some(pen.theme.colors.border),
+            PartLook::Target => Some(pen.theme.colors.accent),
         };
         if let Some(color) = color {
             frame.scene.rect(rect, color);
+        }
+        if look == PartLook::Unbound {
+            frame.scene.rect(rect.inset(2), pen.theme.colors.panel);
         }
         tree_part(frame, rect, letter.name(), look);
     }
@@ -472,7 +515,7 @@ fn dpad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32), 
 
 /// A Mega Drive or Saturn pad: a body with a D-pad, Mode and Start, two
 /// rows of three buttons, and the shoulders on its top edge.
-fn pad6(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32)) {
+fn pad6(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, (x, y): (i32, i32)) {
     let body = Rect::new(x, offset(y, PAD6_TOP_PX), PAD6_W_PX, PAD6_BODY_H_PX);
     block(frame, body, &[8, 5, 3, 2, 1, 1], pen.rest());
     block(
@@ -508,7 +551,7 @@ fn pad6(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32)) 
 /// A modern gamepad: the triggers as bars, the shoulders, the D-pad,
 /// Select and Start, the four face buttons, and the two sticks as boxes
 /// with their dead zone, their dot and their values.
-fn gamepad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32)) {
+fn gamepad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, (x, y): (i32, i32)) {
     let (ox, oy) = (x, offset(y, 2));
     trigger(frame, pen, test, PadLetter::L2, (ox, oy), test.triggers[0]);
     dim_text(frame, pen, (offset(ox, 42), oy - 2), "L2");
@@ -555,6 +598,11 @@ fn gamepad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32
         let at = (offset(ox, dx), offset(oy, 47));
         stick_box(frame, pen, test, press, view, at);
     }
+    if pen.detail == Detail::Letters {
+        let y = offset(oy, 47 + (STICK_BOX_PX - crate::font::GLYPH_HEIGHT) / 2);
+        dim_text(frame, pen, (offset(ox, 86), y), "L3");
+        dim_text(frame, pen, (offset(ox, 102), y), "R3");
+    }
 }
 
 /// A trigger bar with its travel and the mark of the threshold at half
@@ -562,7 +610,7 @@ fn gamepad(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32
 fn trigger(
     frame: &mut UiFrame,
     pen: &Pen<'_>,
-    test: &PadTest,
+    test: &PadDrawing,
     letter: PadLetter,
     (x, y): (i32, i32),
     percent: u8,
@@ -570,6 +618,11 @@ fn trigger(
     let c = &pen.theme.colors;
     let look = test.part(letter);
     let bar = Rect::new(x, y, TRIGGER_W_PX, TRIGGER_H_PX);
+    if pen.detail == Detail::Letters {
+        part(frame, pen, bar, PILL_CUT, look);
+        tree_part(frame, bar, letter.name(), look);
+        return;
+    }
     outline(frame, bar, c.border, c.panel);
     let inner_w = TRIGGER_W_PX - 4;
     let filled = inner_w * u32::from(percent.min(100)) / 100;
@@ -577,7 +630,7 @@ fn trigger(
         let color = match look {
             PartLook::Held => c.focus,
             PartLook::Warning => c.warning,
-            PartLook::Rest | PartLook::Unbound => c.accent,
+            PartLook::Rest | PartLook::Unbound | PartLook::Target | PartLook::Done => c.accent,
         };
         frame
             .scene
@@ -599,7 +652,7 @@ fn outline(frame: &mut UiFrame, rect: Rect, line: Color, fill: Color) {
 fn stick_box(
     frame: &mut UiFrame,
     pen: &Pen<'_>,
-    test: &PadTest,
+    test: &PadDrawing,
     press: PadLetter,
     view: StickView,
     (x, y): (i32, i32),
@@ -610,9 +663,19 @@ fn stick_box(
     let line = match (view.look, pressed) {
         (PartLook::Warning, _) | (_, PartLook::Warning) => c.warning,
         (_, PartLook::Held) => c.focus,
+        (PartLook::Target, _) | (_, PartLook::Target) => c.accent,
         _ => c.border,
     };
-    outline(frame, rect, line, c.panel);
+    let values = pen.detail == Detail::Values;
+    // The box is full for the press, so the prompt of the press and the
+    // prompt of a move do not look the same.
+    let fill = match pressed {
+        PartLook::Target => c.accent,
+        PartLook::Held if !values => c.focus,
+        PartLook::Done => c.border,
+        _ => c.panel,
+    };
+    outline(frame, rect, line, fill);
     let reach = i32::try_from((STICK_BOX_PX - 4 - DOT_PX) / 2).unwrap_or(0);
     let dead = reach * i32::from(test.stick_dead_zone.max(0)) / AXIS_FULL;
     let half = u32::try_from(dead).unwrap_or(0) + DOT_PX / 2 + 2;
@@ -623,7 +686,9 @@ fn stick_box(
         2 * half,
         2 * half,
     );
-    outline(frame, zone, pen.rest(), c.panel);
+    if values {
+        outline(frame, zone, pen.rest(), c.panel);
+    }
     let moved = is_moved(test, view);
     if view.look != PartLook::Unbound {
         let dx = i32::from(view.x).clamp(-AXIS_FULL, AXIS_FULL) * reach / AXIS_FULL;
@@ -631,14 +696,26 @@ fn stick_box(
         let dot = Rect::new(centre(x) - 3 + dx, centre(y) - 3 + dy, DOT_PX, DOT_PX);
         let color = match view.look {
             PartLook::Warning => c.warning,
+            PartLook::Target => c.accent,
+            _ if fill != c.panel => c.focus_text,
             _ if moved => c.focus,
             _ => c.text,
         };
         frame.scene.rect(dot, color);
     }
-    let mut values = StackText::<24>::new();
+    let name = if press == PadLetter::L3 {
+        "Left stick"
+    } else {
+        "Right stick"
+    };
+    tree_part(frame, rect, name, view.look);
+    tree_part(frame, rect, press.name(), pressed);
+    if !values {
+        return;
+    }
+    let mut text = StackText::<24>::new();
     // `StackText` never fails; it drops what does not fit.
-    let _ = write!(values, "{} % {} %", percent(view.x), percent(view.y));
+    let _ = write!(text, "{} % {} %", percent(view.x), percent(view.y));
     let color = if view.look == PartLook::Warning {
         c.warning
     } else {
@@ -655,15 +732,8 @@ fn stick_box(
         text_box,
         Align::Center,
         color,
-        values.as_str(),
+        text.as_str(),
     );
-    let name = if press == PadLetter::L3 {
-        "Left stick"
-    } else {
-        "Right stick"
-    };
-    tree_part(frame, rect, name, view.look);
-    tree_part(frame, rect, press.name(), pressed);
 }
 
 /// An axis value in whole percent, -100 to 100.
@@ -674,7 +744,7 @@ fn percent(value: i16) -> i32 {
 /// The grid of the raw inputs of a controller of the kind `Other`: a box
 /// per input with its short raw name over its letter, or one line per input
 /// when the controller has many.
-fn grid(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32), width: u32) {
+fn grid(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadDrawing, (x, y): (i32, i32), width: u32) {
     let c = &pen.theme.colors;
     let Grid {
         columns,
@@ -696,7 +766,13 @@ fn grid(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32), 
         } else {
             cell.look
         };
-        let letter = if unset { "none" } else { cell.letter.as_str() };
+        let letter = if unset && pen.detail == Detail::Letters {
+            ""
+        } else if unset {
+            "none"
+        } else {
+            cell.letter.as_str()
+        };
         // A cell of one line has no block at rest: blocks with no room
         // between them would read as one.
         let ink = if boxes || matches!(look, PartLook::Held | PartLook::Warning) {
@@ -731,7 +807,7 @@ fn grid(frame: &mut UiFrame, pen: &Pen<'_>, test: &PadTest, (x, y): (i32, i32), 
             value: Some(letter),
             source: None,
             rect,
-            focused: look == PartLook::Held,
+            focused: false,
             clipped,
         });
     }

@@ -53,7 +53,10 @@ impl Shot {
 
 /// Every registered scene: the template scenes, then the screens.
 pub fn scenes() -> impl Iterator<Item = &'static SceneDef> {
-    demos::SCENES.iter().chain(crate::screens::SCENES)
+    demos::SCENES
+        .iter()
+        .chain(crate::screens::SCENES)
+        .chain(crate::screens::PAD_SCENES)
 }
 
 /// Every shot with a golden image: each scene in each of its forms, the
@@ -152,7 +155,7 @@ mod tests {
         );
         assert_eq!(
             shots.iter().filter(|s| s.form == Form::Portrait).count(),
-            91
+            98
         );
         for shot in &shots {
             let found = find_shot(&shot.id()).expect("found by its id");

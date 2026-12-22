@@ -5,8 +5,9 @@ use crate::frame::UiFrame;
 use crate::input::UiAction::{self, Accept, Back, Down, Left, Menu, Right, Up};
 use crate::intent::{Intent, Value};
 use crate::snapshot::{
-    ChoiceOption, ConfirmId, DisplayInfo, GameId, GameSource, GameWindow, Level, Notice, NoticeId,
-    NoticeKind, PendingConfirm, SessionInfo, SettingValue, SettingsPage, Snapshot, VideoStatus,
+    ChoiceOption, ConfirmId, DisplayInfo, GameId, GameSource, GameWindow, Level, MappingStage,
+    Notice, NoticeId, NoticeKind, PadMapping, PendingConfirm, SessionInfo, SettingValue,
+    SettingsPage, Snapshot, VideoStatus,
 };
 use crate::theme::Theme;
 
@@ -3295,8 +3296,8 @@ fn open_panel_from_a_page_of_the_quick_menu_keeps_the_quick_menu() {
     );
 }
 
-fn mapping(id: u32, stage: crate::snapshot::MappingStage) -> crate::snapshot::PadMapping {
-    crate::snapshot::PadMapping::new(
+fn mapping(id: u32, stage: MappingStage) -> PadMapping {
+    PadMapping::new(
         crate::snapshot::MappingId(id),
         "USB Joystick",
         stage,
@@ -3304,8 +3305,8 @@ fn mapping(id: u32, stage: crate::snapshot::MappingStage) -> crate::snapshot::Pa
     )
 }
 
-fn prompt_stage() -> crate::snapshot::MappingStage {
-    crate::snapshot::MappingStage::Prompt {
+fn prompt_stage() -> MappingStage {
+    MappingStage::Step {
         prompt: "Press Up".to_owned(),
         step: 1,
         steps: 20,
@@ -3313,10 +3314,16 @@ fn prompt_stage() -> crate::snapshot::MappingStage {
     }
 }
 
-fn review_stage(can_keep: bool) -> crate::snapshot::MappingStage {
-    crate::snapshot::MappingStage::Review {
-        message: "20 of 20 controls are set.".to_owned(),
-        can_keep,
+fn incomplete_stage() -> MappingStage {
+    MappingStage::Incomplete {
+        message: "Missing: Left, B.".to_owned(),
+    }
+}
+
+fn shared_stage() -> MappingStage {
+    MappingStage::Shared {
+        title: "Button 4 is L".to_owned(),
+        message: "Swap: Button 4 is R, Button 5 is L.".to_owned(),
     }
 }
 
@@ -3331,7 +3338,7 @@ fn the_guided_mapping_takes_every_action_and_back_cancels_it() {
     assert_eq!(run.intents(), [], "the prompt takes no action but back");
     assert!(run.labels().contains(&"Press Up"), "{:?}", run.labels());
     assert!(
-        run.labels().contains(&"No input: cancel in 10 s."),
+        run.labels().contains(&"No input: cancel in 10 s"),
         "{:?}",
         run.labels()
     );
@@ -3347,56 +3354,91 @@ fn the_guided_mapping_takes_every_action_and_back_cancels_it() {
 }
 
 #[test]
-fn the_review_keeps_only_after_right_then_accept() {
+fn an_accept_right_after_the_trial_opens_keeps_the_map() {
     let mut run = Run::new();
     let mut snap = with_systems();
-    snap.pad_mapping = Some(mapping(1, review_stage(true)));
-    run.step(&snap, &[Accept]);
-    assert_eq!(run.screen(), "pad-mapping/review");
-    assert_eq!(
-        run.intents(),
-        [Intent::CancelPadMapping],
-        "Cancel has the focus"
-    );
-    snap.pad_mapping = Some(mapping(2, review_stage(true)));
-    run.step(&snap, &[Right, Accept]);
-    assert_eq!(run.intents(), [Intent::KeepPadMapping]);
-    snap.pad_mapping = Some(mapping(3, review_stage(true)));
-    run.step(&snap, &[Back, Right, Back]);
-    assert_eq!(run.intents(), [], "back neither keeps nor cancels");
+    snap.pad_mapping = Some(mapping(1, MappingStage::Trial));
+    run.step(&snap, &[]);
+    assert_eq!(run.screen(), "pad-mapping/trial");
     assert_eq!(run.focused(), Some("Keep"));
-    run.step(&snap, &[Left, Accept]);
-    assert_eq!(run.intents(), [Intent::CancelPadMapping]);
+    run.step(&snap, &[Accept]);
+    assert_eq!(run.intents(), [Intent::KeepPadMapping]);
 }
 
 #[test]
-fn a_review_that_cannot_keep_offers_cancel_alone() {
-    let mut run = Run::new();
-    let mut snap = with_systems();
-    snap.pad_mapping = Some(mapping(1, review_stage(false)));
-    run.step(&snap, &[Right, Accept]);
-    assert_eq!(run.intents(), [Intent::CancelPadMapping]);
-    assert!(!run.labels().contains(&"Keep"), "{:?}", run.labels());
-    snap.pad_mapping = Some(mapping(2, review_stage(false)));
-    run.step(&snap, &[Back]);
-    assert_eq!(
-        run.intents(),
-        [Intent::CancelPadMapping],
-        "back closes a dialog with one button"
-    );
+fn back_in_the_trial_gives_the_old_map_back_at_any_focus() {
+    for keys in [vec![], vec![Left], vec![Left, Left]] {
+        let mut run = Run::new();
+        let mut snap = with_systems();
+        snap.pad_mapping = Some(mapping(1, MappingStage::Trial));
+        run.step(&snap, &keys);
+        run.step(&snap, &[Back, Accept]);
+        assert_eq!(run.intents(), [Intent::CancelPadMapping], "{keys:?}");
+    }
 }
 
 #[test]
-fn the_review_of_a_mapping_starts_on_cancel_after_its_prompt() {
+fn redo_starts_the_steps_again_and_the_next_trial_opens_on_keep() {
     let mut run = Run::new();
     let mut snap = with_systems();
-    snap.pad_mapping = Some(mapping(1, review_stage(true)));
-    run.step(&snap, &[Right]);
+    snap.pad_mapping = Some(mapping(1, MappingStage::Trial));
+    run.step(&snap, &[Left]);
+    assert_eq!(run.focused(), Some("Redo"));
+    run.step(&snap, &[Accept]);
+    assert_eq!(run.intents(), [Intent::RedoPadMapping]);
     snap.pad_mapping = Some(mapping(1, prompt_stage()));
     run.step(&snap, &[]);
-    snap.pad_mapping = Some(mapping(1, review_stage(true)));
-    run.step(&snap, &[Accept]);
+    snap.pad_mapping = Some(mapping(1, MappingStage::Trial));
+    run.step(&snap, &[]);
+    assert_eq!(run.focused(), Some("Keep"));
+}
+
+#[test]
+fn the_kind_picker_opens_on_its_kind_and_gives_the_chosen_one() {
+    use crate::snapshot::DrawKind;
+    let mut run = Run::new();
+    let mut snap = with_systems();
+    snap.pad_mapping = Some(mapping(
+        1,
+        MappingStage::Kind {
+            focus: DrawKind::Stick8,
+            note: "Proposed",
+        },
+    ));
+    run.step(&snap, &[]);
+    assert_eq!(run.screen(), "pad-mapping/kind");
+    assert_eq!(run.focused(), Some("8-button stick"));
+    run.step(&snap, &[Down, Down, Down]);
+    assert_eq!(run.focused(), Some("Other"), "the list ends there");
+    run.step(&snap, &[Up, Up, Accept]);
+    assert_eq!(run.intents(), [Intent::ChoosePadKind(DrawKind::Stick6)]);
+    run.step(&snap, &[Up, Up, Up, Up]);
+    assert_eq!(run.focused(), Some("Gamepad"));
+    run.step(&snap, &[Back]);
     assert_eq!(run.intents(), [Intent::CancelPadMapping]);
+}
+
+#[test]
+fn the_question_of_an_input_with_a_letter_offers_cancel_and_swap() {
+    let mut run = Run::new();
+    let mut snap = with_systems();
+    snap.pad_mapping = Some(mapping(1, shared_stage()));
+    run.step(&snap, &[]);
+    assert_eq!(buttons(&run), ["Cancel", "Swap"]);
+    assert_eq!(run.focused(), Some("Cancel"));
+    run.step(&snap, &[Right, Right, Accept]);
+    assert_eq!(run.intents(), [Intent::SwapPadInput]);
+}
+
+#[test]
+fn a_map_below_the_minimum_offers_to_map_what_is_missing() {
+    let mut run = Run::new();
+    let mut snap = with_systems();
+    snap.pad_mapping = Some(mapping(1, incomplete_stage()));
+    run.step(&snap, &[Right, Accept]);
+    assert_eq!(run.screen(), "pad-mapping/incomplete");
+    assert_eq!(run.intents(), [Intent::MapMissingControls]);
+    assert!(!run.labels().contains(&"Keep"), "{:?}", run.labels());
 }
 
 #[test]
@@ -4201,13 +4243,17 @@ fn open_notice(notice: Notice) -> (Run, Snapshot) {
     (run, snap)
 }
 
-fn open_review(can_keep: bool) -> (Run, Snapshot) {
+fn open_mapping(stage: MappingStage) -> (Run, Snapshot) {
     let mut run = Run::new();
     let mut snap = with_systems();
-    snap.pad_mapping = Some(mapping(1, review_stage(can_keep)));
+    snap.pad_mapping = Some(mapping(1, stage));
     run.step(&snap, &[]);
     (run, snap)
 }
+
+/// The trial of a controller map: the one dialog that opens on its last
+/// button. Its countdown gives the old map back with no answer.
+const TRIAL: &str = "pad-mapping/trial";
 
 /// Every kind of dialog of the UI. A new kind joins this table, and the
 /// test over the scenes below fails for a dialog screen that is not here.
@@ -4261,17 +4307,24 @@ const DIALOGS: &[DialogCase] = &[
         accept: || vec![Intent::DismissNotice(NoticeId(1))],
     },
     DialogCase {
-        name: "pad-mapping/review",
-        open: || open_review(true),
+        name: "pad-mapping/shared",
+        open: || open_mapping(shared_stage()),
         safe: "Cancel",
         back: BackRule::Nothing,
         accept: || vec![Intent::CancelPadMapping],
     },
     DialogCase {
-        name: "pad-mapping/review (cannot keep)",
-        open: || open_review(false),
+        name: "pad-mapping/incomplete",
+        open: || open_mapping(incomplete_stage()),
         safe: "Cancel",
-        back: BackRule::AsAccept,
+        back: BackRule::Nothing,
+        accept: || vec![Intent::CancelPadMapping],
+    },
+    DialogCase {
+        name: TRIAL,
+        open: || open_mapping(MappingStage::Trial),
+        safe: "Cancel",
+        back: BackRule::Reverts,
         accept: || vec![Intent::CancelPadMapping],
     },
     DialogCase {
@@ -4305,8 +4358,8 @@ fn every_dialog_opens_on_its_safe_choice_and_back_never_chooses() {
     for case in DIALOGS {
         let name = case.name;
         assert!(
-            case.back != BackRule::Reverts || dialog_screen(name) == "confirm",
-            "{name}: only the confirm of a display change may use Dialog::reverting"
+            case.back != BackRule::Reverts || ["confirm", TRIAL].contains(&dialog_screen(name)),
+            "{name}: back may choose only in the two dialogs with a countdown that reverts"
         );
         let (mut run, snap) = (case.open)();
         let screen = run.screen();
@@ -4316,7 +4369,15 @@ fn every_dialog_opens_on_its_safe_choice_and_back_never_chooses() {
             Some(case.safe),
             "{name}: {labels:?}"
         );
-        assert_eq!(run.focused(), Some(case.safe), "{name}: the focus at open");
+        if name == TRIAL {
+            assert_eq!(run.focused(), Some("Keep"), "{name}: the focus at open");
+            run.step(&snap, &vec![Left; labels.len()]);
+        }
+        assert_eq!(
+            run.focused(),
+            Some(case.safe),
+            "{name}: the focus is on the choice that changes nothing"
+        );
         if case.back == BackRule::Nothing {
             let shown = hints(&run);
             assert!(
@@ -4354,7 +4415,7 @@ fn every_dialog_opens_on_its_safe_choice_and_back_never_chooses() {
             BackRule::Reverts => {
                 let (mut other, snap) = (case.open)();
                 other.step(&snap, &[Right, Back]);
-                assert_eq!(other.intents(), [Intent::RevertMode], "{name}: back");
+                assert_eq!(other.intents(), (case.accept)(), "{name}: back");
             }
         }
         for action in [Menu, Up, Down] {
@@ -4429,7 +4490,7 @@ fn every_dialog_of_the_scenes_is_in_the_table_with_its_safe_choice_first() {
 /// The places that read `UiAction::Back` in each screen file that holds a
 /// [`crate::widgets::Dialog`], each for a state where no dialog takes the
 /// actions: the option list itself, a page with no rows, the prompt of the
-/// guided mapping, and the wait of the quick menu after `Quit game`. A new
+/// mapping of a controller, and the wait of the quick menu after `Quit game`. A new
 /// place fails this test: back in a dialog belongs to `Dialog::handle`.
 #[test]
 fn no_screen_reads_back_for_a_dialog() {

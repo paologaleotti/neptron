@@ -3,6 +3,8 @@
 
 use crate::text::StackText;
 
+use super::PageId;
+
 /// The longest name of a controller on the test screen, in bytes.
 pub const PAD_TEST_NAME_BYTES: usize = 48;
 /// The longest text of a line of the test screen, in bytes.
@@ -110,8 +112,13 @@ pub enum PartLook {
     Held,
     /// Stuck or drifting: the warning colour.
     Warning,
-    /// The letter has no input: an outline with a dim letter.
+    /// The letter has no input, or no input yet in a mapping: an outline
+    /// with a dim letter.
     Unbound,
+    /// The place that the prompt asks for: the accent colour.
+    Target,
+    /// A place that the mapping has done: a filled block in a mid tone.
+    Done,
 }
 
 /// A stick of a gamepad drawing.
@@ -163,19 +170,12 @@ pub struct PadTestLine {
     pub tone: LineTone,
 }
 
-/// The test screen of a controller, as the app reads the pad. The UI draws
-/// it and decides nothing about it.
+/// The drawing of a controller and the look of each of its parts: the
+/// picture that the test, the page of a controller and the mapping share.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct PadTest {
-    /// The test. Each test gets a new id.
-    pub id: PadTestId,
-    /// The player of the controller, from 1; 0 for a controller that
-    /// plays on no player port.
-    pub player: u8,
-    /// The name of the controller.
-    pub name: StackText<PAD_TEST_NAME_BYTES>,
-    /// The drawing.
+pub struct PadDrawing {
+    /// The shape.
     pub kind: DrawKind,
     /// The look of each letter, in the order of [`PAD_LETTERS`]. A letter
     /// that the drawing has no place for shows in a line under it.
@@ -190,10 +190,61 @@ pub struct PadTest {
     pub cells: [PadTestCell; PAD_TEST_CELLS],
     /// The cells in use.
     pub cell_count: u8,
+}
+
+/// The test screen of a controller, as the app reads the pad. The UI draws
+/// it and decides nothing about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PadTest {
+    /// The test. Each test gets a new id.
+    pub id: PadTestId,
+    /// The player of the controller, from 1; 0 for a controller that
+    /// plays on no player port.
+    pub player: u8,
+    /// The name of the controller.
+    pub name: StackText<PAD_TEST_NAME_BYTES>,
+    /// The drawing, lit by the inputs held now.
+    pub drawing: PadDrawing,
     /// The lines under the drawing. A line with no label is not drawn.
     pub lines: [PadTestLine; PAD_TEST_LINES],
     /// Time left before the test leaves with no input, in nanoseconds.
     pub remaining_ns: u64,
+}
+
+/// The head of the page of a controller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PadPage {
+    /// The page that shows it.
+    pub page: PageId,
+    /// The name of the controller.
+    pub name: StackText<PAD_TEST_NAME_BYTES>,
+    /// Where the map comes from: `Layout: built-in`.
+    pub layout: StackText<PAD_TEST_NAME_BYTES>,
+    /// The drawing, lit by the inputs held now.
+    pub drawing: PadDrawing,
+}
+
+/// A control in a row of the page of a controller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PadControl {
+    /// A button.
+    Letter(PadLetter),
+    /// An axis of the left stick.
+    LeftStick,
+    /// An axis of the right stick.
+    RightStick,
+}
+
+/// The control of a row and its place on the controller.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PadRow {
+    /// The control.
+    pub control: PadControl,
+    /// The place: `Top row 1`. Empty for a control with no place, or with
+    /// a place that has the name of the letter.
+    pub place: String,
 }
 
 impl DrawKind {
@@ -245,6 +296,38 @@ impl PadTest {
             id,
             player,
             name: StackText::new(),
+            drawing: PadDrawing::new(kind),
+            lines: [PadTestLine::default(); PAD_TEST_LINES],
+            remaining_ns: 0,
+        }
+    }
+}
+
+impl PadPage {
+    /// The head of `page` for the controller `name`.
+    pub fn new(page: PageId, name: &str, layout: &str, drawing: PadDrawing) -> Self {
+        let mut head = Self {
+            page,
+            name: StackText::new(),
+            layout: StackText::new(),
+            drawing,
+        };
+        head.name.push_cut(name);
+        head.layout.push_cut(layout);
+        head
+    }
+}
+
+impl Default for PadDrawing {
+    fn default() -> Self {
+        Self::new(DrawKind::default())
+    }
+}
+
+impl PadDrawing {
+    /// The drawing of `kind` with every part at rest and no cell.
+    pub fn new(kind: DrawKind) -> Self {
+        Self {
             kind,
             parts: [PartLook::Rest; PAD_LETTERS.len()],
             sticks: [StickView::default(); 2],
@@ -252,8 +335,6 @@ impl PadTest {
             triggers: [0; 2],
             cells: [PadTestCell::default(); PAD_TEST_CELLS],
             cell_count: 0,
-            lines: [PadTestLine::default(); PAD_TEST_LINES],
-            remaining_ns: 0,
         }
     }
 
@@ -266,6 +347,20 @@ impl PadTest {
     pub fn set_part(&mut self, letter: PadLetter, look: PartLook) {
         if let Some(slot) = self.parts.get_mut(letter.index()) {
             *slot = look;
+        }
+    }
+
+    /// True while an input of `control` is held.
+    pub fn is_held(&self, control: PadControl) -> bool {
+        let moved = |stick: StickView| {
+            let dead = self.stick_dead_zone.max(0).unsigned_abs();
+            stick.x.unsigned_abs() > dead || stick.y.unsigned_abs() > dead
+        };
+        let [left, right] = self.sticks;
+        match control {
+            PadControl::Letter(letter) => self.part(letter) == PartLook::Held,
+            PadControl::LeftStick => moved(left),
+            PadControl::RightStick => moved(right),
         }
     }
 

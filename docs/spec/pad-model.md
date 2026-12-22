@@ -9,7 +9,7 @@ A statement about libretro comes from `libretro.h`. A statement about a core is 
 - Q1 (b): the left stick acts as the D-pad in the menus, and in each game of a system that has no stick. The core file says it (key `stick`).
 - Q2 (b): on PlayStation the pad is a DualShock by default. It starts in digital mode, as the real pad does. A setting for each system and each game chooses "DualShock" or "Digital".
 - Q3 (b): on Dreamcast and Naomi, a pad with no L2 and no R2 uses L and R as the triggers at full travel. The core file says it (key `shoulder_triggers`).
-- Q4 (b): the guided mapping keeps its 20 steps. A hold of 5 s skips the controls that remain.
+- Q4 (b): a hold of 5 s skips the controls that remain. The steps follow the kind of the controller since T164 (`docs/spec/controls.md`, 6.3): a gamepad and the kind `Other` have a step for every control.
 - Q5 (a): the quick menu stays on Select and Start.
 - Q6 (a): one fixed dead zone, no setting.
 
@@ -23,7 +23,7 @@ Most of the pad is built.
 | Known pad (SDL3) | Sticks through `STICK_DEAD_ZONE` (4096), per axis. Triggers become the buttons L2 and R2 at `TRIGGER_THRESHOLD` (16384). The analog travel is lost | `crates/neptron-input/src/pad_map.rs` |
 | Generic layout | Buttons 6 and 7 are L2 and R2, buttons 10 and 11 are L3 and R3, axes 0 to 3 are the sticks | `crates/neptron-input/src/generic_layout.rs` |
 | Map of the player | One binding per control. `a4+full` binds a trigger that rests at one end, as a button | `crates/neptron-input/src/player_map.rs`, `docs/spec/input-remapping.md` |
-| Guided mapping | 20 steps, the sticks and L2 to R3 included. A hold of 2 s skips a step | `crates/neptron-input/src/guided.rs` |
+| Guided mapping | The steps of the kind of the controller; for a gamepad the sticks and L2 to R3 included. A hold of 2 s skips a step | `crates/neptron-input/src/guided.rs` |
 | Port state | 20 values per device, merged per port | `crates/neptron-input/src/state.rs`, `ports.rs` |
 | Core side | `Pad` answers `RETRO_DEVICE_JOYPAD` (bits and the bitmask) and `RETRO_DEVICE_ANALOG` for the left and right stick. `RETRO_DEVICE_INDEX_ANALOG_BUTTON` gives 0 | `crates/neptron-libretro/src/pad.rs` |
 | Controller device | Every port gets `RETRO_DEVICE_JOYPAD` after the load. `SET_CONTROLLER_INFO` is accepted and its list is dropped | `crates/neptron-libretro/src/host.rs`, `ffi/env.rs` |
@@ -125,13 +125,12 @@ All changes are additions. **An ADR is needed** (rule 18: a contract change): on
 
 ## 4. The guided mapping
 
-The 20 steps stay. The L2 and R2 steps already take a half axis, so a trigger mapped by the player is analog with no new step.
+The kind of the controller gives the steps (`docs/spec/controls.md`, 6.3). The L2 and R2 steps take a half axis, so a trigger mapped by the player is analog with no new step.
 
 - A half axis binding gives its travel to L2Analog or R2Analog (from an end rest over the whole travel, from the centre over half). A button or hat gives 0 or 32767.
-- **Skip**: a 2 s hold skips one step, as today. New (Q4): a hold of `MAP_SKIP_REST_HOLD_NS` (5 s) skips the step and every step that is left. The review follows at the release.
-- New texts:
-  - The note of a skipped step: `L2 is skipped. Hold longer to skip the rest.` The skip line of the box stays as it is (it belongs to `neptron-ui`).
-  - After a rest skip the review follows, and names the skipped controls as today (more than 6 are counted).
+- **Skip**: a 2 s hold skips one step, as today. New (Q4): a hold of `MAP_SKIP_REST_HOLD_NS` (5 s) skips the step and every step that is left. The trial follows at the release.
+- The note of a skipped step: `L2 skipped. Hold: skip the rest.` The hint band says `Hold: skip`.
+- After a rest skip the trial follows, or `Layout not complete` when a direction, A or B has no input.
 
 ## 5. The left stick as the D-pad, menus and settings
 

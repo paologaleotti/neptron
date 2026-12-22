@@ -6,13 +6,13 @@
 use core::fmt::Write;
 
 use neptron_input::{
-    ControllerKind, HatDirection, PAD_BUTTON_MAP, PadButton, PadTest as Model, STICK_DEAD_ZONE,
-    TestInput,
+    Binding, ControllerKind, HatDirection, PAD_BUTTON_MAP, PadButton, PadFacts, PadMap,
+    PadTest as Model, STICK_DEAD_ZONE, TestInput, test_bindings,
 };
 use neptron_types::Control;
 use neptron_ui::snapshot::{
-    DrawKind, LineTone, PAD_LETTERS, PAD_TEST_CELLS, PadLetter, PadTest, PadTestId, PadTestLine,
-    PartLook, StickView,
+    DrawKind, LineTone, PAD_LETTERS, PAD_TEST_CELLS, PadDrawing, PadLetter, PadTest, PadTestId,
+    PadTestLine, PartLook, StickView,
 };
 use neptron_ui::text::StackText;
 
@@ -42,6 +42,8 @@ pub struct TestFacts<'a> {
     pub name: &'a str,
     /// The kind of the controller.
     pub kind: ControllerKind,
+    /// What the backend knows of it.
+    pub pad: PadFacts,
     /// The words of the game, in a game.
     pub game: Option<&'a [GameWord]>,
 }
@@ -60,6 +62,8 @@ pub const AXES_LABEL: &str = "Axes:";
 pub const NOT_USED: &str = "not used";
 /// The text of an input with no letter.
 pub const NOT_SET: &str = "not set";
+/// The start of the name of a face button by the label on it.
+const PRINTED: &str = "Marked ";
 /// The notice when the tested controller goes away.
 pub const TEST_GONE_NOTICE: &str = "The controller went away. The test ended.";
 
@@ -123,34 +127,33 @@ pub fn draw_kind(kind: ControllerKind) -> DrawKind {
     }
 }
 
+/// The kind of a drawing.
+pub fn kind_of_draw(kind: DrawKind) -> ControllerKind {
+    match kind {
+        DrawKind::Gamepad => ControllerKind::Gamepad,
+        DrawKind::Pad6 => ControllerKind::Pad6,
+        DrawKind::Stick6 => ControllerKind::Stick6,
+        DrawKind::Stick8 => ControllerKind::Stick8,
+        DrawKind::Other => ControllerKind::Other,
+    }
+}
+
 /// The test screen of `model` at `now_ns`.
 pub fn test_view(model: &Model, facts: &TestFacts<'_>, now_ns: u64) -> PadTest {
     let mut view = PadTest::new(PadTestId(facts.id), facts.player, draw_kind(facts.kind));
     view.name.push_cut(facts.name);
-    view.stick_dead_zone = STICK_DEAD_ZONE;
+    view.drawing = live_drawing(model, facts.kind, now_ns);
     view.remaining_ns = model.remaining_ns(now_ns);
     let stuck = model.stuck(now_ns);
     let drift = model.drifting(now_ns);
-    for (letter, control) in PAD_LETTERS.into_iter().zip(JOYPAD_LETTERS) {
-        view.set_part(letter, part_look(model, facts.kind, control, now_ns));
-    }
-    for (stick, (x, y)) in view.sticks.iter_mut().zip(STICK_LETTERS) {
-        *stick = stick_view(model, (x, y), drift);
-    }
-    view.triggers = [
-        model.travel_percent(Control::L2),
-        model.travel_percent(Control::R2),
-    ];
-    if facts.kind == ControllerKind::Other {
-        fill_cells(&mut view, model, now_ns);
-    }
     let mut lines = view.lines.iter_mut();
     let mut push = |label: &'static str, text: Line, tone: LineTone| {
         if let Some(slot) = lines.next() {
             *slot = PadTestLine { label, text, tone };
         }
     };
-    push(LAST_LABEL, last_line(model, facts.kind), LineTone::Accent);
+    let last = last_line(model, facts.kind, &facts.pad);
+    push(LAST_LABEL, last, LineTone::Accent);
     if let Some(words) = game_line(model, facts.game) {
         push(GAME_LABEL, words, LineTone::Text);
     }
@@ -158,7 +161,11 @@ pub fn test_view(model: &Model, facts: &TestFacts<'_>, now_ns: u64) -> PadTest {
         push(LEVER_LABEL, lever_line(model), LineTone::Dim);
     }
     if let Some(input) = stuck {
-        push(NOTE_LABEL, stuck_line(model, input), LineTone::Warning);
+        push(
+            NOTE_LABEL,
+            stuck_line(model, input, &facts.pad),
+            LineTone::Warning,
+        );
     } else if let Some(axis) = drift {
         push(NOTE_LABEL, drift_line(model, axis), LineTone::Warning);
     }
@@ -168,6 +175,28 @@ pub fn test_view(model: &Model, facts: &TestFacts<'_>, now_ns: u64) -> PadTest {
         push(AXES_LABEL, axes_line(model), LineTone::Dim);
     }
     view
+}
+
+/// The drawing of a controller of `kind`, lit by the inputs that `model`
+/// has now.
+pub fn live_drawing(model: &Model, kind: ControllerKind, now_ns: u64) -> PadDrawing {
+    let mut drawing = PadDrawing::new(draw_kind(kind));
+    drawing.stick_dead_zone = STICK_DEAD_ZONE;
+    let drift = model.drifting(now_ns);
+    for (letter, control) in PAD_LETTERS.into_iter().zip(JOYPAD_LETTERS) {
+        drawing.set_part(letter, part_look(model, kind, control, now_ns));
+    }
+    for (stick, (x, y)) in drawing.sticks.iter_mut().zip(STICK_LETTERS) {
+        *stick = stick_view(model, (x, y), drift);
+    }
+    drawing.triggers = [
+        model.travel_percent(Control::L2),
+        model.travel_percent(Control::R2),
+    ];
+    if kind == ControllerKind::Other {
+        fill_cells(&mut drawing, model, now_ns);
+    }
+    drawing
 }
 
 /// The look of the part of `letter`. A kind with no stick shows the left
@@ -222,10 +251,10 @@ fn stick_view(model: &Model, (x, y): (Control, Control), drift: Option<u8>) -> S
 }
 
 /// The boxes of the raw buttons of a controller of the kind `Other`.
-fn fill_cells(view: &mut PadTest, model: &Model, now_ns: u64) {
+fn fill_cells(drawing: &mut PadDrawing, model: &Model, now_ns: u64) {
     let buttons = model.state().counts().buttons;
     let mut count = 0u8;
-    for (index, cell) in (0..buttons).zip(view.cells.iter_mut()) {
+    for (index, cell) in (0..buttons).zip(drawing.cells.iter_mut()) {
         let input = TestInput::Button(index);
         // `StackText` never fails; it drops what does not fit.
         let _ = write!(cell.raw, "B{index}");
@@ -241,19 +270,19 @@ fn fill_cells(view: &mut PadTest, model: &Model, now_ns: u64) {
         };
         count += 1;
     }
-    view.cell_count = count.min(u8::try_from(PAD_TEST_CELLS).unwrap_or(u8::MAX));
+    drawing.cell_count = count.min(u8::try_from(PAD_TEST_CELLS).unwrap_or(u8::MAX));
 }
 
 /// `Button 0 = Y, top row 1`; `Hat 0 left = Left, D-pad`; `Axis 5 = R2,
 /// R trigger, 62 %`; `Left stick Y, -40 %`; `Button 13 = not set`. Empty
 /// before the first input. A name that says the same as the one before it
 /// is left out.
-fn last_line(model: &Model, kind: ControllerKind) -> Line {
+pub(crate) fn last_line(model: &Model, kind: ControllerKind, pad: &PadFacts) -> Line {
     let mut line = Line::new();
     let Some(input) = model.last() else {
         return line;
     };
-    raw_name(model, input, &mut line);
+    raw_name(model, input, pad, &mut line);
     let Some(letter) = model.letter_of(input) else {
         line.push_cut(" = ");
         line.push_cut(NOT_SET);
@@ -321,7 +350,7 @@ fn lever_line(model: &Model) -> Line {
                 TestInput::Button(_) if model.standard() => {
                     line.push_cut("D-pad");
                 }
-                _ => raw_name(model, input, &mut line),
+                _ => raw_name(model, input, &PadFacts::default(), &mut line),
             }
             line.push_cut(",");
             first = false;
@@ -363,9 +392,9 @@ fn axes_line(model: &Model) -> Line {
 }
 
 /// `South button (B) is stuck. Check the wire.`
-fn stuck_line(model: &Model, input: TestInput) -> Line {
+fn stuck_line(model: &Model, input: TestInput, pad: &PadFacts) -> Line {
     let mut line = Line::new();
-    raw_name(model, input, &mut line);
+    raw_name(model, input, pad, &mut line);
     if let Some(letter) = model.letter_of(input) {
         line.push_cut(" (");
         line.push_cut(letter_name(letter));
@@ -383,7 +412,7 @@ fn drift_line(model: &Model, axis: u8) -> Line {
         index: axis,
         positive: value >= 0,
     };
-    raw_name(model, input, &mut line);
+    raw_name(model, input, &PadFacts::default(), &mut line);
     let percent = i32::from(value) * 100 / i32::from(i16::MAX);
     // `StackText` never fails; it drops what does not fit.
     let _ = write!(line, " drifts: {percent} %.");
@@ -392,14 +421,18 @@ fn drift_line(model: &Model, axis: u8) -> Line {
 
 /// The raw name of `input`: the standard names for a pad that SDL knows
 /// (`South button`, `Left stick Y`), the indices for any other.
-fn raw_name(model: &Model, input: TestInput, out: &mut Line) {
+fn raw_name(model: &Model, input: TestInput, pad: &PadFacts, out: &mut Line) {
     // `StackText` never fails; it drops what does not fit.
     let _ = match input {
         TestInput::Button(index) if model.standard() => {
-            let name = PAD_BUTTON_MAP
-                .get(usize::from(index))
-                .map_or("Button", |(button, _)| button_name(*button));
-            write!(out, "{name}")
+            let button = PAD_BUTTON_MAP.get(usize::from(index));
+            match button.and_then(|(_, letter)| pad.other_label(*letter)) {
+                Some(label) => write!(out, "{PRINTED}{}", label.name()),
+                None => {
+                    let name = button.map_or("Button", |(button, _)| button_name(*button));
+                    write!(out, "{name}")
+                }
+            }
         }
         TestInput::Axis { index, .. } if model.standard() => {
             let name = STANDARD_AXIS_NAMES
@@ -414,6 +447,49 @@ fn raw_name(model: &Model, input: TestInput, out: &mut Line) {
         }
         TestInput::Axis { index, .. } => write!(out, "Axis {index}"),
     };
+}
+
+/// The input of `letter` in `map`, as a row or a prompt names it, by the
+/// names of the last input line. `None` for a letter with no input.
+pub fn input_text(letter: Control, map: &PadMap, pad: &PadFacts) -> Option<String> {
+    let binding = test_bindings(map).get(letter)?;
+    if map.raw_reads().is_some() {
+        return Some(binding_text(&binding));
+    }
+    if let Some(label) = pad.other_label(letter) {
+        return Some(format!("{PRINTED}{}", label.name()));
+    }
+    let name = match binding {
+        Binding::Button(index) => PAD_BUTTON_MAP
+            .get(usize::from(index))
+            .map(|(button, _)| button_name(*button)),
+        Binding::HalfAxis { index, .. } | Binding::Stick { index, .. } => {
+            STANDARD_AXIS_NAMES.get(usize::from(index)).copied()
+        }
+        Binding::Hat { .. } | Binding::Pair { .. } => None,
+    };
+    Some(name.map_or_else(|| binding_text(&binding), str::to_owned))
+}
+
+/// `binding` by its raw indices: `Button 4`, `Hat 0 up`, `Axis 2 +`,
+/// `Buttons 4 and 5`.
+pub fn binding_text(binding: &Binding) -> String {
+    match *binding {
+        Binding::Button(index) => format!("Button {index}"),
+        Binding::Hat { index, direction } => {
+            format!("Hat {index} {}", direction_word(direction))
+        }
+        Binding::HalfAxis {
+            index, positive, ..
+        } => format!("Axis {index} {}", if positive { '+' } else { '-' }),
+        Binding::Stick { index, inverted } => {
+            format!("Axis {index}{}", if inverted { " inverted" } else { "" })
+        }
+        Binding::Pair { minus, plus } => match (Binding::from(minus), Binding::from(plus)) {
+            (Binding::Button(a), Binding::Button(b)) => format!("Buttons {a} and {b}"),
+            (a, b) => format!("{}, {}", binding_text(&a), binding_text(&b)),
+        },
+    }
 }
 
 fn button_name(button: PadButton) -> &'static str {
@@ -453,7 +529,7 @@ fn is_direction(letter: Control) -> bool {
 }
 
 /// The RetroPad letter as the screen names it.
-fn letter_name(letter: Control) -> &'static str {
+pub fn letter_name(letter: Control) -> &'static str {
     PAD_LETTERS
         .into_iter()
         .zip(JOYPAD_LETTERS)
@@ -518,6 +594,7 @@ mod tests {
             player: 2,
             name: "Stick",
             kind,
+            pad: PadFacts::default(),
             game,
         }
     }
@@ -563,9 +640,9 @@ mod tests {
             text(&view, LAST_LABEL).as_deref(),
             Some("Button 0 = Y, top row 1")
         );
-        assert_eq!(view.part(PadLetter::Y), PartLook::Held);
-        assert_eq!(view.part(PadLetter::X), PartLook::Rest);
-        assert_eq!(view.kind, DrawKind::Stick8);
+        assert_eq!(view.drawing.part(PadLetter::Y), PartLook::Held);
+        assert_eq!(view.drawing.part(PadLetter::X), PartLook::Rest);
+        assert_eq!(view.drawing.kind, DrawKind::Stick8);
         assert_eq!((view.id, view.player), (PadTestId(3), 2));
 
         let view = view_after(encoder(), &[button(13)], stick, None, T0 + 2);
@@ -607,15 +684,15 @@ mod tests {
             text(&view, LAST_LABEL).as_deref(),
             Some("R trigger = R2, 62 %")
         );
-        assert_eq!(view.triggers, [0, 62]);
-        assert_eq!(view.part(PadLetter::R2), PartLook::Held);
+        assert_eq!(view.drawing.triggers, [0, 62]);
+        assert_eq!(view.drawing.part(PadLetter::R2), PartLook::Held);
         let stick = RawInput::JoyAxis {
             index: 1,
             value: -13_107,
         };
         let view = view_after(gamepad(), &[stick], pad, None, T0 + 2);
-        assert_eq!(view.sticks[0].y, -13_107);
-        assert_eq!(view.sticks[0].look, PartLook::Rest);
+        assert_eq!(view.drawing.sticks[0].y, -13_107);
+        assert_eq!(view.drawing.sticks[0].look, PartLook::Rest);
         assert_eq!(
             text(&view, LAST_LABEL).as_deref(),
             Some("Left stick Y, -40 %")
@@ -623,11 +700,84 @@ mod tests {
     }
 
     #[test]
+    fn a_button_has_the_name_printed_on_it_when_it_is_not_the_letter() {
+        use neptron_input::PrintedLabel as P;
+        let xbox = PadFacts {
+            labels: [P::A, P::B, P::X, P::Y].map(Some),
+            ..PadFacts::default()
+        };
+        let mut pad = gamepad();
+        let mut model = Model::new(T0);
+        model.update(&pad, T0);
+        pad.state.apply(button(0));
+        model.update(&pad, T0 + 1);
+        let line = last_line(&model, ControllerKind::Gamepad, &xbox);
+        assert_eq!(line.as_str(), "Marked A = B, bottom button");
+        let text = |letter, map: &PadMap| input_text(letter, map, &xbox);
+        assert_eq!(
+            text(Control::X, &PadMap::Known).as_deref(),
+            Some("Marked Y")
+        );
+        assert_eq!(
+            text(Control::L, &PadMap::Known).as_deref(),
+            Some("Left shoulder")
+        );
+        assert_eq!(
+            text(Control::L2, &PadMap::Known).as_deref(),
+            Some("L trigger")
+        );
+        assert_eq!(
+            input_text(Control::B, &PadMap::Known, &PadFacts::default()).as_deref(),
+            Some("South button"),
+            "no label that is known"
+        );
+    }
+
+    #[test]
+    fn each_binding_reads_as_words() {
+        for (binding, words) in [
+            ("b3", "Button 3"),
+            ("h1left", "Hat 1 left"),
+            ("a2-", "Axis 2 -"),
+            ("a4+full", "Axis 4 +"),
+            ("a0", "Axis 0"),
+            ("-a1", "Axis 1 inverted"),
+            ("b4,b5", "Buttons 4 and 5"),
+            ("h0left,b5", "Hat 0 left, Button 5"),
+        ] {
+            let binding = Binding::parse(binding).expect("a binding");
+            assert_eq!(binding_text(&binding), words);
+        }
+    }
+
+    #[test]
+    fn a_generic_layout_names_the_indices_of_its_pad() {
+        let map = |buttons, hats, axes| {
+            let counts = JoystickCounts {
+                buttons,
+                hats,
+                axes,
+            };
+            PadMap::Generic(GenericLayout::for_counts(counts).expect("a layout"))
+        };
+        let text = |letter, map: &PadMap| input_text(letter, map, &PadFacts::default());
+        let full = map(13, 1, 4);
+        assert_eq!(text(Control::A, &full).as_deref(), Some("Button 2"));
+        assert_eq!(text(Control::Up, &full).as_deref(), Some("Hat 0 up"));
+        assert_eq!(text(Control::RightY, &full).as_deref(), Some("Axis 3"));
+        let few = map(4, 0, 2);
+        assert_eq!(text(Control::Start, &few), None);
+        assert_eq!(text(Control::Left, &few).as_deref(), Some("Axis 0 -"));
+        assert_eq!(text(Control::Down, &few).as_deref(), Some("Axis 1 +"));
+        assert_eq!(text(Control::LeftX, &few).as_deref(), Some("Axis 0"));
+    }
+
+    #[test]
     fn a_letter_with_no_input_is_drawn_as_such() {
         let view = view_after(encoder(), &[], ControllerKind::Stick8, None, T0 + 2);
         // The two axes of the encoder are the left stick: it has no right
         // stick.
-        assert_eq!(view.sticks[1].look, PartLook::Unbound);
+        assert_eq!(view.drawing.sticks[1].look, PartLook::Unbound);
         let joystick = JoystickCounts {
             buttons: 4,
             hats: 1,
@@ -639,8 +789,8 @@ mod tests {
             state: RawState::new(RawReads::clamped(4, 1, 0)),
         };
         let view = view_after(pad, &[], ControllerKind::Stick6, None, T0 + 2);
-        assert_eq!(view.part(PadLetter::Start), PartLook::Unbound);
-        assert_eq!(view.part(PadLetter::Y), PartLook::Rest);
+        assert_eq!(view.drawing.part(PadLetter::Start), PartLook::Unbound);
+        assert_eq!(view.drawing.part(PadLetter::Y), PartLook::Rest);
     }
 
     #[test]
@@ -652,7 +802,7 @@ mod tests {
         let at = T0 + TEST_STUCK_NS;
         model.update(&pad, at);
         let view = test_view(&model, &facts(ControllerKind::Stick8, None), at);
-        assert_eq!(view.part(PadLetter::A), PartLook::Warning);
+        assert_eq!(view.drawing.part(PadLetter::A), PartLook::Warning);
         assert_eq!(
             text(&view, NOTE_LABEL).as_deref(),
             Some("Button 2 (A) is stuck. Check the wire.")
@@ -675,7 +825,7 @@ mod tests {
             text(&view, NOTE_LABEL).as_deref(),
             Some("Left stick Y drifts: 28 %.")
         );
-        assert_eq!(view.sticks[0].look, PartLook::Warning);
+        assert_eq!(view.drawing.sticks[0].look, PartLook::Warning);
     }
 
     #[test]
@@ -709,10 +859,10 @@ mod tests {
             state: RawState::new(RawReads::clamped(16, 0, 0)),
         };
         let view = view_after(pad, &[button(14)], ControllerKind::Other, None, T0 + 2);
-        assert_eq!(view.cells().len(), 16);
-        assert_eq!(view.cells()[14].raw.as_str(), "B14");
-        assert_eq!(view.cells()[14].look, PartLook::Held);
-        assert_eq!(view.cells()[3].letter.as_str(), "");
+        assert_eq!(view.drawing.cells().len(), 16);
+        assert_eq!(view.drawing.cells()[14].raw.as_str(), "B14");
+        assert_eq!(view.drawing.cells()[14].look, PartLook::Held);
+        assert_eq!(view.drawing.cells()[3].letter.as_str(), "");
         assert_eq!(
             text(&view, AXES_LABEL).as_deref(),
             Some("none. Hats: none.")
@@ -777,9 +927,9 @@ mod tests {
         ] {
             let ways = [axis(0, 32_767), axis(1, -32_768)];
             let view = view_after(gamepad(), &ways, kind, None, T0 + 2);
-            assert_eq!(view.part(PadLetter::Up), PartLook::Held, "{kind:?}");
-            assert_eq!(view.part(PadLetter::Right), PartLook::Held);
-            assert_eq!(view.part(PadLetter::Down), PartLook::Rest);
+            assert_eq!(view.drawing.part(PadLetter::Up), PartLook::Held, "{kind:?}");
+            assert_eq!(view.drawing.part(PadLetter::Right), PartLook::Held);
+            assert_eq!(view.drawing.part(PadLetter::Down), PartLook::Rest);
             if kind.is_stick() {
                 assert_eq!(
                     text(&view, LEVER_LABEL).as_deref(),
@@ -794,7 +944,7 @@ mod tests {
         let way = [axis(1, -32_768)];
         let view = view_after(gamepad(), &way, ControllerKind::Gamepad, None, T0 + 2);
         assert_eq!(
-            view.part(PadLetter::Up),
+            view.drawing.part(PadLetter::Up),
             PartLook::Rest,
             "a gamepad draws its stick apart from its D-pad"
         );
@@ -804,9 +954,9 @@ mod tests {
     fn the_grid_has_every_button_that_the_model_reads() {
         let pad = joystick(neptron_input::MAX_RAW_BUTTONS, 1, 2);
         let view = view_after(pad, &[button(31)], ControllerKind::Other, None, T0 + 2);
-        assert_eq!(view.cells().len(), 32);
-        assert_eq!(view.cells()[31].raw.as_str(), "B31");
-        assert_eq!(view.cells()[31].look, PartLook::Held);
+        assert_eq!(view.drawing.cells().len(), 32);
+        assert_eq!(view.drawing.cells()[31].raw.as_str(), "B31");
+        assert_eq!(view.drawing.cells()[31].look, PartLook::Held);
     }
 
     #[test]

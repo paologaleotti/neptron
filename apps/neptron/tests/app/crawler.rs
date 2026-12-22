@@ -58,12 +58,21 @@ fn never_accept(label: &str) -> bool {
 }
 
 /// Action rows that open a screen with no arrow: the guided mapping and
-/// the test of a controller. The crawl taps from a device that is not the
+/// the test of a controller. The row of a control of a controller opens
+/// [`CHANGE_SCREEN`]. The crawl taps from a device that is not the
 /// tested pad, so its back leaves the test as a keyboard does.
 const OPENS_A_DIALOG: [&str; 2] = [
     neptron::pad_page::MAP_BUTTONS_LABEL,
     neptron::pad_page::TEST_LABEL,
 ];
+
+/// The change of one button of a controller, which reads the pad and shows
+/// no list.
+const CHANGE_SCREEN: &str = "pad-mapping/change";
+
+/// The trial of a new map of a controller. Its time gives the old map
+/// back, so it opens on `Keep`, and back leaves it at once.
+const TRIAL_SCREEN: &str = "pad-mapping/trial";
 
 /// The deepest path from home or the quick menu.
 const DEPTH_MAX: usize = 4;
@@ -500,6 +509,40 @@ fn the_internal_resolution_row_is_reachable_on_both_pages() {
     });
 }
 
+/// The questions of a mapping need the input of its pad, so the crawl does
+/// not reach them. Each screen of the mapping passes the checks of the
+/// crawl and gives the focus back to the row that opened it.
+#[test]
+#[ignore = "tier 2"]
+fn every_screen_of_a_mapping_is_whole_and_left() {
+    let name = test_name(
+        module_path!(),
+        "every_screen_of_a_mapping_is_whole_and_left",
+    );
+    in_child(&name, |dir| {
+        let mut rig = Rig::new(dir);
+        rig.boot(None);
+        let one = rig.plug(crate::players::pad(1));
+        rig.frames(2);
+        crate::remapping::open_pad_page(&mut rig, "Player 1");
+        let mut found = Found {
+            class: DisplayClass::Crt,
+            screens: BTreeSet::new(),
+            labels: BTreeSet::new(),
+            disabled: BTreeSet::new(),
+            forms: BTreeSet::new(),
+        };
+        for (screen, reach) in crate::remapping::SCREENS {
+            reach(&mut rig, one);
+            assert_eq!(record(&mut rig, &mut found), screen);
+            leave(&mut rig);
+            rig.frames(2);
+            assert_eq!(rig.screen(), "page", "back from {screen}");
+        }
+        rig.finish();
+    });
+}
+
 /// Boots `rig` into the list and into a game, crawls both, and checks that
 /// every screen and every setting was reached.
 fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
@@ -563,6 +606,8 @@ fn crawl_all(mut rig: Rig, class: DisplayClass) -> Found {
         "quick-menu",
         "quick-menu/video",
         "pad-mapping",
+        "pad-mapping/kind",
+        CHANGE_SCREEN,
         neptron_ui::screens::PAD_TEST_SCREEN,
     ] {
         assert!(
@@ -638,7 +683,7 @@ fn crawl(rig: &mut Rig, found: &mut Found, depth: usize) {
             rig.tap(&[Control::A]);
             let entered = rig.screen();
             if entered != screen {
-                if !OPENS_A_DIALOG.contains(&focused.as_str()) {
+                if !OPENS_A_DIALOG.contains(&focused.as_str()) && entered != CHANGE_SCREEN {
                     assert_eq!(
                         kind,
                         Some(RowKind::Page),
@@ -687,11 +732,11 @@ fn dialog_buttons(rig: &mut Rig) -> Vec<String> {
 /// choice, which has the focus; any other screen is left with back.
 fn leave(rig: &mut Rig) {
     let buttons = dialog_buttons(rig);
-    if buttons.len() < 2 {
+    let screen = rig.screen();
+    if buttons.len() < 2 || screen == TRIAL_SCREEN {
         rig.tap(&[Control::B]);
         return;
     }
-    let screen = rig.screen();
     rig.tap(&[Control::B]);
     assert_eq!(rig.screen(), screen, "back left the dialog {screen}");
     assert_eq!(
@@ -716,7 +761,9 @@ fn record(rig: &mut Rig, found: &mut Found) -> String {
     let screen = tree.screen.clone();
     found.screens.insert(screen.clone());
     let buttons = dialog_buttons(rig);
-    if let Some(safe) = buttons.first() {
+    if screen == TRIAL_SCREEN {
+        assert_eq!(tree.focused.as_deref(), Some("Keep"));
+    } else if let Some(safe) = buttons.first() {
         assert_eq!(
             tree.focused.as_deref(),
             Some(safe.as_str()),

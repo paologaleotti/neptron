@@ -1,5 +1,5 @@
 //! A pad with no gamepad mapping: the generic layout, its notice and the
-//! button that starts its guided mapping; and the notice of a pad that
+//! button that starts its mapping; and the notice of a pad that
 //! sends no input.
 
 use neptron_backend::Clock;
@@ -12,8 +12,8 @@ use neptron_ui::snapshot::Notice;
 use crate::players::{launch_from_the_list, pad, rows};
 use crate::rig::{Rig, in_child, test_name};
 
-/// The text of the notice of the generic layout of [`joystick`].
-const GENERIC_TEXT: &str = "USB Joystick has no known layout, so it uses a generic one. Some buttons can be in other places.";
+/// The text of the notice of [`joystick`] as a new controller.
+const GENERIC_TEXT: &str = "USB Joystick\n\nSet up its buttons now?";
 
 /// A PS3-type pad with no mapping: 13 buttons, a hat and 4 axes.
 const FULL: JoystickCounts = JoystickCounts {
@@ -56,7 +56,7 @@ fn a_pad_with_no_mapping_plays_tells_once_and_starts_its_mapping() {
         let shown = notices(&mut rig);
         assert_eq!(shown.len(), 1, "{shown:?}");
         assert_eq!(shown[0].text, GENERIC_TEXT);
-        assert_eq!(shown[0].choice.as_deref(), Some("Set up this controller"));
+        assert_eq!(shown[0].choice.as_deref(), Some("Set up"));
         assert_eq!(rig.screen(), "notice");
 
         // The joystick answers with its own hat and buttons: right to the
@@ -69,8 +69,8 @@ fn a_pad_with_no_mapping_plays_tells_once_and_starts_its_mapping() {
         rig.frames(2);
         assert_eq!(
             rig.screen(),
-            "pad-mapping",
-            "in the game list the button starts the guided mapping"
+            "pad-mapping/kind",
+            "in the game list the button opens the choice of the kind"
         );
         // Back on the keyboard ends it with no change.
         rig.tap(&[Control::B]);
@@ -151,7 +151,7 @@ fn a_joystick_that_is_not_a_gamepad_is_told_once() {
         assert_eq!(
             texts,
             [(
-                "Volume Knob is not used: it does not look like a gamepad.".to_owned(),
+                "Volume Knob has too few inputs to drive the menus.".to_owned(),
                 None
             )]
         );
@@ -218,10 +218,10 @@ fn a_pad_that_sends_nothing_while_the_keyboard_plays_is_told_once() {
 
 #[test]
 #[ignore = "tier 2"]
-fn a_notice_of_a_game_run_that_nobody_saw_shows_in_the_next_run() {
+fn a_new_controller_in_a_game_is_told_in_the_game_list() {
     let name = test_name(
         module_path!(),
-        "a_notice_of_a_game_run_that_nobody_saw_shows_in_the_next_run",
+        "a_new_controller_in_a_game_is_told_in_the_game_list",
     );
     in_child(&name, |dir| {
         let mut rig = Rig::new(dir);
@@ -238,20 +238,38 @@ fn a_notice_of_a_game_run_that_nobody_saw_shows_in_the_next_run() {
         rig.frames(30);
         rig.plug_joystick(joystick(), FULL);
         rig.frames(5);
-        assert_eq!(rig.screen(), "game", "a notice waits for the menu");
-        assert_eq!(notices(&mut rig).len(), 1);
-        // The run ends with the notice unseen, as a crash or a power
-        // request ends it.
+        assert!(
+            notices(&mut rig).is_empty(),
+            "its mapping cannot run in a game"
+        );
         rig.finish();
         rig.boot(None);
         rig.frames(5);
         let texts: Vec<_> = notices(&mut rig).into_iter().map(|n| n.text).collect();
-        assert_eq!(texts, [GENERIC_TEXT], "the notice was never seen");
+        assert_eq!(texts, [GENERIC_TEXT]);
+        // `Later` keeps the answer for the model, and no kind: the kind
+        // stays a proposal.
+        assert_eq!(rig.focused().as_deref(), Some("Later"));
         rig.tap(&[Control::A]);
         rig.finish();
+        let file = rig.state_file("config/input/pads.toml");
+        assert!(file.contains("asked = true"), "{file}");
+        assert!(!file.contains("kind"), "{file}");
+        std::fs::remove_file(rig.paths.pad_notes()).expect("the notes of the power cycle");
         rig.boot(None);
         rig.frames(5);
         assert!(notices(&mut rig).is_empty(), "seen once, told once");
+        rig.scanned();
+        rig.focus("Settings");
+        rig.tap(&[Control::A]);
+        rig.focus("Input");
+        rig.tap(&[Control::A]);
+        let shown = rows(&mut rig);
+        assert_eq!(
+            shown[1],
+            ("Player 2".to_owned(), "USB Joystick (generic)".to_owned()),
+            "the panel names no kind that the player did not choose: {shown:?}"
+        );
         rig.finish();
     });
 }

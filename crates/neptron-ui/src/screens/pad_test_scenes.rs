@@ -24,7 +24,7 @@ const DEAD_ZONE: i16 = 4096;
 pub(super) fn fixture(kind: DrawKind, player: u8, name: &str) -> PadTest {
     let mut test = PadTest::new(PadTestId(1), player, kind);
     test.name.push_cut(name);
-    test.stick_dead_zone = DEAD_ZONE;
+    test.drawing.stick_dead_zone = DEAD_ZONE;
     test.remaining_ns = 30_000_000_000;
     test
 }
@@ -45,9 +45,9 @@ pub(super) fn line(test: &mut PadTest, n: usize, label: &'static str, text: &str
 /// with two axes has none.
 fn unbind(test: &mut PadTest, letters: &[PadLetter]) {
     for letter in letters {
-        test.set_part(*letter, PartLook::Unbound);
+        test.drawing.set_part(*letter, PartLook::Unbound);
     }
-    test.sticks[1].look = PartLook::Unbound;
+    test.drawing.sticks[1].look = PartLook::Unbound;
 }
 
 /// Draws `test` over the game list, or over the quick menu of a game.
@@ -67,8 +67,8 @@ fn show(frame: &mut UiFrame, theme: &Theme, form: Form, test: PadTest, game: boo
 fn stick8_test() -> PadTest {
     let mut test = fixture(DrawKind::Stick8, 1, "USB Encoder");
     unbind(&mut test, &[]);
-    test.set_part(PadLetter::Y, PartLook::Held);
-    test.set_part(PadLetter::Up, PartLook::Held);
+    test.drawing.set_part(PadLetter::Y, PartLook::Held);
+    test.drawing.set_part(PadLetter::Up, PartLook::Held);
     test.remaining_ns = 23_400_000_000;
     line(
         &mut test,
@@ -99,7 +99,7 @@ pub(super) fn in_game_stick8(frame: &mut UiFrame, theme: &Theme, form: Form) {
 /// and two buttons with no place in the drawing. One of them is held.
 pub(super) fn stick6(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut test = fixture(DrawKind::Stick6, 2, "USB Encoder");
-    test.set_part(PadLetter::R2, PartLook::Held);
+    test.drawing.set_part(PadLetter::R2, PartLook::Held);
     let none = [
         PadLetter::Start,
         PadLetter::Select,
@@ -116,8 +116,8 @@ pub(super) fn stick6(frame: &mut UiFrame, theme: &Theme, form: Form) {
 /// (picture 04).
 pub(super) fn pad6(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut test = fixture(DrawKind::Pad6, 1, "USB Gamepad");
-    test.set_part(PadLetter::Left, PartLook::Held);
-    test.set_part(PadLetter::A, PartLook::Warning);
+    test.drawing.set_part(PadLetter::Left, PartLook::Held);
+    test.drawing.set_part(PadLetter::A, PartLook::Warning);
     unbind(&mut test, &[PadLetter::L3, PadLetter::R3]);
     line(
         &mut test,
@@ -141,8 +141,8 @@ pub(super) fn pad6(frame: &mut UiFrame, theme: &Theme, form: Form) {
 pub(super) fn gamepad(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut test = fixture(DrawKind::Gamepad, 2, "8BitDo Pro 2");
     test.remaining_ns = 25_600_000_000;
-    test.set_part(PadLetter::B, PartLook::Held);
-    test.sticks = [
+    test.drawing.set_part(PadLetter::B, PartLook::Held);
+    test.drawing.sticks = [
         StickView {
             x: -1_000,
             y: 9_200,
@@ -154,8 +154,8 @@ pub(super) fn gamepad(frame: &mut UiFrame, theme: &Theme, form: Form) {
             look: PartLook::Rest,
         },
     ];
-    test.triggers = [0, 62];
-    test.set_part(PadLetter::R2, PartLook::Held);
+    test.drawing.triggers = [0, 62];
+    test.drawing.set_part(PadLetter::R2, PartLook::Held);
     line(
         &mut test,
         0,
@@ -177,8 +177,8 @@ pub(super) fn gamepad(frame: &mut UiFrame, theme: &Theme, form: Form) {
 /// under it and the most lines.
 pub(super) fn stuck_in_game(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let mut test = fixture(DrawKind::Gamepad, 1, "8BitDo Pro 2");
-    test.set_part(PadLetter::R3, PartLook::Warning);
-    test.set_part(PadLetter::Y, PartLook::Held);
+    test.drawing.set_part(PadLetter::R3, PartLook::Warning);
+    test.drawing.set_part(PadLetter::Y, PartLook::Held);
     test.remaining_ns = 28_300_000_000;
     let last = "West button = Y, left button";
     line(&mut test, 0, "Last:", last, LineTone::Accent);
@@ -200,7 +200,7 @@ pub(super) fn other_full(frame: &mut UiFrame, theme: &Theme, form: Form) {
     let letters = [
         "Up", "Down", "Left", "Right", "A", "B", "X", "Y", "Select", "Start",
     ];
-    for (i, cell) in test.cells.iter_mut().enumerate() {
+    for (i, cell) in test.drawing.cells.iter_mut().enumerate() {
         // `StackText` never fails; it drops what does not fit.
         let _ = write!(cell.raw, "B{i}");
         cell.letter.push_cut(letters.get(i).copied().unwrap_or(""));
@@ -208,7 +208,7 @@ pub(super) fn other_full(frame: &mut UiFrame, theme: &Theme, form: Form) {
             cell.look = PartLook::Held;
         }
     }
-    test.cell_count = u8::try_from(test.cells.len()).unwrap_or(0);
+    test.drawing.cell_count = u8::try_from(test.drawing.cells.len()).unwrap_or(0);
     let last = "Button 30 = not set";
     line(&mut test, 0, "Last:", last, LineTone::Accent);
     line(&mut test, 1, "Axes:", "none. Hats: none.", LineTone::Dim);
@@ -223,7 +223,7 @@ pub(super) fn other(frame: &mut UiFrame, theme: &Theme, form: Form) {
         "Y", "B", "A", "X", "L", "R", "", "", "Select", "Start", "", "", "Up", "Right", "Down",
         "Left",
     ];
-    for (i, (cell, letter)) in test.cells.iter_mut().zip(letters).enumerate() {
+    for (i, (cell, letter)) in test.drawing.cells.iter_mut().zip(letters).enumerate() {
         // `StackText` never fails; it drops what does not fit.
         let _ = write!(cell.raw, "B{i}");
         cell.letter.push_cut(letter);
@@ -231,7 +231,7 @@ pub(super) fn other(frame: &mut UiFrame, theme: &Theme, form: Form) {
             cell.look = PartLook::Held;
         }
     }
-    test.cell_count = u8::try_from(letters.len()).unwrap_or(0);
+    test.drawing.cell_count = u8::try_from(letters.len()).unwrap_or(0);
     line(&mut test, 0, "Last:", "Button 14 = Down", LineTone::Accent);
     line(&mut test, 1, "Axes:", "none. Hats: none.", LineTone::Dim);
     show(frame, theme, form, test, false);

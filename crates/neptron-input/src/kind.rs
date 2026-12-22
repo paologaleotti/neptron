@@ -4,6 +4,7 @@
 
 use neptron_types::Control;
 
+use crate::facts::UsbId;
 use crate::generic_layout::{JoystickCounts, MIN_GENERIC_BUTTONS};
 use crate::pad_maps::PadLayout;
 
@@ -43,6 +44,26 @@ pub struct Place {
     /// The part of the controller: the name for a button, `lever` or
     /// `D-pad` for a direction, whose letter already names the way.
     pub area: &'static str,
+}
+
+/// A controller whose kind NEPTRON knows, by its USB vendor and product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ListedController {
+    /// The vendor and the product.
+    pub usb: UsbId,
+    /// The kind.
+    pub kind: ControllerKind,
+}
+
+/// Where the kind of a controller comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum KindSource {
+    /// The player chose it.
+    Player,
+    /// The list of NEPTRON has it.
+    List,
+    /// A proposal, from the map, the name and the counts.
+    Proposed,
 }
 
 /// The words in the name of a controller with a known map that make it a
@@ -121,6 +142,28 @@ impl ControllerKind {
     /// True when the kind has a lever, not a D-pad.
     pub fn is_stick(self) -> bool {
         matches!(self, Self::Stick6 | Self::Stick8)
+    }
+}
+
+/// The kind of a controller and its source: the choice of the player,
+/// else, for a pad with a known map, the entry of `list` for its vendor
+/// and product, else the proposal of [`propose_kind`]. A pad with no known
+/// map takes nothing from the list: its wiring can be any.
+pub fn kind_of(
+    chosen: Option<ControllerKind>,
+    list: &[ListedController],
+    usb: Option<UsbId>,
+    layout: PadLayout,
+    name: &str,
+) -> (ControllerKind, KindSource) {
+    if let Some(kind) = chosen {
+        return (kind, KindSource::Player);
+    }
+    let known = matches!(layout, PadLayout::Gamepad(_));
+    let listed = list.iter().find(|entry| known && Some(entry.usb) == usb);
+    match listed {
+        Some(entry) => (entry.kind, KindSource::List),
+        None => (propose_kind(layout, name), KindSource::Proposed),
     }
 }
 
@@ -414,6 +457,82 @@ mod tests {
                 ControllerKind::Gamepad,
                 "{name}"
             );
+        }
+    }
+
+    #[test]
+    fn the_player_comes_before_the_list_and_the_list_before_the_proposal() {
+        let id = |product| UsbId {
+            vendor: 0x0738,
+            product,
+        };
+        let list = [
+            ListedController {
+                usb: id(0x8838),
+                kind: ControllerKind::Stick8,
+            },
+            ListedController {
+                usb: id(0x0001),
+                kind: ControllerKind::Pad6,
+            },
+        ];
+        let encoder = joystick(8, 0, 2);
+        use ControllerKind::*;
+        let cases = [
+            (
+                Some(Other),
+                Some(id(0x8838)),
+                known(),
+                "Pad",
+                (Other, KindSource::Player),
+            ),
+            (
+                None,
+                Some(id(0x8838)),
+                known(),
+                "Pad",
+                (Stick8, KindSource::List),
+            ),
+            (
+                None,
+                Some(id(0x0001)),
+                known(),
+                "Arcade Stick",
+                (Pad6, KindSource::List),
+            ),
+            (
+                None,
+                Some(id(0x0002)),
+                known(),
+                "Pad",
+                (Gamepad, KindSource::Proposed),
+            ),
+            (
+                None,
+                None,
+                known(),
+                "Arcade Stick",
+                (Stick8, KindSource::Proposed),
+            ),
+            (
+                None,
+                Some(id(0x8838)),
+                encoder,
+                "Pad",
+                (Stick6, KindSource::Proposed),
+            ),
+            (Some(Pad6), None, encoder, "Pad", (Pad6, KindSource::Player)),
+        ];
+        for (chosen, usb, layout, name, want) in cases {
+            assert_eq!(
+                kind_of(chosen, &list, usb, layout, name),
+                want,
+                "{chosen:?} {usb:?}"
+            );
+            if chosen.is_none() {
+                let (_, source) = kind_of(None, &[], usb, layout, name);
+                assert_eq!(source, KindSource::Proposed, "an empty list");
+            }
         }
     }
 

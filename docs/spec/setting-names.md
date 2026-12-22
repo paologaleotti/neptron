@@ -120,12 +120,11 @@ The names of the 12 generic screen types. The 13 model presets (`m2929`, `d9800`
 | Extra pad | **Extra controller** | the pad name; see the note below | A further controller: it drives the menus only. |
 | Keyboard | same | `Player 1` | The keyboard plays as player 1. |
 | Hold Start for menu | same | **`Off`** for 0, then `1 s` to `10 s`. The row is an option list. | Hold Start this long to open the quick menu. |
-| Controller (page of a controller) | same | the pad name, `None` | The device on this port. |
-| Layout | same | **`Built-in`**, `Generic`, **`Custom`** | Where the button layout comes from. |
+| Kind (page of a controller) | new | `Gamepad`, `6-button pad`, `6-button stick`, `8-button stick`, `Other` | none |
 | Map buttons | same | action | Sets each button. |
 | Reset to default | **Reset layout** | action; confirm "Reset the layout?" | Removes the custom layout of this model. |
 
-Every row of the Input panel gives the note of a present pad in short words: ` (generic)` for the generic layout and ` (custom)` for a layout that the player made (before: ` (generic layout)` and ` (your layout)`). One function gives the note (`pages::pad_note`), and the Layout row of the page of the pad uses the same words, `Generic` and `Custom` (before: `Yours`). A name too long for the row is cut, and the note stays. A pad that went away shows ` (away)`. The quick menu shows no pad note.
+Every row of the Input panel gives the note of a present pad in short words: ` (generic)` for the generic layout and ` (custom)` for a layout that the player made (before: ` (generic layout)` and ` (your layout)`). One function gives the note (`pages::pad_note`). The head of the page of the pad uses the same words: `Layout: built-in`, `Layout: generic`, `Layout: custom`. A kind that the player or the list of NEPTRON gave shows in place of the note: ` (8-button stick)`. A name too long for the row is cut, and the note stays. A pad that went away shows ` (away)`. The quick menu shows no pad note.
 
 ### Systems panel and the page of a system
 

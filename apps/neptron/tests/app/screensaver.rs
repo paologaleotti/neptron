@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::pause::in_game;
 use crate::players::pad;
-use crate::remapping::{PAD_ANSWERS, answer, map_buttons, open_pad_page, review};
+use crate::remapping::{PAD_ANSWERS, answer, map_buttons, on_trial, open_pad_page};
 use crate::rig::{Rig, in_child, test_name};
 
 const MINUTE_NS: u64 = 60_000_000_000;
@@ -289,12 +289,12 @@ fn a_guided_mapping_holds_it_off_and_the_time_counts_from_its_end() {
             });
             answer(&mut rig, one, raw);
         }
-        assert!(review(&mut rig).is_some());
+        assert!(on_trial(&mut rig));
         let mut last_mapping = rig.shell().now_ns();
         while rig.shell().snapshot().pad_mapping.is_some() {
             last_mapping = rig.shell().now_ns();
             rig.frames(1);
-            assert!(!shows(&mut rig), "the review and its timeout stay");
+            assert!(!shows(&mut rig), "the trial and its timeout stay");
         }
         assert!(last_mapping - start > MINUTE_NS);
         idle_until_it_shows(&mut rig, last_mapping, MINUTE_NS);

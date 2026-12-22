@@ -9,14 +9,19 @@
 //! power cycle starts with none. A damaged file reads as an empty list,
 //! which can only show a notice again.
 
-use neptron_input::{DeviceIdentity, InputNotice, PadActivity, SilentPad, SilentPads};
+use neptron_input::{
+    DeviceIdentity, InputNotice, PadActivity, PadInfo, PlayerMap, SilentPad, SilentPads,
+};
 use neptron_ui::snapshot::NoticeId;
 use serde::{Deserialize, Serialize};
 
+use crate::pad_map_view::missing_line;
 use crate::pages::fit_name;
 
-/// The second button of the notice of a pad with the generic layout.
-pub const SET_UP_CONTROLLER: &str = "Set up this controller";
+/// The first button of a notice that offers a mapping.
+pub const LATER: &str = "Later";
+/// The second button of a notice that offers a mapping.
+pub const SET_UP: &str = "Set up";
 
 /// The most characters of the name of a pad in a notice.
 pub const NOTICE_NAME_MAX_CHARS: usize = 32;
@@ -33,10 +38,28 @@ pub type PadKey = (DeviceIdentity, DeviceIdentity);
 pub enum NoteKind {
     /// The notice of the generic layout.
     Generic,
+    /// The notice of a pad whose stored map cannot drive the menus.
+    Incomplete,
     /// The notice of a pad that is not read.
     Ignored,
     /// Heard, or told that it sends no input.
     Checked,
+}
+
+impl NoteKind {
+    /// The title of the notice, for a notice that offers a mapping.
+    pub fn title(self) -> Option<&'static str> {
+        match self {
+            Self::Generic => Some("New controller"),
+            Self::Incomplete => Some("Layout not complete"),
+            Self::Ignored | Self::Checked => None,
+        }
+    }
+
+    /// True for a notice that comes once for every pad of a model.
+    fn by_model(self) -> bool {
+        matches!(self, Self::Generic | Self::Incomplete)
+    }
 }
 
 /// A notice of a pad for the player.
@@ -169,16 +192,13 @@ impl PadNotes {
             InputNotice::GenericLayout { pad, .. } => (
                 NoteKind::Generic,
                 pad,
-                format!(
-                    "{} has no known layout, so it uses a generic one. Some buttons can be in other places.",
-                    notice_name(&pad.name)
-                ),
+                format!("{}\n\nSet up its buttons now?", notice_name(&pad.name)),
             ),
             InputNotice::NotAGamepad { pad, .. } => (
                 NoteKind::Ignored,
                 pad,
                 format!(
-                    "{} is not used: it does not look like a gamepad.",
+                    "{} has too few inputs to drive the menus.",
                     notice_name(&pad.name)
                 ),
             ),
@@ -193,9 +213,25 @@ impl PadNotes {
             ),
             _ => return None,
         };
+        self.once(kind, pad, text)
+    }
+
+    /// The notice of `pad`, whose stored map is `map` with only the inputs
+    /// that the pad has: `None` for a map that can drive the menus, and as
+    /// for [`PadNotes::player_notice`].
+    pub fn incomplete_notice(&self, pad: &PadInfo, map: &PlayerMap) -> Option<PlayerNotice> {
+        let missing = missing_line(map)?;
+        let text = format!("{}\n\n{missing}", notice_name(&pad.name));
+        self.once(NoteKind::Incomplete, pad, text)
+    }
+
+    /// The notice, unless the player was told or it waits for an answer.
+    fn once(&self, kind: NoteKind, pad: &PadInfo, text: String) -> Option<PlayerNotice> {
         let key = (pad.identity, pad.path);
-        let waits = self.shown.iter().any(|(_, k, p)| (*k, *p) == (kind, key));
-        if waits || self.told.contains(&(kind, key)) {
+        let same =
+            |k: NoteKind, p: PadKey| k == kind && (p == key || (kind.by_model() && p.0 == key.0));
+        let waits = self.shown.iter().any(|(_, k, p)| same(*k, *p));
+        if waits || self.told.iter().any(|(k, p)| same(*k, *p)) {
             return None;
         }
         Some(PlayerNotice {
@@ -302,7 +338,7 @@ mod tests {
         assert_eq!(
             notes.player_notice(&generic(1)),
             Some(PlayerNotice {
-                text: "USB Joystick has no known layout, so it uses a generic one. Some buttons can be in other places.".to_owned(),
+                text: "USB Joystick\n\nSet up its buttons now?".to_owned(),
                 kind: NoteKind::Generic,
                 pad: (DeviceIdentity(1), DeviceIdentity(101)),
             })
@@ -316,7 +352,7 @@ mod tests {
         };
         assert_eq!(
             show(&mut notes, &not_a_pad, 2),
-            Some("Mouse is not used: it does not look like a gamepad.".to_owned())
+            Some("Mouse has too few inputs to drive the menus.".to_owned())
         );
         assert_eq!(notes.player_notice(&not_a_pad), None);
         let ninth = InputNotice::NoFreePort {
@@ -337,6 +373,36 @@ mod tests {
         for notice in log_only {
             assert_eq!(notes.player_notice(&notice), None, "{notice}");
         }
+    }
+
+    #[test]
+    fn a_new_controller_and_an_incomplete_map_are_told_once_for_a_model() {
+        let mut notes = PadNotes::default();
+        assert!(show(&mut notes, &generic(1), 1).is_some());
+        let mut second = pad(1, "USB Joystick");
+        second.path = DeviceIdentity(999);
+        let same_model = InputNotice::GenericLayout {
+            device: 0x101,
+            pad: second.clone(),
+        };
+        assert_eq!(notes.player_notice(&same_model), None, "one answer waits");
+        assert!(notes.answered(NoticeId(1)).is_some());
+        assert_eq!(notes.player_notice(&same_model), None, "told");
+
+        let mut map = PlayerMap::new();
+        let notice = notes.incomplete_notice(&second, &map).expect("a notice");
+        assert_eq!(
+            notice.text,
+            "USB Joystick\n\nMissing: Up, Down, Left, Right, A, B."
+        );
+        assert_eq!(notice.kind.title(), Some("Layout not complete"));
+        notes.show(NoticeId(2), &notice);
+        assert_eq!(notes.incomplete_notice(&pad(1, "x"), &map), None);
+        for (control, index) in neptron_input::MENU_CONTROLS.into_iter().zip(0..) {
+            map.set(control, Some(neptron_input::Binding::Button(index)))
+                .expect("a button");
+        }
+        assert_eq!(notes.incomplete_notice(&pad(5, "x"), &map), None, "whole");
     }
 
     #[test]

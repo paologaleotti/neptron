@@ -122,8 +122,7 @@ The app gives each row its icon. A setting row gets it from one table by setting
 | Extra controller | `extra_pad` |
 | Keyboard | `keyboard` |
 | Hold Start for menu | `timer` |
-| Controller | `input` |
-| Layout | `layout` |
+| Kind | `layout` |
 | Map buttons | `map_buttons` |
 | Reset layout | `undo` |
 | The rows of the buttons | none |

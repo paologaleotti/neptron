@@ -1,66 +1,70 @@
-//! The screen of the guided mapping of a controller: the prompt of each
-//! step, then the review that keeps or cancels the new map.
+//! The screens of the mapping of a controller: its kind, the prompt of
+//! each step, the change of one button, and the trial that keeps or
+//! cancels the new map.
+
+mod steps;
 
 use core::fmt::Write;
 
 use crate::frame::UiFrame;
-use crate::geom::Rect;
 use crate::input::UiAction;
 use crate::intent::Intent;
 use crate::metrics::Metrics;
-use crate::snapshot::{MappingId, MappingStage, PadMapping};
-use crate::text::{self, Align, StackText};
+use crate::snapshot::{DRAW_KINDS, MappingId, MappingStage, PadMapping};
+use crate::text::StackText;
 use crate::theme::Theme;
 use crate::widgets::{Dialog, DialogContent, DialogEvent, DialogTone};
 
-use super::chrome::{self, offset};
+use super::chrome;
 use super::overlays::draw_dialog;
-
-/// The buttons of the review. `Cancel` comes first and has the focus, so
-/// a blind accept with a map that does not work gives the old map back.
-const REVIEW_BUTTONS: [&str; 2] = ["Cancel", "Keep"];
-const KEEP: usize = 1;
+use steps::{Prompt, TRIAL_BUTTONS};
 
 const NANOS_PER_SECOND: u64 = 1_000_000_000;
-/// The longest message of the review, in bytes.
-const MESSAGE_BYTES: usize = 384;
 /// The longest line of the prompt screen that the screen composes.
 const LINE_BYTES: usize = 64;
 /// Height of the progress bar, in pixels: two lines, so an interlaced mode
 /// shows it in both fields.
 const PROGRESS_H_PX: u32 = 6;
 
-/// The guided mapping over every screen. Back from any device cancels it:
-/// the pad of the mapping sends no action while it runs, so the player
-/// with a pad that half works can always leave from the keyboard or from
-/// another pad. The app also ends it when its time runs out.
-///
-/// The review is a dialog with `Cancel` and `Keep`, as the confirmation of
-/// a picture: the new map drives the dialog, so only a pad whose D-pad and
-/// accept work in the new map can choose `Keep`. A review whose map lacks
-/// what the menus need shows `Cancel` alone.
+/// The mapping of a controller over every screen. Back from any device
+/// cancels it: the pad of the mapping sends no action while it is read, so
+/// the player with a pad that half works can always leave from the
+/// keyboard or from another pad. The app also ends it when its time runs
+/// out.
 pub(super) struct PadMappingScreen {
     dialog: Dialog,
+    /// The row of the kind picker.
+    cursor: usize,
     answered: bool,
-    /// The mapping of the last frame and whether it was in its review.
-    shown: Option<(MappingId, bool)>,
+    /// The mapping of the last frame and its screen.
+    shown: Option<(MappingId, &'static str)>,
 }
 
 impl PadMappingScreen {
     pub(super) fn new() -> Self {
         Self {
             dialog: Dialog::new(),
+            cursor: 0,
             answered: false,
             shown: None,
         }
     }
 
-    /// Starts again for a new mapping, or for the review of the mapping.
+    /// Starts again for a new mapping, or for another screen of the
+    /// mapping.
     pub(super) fn follow(&mut self, mapping: Option<&PadMapping>) {
-        let shown = mapping.map(|m| (m.id, matches!(m.stage, MappingStage::Review { .. })));
-        if shown != self.shown {
-            *self = Self::new();
-            self.shown = shown;
+        let shown = mapping.map(|m| (m.id, Self::screen_id(m)));
+        if shown == self.shown {
+            return;
+        }
+        *self = Self::new();
+        self.shown = shown;
+        match mapping.map(|m| &m.stage) {
+            Some(MappingStage::Trial) => self.dialog = Dialog::on_trial(TRIAL_KEEP),
+            Some(MappingStage::Kind { focus, .. }) => {
+                self.cursor = DRAW_KINDS.iter().position(|k| k == focus).unwrap_or(0);
+            }
+            _ => {}
         }
     }
 
@@ -76,27 +80,57 @@ impl PadMappingScreen {
             return;
         }
         let intent = match &mapping.stage {
-            MappingStage::Prompt { .. } => match action {
-                UiAction::Back => Intent::CancelPadMapping,
-                _ => return,
+            MappingStage::Kind { .. } => self.kind_action(action),
+            MappingStage::Step { .. } | MappingStage::Change { .. } => None,
+            MappingStage::Shared { .. } => match self.dialog.handle(action, SHARED_BUTTONS.len()) {
+                DialogEvent::Chosen(SHARED_SWAP) => Some(Intent::SwapPadInput),
+                event => cancel_of(event),
             },
-            MappingStage::Review { can_keep, .. } => {
-                match self.dialog.handle(action, buttons(*can_keep).len()) {
-                    DialogEvent::Chosen(KEEP) => Intent::KeepPadMapping,
-                    DialogEvent::Chosen(_) => Intent::CancelPadMapping,
-                    DialogEvent::None | DialogEvent::Moved | DialogEvent::Closed => return,
+            MappingStage::Incomplete { .. } => {
+                match self.dialog.handle(action, INCOMPLETE_BUTTONS.len()) {
+                    DialogEvent::Chosen(INCOMPLETE_MAP) => Some(Intent::MapMissingControls),
+                    event => cancel_of(event),
                 }
             }
+            MappingStage::Trial => match self.dialog.handle(action, TRIAL_BUTTONS.len()) {
+                DialogEvent::Chosen(TRIAL_KEEP) => Some(Intent::KeepPadMapping),
+                DialogEvent::Chosen(TRIAL_REDO) => Some(Intent::RedoPadMapping),
+                event => cancel_of(event),
+            },
+        };
+        let leaves = action == UiAction::Back && !mapping.stage.is_question();
+        let Some(intent) = intent.or(leaves.then_some(Intent::CancelPadMapping)) else {
+            return;
         };
         out.push(intent);
         self.answered = true;
     }
 
+    /// Moves the row of the kind picker, or chooses its kind.
+    fn kind_action(&mut self, action: UiAction) -> Option<Intent> {
+        match action {
+            UiAction::Up => self.cursor = self.cursor.saturating_sub(1),
+            UiAction::Down => self.cursor = (self.cursor + 1).min(DRAW_KINDS.len() - 1),
+            UiAction::Accept => {
+                return DRAW_KINDS
+                    .get(self.cursor)
+                    .copied()
+                    .map(Intent::ChoosePadKind);
+            }
+            _ => {}
+        }
+        None
+    }
+
     /// The screen id of the tree.
     pub(super) fn screen_id(mapping: &PadMapping) -> &'static str {
         match mapping.stage {
-            MappingStage::Prompt { .. } => "pad-mapping",
-            MappingStage::Review { .. } => "pad-mapping/review",
+            MappingStage::Kind { .. } => "pad-mapping/kind",
+            MappingStage::Step { .. } => "pad-mapping",
+            MappingStage::Change { .. } => "pad-mapping/change",
+            MappingStage::Shared { .. } => "pad-mapping/shared",
+            MappingStage::Trial => "pad-mapping/trial",
+            MappingStage::Incomplete { .. } => "pad-mapping/incomplete",
         }
     }
 
@@ -107,162 +141,100 @@ impl PadMappingScreen {
         metrics: &Metrics,
         frame: &mut UiFrame,
     ) {
-        let seconds = mapping.remaining_ns.div_ceil(NANOS_PER_SECOND);
         match &mapping.stage {
-            MappingStage::Prompt {
+            MappingStage::Kind { focus, note } => {
+                let marked = (*focus, *note);
+                steps::draw_kinds(frame, theme, metrics, mapping, self.cursor, marked);
+            }
+            MappingStage::Step {
                 prompt,
                 step,
                 steps,
                 note,
-            } => draw_prompt(
-                frame,
-                theme,
-                metrics,
-                mapping,
-                prompt,
-                (*step, *steps),
-                note,
-            ),
-            MappingStage::Review { message, can_keep } => {
-                chrome::background(frame, theme, metrics);
-                let mut text = StackText::<MESSAGE_BYTES>::new();
+            } => {
+                let mut right = StackText::<LINE_BYTES>::new();
                 // `StackText` never fails; it drops what does not fit.
-                let _ = match (*can_keep, self.answered) {
-                    (_, true) => write!(text, "{message}\n\nOne moment."),
-                    (true, false) => {
-                        write!(
-                            text,
-                            "{message}\n\nThe old layout comes back in {seconds} s."
-                        )
-                    }
-                    (false, false) => write!(text, "{message}\n\nThis closes in {seconds} s."),
+                let _ = write!(right, "Step {step} of {steps}");
+                let prompt = Prompt {
+                    title: "Map buttons",
+                    right: right.as_str(),
+                    prompt,
+                    progress: Some((step.saturating_sub(1), *steps)),
+                    note,
+                    alert: true,
+                    hold: "Hold: skip",
                 };
-                let (title, tone) = if *can_keep {
-                    ("Keep this layout?", DialogTone::Normal)
-                } else {
-                    ("This layout is not complete", DialogTone::Warning)
+                steps::draw_step(frame, theme, metrics, mapping, &prompt);
+            }
+            MappingStage::Change { prompt, now } => {
+                let mut right = StackText::<LINE_BYTES>::new();
+                if mapping.player > 0 {
+                    // `StackText` never fails; it drops what does not fit.
+                    let _ = write!(right, "Player {}", mapping.player);
+                }
+                let prompt = Prompt {
+                    title: "Change one button",
+                    right: right.as_str(),
+                    prompt,
+                    progress: None,
+                    note: now,
+                    alert: false,
+                    hold: "Hold: none",
                 };
+                steps::draw_step(frame, theme, metrics, mapping, &prompt);
+            }
+            MappingStage::Shared { title, message } => {
                 let content = DialogContent {
                     title,
-                    message: text.as_str(),
-                    buttons: buttons(*can_keep),
-                    tone,
+                    message,
+                    buttons: &SHARED_BUTTONS,
+                    tone: DialogTone::Normal,
                 };
-                draw_dialog(&self.dialog, &content, &[], theme, metrics, frame);
-                if *can_keep {
-                    chrome::hints(
-                        frame,
-                        theme,
-                        metrics,
-                        "Accept: cancel",
-                        "Right, then Accept: keep",
-                    );
-                } else {
-                    chrome::hints(frame, theme, metrics, "Accept: cancel", "");
-                }
+                self.draw_question(&content, mapping, theme, metrics, frame);
+            }
+            MappingStage::Incomplete { message } => {
+                let content = DialogContent {
+                    title: "Layout not complete",
+                    message,
+                    buttons: &INCOMPLETE_BUTTONS,
+                    tone: DialogTone::Warning,
+                };
+                self.draw_question(&content, mapping, theme, metrics, frame);
+            }
+            MappingStage::Trial => {
+                steps::draw_trial(frame, theme, metrics, mapping, &self.dialog);
             }
         }
     }
 }
 
-/// The buttons of the review: `Cancel` alone when the map cannot be kept.
-fn buttons(can_keep: bool) -> &'static [&'static str] {
-    if can_keep {
-        &REVIEW_BUTTONS
-    } else {
-        &REVIEW_BUTTONS[..1]
+impl PadMappingScreen {
+    /// Draws a question of the mapping over the screen under it.
+    fn draw_question(
+        &self,
+        content: &DialogContent<'_>,
+        mapping: &PadMapping,
+        theme: &Theme,
+        metrics: &Metrics,
+        frame: &mut UiFrame,
+    ) {
+        draw_dialog(&self.dialog, content, &[], theme, metrics, frame);
+        let left = steps::old_layout_in(mapping, metrics.form);
+        chrome::hints(frame, theme, metrics, "Accept: choose", left.as_str());
     }
 }
 
-/// The prompt of a step: the name of the pad, what to press in a bar, the
-/// progress, the note, how to skip, how to cancel and the countdown.
-fn draw_prompt(
-    frame: &mut UiFrame,
-    theme: &Theme,
-    metrics: &Metrics,
-    mapping: &PadMapping,
-    prompt: &str,
-    (step, steps): (u32, u32),
-    note: &str,
-) {
-    let seconds = mapping.remaining_ns.div_ceil(NANOS_PER_SECOND);
-    let mut progress = StackText::<LINE_BYTES>::new();
-    // `StackText` never fails; it drops what does not fit.
-    let _ = write!(progress, "Step {step} of {steps}");
-    chrome::frame(
-        frame,
-        theme,
-        metrics,
-        "Map buttons",
-        progress.as_str(),
-        "Back: cancel",
-        "Hold: skip",
-    );
-    let content = metrics.content;
-    let row = theme.row_height_px();
-    let mut countdown = StackText::<LINE_BYTES>::new();
-    // `StackText` never fails; it drops what does not fit.
-    let _ = write!(countdown, "No input: cancel in {seconds} s.");
-    let colors = &theme.colors;
-    let texts = [
-        (note, colors.warning),
-        (SKIP_HELP, colors.text),
-        (CANCEL_HELP, colors.text),
-        (countdown.as_str(), colors.text_dim),
-    ];
-    let width = chrome::padded(chrome::rows_box(content, theme, 1).1, theme).w;
-    let text_lines: u32 = texts
-        .iter()
-        .map(|(text, _)| {
-            u32::try_from(text::wrap(text, width).count())
-                .unwrap_or(1)
-                .max(1)
-        })
-        .sum();
-    // One empty line ends the box.
-    let rows = (FIRST_TEXT_LINE + text_lines + 1).min(chrome::box_rows(content, theme));
-    let (outer, inner) = chrome::rows_box(content, theme, rows);
-    chrome::boxed(frame, theme, outer);
-    let inner = chrome::padded(inner, theme);
-    let line = |n: u32| Rect::new(inner.x, offset(inner.y, n * row), inner.w, row);
-    chrome::label(frame, line(0), Align::Left, colors.text_dim, &mapping.pad);
+/// The answers when the new input has a letter already.
+const SHARED_BUTTONS: [&str; 2] = ["Cancel", "Swap"];
+const SHARED_SWAP: usize = 1;
+/// The answers when the new map lacks what the menus need.
+const INCOMPLETE_BUTTONS: [&str; 2] = ["Cancel", "Map them"];
+const INCOMPLETE_MAP: usize = 1;
+/// The places of the answers in [`TRIAL_BUTTONS`].
+const TRIAL_REDO: usize = 1;
+const TRIAL_KEEP: usize = 2;
 
-    let bar = Rect::new(inner.x, offset(inner.y, 2 * row), inner.w, 2 * row);
-    frame.scene.rect(bar, colors.focus);
-    chrome::label(frame, bar, Align::Center, colors.focus_text, prompt);
-
-    let track = Rect::new(
-        inner.x,
-        offset(inner.y, 5 * row + row.saturating_sub(PROGRESS_H_PX) / 2),
-        inner.w,
-        PROGRESS_H_PX,
-    );
-    frame.scene.rect(track, colors.border);
-    let done = u64::from(step.saturating_sub(1)) * u64::from(track.w) / u64::from(steps.max(1));
-    let filled = Rect::new(
-        track.x,
-        track.y,
-        u32::try_from(done).unwrap_or(track.w),
-        track.h,
-    );
-    frame.scene.rect(filled, colors.accent);
-
-    let mut next = FIRST_TEXT_LINE;
-    for (text, color) in texts {
-        let rest = Rect::new(
-            inner.x,
-            offset(inner.y, next * row),
-            inner.w,
-            rows.saturating_sub(next) * row,
-        );
-        next += chrome::paragraph(frame, theme, rest, color, text).max(1);
-    }
+/// The first button of every question of the mapping changes nothing.
+fn cancel_of(event: DialogEvent) -> Option<Intent> {
+    matches!(event, DialogEvent::Chosen(_)).then_some(Intent::CancelPadMapping)
 }
-
-/// The help line on how to skip a button.
-const SKIP_HELP: &str = "Hold a button of this controller to skip it.";
-/// The help line on how to cancel.
-const CANCEL_HELP: &str = "Back on a keyboard or another pad: cancel.";
-/// The line of the box where the texts under the progress start: under
-/// the pad, a gap, the bar of two lines, a gap and the progress.
-const FIRST_TEXT_LINE: u32 = 6;

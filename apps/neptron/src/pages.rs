@@ -960,19 +960,25 @@ pub fn audio_page(config: &Config, names: Names<'_>) -> SettingsPage {
 
 /// The rows of the Input panel: the pad of each player, each pad on an
 /// extra port, the keyboard, and the input settings.
-pub fn input_page(config: &Config, names: Names<'_>, roster: &Roster) -> SettingsPage {
+pub fn input_page(
+    config: &Config,
+    names: Names<'_>,
+    roster: &Roster,
+    kinds: &[Option<&'static str>; neptron_input::MAX_PORTS as usize],
+) -> SettingsPage {
+    let kind = |port: u8| kinds.get(usize::from(port)).copied().flatten();
     let mut rows = Vec::new();
     for (port, n) in (0..PLAYER_PORTS).zip(1u32..) {
         let label = port_label(port);
         rows.push(match roster.get(port) {
-            Some(entry) => pad_row(PLAYER_ROW_FIRST + n - 1, port, entry, &label),
+            Some(entry) => pad_row(PLAYER_ROW_FIRST + n - 1, port, (entry, kind(port)), &label),
             None => text_row(PLAYER_ROW_FIRST + n - 1, &label, NO_PAD, Icon::Input),
         });
     }
     let extra = (PLAYER_PORTS..neptron_input::MAX_PORTS)
         .filter_map(|port| roster.get(port).map(|entry| (port, entry)));
     for ((port, entry), n) in extra.zip(EXTRA_ROW_FIRST..) {
-        rows.push(pad_row(n, port, entry, EXTRA_PAD_LABEL));
+        rows.push(pad_row(n, port, (entry, kind(port)), EXTRA_PAD_LABEL));
     }
     rows.push(text_row(28, KEYBOARD_LABEL, "Player 1", Icon::Keyboard));
     rows.extend(
@@ -995,21 +1001,26 @@ pub fn port_label(port: u8) -> String {
 
 /// The row of the pad on `port`: a present pad opens its page, an away
 /// pad is an information row.
-fn pad_row(n: u32, port: u8, entry: &RosterEntry, label: &str) -> MenuItem {
+fn pad_row(
+    n: u32,
+    port: u8,
+    (entry, kind): (&RosterEntry, Option<&'static str>),
+    label: &str,
+) -> MenuItem {
     let icon = if port < PLAYER_PORTS {
         Icon::Input
     } else {
         Icon::ExtraPad
     };
     if !entry.present {
-        return text_row(n, label, &pad_text(entry, label, ROW_MAX_CHARS), icon);
+        return text_row(n, label, &pad_text(entry, kind, label, ROW_MAX_CHARS), icon);
     }
     MenuItem::new(
         SettingKey(ACTION_KEY_BASE + n),
         label,
         SettingValue::Link {
             page: crate::pad_page::pad_page(port),
-            text: pad_text(entry, label, LINK_ROW_MAX_CHARS),
+            text: pad_text(entry, kind, label, LINK_ROW_MAX_CHARS),
         },
     )
     .with_icon(icon)
@@ -1043,11 +1054,18 @@ const PLAYER_ROW_FIRST: u32 = 20;
 const EXTRA_ROW_FIRST: u32 = 24;
 
 /// The text of the row of a pad: its name, with `(away)` when it went
-/// away, or the [`pad_note`] of a present pad, `(generic)` or `(custom)`.
+/// away, or the kind of a present pad when the player or the list of
+/// NEPTRON gave it, else its [`pad_note`], `(generic)` or `(custom)`.
 /// The name is cut so that the row with `label` fits.
-fn pad_text(entry: &RosterEntry, label: &str, max_chars: usize) -> String {
+fn pad_text(
+    entry: &RosterEntry,
+    kind: Option<&'static str>,
+    label: &str,
+    max_chars: usize,
+) -> String {
     let suffix = if entry.present {
-        pad_note(entry.map).map_or_else(String::new, |note| format!(" ({note})"))
+        kind.or(pad_note(entry.map))
+            .map_or_else(String::new, |note| format!(" ({note})"))
     } else {
         AWAY_SUFFIX.to_owned()
     };
@@ -4740,7 +4758,12 @@ mod tests {
     /// The label and the text or value of each row of the Input panel.
     fn input_rows(roster: &Roster) -> Vec<(String, String)> {
         let (presets, detected) = (Presets::default(), Detected::default());
-        let page = input_page(&config(), names_for(&presets, &detected), roster);
+        let page = input_page(
+            &config(),
+            names_for(&presets, &detected),
+            roster,
+            &[None; 8],
+        );
         assert!(page.is_for(INPUT_PAGE));
         page.rows
             .iter()
@@ -4770,7 +4793,7 @@ mod tests {
         let names = names_for(&presets, &detected);
         let mut config = config();
         let hold = |config: &Config| {
-            input_page(config, names, &Roster::new())
+            input_page(config, names, &Roster::new(), &[None; 8])
                 .rows
                 .into_iter()
                 .find(|r| r.label == "Hold Start for menu")
@@ -4941,6 +4964,20 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_that_is_known_takes_the_place_of_the_note_of_the_layout() {
+        let mut entry = pad_entry("Qanba Drone 2", true);
+        entry.map = neptron_input::MapKind::Player;
+        let text = |entry: &RosterEntry, kind| pad_text(entry, kind, "Player 1", ROW_MAX_CHARS);
+        assert_eq!(
+            text(&entry, Some("8-button stick")),
+            "Qanba Drone 2 (8-button stick)"
+        );
+        assert_eq!(text(&entry, None), "Qanba Drone 2 (custom)");
+        entry.present = false;
+        assert_eq!(text(&entry, Some("8-button stick")), "Qanba Drone 2 (away)");
+    }
+
+    #[test]
     fn the_row_key_of_a_port_is_the_key_of_its_row_on_the_panel() {
         let mut roster = Roster::new();
         for port in [0, 2, 5, 7] {
@@ -4949,7 +4986,12 @@ mod tests {
                 .expect("a port");
         }
         let (presets, detected) = (Presets::default(), Detected::default());
-        let page = input_page(&config(), names_for(&presets, &detected), &roster);
+        let page = input_page(
+            &config(),
+            names_for(&presets, &detected),
+            &roster,
+            &[None; 8],
+        );
         let key_of = |label: &str, nth: usize| {
             page.rows
                 .iter()
@@ -4978,7 +5020,12 @@ mod tests {
             .set(5, Some(pad_entry("Pad F", true)))
             .expect("a port");
         let (presets, detected) = (Presets::default(), Detected::default());
-        let page = input_page(&config(), names_for(&presets, &detected), &roster);
+        let page = input_page(
+            &config(),
+            names_for(&presets, &detected),
+            &roster,
+            &[None; 8],
+        );
         let pages: Vec<_> = page
             .rows
             .iter()

@@ -329,7 +329,7 @@ Change: `help_lines` from `Metrics`; the list rows of the option list stay one l
               Right, then Accept: keep
 ```
 
-Change: `Dialog::layout` from `Metrics`; the buttons keep one row (every button set of today fits 34 characters: the widest, "Cancel" and "Set up this controller", needs 196 of 200 px).
+Change: `Dialog::layout` from `Metrics`; the buttons keep one row (every button set of today fits 34 characters: the widest, "This game", "System" and "All games", needs 202 of 206 px).
 
 **A notice.** Today: a dialog with a title in the tone colour, a message of up to 14 lines, and "OK". Portrait: 34 characters, up to 20 lines. The longest notice of today (the one-time notice of a vertical game interlaced, 269 characters) takes 9 lines. Nothing is cut.
 
@@ -376,25 +376,7 @@ The rule "no break between a number and its unit" moves "50.000 Hz" whole to the
 
 Change: `video_lines` and the split rule of `video.rs` (it has a two-line rule for one fact already); the keep prompt of the quick menu has three buttons, "This game", "System", "All games": 202 of 206 px, they fit.
 
-**The guided mapping.** Today: the controller name, a band with the prompt ("Press Left"), a progress bar, three lines of help, and the countdown. Portrait: the band and the bar are full width; the help lines wrap: "Hold a button of this controller to skip it." (44) and "Back on a keyboard or another pad: cancel." (42) take two lines each. The longest prompt, "Press B (bottom face button)" (28), fits the band. The title band "Map buttons" with "Step 3 of 20" fits one line.
-
-```
-  Map buttons             Step 3 of 20
-  ====================================
-  +----------------------------------+
-  | Arcade Stick                     |
-  | +------------------------------+ |
-  | |         Press Left           | |
-  | +------------------------------+ |
-  | ====------------------------     |
-  | Hold a button of this controller |
-  | to skip it.                      |
-  | Back on a keyboard or another    |
-  | pad: cancel.                     |
-  | ~No input: cancel in 12 s.       |
-  +----------------------------------+
-  Back: cancel              Hold: skip
-```
+**The mapping of a controller.** The controller name and its kind, the drawing, a band with the prompt, a progress bar, a note and the countdown (`docs/spec/controls.md`, 6.4). Portrait: the band and the bar are full width, a prompt of more than one line makes the band taller, and the note wraps. The drawings of the test fit both canvases. The longest prompt, "Press the button for bottom row 2  (A)" (38), takes two lines.
 
 **The display page with its video block** (in a game, `Astro Racer > Settings > Display`). Today: a facts box, the video block with a warning line ("[!] speed (57.550 to 59.940 Hz)"), the rows. Portrait: the facts box, the video block of 7 lines (the warning line has 31 characters and fits), and the stacked rows: 4 rows fit, the list scrolls.
 
@@ -425,7 +407,7 @@ Every string literal of `apps/neptron/src` and `crates/neptron-ui/src` (tests ex
 
 | Text (characters) | Where | Portrait |
 | --- | --- | --- |
-| "Accept: revert" with "Right, then Accept: keep" (14 + 24) | Hint band of the keep prompt and the mapping review | Two-line hint band (rule 1) |
+| "Accept: revert" with "Right, then Accept: keep" (14 + 24) | Hint band of the keep prompt | Two-line hint band (rule 1) |
 | "Nintendo Entertainment System" with a count (29 + 5 to 10) | Title band of the game list; home row with its count | Two-line title band; a home row of two lines |
 | "Address" with "None (no cable or no network)" (9 + 29) | Information row of the Network page | Stacked row (rule 2) |
 | Every setting label with its value and source, for example "Orientation" "Turned right" "global" (11 + 12 + 7) | Settings rows | Stacked row (rule 2) |
@@ -434,8 +416,7 @@ Every string literal of `apps/neptron/src` and `crates/neptron-ui/src` (tests ex
 | "Astro Racer > Settings > Display > Picture style" (48) | Breadcrumb | `breadcrumb::fit`, as today (rule 3) |
 | A game title, for example 77 characters | Game list row | Shortened in the row, whole in the title box (rule 3) |
 | Decline reasons of 25 to 46 characters ("Too large for this screen", "This screen cannot hold the game's speed", "Not possible with this screen and video output") | Detail of an option | "Not available" in the row, the reason in the help box, as today |
-| "Press B (bottom face button)" (28) | Prompt of the mapping | Fits |
-| "Cancel" with "Set up this controller" | Dialog buttons | Fit: 196 of 200 px |
+| "Press the button for bottom row 2  (A)" (38) | Prompt of the mapping | Two-line band |
 | "This game", "System", "All games" | Keep prompt of the quick menu | Fit: 202 of 206 px |
 
 No one-line text of today needs a shorter wording in portrait: each one has a place by rule 1, 2 or 3.
@@ -449,7 +430,6 @@ At 34 characters a few wrapped texts end in a line of one short word. These are 
 | "The old picture comes back in 10 s." (35) | Keep prompt of a display change (`overlays.rs`) | "...comes back in" / "10 s." | "The old picture returns in 10 s." (32), approved |
 | "The old orientation comes back in 15 s." (39, the text that TATE package 8 would write) | Keep prompt of the screen orientation | "...comes back in" / "15 s." | "The screen turns back in 15 s." (30), approved; not used, the owner removed this prompt on 2026-11-25 (TATE section 9.1) |
 | "Keep the new settings for this game only, for all games of this system, or for all games?" (89) | Keep prompt of the quick menu | Last line "games?" | Keep: three full lines, the last one "system, or for all games?" with the real breaks; no change |
-| "The old layout comes back in 12 s." (34) | Review of the mapping | Fits exactly | No change; it is at the limit, and a 3-digit count cannot occur (the window is 15 s) |
 
 ### 5.4 The approved short texts
 
@@ -599,7 +579,7 @@ Every scene of the registry (78) renders in both forms and passes the fit check 
 | Options | `picture-mode`, `picture-mode-judging`, `refresh-rate` |
 | Dialogs and notices | `confirm-10s`, `notice-picture-long`, `notice-warning`, `system-format-confirm` |
 | Quick menu | `quick-menu`, `quick-menu-video-long`, `quick-menu-keep` |
-| Guided mapping | `pad-mapping`, `pad-mapping-review` |
+| Mapping of a controller | `pad-page-stick8`, `pad-page-gamepad`, `pad-kind`, `pad-mapping-stick8`, `pad-mapping-gamepad`, `pad-mapping-skip`, `pad-trial`, `pad-trial-gamepad`, `pad-incomplete` |
 | Others | `breadcrumb-long`, `library-scanning`, `screensaver-start`, `pattern/grid` |
 
 36 portrait goldens. Decision: Owner, 2026-11-24 (D8). Why not all 78: a golden costs a look before it is blessed and a review at each visual change; the fit check covers every scene in both forms for the faults that matter (a cut, an overlap, a text outside the safe area), and the 36 cover each widget, each screen kind and each wrap rule once.

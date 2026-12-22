@@ -80,16 +80,16 @@ fn a_gamepad_lights_each_input_and_its_menu_buttons_drive_nothing() {
         let page = rig.screen();
         open_test(&mut rig);
         let test = shown(&mut rig);
-        assert_eq!(test.kind, DrawKind::Gamepad);
+        assert_eq!(test.drawing.kind, DrawKind::Gamepad);
         assert_eq!(test.name.as_str(), "Pad 1");
         assert_eq!(test.player, 1);
         assert_eq!(line(&test, "Last:").as_deref(), Some(""));
-        assert_eq!(test.part(PadLetter::Y), PartLook::Rest);
+        assert_eq!(test.drawing.part(PadLetter::Y), PartLook::Rest);
 
         rig.pads.set(one, PadButton::West, true);
         rig.frames(2);
         let test = shown(&mut rig);
-        assert_eq!(test.part(PadLetter::Y), PartLook::Held);
+        assert_eq!(test.drawing.part(PadLetter::Y), PartLook::Held);
         assert_eq!(
             line(&test, "Last:").as_deref(),
             Some("West button = Y, left button")
@@ -100,8 +100,8 @@ fn a_gamepad_lights_each_input_and_its_menu_buttons_drive_nothing() {
         rig.pads.set_axis(one, PadAxis::RightX, 22_937);
         rig.frames(2);
         let test = shown(&mut rig);
-        assert_eq!(test.triggers, [0, 50]);
-        assert_eq!(test.sticks[1].x, 22_937);
+        assert_eq!(test.drawing.triggers, [0, 50]);
+        assert_eq!(test.drawing.sticks[1].x, 22_937);
         assert_eq!(
             line(&test, "Last:").as_deref(),
             Some("R trigger = R2, 50 %")
@@ -134,7 +134,7 @@ fn a_gamepad_lights_each_input_and_its_menu_buttons_drive_nothing() {
             line(&test, "Note:").as_deref(),
             Some("Left stick Y drifts: 28 %.")
         );
-        assert_eq!(test.sticks[0].look, PartLook::Warning);
+        assert_eq!(test.drawing.sticks[0].look, PartLook::Warning);
 
         // Back on the keyboard leaves, and the focus stays on the row.
         rig.tap(&[Control::B]);
@@ -255,7 +255,7 @@ fn the_test_follows_its_pad_when_another_pad_goes_away() {
         rig.frames(2);
         let test = shown(&mut rig);
         assert_eq!((test.name.as_str(), test.player), ("Pad 2", 1));
-        assert_eq!(test.part(PadLetter::B), PartLook::Held);
+        assert_eq!(test.drawing.part(PadLetter::B), PartLook::Held);
         rig.pads.set(two, PadButton::South, false);
         rig.frames(2);
         rig.pads.set(two, PadButton::South, true);
@@ -291,7 +291,7 @@ fn the_last_word_of_a_long_name_gives_the_kind() {
         rig.frames(2);
         open_pad_page(&mut rig, "Player 1");
         open_test(&mut rig);
-        assert_eq!(shown(&mut rig).kind, DrawKind::Stick8);
+        assert_eq!(shown(&mut rig).drawing.kind, DrawKind::Stick8);
         rig.finish();
     });
 }
@@ -376,13 +376,13 @@ fn a_stick_on_an_encoder_shows_its_raw_inputs_places_and_a_stuck_button() {
         rig.frames(3);
         assert_eq!(rig.screen(), PAD_TEST_SCREEN);
         let test = shown(&mut rig);
-        assert_eq!(test.kind, DrawKind::Stick8);
+        assert_eq!(test.drawing.kind, DrawKind::Stick8);
         assert_eq!(line(&test, "Lever:").as_deref(), Some("centre"));
 
         rig.pads.set_joy_button(stick, 0, true);
         rig.frames(2);
         let test = shown(&mut rig);
-        assert_eq!(test.part(PadLetter::Y), PartLook::Held);
+        assert_eq!(test.drawing.part(PadLetter::Y), PartLook::Held);
         assert_eq!(
             line(&test, "Last:").as_deref(),
             Some("Button 0 = Y, top row 1")
@@ -400,7 +400,7 @@ fn a_stick_on_an_encoder_shows_its_raw_inputs_places_and_a_stuck_button() {
         rig.pads.set_joy_hat(stick, HatState(HatState::UP));
         rig.frames(2);
         let test = shown(&mut rig);
-        assert_eq!(test.part(PadLetter::Up), PartLook::Held);
+        assert_eq!(test.drawing.part(PadLetter::Up), PartLook::Held);
         assert_eq!(line(&test, "Lever:").as_deref(), Some("Hat 0, up"));
         assert_eq!(
             line(&test, "Last:").as_deref(),
@@ -415,7 +415,7 @@ fn a_stick_on_an_encoder_shows_its_raw_inputs_places_and_a_stuck_button() {
             r.clock.now_ns() - start >= TEST_STUCK_NS
         });
         let test = shown(&mut rig);
-        assert_eq!(test.part(PadLetter::A), PartLook::Warning);
+        assert_eq!(test.drawing.part(PadLetter::A), PartLook::Warning);
         assert_eq!(
             line(&test, "Note:").as_deref(),
             Some("Button 2 (A) is stuck. Check the wire.")
@@ -426,7 +426,7 @@ fn a_stick_on_an_encoder_shows_its_raw_inputs_places_and_a_stuck_button() {
         rig.pads.set_joy_button(stick, 1, false);
         rig.pads.set_joy_button(stick, 2, false);
         rig.frames(2);
-        assert_eq!(shown(&mut rig).part(PadLetter::A), PartLook::Rest);
+        assert_eq!(shown(&mut rig).drawing.part(PadLetter::A), PartLook::Rest);
         rig.tap(&[Control::B]);
         assert!(!is_open(&mut rig));
         rig.finish();
@@ -461,18 +461,18 @@ fn a_controller_of_the_kind_other_shows_the_grid_of_its_raw_inputs() {
         open_pad_page(&mut rig, "Player 1");
         open_test(&mut rig);
         let test = shown(&mut rig);
-        assert_eq!(test.kind, DrawKind::Other);
-        assert_eq!(test.cells().len(), 16);
-        assert_eq!(test.cells()[8].raw.as_str(), "B8");
+        assert_eq!(test.drawing.kind, DrawKind::Other);
+        assert_eq!(test.drawing.cells().len(), 16);
+        assert_eq!(test.drawing.cells()[8].raw.as_str(), "B8");
         assert_eq!(line(&test, "Axes:").as_deref(), Some("none. Hats: none."));
 
         rig.pads.set_joy_button(mat, 14, true);
         rig.frames(2);
         let test = shown(&mut rig);
-        assert_eq!(test.cells()[14].look, PartLook::Held);
+        assert_eq!(test.drawing.cells()[14].look, PartLook::Held);
         assert_eq!(line(&test, "Last:").as_deref(), Some("Button 14 = Down"));
-        assert_eq!(test.cells()[14].letter.as_str(), "Down");
-        assert_eq!(test.cells()[3].letter.as_str(), "", "no letter");
+        assert_eq!(test.drawing.cells()[14].letter.as_str(), "Down");
+        assert_eq!(test.drawing.cells()[3].letter.as_str(), "", "no letter");
         rig.pads.set_joy_button(mat, 14, false);
         rig.frames(2);
         rig.tap(&[Control::B]);

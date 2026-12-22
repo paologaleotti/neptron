@@ -2,8 +2,6 @@
 //! inputs held now, and the lines of the app under it. The app reads the
 //! pad and decides everything; the screen draws the snapshot.
 
-mod drawing;
-
 use core::fmt::Write;
 
 use crate::font;
@@ -12,11 +10,12 @@ use crate::geom::Rect;
 use crate::input::UiAction;
 use crate::intent::Intent;
 use crate::metrics::{Form, Metrics, RULE_PX};
-use crate::snapshot::{LineTone, PadTest};
+use crate::snapshot::{LineTone, PadDrawing, PadTest, PadTestLine};
 use crate::text::{Align, StackText};
 use crate::theme::Theme;
 
 use super::chrome::{self, offset};
+use super::pad_drawing::{self as drawing, Detail};
 
 /// The screen id of the test in the tree.
 pub const PAD_TEST_SCREEN: &str = "pad-test";
@@ -73,33 +72,58 @@ pub(super) fn draw(test: &PadTest, theme: &Theme, metrics: &Metrics, frame: &mut
         LEAVE_HINT,
         countdown.as_str(),
     );
-    let rows = chrome::box_rows(layout.content, theme);
-    let (outer, inner) = chrome::rows_box(layout.content, theme, rows);
+    let name = test.name.as_str();
+    draw_board(
+        frame,
+        theme,
+        layout.content,
+        name,
+        &test.drawing,
+        &test.lines,
+        0,
+    );
+}
+
+/// Draws the box of a test in `content`: the name and the kind, the
+/// drawing with its values, the letters with no place, and `lines` under
+/// it. The lines leave `reserve` pixels free at the end of the box.
+/// Returns the inside of the box.
+pub(super) fn draw_board(
+    frame: &mut UiFrame,
+    theme: &Theme,
+    content: Rect,
+    name: &str,
+    shown: &PadDrawing,
+    lines: &[PadTestLine],
+    reserve: u32,
+) -> Rect {
+    let rows = chrome::box_rows(content, theme);
+    let (outer, inner) = chrome::rows_box(content, theme, rows);
     chrome::boxed(frame, theme, outer);
     let inner = chrome::padded(inner, theme);
     let row = theme.row_height_px();
     let colors = &theme.colors;
     let head = Rect::new(inner.x, inner.y, inner.w, row);
-    chrome::label(frame, head, Align::Left, colors.text, test.name.as_str());
+    chrome::label(frame, head, Align::Left, colors.text, name);
     chrome::label(
         frame,
         head,
         Align::Right,
         colors.text_dim,
-        test.kind.label(),
+        shown.kind.label(),
     );
 
-    let (w, h) = drawing::size(test.kind, test.cells().len(), inner.w);
+    let (w, h) = drawing::size(shown, inner.w, Detail::Values);
     let top = offset(inner.y, row + DRAWING_TOP_PX);
     let left = offset(inner.x, inner.w.saturating_sub(w) / 2);
-    drawing::draw(frame, theme, test, (left, top), inner.w);
+    drawing::draw(frame, theme, shown, (left, top), inner.w, Detail::Values);
 
     let label_w = font::char_count_width(LABEL_CHARS);
     let mut end = offset(top, h);
-    if drawing::has_also(test) {
+    if drawing::has_also(shown) {
         let line = Rect::new(inner.x, offset(end, ALSO_TOP_PX), inner.w, row);
         chrome::label(frame, line, Align::Left, colors.text_dim, ALSO_LABEL);
-        drawing::also(frame, theme, test, (offset(line.x, label_w), line.y), row);
+        drawing::also(frame, theme, shown, (offset(line.x, label_w), line.y), row);
         end = offset(line.y, row);
     }
     let rule_y = offset(end, DRAWING_BOTTOM_PX);
@@ -111,10 +135,10 @@ pub(super) fn draw(test: &PadTest, theme: &Theme, metrics: &Metrics, frame: &mut
     );
     frame.scene.rect(rule, drawing::rest_color(theme));
     let first = offset(rule_y, RULE_PX + 2);
-    let bottom = inner.bottom();
+    let bottom = inner.bottom() - i64::from(reserve);
     let room = |y: i32| u32::try_from(bottom - i64::from(y)).unwrap_or(0);
     let mut y = first;
-    for line in test.lines.iter().filter(|l| !l.label.is_empty()) {
+    for line in lines.iter().filter(|l| !l.label.is_empty()) {
         if room(y) < row {
             break;
         }
@@ -142,6 +166,7 @@ pub(super) fn draw(test: &PadTest, theme: &Theme, metrics: &Metrics, frame: &mut
         let lines = chrome::paragraph(frame, theme, text, color, line.text.as_str()).max(1);
         y = offset(y, lines * row);
     }
+    inner
 }
 
 #[cfg(test)]
@@ -233,12 +258,12 @@ mod tests {
         for n in 0..PAD_TEST_LINES {
             line(&mut test, n, "Note:", long, LineTone::Warning);
         }
-        for (i, cell) in test.cells.iter_mut().enumerate() {
+        for (i, cell) in test.drawing.cells.iter_mut().enumerate() {
             // `StackText` never fails; it drops what does not fit.
             let _ = write!(cell.raw, "B{i}");
             cell.letter.push_cut("Select");
         }
-        test.cell_count = u8::try_from(PAD_TEST_CELLS).unwrap_or(0);
+        test.drawing.cell_count = u8::try_from(PAD_TEST_CELLS).unwrap_or(0);
         test
     }
 
@@ -337,9 +362,9 @@ mod tests {
         for form in [Form::Landscape, Form::Portrait] {
             for kind in DRAW_KINDS {
                 let mut test = fixture(kind, 1, "Pad");
-                test.set_part(L::L2, PartLook::Held);
-                test.set_part(L::R3, PartLook::Held);
-                test.sticks[1].x = i16::MAX;
+                test.drawing.set_part(L::L2, PartLook::Held);
+                test.drawing.set_part(L::R3, PartLook::Held);
+                test.drawing.sticks[1].x = i16::MAX;
                 let frame = draw(test, form);
                 if kind != DrawKind::Other {
                     for letter in PAD_LETTERS {
@@ -359,9 +384,9 @@ mod tests {
         }
         let mut test = fixture(DrawKind::Stick6, 1, "Pad");
         for letter in [L::L2, L::R2, L::L3, L::R3] {
-            test.set_part(letter, PartLook::Unbound);
+            test.drawing.set_part(letter, PartLook::Unbound);
         }
-        test.sticks[1].look = PartLook::Unbound;
+        test.drawing.sticks[1].look = PartLook::Unbound;
         let frame = draw(test, Form::Landscape);
         assert!(!frame.tree.rows().any(|r| r.label == ALSO_LABEL));
         assert_eq!(look(&frame, "L2"), None, "no input: nothing to show");
@@ -370,9 +395,9 @@ mod tests {
     #[test]
     fn a_part_shows_its_look() {
         let mut test = fixture(DrawKind::Pad6, 1, "Pad");
-        test.set_part(L::A, PartLook::Held);
-        test.set_part(L::B, PartLook::Warning);
-        test.set_part(L::Start, PartLook::Unbound);
+        test.drawing.set_part(L::A, PartLook::Held);
+        test.drawing.set_part(L::B, PartLook::Warning);
+        test.drawing.set_part(L::Start, PartLook::Unbound);
         let frame = draw(test, Form::Landscape);
         let look = |name: &str| {
             frame

@@ -16,7 +16,10 @@ mod home;
 mod option_scenes;
 mod options;
 mod overlays;
+mod pad_drawing;
 mod pad_mapping;
+mod pad_mapping_scenes;
+mod pad_page;
 mod pad_test;
 mod pad_test_scenes;
 mod page;
@@ -39,6 +42,7 @@ mod video;
 mod tests;
 
 pub use pad_test::PAD_TEST_SCREEN;
+pub use panel::PAGE_SCREEN;
 pub use quick_menu::MAX_CHANGES;
 pub use router::{MAX_DEPTH, Screens};
 pub use scene_icons::{fixture_row_icon, fixture_row_labels};
@@ -222,3 +226,6 @@ pub const VIDEO_RESULT_ROW: &str = "video/result";
 /// The scenes of the screens, added to the registry after the template
 /// scenes.
 pub static SCENES: &[SceneDef] = scenes::SCENES;
+
+/// The scenes of the page of a controller and of its mapping.
+pub static PAD_SCENES: &[SceneDef] = pad_mapping_scenes::SCENES;

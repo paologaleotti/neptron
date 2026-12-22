@@ -59,10 +59,6 @@ pub const EXTRA_CONTROLLER: &str = "A further controller: it drives the menus on
 pub const KEYBOARD: &str = "The keyboard plays as player 1.";
 /// Input panel: Hold Start for menu.
 pub const HOLD_START: &str = "Hold Start this long to open the quick menu.";
-/// Page of a controller: Controller.
-pub const CONTROLLER: &str = "The device on this port.";
-/// Page of a controller: Layout.
-pub const LAYOUT: &str = "Where the button layout comes from.";
 /// Page of a controller: Test controller.
 pub const TEST_CONTROLLER: &str = "Shows each button as you press it.";
 /// Page of a controller: Map buttons.
@@ -142,7 +138,7 @@ pub const NETWORK_PANEL: &str = "Opens the address, the name and the share.";
 pub const MACHINE_PANEL: &str = "Opens BIOS files, restart, shut down.";
 
 /// Every help line above, for the check that each one fits the help box.
-pub const ALL: [&str; 63] = [
+pub const ALL: [&str; 61] = [
     VIDEO_OUTPUT,
     INTERLACE,
     INTERLACE_ON,
@@ -170,8 +166,6 @@ pub const ALL: [&str; 63] = [
     EXTRA_CONTROLLER,
     KEYBOARD,
     HOLD_START,
-    CONTROLLER,
-    LAYOUT,
     MAP_BUTTONS,
     RESET_LAYOUT,
     SYSTEM,
