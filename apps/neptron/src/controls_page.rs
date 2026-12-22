@@ -226,7 +226,7 @@ fn picture(
         let Some(letter) = pad_letter(control) else {
             continue;
         };
-        let game = table.fed_by(control).next();
+        let game = table.fed_by(control);
         if game == Some(control) && drives_menus(control) {
             continue;
         }

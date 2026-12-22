@@ -182,7 +182,7 @@ mod tests {
         let offered = found.offered(kind).find(|o| o.layout.id == id).unwrap();
         places
             .iter()
-            .map(|place| offered.table.fed_by(*place).next().unwrap())
+            .map(|place| offered.table.fed_by(*place).unwrap())
             .collect()
     }
 
@@ -205,6 +205,35 @@ mod tests {
         }
         for system in ["psx", "dreamcast", "nes", "snes"] {
             assert!(shipped().iter().all(|s| s.system != system), "{system}");
+        }
+    }
+
+    #[test]
+    fn one_changed_button_keeps_one_action_for_each_button_on_every_layout() {
+        use neptron_input::{ControlsLevel, LETTERS, OverrideLayers};
+        let list = shipped();
+        for system in &list {
+            for kind in KINDS {
+                for offered in system.offered(kind) {
+                    for (level, game, button) in ControlsLevel::ORDER
+                        .into_iter()
+                        .flat_map(|level| LETTERS.map(|game| (level, game)))
+                        .flat_map(|(level, game)| LETTERS.map(|button| (level, game, button)))
+                    {
+                        let mut layers = OverrideLayers::default();
+                        layers.at_mut(level).set(game, Some(button));
+                        let table = layers.resolve(&offered.table).table();
+                        assert_eq!(table.source(game), Some(button));
+                        for button in LETTERS {
+                            assert!(
+                                table.fed_by(button).is_some(),
+                                "{} {kind:?}: {button:?} does nothing",
+                                offered.layout.id
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 

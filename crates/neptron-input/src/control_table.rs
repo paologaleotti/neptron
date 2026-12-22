@@ -25,6 +25,9 @@ pub const LETTERS: [Control; LETTER_COUNT] = {
 /// it, or none. The session applies it to the pad of a port on its way to
 /// the core; the menus never see it.
 ///
+/// One letter of the controller feeds at most one letter of the game: every
+/// constructor and every change keeps this.
+///
 /// It is `Copy` and has a fixed size, so the frame thread reads it with no
 /// allocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +88,9 @@ impl ControlTable {
             if changes[..i].iter().any(|(letter, _)| letter == game) {
                 return Err(TableError::GameLetterTwice { letter: *game });
             }
-            table = table.with(*game, Some(*controller));
+            if let Some(slot) = slot(*game) {
+                table.0[slot] = Some(*controller);
+            }
         }
         for (i, source) in table.0.iter().enumerate() {
             if let Some(letter) = source
@@ -97,14 +102,34 @@ impl ControlTable {
         Ok(table)
     }
 
-    /// The same table with the letter `game` of the game from `controller`,
-    /// or from no button. Nothing changes for an axis.
-    pub fn with(mut self, game: Control, controller: Option<Control>) -> Self {
-        if let Some(slot) = slot(game)
-            && controller.is_none_or(|c| self::slot(c).is_some())
-        {
-            self.0[slot] = controller;
+    /// The table of `sources`, in the order of [`LETTERS`]. A letter of
+    /// the controller that an earlier place has already feeds nothing more.
+    pub(crate) fn from_sources(mut sources: [Option<Control>; LETTER_COUNT]) -> Self {
+        for i in 0..LETTER_COUNT {
+            if sources[i].is_some() && sources[..i].contains(&sources[i]) {
+                sources[i] = None;
+            }
         }
+        Self(sources)
+    }
+
+    /// The same table with the letter `game` of the game from `controller`,
+    /// or from no button. The letter that `controller` fed before takes the
+    /// old button of `game`, or none when `game` had none: a swap. Nothing
+    /// changes for an axis.
+    pub fn with(mut self, game: Control, controller: Option<Control>) -> Self {
+        let Some(slot) = slot(game) else {
+            return self;
+        };
+        if let Some(controller) = controller {
+            if self::slot(controller).is_none() {
+                return self;
+            }
+            if let Some(other) = self.0.iter().position(|s| *s == Some(controller)) {
+                self.0[other] = self.0[slot];
+            }
+        }
+        self.0[slot] = controller;
         self
     }
 
@@ -114,12 +139,12 @@ impl ControlTable {
         slot(game).and_then(|i| self.0[i])
     }
 
-    /// The letters of the game that the letter `controller` of the
-    /// controller feeds: one in a table of a layout.
-    pub fn fed_by(&self, controller: Control) -> impl Iterator<Item = Control> + '_ {
+    /// The letter of the game that the letter `controller` of the
+    /// controller feeds, or `None` for a free button.
+    pub fn fed_by(&self, controller: Control) -> Option<Control> {
         LETTERS
             .into_iter()
-            .filter(move |game| self.source(*game) == Some(controller))
+            .find(|game| self.source(*game) == Some(controller))
     }
 }
 
@@ -130,7 +155,7 @@ impl Default for ControlTable {
 }
 
 /// The place of `letter` in [`LETTERS`], or `None` for an axis.
-fn slot(letter: Control) -> Option<usize> {
+pub(crate) fn slot(letter: Control) -> Option<usize> {
     let i = crate::state::index(letter);
     (i < LETTER_COUNT).then_some(i)
 }
@@ -146,8 +171,7 @@ mod tests {
         assert_eq!(LETTERS[LETTER_COUNT - 1], R3, "the buttons come first");
         for letter in LETTERS {
             assert_eq!(ControlTable::SAME.source(letter), Some(letter));
-            let fed: Vec<_> = ControlTable::SAME.fed_by(letter).collect();
-            assert_eq!(fed, [letter]);
+            assert_eq!(ControlTable::SAME.fed_by(letter), Some(letter));
         }
         assert_eq!(ControlTable::one_to_one(&[]), Ok(ControlTable::SAME));
         assert_eq!(ControlTable::default(), ControlTable::SAME);
@@ -159,7 +183,7 @@ mod tests {
         assert_eq!(table.source(L), Some(R));
         assert_eq!(table.source(R2), Some(L2));
         assert_eq!(table.source(Y), Some(Y));
-        assert_eq!(table.fed_by(R).collect::<Vec<_>>(), [L]);
+        assert_eq!(table.fed_by(R), Some(L));
         assert_eq!(table.source(LeftX), None, "an axis is no letter");
     }
 
@@ -182,11 +206,18 @@ mod tests {
     }
 
     #[test]
-    fn a_change_on_top_of_a_layout_can_share_or_remove_a_button() {
-        let table = ControlTable::SAME.with(L2, Some(L)).with(R3, None);
-        assert_eq!(table.fed_by(L).collect::<Vec<_>>(), [L, L2]);
-        assert_eq!(table.source(R3), None);
+    fn a_change_swaps_two_buttons_and_never_shares_one() {
+        let table = ControlTable::SAME.with(L2, Some(L));
+        assert_eq!(table.fed_by(L), Some(L2));
+        assert_eq!(table.source(L), Some(L2), "L takes the old button of L2");
+        let table = ControlTable::SAME.with(R3, None);
+        assert_eq!((table.source(R3), table.fed_by(R3)), (None, None));
+        let free = table.with(A, Some(R3));
+        assert_eq!((free.source(A), free.fed_by(A)), (Some(R3), None));
+        let none = table.with(R3, Some(A));
+        assert_eq!((none.source(R3), none.source(A)), (Some(A), None));
         assert_eq!(table.with(LeftX, Some(A)), table);
         assert_eq!(table.with(A, Some(LeftX)), table);
+        assert_eq!(table.with(A, Some(A)), table);
     }
 }

@@ -20,13 +20,13 @@ One pad drives two things: the game, and the menus with the hotkeys. A translati
 6. `Session::input_descriptors()` gives the words of the core for its inputs to the app, which reaches the host only through the session.
 7. The settings files get the table `[controls]` with the key `layout`, at the game and the system levels. The addition is append-only: an older build keeps the table and ignores it.
 
-A layout is one-to-one: `ControlTable::one_to_one` refuses a table that puts two actions on one button. `ControlTable::with` has no such limit, because an override of the player may do that (spec, section 3).
+A table is always one-to-one: one button does one action of the game. `ControlTable::one_to_one` refuses a layout that puts two actions on one button, and `ControlTable::with` swaps two buttons. `[controls.letters]` holds the buttons of the player, at the game, the system and the global levels. `OverrideLayers::resolve` puts them on top of the layout, and only there can an action have no button (`docs/spec/controls.md`, section 8.3).
 
 ## Consequences
 
 - The quick menu opens with the same two buttons in every game, with any layout and with a damaged layout file.
 - The app decides which table a port gets. The session decides nothing.
-- The frame thread copies nothing and allocates nothing for a table. The app sets the tables at launch, at a change of the layout, and when a controller comes, goes or moves.
+- The frame thread copies nothing and allocates nothing for a table. The app sets the tables at launch, at a change of the layout or of a button, and when a controller comes, goes or moves.
 - The table belongs to a port. The keyboard shares port 0 with the first pad, so in a game it goes through the table of that pad.
 
 ## Alternatives

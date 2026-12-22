@@ -25,9 +25,11 @@ mod key_map;
 #[cfg(all(feature = "evdev", target_os = "linux"))]
 mod keyboards;
 mod kind;
+mod letter_prompt;
 mod mapper;
 mod mapping_file;
 mod notice;
+mod overrides;
 mod pad_map;
 mod pad_maps;
 mod pad_test;
@@ -74,12 +76,14 @@ pub use kind::{
     KIND_STICK6_MIN_BUTTONS, KIND_STICK8_MIN_BUTTONS, KINDS, KindSource, ListedController, Place,
     STICK_WORDS, kind_of, propose_kind,
 };
+pub use letter_prompt::{LetterPrompt, LetterStep};
 pub use mapper::{Mapper, MapperError};
 pub use mapping_file::{
     COMMUNITY_MAPPING_FILE, MAPPING_FILE, MappingLineError, Mappings, parse_mappings,
     read_mapping_file,
 };
 pub use notice::{InputNotice, MAX_NOTICES};
+pub use overrides::{ControlsLevel, GameControls, LetterOverrides, OverrideLayers};
 pub use pad_map::{
     AxisTarget, PAD_BUTTON_MAP, STANDARD_AXES, STICK_DEAD_ZONE, TRIGGER_DEAD_ZONE, TRIGGER_FULL,
     TRIGGER_THRESHOLD, axis_target, hat_values, pad_control, stick_value, trigger_axis,
