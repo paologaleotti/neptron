@@ -30,6 +30,10 @@ An agent cannot prove these, so a person approves them:
 - a new or changed kernel patch,
 - anything that needs hardware (`needs-hardware`).
 
+## The archive at a release tag
+
+In the push of a release tag, the orchestrator moves each settled entry of `docs/open-points.md` to `docs/archive/open-points.md`, word for word and with its id. An entry is settled when it is `closed`, or when it is `decided` and the code follows it. An entry with a later step that has no task stays. No id is lost: the ids of the two files together are the ids of before. The board has no archive yet, because `cargo xtask rules` reads every task id from `docs/taskboard.toml`.
+
 ## Checks around a merge
 
 Before a task starts and before and after each merge: `core.bare` is false, the main checkout is clean, `main` is at the expected commit, and `git worktree list` shows only the expected worktrees.

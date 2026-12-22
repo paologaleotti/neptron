@@ -19,7 +19,8 @@ The map of the documents. The code is the truth. When a page and the code differ
 | [flows/](flows/README.md) | What the code does, step by step, from power on to a game on the screen |
 | `spec/` | The rules of one feature. A spec names its task and its ADRs |
 | [adr/](adr/README.md) | Decisions that changed the design. History: a later change adds a line to the Status |
-| [open-points.md](open-points.md) | Questions with a default. Search it by id (`OP-NNN`) |
+| [open-points.md](open-points.md) | Questions with a default that are still open. Search by id (`OP-NNN`) in `docs/`, because a settled one is in the archive |
+| [archive/](archive/open-points.md) | The settled open points and the research of the RGB boards. History: not a source for the code of today |
 | [taskboard.toml](taskboard.toml) | The tasks by release. Search it by id |
 | [hardware-checklist.md](hardware-checklist.md) | The checks that need real hardware, and their results |
 | [ci.md](ci.md) | The continuous integration and the release |
@@ -34,7 +35,7 @@ Until 2026-12-22 `docs/` held a definition (16 files), a build plan (11 files) a
 
 | Old file | Where its content is now |
 | --- | --- |
-| `definition/01`, `02`, `13`, `14`, `15` | `product.md`, `open-points.md` |
+| `definition/01`, `02`, `13`, `14`, `15` | `product.md`, `open-points.md`, `archive/open-points.md` |
 | `definition/03`, `04`, `11`, `12` | `architecture.md`, flows 04 and 05, `spec/video-policy-cases.md` |
 | `definition/05` | `safety.md`, `spec/display-guard.md`, `spec/tube-choice.md` |
 | `definition/06` | `spec/tate.md`, `spec/internal-resolution.md`, flow 05; shaders in `product.md` |

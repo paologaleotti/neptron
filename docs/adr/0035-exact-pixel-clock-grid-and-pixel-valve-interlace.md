@@ -6,7 +6,7 @@
 
 ## Context
 
-The DPI pixel clock of a Raspberry Pi 3 and 4 is a divider of a few parents, with 4 integer and 8 fraction bits. Only a whole divider of a parent whose rate is known gives an exact clock. A fractional divider jitters by one parent period, and on a Pi 3 a clock from 19.2 to 31.26 MHz comes from no known parent: the kernel takes the nearest parent rate, which can put a line rate far outside the monitor range on the wire, while the DRM mode keeps the asked clock (`docs/spec/rgb-boards-research.md`, sections 2.2 and 10). `GpuCaps` gives only a lowest and a highest clock, so neither the policy nor the validator can know this.
+The DPI pixel clock of a Raspberry Pi 3 and 4 is a divider of a few parents, with 4 integer and 8 fraction bits. Only a whole divider of a parent whose rate is known gives an exact clock. A fractional divider jitters by one parent period, and on a Pi 3 a clock from 19.2 to 31.26 MHz comes from no known parent: the kernel takes the nearest parent rate, which can put a line rate far outside the monitor range on the wire, while the DRM mode keeps the asked clock (`docs/archive/rgb-boards-research.md`, sections 2.2 and 10). `GpuCaps` gives only a lowest and a highest clock, so neither the policy nor the validator can know this.
 
 The owner decided exact clocks only, with a wall in the validator, and interlace on for the Pi 3 and 4 with the kernel patch (`docs/spec/rgb-boards.md`, decisions 10, 13 and 14). The pixel valve of the Pi 3 and 4 sends a true 2:1 interlace only for some forms of an interlaced mode: the kernel halves the vertical values by integer division and adds one back porch line and a half line delay to the odd field (`docs/spec/rgb-boards.md`, section 8.5).
 

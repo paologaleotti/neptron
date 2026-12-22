@@ -42,7 +42,7 @@ This page says what NEPTRON is, what it has today, and what is planned but has n
 
 ## Decisions that shape the product
 
-The owner made the first ones on 2026-11-10. Later decisions are in `docs/adr/`, in the specs and in `docs/open-points.md`.
+The owner made the first ones on 2026-11-10. Later decisions are in `docs/adr/`, in the specs, in `docs/open-points.md` and in `docs/archive/open-points.md`.
 
 | Topic | Decision |
 | --- | --- |

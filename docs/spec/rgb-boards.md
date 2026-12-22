@@ -1,8 +1,8 @@
 # GPIO RGB boards
 
-This spec is the build design of task T117: a CRT on the RGB pins of a Raspberry Pi 3, 4 or 5, through the VGA666, the Pi2SCART, the RGB-Pi cable or the Recalbox RGB Dual, with no file edited by hand. It is the "spec first" file of the task. It holds no product code.
+This spec is the build design of task T117: a CRT on the RGB pins of a Raspberry Pi 3, 4 or 5, through the VGA666, the Pi2SCART, the RGB-Pi cable or the Recalbox RGB Dual, with no file edited by hand. The task is merged.
 
-`docs/spec/video-output.md` and ADR 0032 stay the contract of the output choice: the `[video]` section of `neptron.toml`, `validate`, the include `neptron-output.txt`, the boot writer, the restart and the recovery. This spec does not repeat them. It gives what the research (`docs/spec/rgb-boards-research.md`) adds or changes, the per-board and per-model rules, the tests, the hardware checklist and the work packages. Where this spec and `video-output.md` differ, this spec is the newer design, and section 13 lists each difference.
+`docs/spec/video-output.md` and ADR 0032 stay the contract of the output choice: the `[video]` section of `neptron.toml`, `validate`, the include `neptron-output.txt`, the boot writer, the restart and the recovery. This spec does not repeat them. It gives what the research (`docs/archive/rgb-boards-research.md`) adds or changes, the per-board and per-model rules, the tests and the hardware checklist. Where this spec and `video-output.md` differ, this spec is the newer design, and section 13 lists each difference.
 
 This version takes in the review of 2026-12-14 and the owner's answers of the same day, the last ones given after research sections 10 and 11. No question of the design stays open (section 15).
 
@@ -728,15 +728,11 @@ The Pi 5 line for a later task: I4, a Pi 5 with GPIO 1 driven and `CONFIG_RP1_PI
 
 ## 13. Facts that the research shows to be wrong
 
-The first hardware matrix is gone; its rows below are corrected in `data/hardware/README.md`. The others change in the work packages of section 14.
+The rows that are corrected in their own file are gone from this list. For the rows of `video-output.md`, this spec is the newer design.
 
 | Where | Text | What the source says |
 | --- | --- | --- |
 | `docs/spec/video-output.md` 4.2 | "On a Pi 5, interlace needs GPIO 1, 2 and 3 in the pin map, else the commit fails with 'DPI needs GPIOs 1-3 for Interlace or CSync'" | The commit succeeds. `rp1dpi_pipe_update` ignores the error of `rp1dpi_pio_start`, and the pins carry a wrong VSYNC (research 3.3). The conclusion of 4.2 stays right: `Applied.interlace` must be false |
-| `data/hardware/matrix.toml`, `pi5_rp1_dpi` | `interlace = true` | No bench proof, no GPIO 1 with any preset, and a commit that does not fail (research 3.3). Must be `false` with `interlace_unproven` until line I4 passes |
-| The first hardware matrix, the Pi 4 and 3 row | "15 kHz progressive: Native, any timing" | Exact only at a whole divider of a known parent; other clocks are fractional, and on a Pi 3 some clocks are far from the mode (research 2.2, 10.2) |
-| `data/hardware/README.md`, source of `pi_vc4_dpi` | "GPIO DPI with any timing" | Same as above |
-| The first hardware matrix, last note | "RePlayOS supports GPIO DPI on Pi 5 only, so there is no reference implementation for the older boards" | Recalbox has carried the vc4 DPI interlace change since 2022-02-18 and ships 480i and 576i modes for the Pi 3 and 4 (research 2.3, 11.1) |
 | `docs/spec/video-output.md` 4.2 | The panel timings 6 560 kHz (15 kHz) and 25 175 kHz (31 kHz) | 6 560 kHz is a fractional divider on a Pi 3 and 4; 25 175 kHz cannot be made on a Pi 3 and comes out at 19.2 MHz, 24.0 kHz (research 10.2). Replaced by 5.9 |
 | `docs/spec/video-output.md` 4.6 | "a custom format of mode 2 or 5 on a Pi 5" gives "12-bit colour" | Mode 2 (`RGB565_1X16`) is "effectively RGB535", 13 bits (research 3.1). Moot in this release (4.2); it applies to the later custom task |
 | `docs/spec/video-output.md` 2.1 to 2.5, 4.2 | The custom choice and composite sync in T117 | Not in this release (decision 11, section 4.2) |
@@ -747,44 +743,12 @@ The first hardware matrix is gone; its rows below are corrected in `data/hardwar
 | `docs/spec/video-output.md` 6 | "Whether the jack still plays when `audremap` moves the PWM to the header is UNVERIFIED" | The overlay README says `enable_jack` "Does nothing on BCM2711" (research 2.5): on a Pi 4 the jack is off (LIKELY). Still a checklist line (R2) |
 | `docs/spec/video-output.md` 3.4, RGB-Dual sound | "PWM on GPIO 18 and 19" for every answer | At 31 kHz the sound goes to the jack (research 5.4, section 9) |
 | `data/monitors/ntsc.toml` | `h_min_mhz = h_max_mhz = 15734260` | The NTSC line rate 4.5 MHz / 286 is 15 734 265.7 mHz, 15 734 266 to the nearest millihertz. The value is cut. A question for the owner (5.11, Q5) |
-| `os/board/rpi/check-kernel-patches.sh`, its comment | "the Raspberry Pi kernel gets no kernel patch" | Correct today; work package W2 changes it to "one patch" (8.5) |
-
-The board entry of T117 holds no wrong fact. Its name lists three boards; the owner's decisions in it add the fourth.
 
 ## 14. The work packages, in merge order
 
-Each package is one commit or a short series. Each commit builds and passes T0; the head passes T1. No package needs hardware to build or to merge: every hardware result is a checklist line of 12.3. "Two reviews" means two reviewers that do not see each other's report (run rule 7).
+T117 built the packages. W2 is the kernel patch of 8.5, W3 the exact clock list and interlace on a grid (ADR 0035), W5 the board presets, W7 the clock read-back of 5.8, and W12 `neptronctl output`. The plan is in the git history before 2026-12-22.
 
-| # | Package | Owned paths | Tests | Gate | Reviews |
-| --- | --- | --- | --- | --- | --- |
-| W3 | Contract change on its own branch, with an ADR: the exact clock list (5.2 to 5.7) and interlace on a grid (8.5): the matrix fields and the split of `pi_vc4_dpi`, interlace off with `interlace_needs_kernel_patch` for the two vc4 entries (W2 turns it on with the patch), the fail-closed rules of 5.7, the one-rate presets of 5.11, `pi5_rp1_dpi` with interlace off and `pclock_min_hz` 1 MHz, `GpuCaps.pclock_grid`, the replay and list B, the policy rule, the refresh steps and the interlace form, the validator refusals of 5.7 and 8.5; every caller fixed; the screen simulator cases of 12.1 in the same package | `data/hardware`, `crates/neptron-types`, `crates/neptron-platform`, `crates/neptron-modeline`, `crates/neptron-safety`, `crates/neptron-testkit`, `apps/neptron` (the callers and app tests), `docs/adr` | the clock tests of 12.1; the policy goldens below; every shipped preset unchanged on every other output | `cargo xtask test` of the crates, `kms-check`, `cargo xtask screen gate`, T1 | two: monitor safety; and the orchestrator's look (run rule 21) |
-| W1 | `build(os)`: the kernel options of 8.2; `check-kernel-config.sh`; the `cmdline.txt` check | `os/board/rpi/video.config`, `os/board/rpi/check-kernel-config.sh`, `.github/check-pi-image.sh` | the config check on the image | image builds | one |
-| W2 | `build(os)`: the NEPTRON vc4 DPI interlace patch, alone; `check-kernel-patches.sh` allows exactly it; `LICENCES.txt` line (8.5); in the same commit `interlace = true` for `pi_vc4_dpi` and `pi4_vc4_dpi` with no `interlace_needs_kernel_patch` | `os/board/rpi/patches/linux`, `os/board/rpi/check-kernel-patches.sh`, `os/board/rpi/LICENCES.txt`, `data/hardware` | the patch check; the patch applies with no offset; the matrix tests with interlace on | image builds | two: monitor safety |
-| W4a | `build(deps)`: the `dtmerge` host package, with the reason and the licence line | `os/package`, `os/board/rpi/LICENCES.txt` | the host build | image builds | one |
-| W4 | `build(os)`: `dtoverlay=` first in `config.txt`; `neptron-dpi-pins` source, SPDX line and its build; the overlays on the boot partition; `check-device-trees.sh` with `dtmerge` and the include fixtures in both orders; the merged trees kept for 8.4 | `os/board/rpi`, `.github/check-pi-image.sh` | the device tree checks of 8.3 | image builds (both variants), boot checks | two: monitor safety |
-| W5 | `feat(app)`: `Board`, `MonitorAnswer`, the presets of 4.1 with `interlace_models`, the setting `interlace` and its row (8.5), the `custom` refusal of 4.2, the include forms and their fixtures, the panel timings of 5.9, the monitor bound, the sound lines of 9, the notices, the per-model untested marks of 11.2; the shipped Pi `neptron.toml` (11.5) | `apps/neptron`, `os/board/rpi/neptron.toml` | `validate` table, include fixtures, panel timings, the negative sync test, the shipped file | `cargo xtask test -p neptron` | two: monitor safety |
-| W6 | `feat(app)`: the start checks before DPI opens: the live tree check (8.4), the fail-closed caps rule (5.7), the Pi 5 composite card rule (5.10), the parent rate read (5.4) and list B on a Pi 3 (5.6) | `apps/neptron`, `crates/neptron-platform` | the fixture tree tests, the per-model tests, the parent rate fixtures | `cargo xtask test -p neptron`, `-p neptron-platform` | two: monitor safety |
-| W7 | `feat(kms)`, `feat(app)`: the clock read-back of 5.8 | `crates/neptron-kms`, `apps/neptron` | the decision tests of 5.8 | `cargo xtask test` of both, `kms-check` | two: monitor safety |
-| W8 | `feat(app)`: the DPI guard place and the bound on every guard path (video-output 4.3) | `apps/neptron` | the guard path tests of video-output 4.3 | `cargo xtask test -p neptron` | two: monitor safety |
-| W9 | `docs(spec)`: `docs/spec/display-guard.md` gets the DPI place and the bound | `docs/spec/display-guard.md` | none | T0 | one |
-| W10 | `feat(app)`: the HAT facts and the rule of 7.2, the refusals of 4.3, the RGB Dual found mark | `apps/neptron` | the HAT fixture tests, every row of 4.3 | `cargo xtask test -p neptron` | two: monitor safety |
-| W11 | `feat(app)`: the sound rule of section 9 and video-output 6 | `apps/neptron` | the route of each board, answer and model | T2 | one |
-| W12 | `feat(ctl)`: `neptronctl output` and its control API request (12.2) | `apps/neptronctl`, `crates/neptron-ipc`, `apps/neptron` | the reply shape; a test with the fake display | `cargo xtask test` of the three | one |
-| W13 | `docs`: the checklist lines of 12.3; `os/README.md`, `xtask/README.md`, `data/hardware/README.md` | `docs/hardware-checklist.md`, `os/README.md`, `xtask/README.md`, `data/hardware/README.md` | none | T0 | one |
-
-**W3 first.** Every later package tests against its capabilities. The policy goldens and test data that W3 changes, each to be read by the reviewers, not blessed:
-
-- `crates/neptron-modeline/tests/golden/policy_gpus.toml`: the 16 rows of `pi_vc4_dpi` (each clock moves to list A, with the grid width of 5.5; no interlaced row in W3), the rows `pi5_rp1_dpi generic_15 ntsc_480i` and `pi5_rp1_dpi generic_15 vga_640x480` (interlace off: the progressive fit), and 16 new rows of `pi4_vc4_dpi`.
-- The policy tests that name these entries: `policy_offer.rs`, `policy_console.rs`, `policy_property.rs`, `policy_interlaced.rs`, `policy_cost.rs` in `crates/neptron-modeline/tests/integration/`.
-- `crates/neptron-platform/tests/integration/matrix.rs` and `panel.rs`.
-- The screen simulator cases that name the entries: `crates/neptron-testkit/src/screen/gate.rs`, `sequence.rs`, `cli.rs`.
-- The app tests that use `pi_vc4_dpi` as the simulator GPU: `apps/neptron/tests/app/console_width.rs`, `picture_walk.rs`, and the unit tests of `apps/neptron/src/pi_output`, `output_start` and `display`.
-
-**Owned paths.** The "Owns" column of T117 lists every path above except `apps/neptronctl` and `crates/neptron-ipc`; the orchestrator added `crates/neptron-platform` and `crates/neptron-modeline` for W3. W12 needs the other two. W3 adds a field to `GpuCaps`, so its "every caller fixed" commit also touches the struct literals in `apps/neptronctl`, `crates/neptron-backend`, `crates/neptron-session`, `crates/neptron-video`, `crates/neptron-window` and `tools/kms-spike` (one line each, `pclock_grid: None`). The orchestrator adds them, or runs W3 as its own task and W12 as a small task of its own. `docs/spec/display-guard.md` is inside `docs/spec`.
-
-**Left out of this release, for tasks with release `later`:** the custom choice and composite sync (decision 11), the fan of the RGB Dual (OP-137), the RGB Dual 2 driver (Q3), and Pi 5 interlace (I4).
-
-The gate of T117 stays: T2, the image builds, the boot checks, the checklist lines written.
+**Left out, with no date:** the custom choice and composite sync (decision 11), the fan of the RGB Dual (OP-137), the RGB Dual 2 driver (Q3), and Pi 5 interlace (I4).
 
 ## 15. Questions for the owner
 
