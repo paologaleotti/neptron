@@ -1761,7 +1761,7 @@ name = "A mapping that shows where to press: the guided mapping shows the drawin
 owns = ["crates/neptron-input", "crates/neptron-ui", "apps/neptron", "crates/neptron-testkit", "data/input", "docs/spec", "docs/flows", "docs/hardware-checklist.md"]
 needs = ["T163"]
 gate = "T2"
-status = "pending"
+status = "in_progress"
 priority = 1
 
 [[task]]
