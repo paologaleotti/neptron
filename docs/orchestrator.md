@@ -5,9 +5,9 @@ This file is for the orchestrator of the run. A task agent does not need it. `CL
 ## The flow of one task
 
 1. Check the repository (see "Checks around a merge"). Set the task to `in_progress` on the board. Make the worktree with `cargo xtask worktree new <task>`.
-2. Ask the owner the open questions of the task (rule 20). A design step can run before the answers.
+2. Ask the owner the product questions of the task (rule 20). No implementer starts before the answers that shape the result. A large UI task has a design step first, and the owner approves the design before the implementation. The small details are yours.
 3. Start the implementer with a short brief: the goal, the owned paths, the documents and the sections to read, what done looks like, and what the report must hold. Do not copy a document into the brief.
-4. For a task that changes a screen, the first result of the implementer is the set of pictures from the real code (rule 21). Look at them, send them to the owner, and let the task continue only when the look is right.
+4. For a task that changes a screen, the first result of the implementer is the set of pictures from the real code (rule 21). Look at them and send them to the owner. Let the task continue when the look is right to you; do not wait for an answer.
 5. The implementer finishes with the tests of its crates and clippy green. It does not run the gate of the task and it does not check each commit.
 6. Start the review on the local diff against `main` (rule 7). The reviewer changes no file and runs no build.
 7. The implementer applies the fixes, each in the commit it belongs to, and then runs the gate of the task one time on the final tree (rule 14).
@@ -23,12 +23,10 @@ A task with a gate above T2 (QEMU, T3) runs those commands one time, on the fina
 
 ## What an agent cannot sign off alone
 
-An agent cannot prove these, so a person approves them:
-
-- a changed golden,
-- a change to a safety limit or to a monitor preset,
-- a new or changed kernel patch,
-- anything that needs hardware (`needs-hardware`).
+- The reviewer opens and approves each new and each changed golden.
+- The orchestrator looks at the pictures of a change to a screen (rule 21).
+- The owner approves a change to a safety limit or to a monitor preset, and a new or changed kernel patch.
+- Only the owner gives a result on real hardware (`needs-hardware`).
 
 ## The archive at a release tag
 
@@ -46,7 +44,7 @@ Ask the owner first. Before a large piece of work starts, the orchestrator asks 
 
 Look at the pictures. Before a change to what the screen shows merges (the picture of a game, a mode, an orientation, a menu layout), the orchestrator opens the pictures of its main cases itself, as a player sees them, and checks the shape and the position with numbers where the simulator gives them. A test frame for such a picture shows shape and direction; a noise pattern does not count. Such a change also gets a review. The screen simulator (`cargo xtask screen`) is the first gate: a change to the picture passes its stored cases and the orchestrator's look at its pictures before the owner tests it on a real CRT or panel, and a fault found on a real screen that the simulator did not show becomes a new simulator case.
 
-For a screen task, the look comes first: the orchestrator sees the real pictures before the tests, the review and the gate, and the owner sees them at the same time.
+For a screen task, the look comes first: the orchestrator sees the real pictures before the tests, the review and the gate, and the owner gets them at the same time and can change a thing after. "Do not wait for an answer" is about these pictures during the work. It does not replace the owner's approval of the design of a large UI task (rule 20).
 
 ## Rule 22 in full
 
