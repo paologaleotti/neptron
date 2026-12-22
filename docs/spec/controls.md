@@ -262,6 +262,8 @@ Back: cancel                          Hold: none
 
 All texts fit `text_chars` (46 in landscape, 34 in portrait) and `dialog_chars` (35 and 34). Row height 12 px. The pictures are in `target/ui/controls-design/` (section 12).
 
+A screen shows no sentence that explains itself. A text is on the screen only when the player cannot act without it.
+
 ### 7.1 The Input panel and the page of a controller
 
 The Input panel keeps its rows (`Player 1` to `Player 4`, `Extra controller`, `Keyboard`, `Hold Start for menu`). The note of a row becomes the kind when the player or the list set it: `Qanba Drone 2 (8-button stick)`; else as today (` (generic)`, ` (custom)`).
@@ -310,7 +312,6 @@ Test controller                         Player 1
 | Last:  Button 0 = Y, top row 1             |
 | Game:  Weak Punch                          |
 | Lever: Hat 0, up                           |
-| Back on a keyboard also leaves.            |
 +--------------------------------------------+
 Hold A+B: leave          No input: leave in 24 s
 ```
@@ -322,11 +323,11 @@ Hold A+B: leave          No input: leave in 24 s
 - **In a game** a second line gives the action with the words of the game: `Game: Weak Punch` (through layers 2 and 3). An input that the game does not use: `Game: not used`.
 - **Stuck**: an input that is held when the test opens, and is still held `TEST_STUCK_NS` (2 s) later, is drawn in the warning colour, and the note says `Button 2 (A) is stuck. Check the wire.` The time lets the player release the Accept that opened the test. A stuck input never counts for the hold that leaves. Its first release ends the stuck state.
 - **Drift**: an axis that rests past the stick dead zone (`STICK_DEAD_ZONE`) and short of its end (`TEST_DRIFT_END`, 30000) for `TEST_DRIFT_NS` (3 s) with no other input is drawn in the warning colour: `Left stick Y drifts: 28 %.` for a pad with a known map, `Axis 1 drifts: 28 %.` for any other. Every note fits whole on both canvases, for every place of every kind. An axis inside the dead zone gets no note: the game does not see it. An axis that rests at its end is a trigger, not a drift. An axis "rests" while it stays within `TEST_AXIS_MOVE` (4096 units) of where it was last counted as an input.
-- **Other**: a grid of the raw inputs of the device, one box of 7 characters per input (`B8` over `Select`), in the warning colour when stuck, lit when held; a box with no letter shows `none` as an outline. The grid shows every button that the app reads (`MAX_RAW_BUTTONS`, 32). With more than 18 inputs the boxes do not fit, so each input is one line (`B8 Select`), in 4 columns (portrait: 3). Then `Axes:` and `Hats:` with their values (`none.` when the device has none), and the line `B8 is Button 8. Each box lights when held.` (picture 11b).
+- **Other**: a grid of the raw inputs of the device, one box of 7 characters per input (`B8` over `Select`), in the warning colour when stuck, lit when held; a box with no letter shows `none` as an outline. The grid shows every button that the app reads (`MAX_RAW_BUTTONS`, 32). With more than 18 inputs the boxes do not fit, so each input is one line (`B8 Select`), in 4 columns (portrait: 3). Then `Axes:` and `Hats:` with their values (`none.` when the device has none) (picture 11b).
 - **Leave**: A and B (layer 1) held together for `TEST_LEAVE_HOLD_NS` (1 s), counted only for presses that start after the test opens; or `TEST_IDLE_TIMEOUT_NS` (30 s) with no input of this controller (noise inside the dead zone is no input); or the test runs for `TEST_TOTAL_TIMEOUT_NS` (300 s, as the guided mapping), also with input, so a player with one controller, a dead B and an input that chatters gets out (the hint band does not show this limit); or Back from a keyboard or another controller; or the controller goes away. The hint band always says `Hold A+B: leave` and `No input: leave in 24 s` (portrait: `No input: 24 s`). While the test shows, the tested controller sends no UI action: its A, B and D-pad are test inputs, and the hold of A and B is the only action it gives. The test belongs to the controller, not to its port: when another controller goes away and the ports move, the test follows, with the new player number. A control that is held when the test ends gives no action until its release; the other controls act at once, so a stuck button or a drifting stick does not lock the menus. The hotkeys keep working (the blind recovery is a safety rule).
 - **The raw watch**: the test reads the raw state of the controller through `PadRoster::watch` (ADR 0038). The pad keeps sending its events, so the menus of the other devices and the hotkeys go on as usual.
 - **In a game**: the test opens from the page of a controller (quick menu, `Settings`, `Input`, `Player 1`, `Test controller`). The game is paused under the quick menu, so it sees no input of the test; at resume the buttons still held are held back until their release, as for every quick menu. The `Game:` line reads the input descriptors of the core for the port of the controller, device `RETRO_DEVICE_JOYPAD`; with no descriptor for that port the line is absent. Until layers 2 and 3 exist (T165), the letter of the game is the letter of the controller.
-- In trial mode (6.5) the choices replace the line `Back on a keyboard also leaves.`, and the hint band says `Accept: choose`.
+- In trial mode (6.5) the choices stand under the lines of the test, and the hint band says `Accept: choose`.
 
 ### 7.3 The Controls page of a game
 

@@ -12,7 +12,7 @@ use crate::geom::Rect;
 use crate::input::UiAction;
 use crate::intent::Intent;
 use crate::metrics::{Form, Metrics, RULE_PX};
-use crate::snapshot::{DrawKind, LineTone, PadTest};
+use crate::snapshot::{LineTone, PadTest};
 use crate::text::{Align, StackText};
 use crate::theme::Theme;
 
@@ -25,14 +25,10 @@ pub const PAD_TEST_SCREEN: &str = "pad-test";
 const TITLE: &str = "Test controller";
 /// The rule to leave, always in the hint band.
 const LEAVE_HINT: &str = "Hold A+B: leave";
-/// The line under the lines of the app, when there is room.
-const BACK_LINE: &str = "Back on a keyboard also leaves.";
 /// The label of the letters that the drawing has no place for.
 const ALSO_LABEL: &str = "Also:";
 /// The space over the line of those letters, in pixels.
 const ALSO_TOP_PX: u32 = 2;
-/// The line under the grid of the kind `Other`.
-const GRID_LINE: &str = "B8 is Button 8. Each box lights when held.";
 /// The characters of the label column of a line: `Lever: ` and a space.
 const LABEL_CHARS: usize = 7;
 /// The space above the drawing, under the name, in pixels.
@@ -145,16 +141,6 @@ pub(super) fn draw(test: &PadTest, theme: &Theme, metrics: &Metrics, frame: &mut
         );
         let lines = chrome::paragraph(frame, theme, text, color, line.text.as_str()).max(1);
         y = offset(y, lines * row);
-    }
-    let help = if test.kind == DrawKind::Other {
-        GRID_LINE
-    } else {
-        BACK_LINE
-    };
-    let y = offset(y, RULE_PX * 2);
-    if room(y) >= row {
-        let rect = Rect::new(inner.x, y, inner.w, room(y) / row * row);
-        chrome::paragraph(frame, theme, rect, colors.text_dim, help);
     }
 }
 
