@@ -1768,10 +1768,10 @@ id = "T165"
 wave = 18
 release = "0.2"
 name = "Each system has the right buttons with no work: NEPTRON translates the layout of the controller for each system and core (Capcom 6 buttons, Neo Geo A B C D in a row, Mega Drive and Saturn 6 buttons, Naomi), so a stick mapped one time is correct in every system."
-owns = ["crates/neptron-session", "crates/neptron-libretro", "crates/neptron-input", "apps/neptron", "data/input", "data/cores", "crates/neptron-testkit", "docs/spec", "docs/hardware-checklist.md"]
+owns = ["crates/neptron-session", "crates/neptron-libretro", "crates/neptron-input", "crates/neptron-ui", "apps/neptron", "data/input", "data/cores", "crates/neptron-testkit", "docs/spec", "docs/flows", "docs/adr", "docs/hardware-checklist.md"]
 needs = ["T164"]
 gate = "T3"
-status = "pending"
+status = "in_progress"
 priority = 1
 
 [[task]]
