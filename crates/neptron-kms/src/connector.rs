@@ -171,9 +171,8 @@ impl ConnectorClass {
     }
 }
 
-/// Chooses the output with the rule of the Definition and returns its
-/// index in `connectors`. `named` is the output in the settings; `crt` is
-/// true for a CRT monitor profile.
+/// Chooses the output and returns its index in `connectors`. `named` is the
+/// output in the settings; `crt` is true for a CRT monitor profile.
 ///
 /// # Errors
 ///

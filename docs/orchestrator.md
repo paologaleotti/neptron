@@ -21,6 +21,15 @@ A gate result belongs to a tree. The merge script takes the report of the worktr
 
 A task with a gate above T2 (QEMU, T3) runs those commands one time, on the final tree, before the merge.
 
+## What an agent cannot sign off alone
+
+An agent cannot prove these, so a person approves them:
+
+- a changed golden,
+- a change to a safety limit or to a monitor preset,
+- a new or changed kernel patch,
+- anything that needs hardware (`needs-hardware`).
+
 ## Checks around a merge
 
 Before a task starts and before and after each merge: `core.bare` is false, the main checkout is clean, `main` is at the expected commit, and `git worktree list` shows only the expected worktrees.

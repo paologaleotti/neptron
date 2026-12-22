@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-09
 - Task: T123, T117
-- Amends: ADR 0028 (decisions 1 and 7); layer 6 of the CRT safety model (`docs/definition/05-crt-safety-model.md`)
+- Amends: ADR 0028 (decisions 1 and 7); layer 6 of the CRT safety model (`05-crt-safety-model.md` of the first definition, in the git history before 2026-12-22)
 
 ## Context
 
@@ -48,7 +48,7 @@ Facts that shape the contract (`docs/spec/video-output.md`):
 - A board that breaks `vc4` still leaves a way back: the frontend listens with no card, and the launcher keeps trying.
 - The KMS backend turns off every other active CRTC of the chosen card before the first commit, as ADR 0028 does for the other cards.
 - Watch: that an included `dtparam` reaches the overlay before it, that `dtoverlay=` keeps `/proc/device-tree/hat`, the pin level of the DPI pins before the first mode, and the serial lines of the development image with a board. These are hardware checklist lines.
-- The definition text that this ADR changes is listed for the orchestrator: `docs/definition/05-crt-safety-model.md` (layer 6, the GPIO DAC paragraph, the composite bullet on a named DAC, the example file with `pi_dac`), `07-hardware-support-matrix.md`, `10-os-layer.md` and `13-roadmap.md`, where they name `pi_dac` or "the file is the way".
+- The definition text that this ADR changes is listed for the orchestrator (the files are in the git history before 2026-12-22): `05-crt-safety-model.md` (layer 6, the GPIO DAC paragraph, the composite bullet on a named DAC, the example file with `pi_dac`), `07-hardware-support-matrix.md`, `10-os-layer.md` and `13-roadmap.md`, where they name `pi_dac` or "the file is the way".
 
 ## Alternatives
 

@@ -1,6 +1,6 @@
 # Continuous integration
 
-NEPTRON runs its checks and builds its OS images on GitHub Actions. The repository is public, so the standard runners cost nothing. `docs/plan/09-ci-pipeline-and-definition-of-done.md` is the design; this file describes what exists, where it differs from the design, and why.
+NEPTRON runs its checks and builds its OS images on GitHub Actions. The repository is public, so the standard runners cost nothing. This file describes what runs and why. `docs/testing.md` says what each tier proves.
 
 Four files do the work:
 
@@ -60,7 +60,7 @@ They apply to pull requests only.
 - `test-linux` runs unless every changed file is under `docs/`, a `*.md` file or a `LICENSE-*` file.
 - The image builds run when a pull request changes `os/`, `Dockerfile`, the OS commands of `xtask` (`xtask/src/os.rs`, `xtask/src/os/`), the image workflow, its target file, `.github/check-pi-image.sh` or `.github/check-release-variant.sh`, the launcher (`apps/neptron-launch`) or a device crate (`neptron-kms`, `neptron-gfx`, `neptron-input`, `neptron-audio`, `neptron-libretro`, `neptron-libretro-sys`).
 
-A change to the frontend alone does not build an image in a pull request, as the plan asks: an image build takes much longer than the other checks, and the frontend runs in tier 2 on the fakes. `main` and the nightly run build the image with it.
+A change to the frontend alone does not build an image in a pull request: an image build takes much longer than the other checks, and the frontend runs in tier 2 on the fakes. `main` and the nightly run build the image with it.
 
 ## Runners
 

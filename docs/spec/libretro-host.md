@@ -36,7 +36,7 @@ The host checks every value that it can check, before use:
 
 A value that fails a check gives a typed error, a refused environment call or a refused frame. It never gives undefined behaviour in the host's own code and never a panic.
 
-`Host::open` is a safe function. Loading a library runs its initialisers, so `libloading` marks the load `unsafe`. The host accepts that risk for the caller, because in-process cores are the design (the risk table of the Definition names it). The session and the application stay free of `unsafe` code.
+`Host::open` is a safe function. Loading a library runs its initialisers, so `libloading` marks the load `unsafe`. The host accepts that risk for the caller, because in-process cores are the design (the risk table of `docs/product.md` names it). The session and the application stay free of `unsafe` code.
 
 ## Public API
 
@@ -157,7 +157,7 @@ For hardware rendering, `set_hw_offer` comes before step 3. After step 3, a core
 
 ## One core per process
 
-libretro callbacks carry no user pointer, so the host keeps process-global state. The Definition makes the frontend re-execute itself between games, because some cores do not unload cleanly. The host enforces this:
+libretro callbacks carry no user pointer, so the host keeps process-global state. The frontend ends between games and the launcher starts it again, because some cores do not unload cleanly. The host enforces this:
 
 - A process-wide `AtomicBool` is set by the first `Host::open`, before the library is opened. It is never cleared. A second `Host::open` in the same process returns `OpenError::ProcessAlreadyUsed`, also after the first host is dropped or failed.
 - The library is never closed. After `retro_deinit` the host keeps it mapped until the process exits. A core can leave atexit handlers, thread-local destructors or threads that point into its code; closing the library would make them crash at exit. The process re-executes for the next game, so the mapping costs nothing.

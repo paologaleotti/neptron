@@ -12,6 +12,8 @@ A routine choice goes in the commit body or in the crate README, not in an ADR.
 
 To write one, copy `0000-template.md` to the next free number. A later change that amends a decision adds a line to the Status of the ADR; it does not rewrite the decision.
 
+An old ADR names "the Definition" or "the plan". These are the first design documents. They are not in the tree any more; `docs/README.md` says where each part went.
+
 ## Index
 
 | Number | Decision | Status | Task |

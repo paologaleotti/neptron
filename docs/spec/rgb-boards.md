@@ -728,15 +728,15 @@ The Pi 5 line for a later task: I4, a Pi 5 with GPIO 1 driven and `CONFIG_RP1_PI
 
 ## 13. Facts that the research shows to be wrong
 
-In documents that a task does not edit (`docs/definition/`), the orchestrator decides the correction. The others change in the work packages of section 14.
+The first hardware matrix is gone; its rows below are corrected in `data/hardware/README.md`. The others change in the work packages of section 14.
 
 | Where | Text | What the source says |
 | --- | --- | --- |
 | `docs/spec/video-output.md` 4.2 | "On a Pi 5, interlace needs GPIO 1, 2 and 3 in the pin map, else the commit fails with 'DPI needs GPIOs 1-3 for Interlace or CSync'" | The commit succeeds. `rp1dpi_pipe_update` ignores the error of `rp1dpi_pio_start`, and the pins carry a wrong VSYNC (research 3.3). The conclusion of 4.2 stays right: `Applied.interlace` must be false |
 | `data/hardware/matrix.toml`, `pi5_rp1_dpi` | `interlace = true` | No bench proof, no GPIO 1 with any preset, and a commit that does not fail (research 3.3). Must be `false` with `interlace_unproven` until line I4 passes |
-| `docs/definition/07-hardware-support-matrix.md`, the Pi 4 and 3 row | "15 kHz progressive: Native, any timing" | Exact only at a whole divider of a known parent; other clocks are fractional, and on a Pi 3 some clocks are far from the mode (research 2.2, 10.2) |
+| The first hardware matrix, the Pi 4 and 3 row | "15 kHz progressive: Native, any timing" | Exact only at a whole divider of a known parent; other clocks are fractional, and on a Pi 3 some clocks are far from the mode (research 2.2, 10.2) |
 | `data/hardware/README.md`, source of `pi_vc4_dpi` | "GPIO DPI with any timing" | Same as above |
-| `docs/definition/07-hardware-support-matrix.md`, last note | "RePlayOS supports GPIO DPI on Pi 5 only, so there is no reference implementation for the older boards" | Recalbox has carried the vc4 DPI interlace change since 2022-02-18 and ships 480i and 576i modes for the Pi 3 and 4 (research 2.3, 11.1) |
+| The first hardware matrix, last note | "RePlayOS supports GPIO DPI on Pi 5 only, so there is no reference implementation for the older boards" | Recalbox has carried the vc4 DPI interlace change since 2022-02-18 and ships 480i and 576i modes for the Pi 3 and 4 (research 2.3, 11.1) |
 | `docs/spec/video-output.md` 4.2 | The panel timings 6 560 kHz (15 kHz) and 25 175 kHz (31 kHz) | 6 560 kHz is a fractional divider on a Pi 3 and 4; 25 175 kHz cannot be made on a Pi 3 and comes out at 19.2 MHz, 24.0 kHz (research 10.2). Replaced by 5.9 |
 | `docs/spec/video-output.md` 4.6 | "a custom format of mode 2 or 5 on a Pi 5" gives "12-bit colour" | Mode 2 (`RGB565_1X16`) is "effectively RGB535", 13 bits (research 3.1). Moot in this release (4.2); it applies to the later custom task |
 | `docs/spec/video-output.md` 2.1 to 2.5, 4.2 | The custom choice and composite sync in T117 | Not in this release (decision 11, section 4.2) |

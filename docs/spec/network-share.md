@@ -33,7 +33,7 @@ On the bench PC (i3-6100T, 8 GB, development image, 2026-11-13): one Ethernet po
 
 ## 1. The server
 
-**Choice: the in-kernel server `ksmbd` with `ksmbd-tools`** (also named in `docs/definition/12-technology-choices.md`).
+**Choice: the in-kernel server `ksmbd` with `ksmbd-tools`.**
 
 | | ksmbd and ksmbd-tools | Samba 4 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ So no server lets Windows 11 24H2 connect as guest with no change on the Windows
 - **Name discovery.** mDNS, with `mdnsd -H <name>`: it answers for `<name>.local` and announces the service `_smb._tcp` on port 445. macOS Finder and the GNOME and KDE file managers list the PC under "Network" from that service. Windows 10 and 11 resolve `<name>.local` over mDNS, so `\\<name>.local\share` works there.
   - WS-Discovery and LLMNR with `wsdd2` (`docs/spec/machine-name.md`, section 8): the Windows "Network" view lists the machine, and `\\<name>` resolves on Windows with no router DNS.
   - No NetBIOS name service: only Samba has one (`nmbd`), and Windows 10 and 11 do not list computers through NetBIOS browsing. `\\<NAME>` resolves through LLMNR, or through the router's DNS when the router registers DHCP host names; else the user types `\\<name>.local` or the address. A hardware check.
-- **No Wi-Fi.** A later step (`iwd`, as the definition says).
+- **No Wi-Fi.** A later step (`iwd`; `docs/product.md`).
 - **The boot.** Nothing waits for the network. `S40neptron-network` sets the links up and starts `udhcpc` as background jobs. The share script starts `ksmbd.mountd` and `mdnsd` in a background job. The kernel server listens on each interface when it comes up, so a cable plugged in later works too. A PC with no cable boots as fast as one with a cable.
 
 **The address file.** A lease can come at any time after the boot (a slow router, a late cable, a late USB port, a changed or lost lease), so the file is written at each event, not once at boot. The script `/usr/libexec/neptron/net-address` (common overlay) writes it. It runs:
@@ -199,4 +199,4 @@ The test image gets the same server so that the boot check can see port 445 list
 
 - The settings row "Network share" (the hook in section 4).
 - Wi-Fi with `iwd`.
-- The shares of `docs/definition/10-os-layer.md` for `config`, `saves` and `states` on the state partition. Only `/share` is shared now, as the owner asked.
+- Shares for `config`, `saves` and `states` on the state partition. Only `/share` is shared now, as the owner asked.

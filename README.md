@@ -35,7 +35,7 @@ NEPTRON is tested on Intel graphics (PC) and on the Raspberry Pi 3. AMD and othe
 
 ## Safety
 
-NEPTRON checks every video mode that it sets against the limits of the monitor profile (`docs/definition/05-crt-safety-model.md`). It cannot control what the computer shows before NEPTRON starts:
+NEPTRON checks every video mode that it sets against the limits of the monitor profile (`docs/safety.md`). It cannot control what the computer shows before NEPTRON starts:
 
 - **PC.** From power-on until the NEPTRON menu appears, the firmware of the PC (BIOS or UEFI) and the boot loader drive the output in their own mode, at 31 kHz or more. That lasts many seconds; the time on a real PC is not measured. NEPTRON does not blank the output in that time. A monitor that takes 15 kHz only (an arcade monitor, or a TV on a VGA-to-SCART cable) gets a signal out of its range for all of that time. Switch such a monitor on, or connect it, only after the NEPTRON menu appears, or connect it through an adapter that blocks a signal above 15 kHz (a sync-protecting adapter), unless you know that the output of your PC at power-on is safe for it.
 - **Raspberry Pi.** The composite output carries a TV standard (NTSC or PAL) from the start, which a TV takes.
@@ -64,7 +64,7 @@ GitHub Actions runs the same `cargo xtask verify` on Linux and macOS. It builds 
 - `os/`: the Buildroot tree of the OS images ([os/README.md](os/README.md)).
 - `vendor/`: vendored third-party source (Switchres).
 - `xtask/`: build, verification and worktree automation ([xtask/README.md](xtask/README.md)).
-- `docs/`: definition, implementation plan, specs, flows, ADRs and taskboard.
+- `docs/`: the product, the architecture, monitor safety, testing, the specs, the flows, the ADRs and the task board.
 
 ## Documents
 

@@ -1,44 +1,50 @@
 # NEPTRON documents
 
-These files are the source of truth for the design and the build plan. Each file is one section.
+The map of the documents. The code is the truth. When a page and the code differ, the page is wrong: correct it in the same commit. One exception: when `docs/safety.md` and the code differ, stop and report, because the fault can be in the code.
 
-## Definition
+## Read first
 
-- [Overview](definition/00-overview.md)
-- [Summary and goals](definition/01-summary-and-goals.md)
-- [Feature definition](definition/02-feature-definition.md)
-- [System architecture](definition/03-system-architecture.md)
-- [CRT video pipeline](definition/04-crt-video-pipeline.md)
-- [CRT safety model](definition/05-crt-safety-model.md)
-- [Flat panels, shaders and vertical games](definition/06-flat-panels-shaders-and-vertical-games.md)
-- [Hardware support matrix](definition/07-hardware-support-matrix.md)
-- [Frontend and UX](definition/08-frontend-and-ux.md)
-- [Input](definition/09-input.md)
-- [OS layer](definition/10-os-layer.md)
-- [Monorepo layout](definition/11-monorepo-layout.md)
-- [Technology choices](definition/12-technology-choices.md)
-- [Roadmap](definition/13-roadmap.md)
-- [Risks and open questions](definition/14-risks-and-open-questions.md)
-- [Decisions and open points](definition/15-decisions-and-open-points.md)
+| Document | What it answers |
+| --- | --- |
+| [product.md](product.md) | What is NEPTRON, what is built, what is planned with no task |
+| [architecture.md](architecture.md) | Which crates exist, what may depend on what, where the contracts are |
+| [safety.md](safety.md) | How a monitor stays safe |
+| [testing.md](testing.md) | Which test proves what, and what only hardware shows |
+| [../CLAUDE.md](../CLAUDE.md) | The rules of the work and the code standards |
 
-## Implementation plan
+## The rest
 
-- [Overview](plan/00-overview.md)
-- [Verification ladder](plan/01-verification-ladder.md)
-- [Local emulation on macOS and Linux](plan/02-local-emulation-on-macos-and-linux.md)
-- [Agent control API](plan/03-agent-control-api.md)
-- [Testing the timing engine without a monitor](plan/04-testing-the-timing-engine-without-a-monitor.md)
-- [What cannot be automated, and how to shrink it](plan/05-what-cannot-be-automated-and-how-to-shrink-it.md)
-- [Specs to pin down before coding](plan/06-specs-to-pin-down-before-coding.md)
-- [MVP build: taskboard for Claude Code](plan/07-mvp-build-taskboard-for-claude-code.md)
-- [Work packages](plan/08-work-packages.md)
-- [CI pipeline and definition of done](plan/09-ci-pipeline-and-definition-of-done.md)
-- [Code standards](plan/10-code-standards.md)
+| Place | Contents |
+| --- | --- |
+| [flows/](flows/README.md) | What the code does, step by step, from power on to a game on the screen |
+| `spec/` | The rules of one feature. A spec names its task and its ADRs |
+| [adr/](adr/README.md) | Decisions that changed the design. History: a later change adds a line to the Status |
+| [open-points.md](open-points.md) | Questions with a default. Search it by id (`OP-NNN`) |
+| [taskboard.toml](taskboard.toml) | The tasks by release. Search it by id |
+| [hardware-checklist.md](hardware-checklist.md) | The checks that need real hardware, and their results |
+| [ci.md](ci.md) | The continuous integration and the release |
+| [orchestrator.md](orchestrator.md) | How the orchestrator runs a task |
+| `release-notes/` | The text of each release |
 
-## Flows
+Each crate and app has a `README.md` with its purpose, its interface and what it must not depend on. `os/README.md` and `os/REFERENCE.md` cover the images, and `xtask/README.md` covers every command.
 
-- [Flows](flows/README.md): what the code does, step by step, from power on to a game on the screen. These pages follow the code, and list where it differs from the definition.
+## The first definition and plan
 
-## History
+Until 2026-12-22 `docs/` held a definition (16 files), a build plan (11 files) and the notes of their review. The product passed them. They are in the git history: commit `31cee675` has them all. Commit texts, ADRs and older specs name them.
 
-- [Review notes](review-notes.md)
+| Old file | Where its content is now |
+| --- | --- |
+| `definition/01`, `02`, `13`, `14`, `15` | `product.md`, `open-points.md` |
+| `definition/03`, `04`, `11`, `12` | `architecture.md`, flows 04 and 05, `spec/video-policy-cases.md` |
+| `definition/05` | `safety.md`, `spec/display-guard.md`, `spec/tube-choice.md` |
+| `definition/06` | `spec/tate.md`, `spec/internal-resolution.md`, flow 05; shaders in `product.md` |
+| `definition/07` | `data/hardware/README.md` |
+| `definition/08` | `architecture.md`, `spec/ui-layout.md`, `spec/ui-navigation.md`, flow 07 |
+| `definition/09` | `spec/input-players.md`, `spec/controls.md`; guns and wheels in `product.md` |
+| `definition/10` | `os/README.md`, `os/REFERENCE.md`, flows 01 and 08; updates and Wi-Fi in `product.md` |
+| `plan/01`, `02`, `04`, `05` | `testing.md` |
+| `plan/03` | `crates/neptron-ipc/README.md`, flow 09, `xtask/README.md` |
+| `plan/06` | `spec/libretro-host.md` |
+| `plan/07`, `08` | The rules in `CLAUDE.md`, the contracts in the code (ADR 0001), the tasks on the board |
+| `plan/09` | `ci.md`, `CLAUDE.md`, `orchestrator.md` |
+| `plan/10` | `CLAUDE.md`, "Code standards" |

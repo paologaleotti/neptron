@@ -79,6 +79,7 @@ flowchart LR
 
 | Path | What it holds | Written by | Write rule | Lost when deleted |
 | --- | --- | --- | --- | --- |
+| `/boot/neptron.toml` | The first settings, which the user edits on another computer. The boot partition is mounted read-only | The user. The menu writes only its `[video]` section | At each start, before the backend reads a setting, the frontend copies its other values into `global.toml` when its SHA-256 differs from `/state/neptron.toml.sha256` (`boot_file.rs`). `[video]` stays in the file and is read at each start (ADR 0032) | The settings stay; the video output is `auto` |
 | `/state/config/global.toml` | Settings at the global level | The writer thread, on a menu change | `Storage::apply`: read the file again, edit in place, temp file, fsync, rename, fsync of the folder | The settings go back to the built-in defaults |
 | `/state/config/systems/<system>.toml` | Settings for one system | As above | As above | The system inherits the global values |
 | `/state/config/games/<system>/<game>.toml` | Settings for one game. `<game>` is the path of the ROM file below its system folder, with no extension: `Chrono Trigger` for `roms/snes/Chrono Trigger.sfc`, `hacks/Chrono Trigger` for `roms/snes/hacks/Chrono Trigger.sfc`. Two files with the same name in one folder (`.sfc` and `.zip`) share one file. A game in a folder with no file yet gets a copy of the flat file `games/<system>/<name>.toml` at its first launch, when no game of that name is at the top of the system folder; the flat file stays. The copy is made once (`<name>.toml.adopted` records it), and two games of one name in two folders each take one copy. A moved or renamed ROM or folder leaves its file behind | As above | As above | The game inherits the system values |
@@ -199,16 +200,3 @@ Hand edits: the files are plain TOML. A hand edit takes effect at the next start
 - [launch (development)](../../os/board/pc/dev-overlay/usr/libexec/neptron/launch), [neptron-hot.sh](../../os/board/pc/dev-overlay/etc/profile.d/neptron-hot.sh), [S49neptron-ssh-keys](../../os/board/pc/dev-overlay/etc/init.d/S49neptron-ssh-keys).
 - [net-address](../../os/board/common/rootfs-overlay/usr/libexec/neptron/net-address), [S40neptron-network](../../os/board/common/rootfs-overlay/etc/init.d/S40neptron-network).
 - [S06neptron-storage](../../os/board/common/rootfs-overlay/etc/init.d/S06neptron-storage), [genimage.cfg](../../os/board/pc/genimage.cfg), [post-image.sh](../../os/board/pc/post-image.sh).
-
-## Differences from docs/definition
-
-1. `10-os-layer.md`, "Configuration": `config/` also holds `input/<controller>.toml`, `monitors/custom.toml` and `reference.toml`. Code: `global.toml`, `systems/<system>.toml`, `games/<system>/<game>.toml`, `input/pads.toml` (the layouts the player made) and `notices.toml`. No `monitors/custom.toml` and no `reference.toml`.
-2. `10-os-layer.md`, "How it behaves": core options are keys under `[core.<name>]` in the three levels. Code: the schema has fifteen keys and no core keys. Core options come from `data/cores` in the image.
-3. `10-os-layer.md`, "How it behaves": a hand edit takes effect at start and on "Reload settings" or `neptronctl settings reload`. Code: there is no reload. A hand edit takes effect at the next start of the frontend, which is also each game launch and each return to the list.
-4. `10-os-layer.md`, "How it behaves": `neptron.toml` is copied into `global.toml` when it changed. Code: the frontend imports it at each start, before the backend reads a setting, when its SHA-256 differs from `/state/neptron.toml.sha256`. The shipped file has every key commented out.
-5. `10-os-layer.md`, "Folder layout": `state/states/<system>/` holds save states. Code: `share/saves/<system>/<game>.states/`.
-6. `10-os-layer.md`, "Folder layout": `share/skins/<name>/` and `share/screenshots/`. Code: the skin comes from the image (`/usr/share/neptron/skins/default/skin.toml`); the share has `roms/`, `bios/` and `saves/`.
-7. `10-os-layer.md`, "Configuration" table: the last known good video lives in an internal part of the state partition, not shared. Code: it is `/state/video/guard.toml`. No part of the state partition is shared: the SMB share serves `/share` only.
-8. `10-os-layer.md`, "Folder layout": `state/saves/<system>/<game>.srm`. Code: `share/saves/<system>/<game>.srm`, plus `<game>.srm.bak`, and the cache `state/cache/library.cache`, which the definition does not list.
-9. `10-os-layer.md`, "Folder layout": `gamelist.xml` in a ROM folder is imported. Code: no code reads it.
-10. `12-technology-choices.md`, "Logging": no constant writes to the card. Code: the development image writes the log to `/state/log/neptron` on the state partition, at most three files of 4 MiB.

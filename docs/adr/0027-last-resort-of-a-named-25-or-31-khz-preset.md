@@ -14,7 +14,7 @@ A named preset bounds the safe default (`docs/spec/display-guard.md`, "A named p
 - the blind recovery (Select + Start for 5 s);
 - `Safe(NoValidMode)` and `Safe(OtherDisplay)`.
 
-The spec gives the reason: "A 15 kHz signal on a PC monitor gives no picture and harms nothing. Harm ranks above no picture." `docs/definition/05-crt-safety-model.md` says the same of the first boot of an unknown display: "A 31 kHz monitor shows "out of range" harmlessly." No document gives a source for this. OP-116 point 2 and OP-133 point 3 ask for the facts first.
+The spec gives the reason: "A 15 kHz signal on a PC monitor gives no picture and harms nothing. Harm ranks above no picture." `05-crt-safety-model.md` of the first definition (in the git history before 2026-12-22) says the same of the first boot of an unknown display: "A 31 kHz monitor shows "out of range" harmlessly." No document gives a source for this. OP-116 point 2 and OP-133 point 3 ask for the facts first.
 
 The owner's bench CRT is a Samsung SyncMaster 750s, a 31 kHz PC CRT with an on-screen display (OP-117). It is not a fixed-frequency chassis.
 

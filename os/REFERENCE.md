@@ -46,7 +46,7 @@ NEPTRON sets no mode until the frontend makes its first validated commit, but th
 1. The BIOS or UEFI POST, and the GRUB text console (GRUB loads no video module, so it keeps that mode), show in the mode that the firmware set. That mode is 31 kHz or higher.
 2. i915 inherits that mode and keeps it on the wire until the first validated commit of the frontend. In QEMU the first frame came 15 to 25 s after the start of the kernel under CPU emulation; on the i3-6100T this time is not measured.
 3. A monitor that takes 15 kHz only gets an out-of-range signal for that whole time. Use an adapter that protects the monitor from such a signal, or switch the monitor on after the boot.
-4. The definition has the launcher blank the output to shorten this window. This image does not do that step: the launcher sets no mode and makes no commit (`apps/neptron-launch/README.md`).
+4. The launcher does not blank the output to shorten this window (`docs/safety.md`, "Not built"): it sets no mode and makes no commit (`apps/neptron-launch/README.md`).
 
 ## Init, power and sound
 

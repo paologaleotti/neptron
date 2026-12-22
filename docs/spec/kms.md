@@ -19,13 +19,13 @@ The backend executes and decides nothing. The engine (`neptron-video`) decides w
 
 The backend turns on the client capabilities `UNIVERSAL_PLANES` and `ATOMIC`. When the configuration asks for writeback (see "What `vkms` proves"), it turns on `WRITEBACK_CONNECTORS` too. A driver without atomic modesetting is refused: the backend uses the atomic API only.
 
-**The connector.** The rule of the Definition (CRT safety model, "Which output is used"), as a pure function with no I/O:
+**The connector.** The rule of `docs/safety.md` ("Which signal a monitor gets first"), as a pure function with no I/O:
 
 1. A connector named in the settings is used in any state, because a VGA monitor often reports nothing. A name that does not exist is an error that lists the names that exist.
 2. With no name, the candidates are the connected connectors, without the analog connectors that report no EDID. The kernel cannot tell that a monitor is on such a connector, so it is used only when it is named.
 3. One candidate: it is used.
 4. Several candidates: with a CRT profile, the first analog candidate wins; with a flat-panel profile, the first digital candidate wins. When the class the rule asks for has no candidate, the first candidate wins (open point, see below).
-5. No candidate: an error. The blind probe (driving every analog connector without EDID) is the safety layer's work, not the backend's.
+5. No candidate: an error. The backend drives no connector on its own (ADR 0037).
 
 Analog connector types: VGA, DVI-A, Composite, S-Video, Component, 9-pin DIN, TV and DPI (the Raspberry Pi GPIO DAC). A DVI-I connector carries both signals. It is digital when its `subconnector` is not `DVI-A` and its EDID passes the structural checks of `neptron-platform` and has the digital input bit (byte 0x14, bit 7). In every other case it is analog: analog wins when in doubt. Every other type is digital. A writeback connector is never a candidate. The order is the order of the kernel's resource list.
 
@@ -184,6 +184,6 @@ The hardware checks go to `docs/hardware-checklist.md`.
 
 ## Open points
 
-- With several connected connectors and no connector of the class the rule asks for (a CRT profile and only digital candidates, or the reverse), the first candidate wins. Where: `connector.rs`. How to change: a decision in the Definition.
+- With several connected connectors and no connector of the class the rule asks for (a CRT profile and only digital candidates, or the reverse), the first candidate wins. Where: `connector.rs`. How to change: a decision of the owner, in `docs/safety.md`.
 - A CRTC that drives two connectors (a firmware clone) is refused at open, not split. Where: `device.rs`. How to change: detach the other connector in the first modeset, after a decision that it is safe.
 - After a crash with the launcher holding the descriptor, the framebuffers of the dead frontend stay until the launcher closes the descriptor; each restart adds a few. Where: the launcher (`neptron-launch`). How to change: the launcher re-opens the device after a number of restarts, or the frontend removes framebuffers it does not know at open.

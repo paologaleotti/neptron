@@ -1451,7 +1451,7 @@ fn an_empty_source_or_profile_is_an_error() {
 }
 
 /// One row of the drop table: a rung at the game's rate, and the reason
-/// the policy drops it, with numbers from the Definition or a hand
+/// the policy drops it, with numbers from the policy rules or a hand
 /// calculation.
 struct DropRow {
     rule: &'static str,

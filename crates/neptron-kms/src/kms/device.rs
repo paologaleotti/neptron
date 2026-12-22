@@ -175,8 +175,8 @@ pub(super) const PLANE_FB_ID: usize = 0;
 /// Index of `CRTC_ID` in [`PLANE_PROPS`].
 pub(super) const PLANE_CRTC_ID: usize = 1;
 
-/// Chooses the connector with the rule of the Definition, then its CRTC
-/// and its primary plane.
+/// Chooses the connector with [`choose`](crate::connector::choose), then
+/// its CRTC and its primary plane.
 pub(super) fn select(
     card: &Card,
     named: Option<&str>,

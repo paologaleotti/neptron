@@ -275,7 +275,7 @@ The systems data has a key:
 
 - The check runs in the menu process when the user starts a game of the core `fbneo`, before the menu writes the relaunch file and exits with code 75 (`RELAUNCH_EXIT_CODE`) for `neptron-launch` to start the game run. A failed check shows its message in the menu, with no mode change and no relaunch.
 - The `Library` of `apps/neptron/src/library.rs` runs the check on a thread of its own, `neptron-set-check` (`Library::start_check`). It owns the thread as it owns the scan thread `neptron-scan`: drop cancels and joins it. The frame thread never reads a file: it shows the launch as pending and polls the result (`Shell::poll_set_check`). A second launch while a check runs is ignored.
-- The thread reads only the central directory of each zip it finds for the set, its parent and its BIOS, with `neptron_session::zip_entries` (section 8.5). A central directory is a few KiB. The app gets no dependency on `neptron-libretro`: `neptron-session` mediates between the app and the core host (`docs/definition/11-monorepo-layout.md`). `neptron-library` stays free of I/O on zips and of any dependency on the host.
+- The thread reads only the central directory of each zip it finds for the set, its parent and its BIOS, with `neptron_session::zip_entries` (section 8.5). A central directory is a few KiB. The app gets no dependency on `neptron-libretro`: `neptron-session` mediates between the app and the core host (`docs/architecture.md`). `neptron-library` stays free of I/O on zips and of any dependency on the host.
 - The check is pure: `arcade::check_set` in `neptron-library` takes the index record and the entry lists, and returns a verdict.
 
 ### Where it looks for files

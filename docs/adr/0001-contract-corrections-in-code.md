@@ -6,7 +6,7 @@
 
 ## Context
 
-The contracts block in the MVP taskboard is a sketch that was never compiled. When it became code in `neptron-types`, `neptron-safety` and `neptron-backend`, some parts needed a decision that changes what a contract means. Other corrections are mechanical (derives, field types of the rejection payloads, doc comments) and are listed in the T02 task report only.
+The contracts block in the MVP taskboard (`07-mvp-build-taskboard-for-claude-code.md` of the first plan, in the git history before 2026-12-22) is a sketch that was never compiled. When it became code in `neptron-types`, `neptron-safety` and `neptron-backend`, some parts needed a decision that changes what a contract means. Other corrections are mechanical (derives, field types of the rejection payloads, doc comments) and are listed in the T02 task report only.
 
 ## Decision
 

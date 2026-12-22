@@ -4,6 +4,8 @@ How NEPTRON proves its work with no monitor, and what only real hardware shows. 
 
 ## The tiers
 
+The code and older documents call them the verification ladder.
+
 `cargo xtask verify --tier N` runs tier N and every tier under it, writes `target/verify/report.json` and fails when a step fails.
 
 | Tier | What runs | What it proves | Budget |

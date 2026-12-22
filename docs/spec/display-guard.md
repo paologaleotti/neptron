@@ -1,6 +1,6 @@
 # The display guard: when it asks, when it reverts, what it keeps
 
-This spec settles OP-105 and OP-076. `docs/spec/tube-choice.md` (T152, ADR 0037) changes the safe default of a display with no usable EDID and no chosen Screen type: it is no signal, not `generic_15`. Where this spec says `generic_15` for such a display, that spec wins. It describes when the guard opens the keep or revert dialog, how a boot counts as failed, what the record keeps, and which notices the user sees. ADR 0013 records the changes to the safety rules (rows 4 and 5 of `docs/definition/05-crt-safety-model.md`, and the flat panel first-boot rule). `docs/flows/03-guard.md` describes the guard as built.
+This spec settles OP-105 and OP-076. `docs/spec/tube-choice.md` (T152, ADR 0037) changes the safe default of a display with no usable EDID and no chosen Screen type: it is no signal, not `generic_15`. Where this spec says `generic_15` for such a display, that spec wins. It describes when the guard opens the keep or revert dialog, how a boot counts as failed, what the record keeps, and which notices the user sees. ADR 0013 records the changes to the safety rules (layers 4 and 5 of `docs/safety.md`, and the flat panel first-boot rule). `docs/flows/03-guard.md` describes the guard as built.
 
 ## Facts that drive the design
 

@@ -400,7 +400,7 @@ The trace runs in the QEMU aarch64 test image, as for the other cores (`tests/tr
 - No GL error in 240 frames.
 - Files: the core writes `dc/dc_nvmem.bin` (131_072 bytes) into the system folder, and with `per_content_vmus = All VMUs` four cards into the save folder. An ELF has no product id, so a card takes the name of the content (`neptron-fill.A1.bin` to `D1`). The content folder and `dc/dc_boot.bin` do not change. The trace lists files only, so it does not show the empty folder `dc/data`.
 
-**Where the GL trace lives.** `docs/definition/11-monorepo-layout.md` and `xtask/src/rules.rs` name no rule between `neptron-libretro` and `neptron-gfx`. Two rules still apply:
+**Where the GL trace lives.** `docs/architecture.md` and `xtask/src/rules.rs` name no rule between `neptron-libretro` and `neptron-gfx`. Two rules still apply:
 
 - The headless rule (`check_headless`) fails when the default resolve turns on `gles` or holds a GL crate. `cargo metadata` resolves dev-dependencies too. So `neptron-gfx` with `gles` as a dev-dependency of `neptron-libretro` breaks it.
 - `docs/spec/hw-render.md`, section 2.3: GL and EGL types stay in `neptron-gfx`, and `neptron-libretro` sees only a framebuffer name and a lookup function. An optional feature edge from `neptron-libretro` to `neptron-gfx` goes against it, and that is a change of a dependency rule: a stop item.

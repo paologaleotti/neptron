@@ -32,7 +32,7 @@ The file `drivers/gpu/drm/vc4/vc4_vec.c` is the same in the Pi fork 6.12 and the
 ## Summary
 
 1. One 64-bit image, `rpi-arm64`, for the Pi 3 B and 3 B+. It holds the Zero 2 W files too, untested. Section 10 is the design of the Pi 4 and Pi 5 in the same image (task S09).
-2. The kernel is the Raspberry Pi fork, branch `rpi-6.18.y`, at the pinned commit `ea17ae02ca28`. The definition already decides this tree (`15-decisions-and-open-points.md`). No 15 kHz patch is in the Pi kernel.
+2. The kernel is the Raspberry Pi fork, branch `rpi-6.18.y`, at the pinned commit `ea17ae02ca28`. The owner decided this tree (`docs/product.md`). No 15 kHz patch is in the Pi kernel.
 3. Composite is a new kind of monitor profile: a TV standard. `MonitorKind::Tv { standard }` holds one of ten standards. Each standard has a fixed table of two modes: 240p and 480i for the 525-line standards, 288p and 576i for the 625-line standards. Switchres is not used for it.
 4. The validator accepts a mode on a TV profile only when it is one of the two modes of the table, field for field, and when it also passes the 15 kHz hard rails. `ValidatedMode` carries the standard. The KMS backend sets the connector property `TV mode` in the same atomic commit as the mode.
 5. A change of standard is a change of the monitor. The guard puts it under confirm-or-revert with the 15 s timed revert (`CONFIRM_WINDOW_NS`), keeps it as last known good, and the blind recovery goes back to NTSC.
@@ -64,10 +64,10 @@ The file `drivers/gpu/drm/vc4/vc4_vec.c` is the same in the Pi fork 6.12 and the
 | --- | --- | --- |
 | Pi 3 B, 3 B+ | Yes, tested on a Pi 3 B | The owner's board. Composite needs no reboot and no firmware switch. HDMI and composite live on one card with no change to `config.txt`. vc4 GLES 2 and its limits are already in the hardware checklist |
 | Zero 2 W | Files in the image, not tested, no checklist | Same SoC family and the same kernel and `vc4` driver. The cost is one device tree file and a `[pi02]` section in `config.txt` with `enable_tvout=1`. But it has no Ethernet (the network share needs a USB adapter or Wi-Fi), its composite is on test pads, it has 512 MB, and its audio needs HDMI, USB or a GPIO remap (see "Audio"). It is never a target until someone tests it |
-| Pi 4 | Next image step | Same `vc4` VEC and the same fixed table. It needs the "write `enable_tvout=1` and reboot once" path of the definition, `start4.elf`, and `v3d` in Mesa |
+| Pi 4 | Next image step | Same `vc4` VEC and the same fixed table. It needs the "write `enable_tvout=1` and reboot once" path of 10.4, `start4.elf`, and `v3d` in Mesa |
 | Pi 5 | After the Pi 4 | A different encoder and driver (RP1), a pad instead of a jack, and a variable pixel clock that needs its own policy work |
 
-One 64-bit image serves all four boards in the end: the kernel `bcm2711_defconfig` runs on the Pi 3, 3 B+, Zero 2 W, 4 and 5 (VERIFIED: Pi kernel docs), and the firmware picks the device tree by model. The Cortex-A53 userland of the definition runs on all of them.
+One 64-bit image serves all four boards in the end: the kernel `bcm2711_defconfig` runs on the Pi 3, 3 B+, Zero 2 W, 4 and 5 (VERIFIED: Pi kernel docs), and the firmware picks the device tree by model. The Cortex-A53 userland runs on all of them.
 
 ## 2. The composite encoder in the kernel
 
@@ -87,7 +87,7 @@ One 64-bit image serves all four boards in the end: the kernel `bcm2711_defconfi
 
 **Which tree.** The project uses the Pi fork, branch `rpi-6.18.y`, pinned to a commit. Reasons:
 
-- The definition decides it (`15-decisions-and-open-points.md`, "Kernel").
+- The owner decided it (`docs/product.md`, "Kernel").
 - Mainline has `vc4` and the VEC, but the Pi boards need more of the fork: the firmware overlays (`vc4-kms-v3d`) are written against the fork's device trees, the analog audio driver of the jack is in the fork, and the RP1 drivers of the Pi 5 are only in the fork.
 - 6.18 is the line of the PC kernel (6.18.63). One line keeps the kernel headers, the DRM uAPI and the known behaviour the same on both images.
 - Buildroot 2026.08.1 pins the Pi fork 6.12.61 in its own Pi defconfigs. NEPTRON does not use that pin. Nothing that this spec needs from the VEC differs between 6.12 and 6.18.
@@ -231,7 +231,7 @@ ADR 0012 records the design. A TV is a **monitor kind**, not an output kind. `Ou
 - `display.tv`: `auto` (the default, which is `ntsc`), `ntsc`, `ntsc_j`, `ntsc_443`, `pal_60`, `pal_m`, `pal`, `pal_n`, `secam`, `mono_60`, `mono_50`. Global level only, like `display.monitor`: the guard keeps the monitor of the boot for every game (`Guard::continue_boot`), so a per-game standard would revert at once.
 - `display.tv_width`: `aspect` (default), `integer`, `fill`. System and game levels allowed: it changes only the placement.
 - On a connector with the `TV mode` property, the app builds the monitor from `display.tv` with `TvStandard::profile()`: `MonitorProfile { id: "tv_<key>", kind: Tv { standard } }`, for example `tv_ntsc` (ADR 0012). The id carries the standard, because the guard record stores a monitor by its id. `display.monitor` has no effect there, and a value other than `auto` gives a notice that says so.
-- The safe default of a TV output is `ntsc`, for the boot prompt and for the blind recovery (the definition's "safe default for the detected output").
+- The safe default of a TV output is `ntsc`, for the boot prompt and for the blind recovery.
 
 ### Choosing the mode for a game
 
@@ -309,7 +309,7 @@ The row shows only on a TV output, as the other TV rows. On a TV with another st
 
 ### The safety rails for a fixed standard
 
-The definition says composite carries no signal risk, because the timings are broadcast standards (`05-crt-safety-model.md`). What stays, and why:
+Composite carries no signal risk, because the timings are broadcast standards (`docs/safety.md`). What stays, and why:
 
 | Layer | On a TV output |
 | --- | --- |
@@ -338,14 +338,14 @@ The Switchres wrapper and every CRT and panel path of the policy, every golden o
 
 `docs/spec/video-output.md` is the one source for the output choice: the Video output row, the `[video]` section of `neptron.toml`, `neptron-output.txt` and the recovery. It replaces `display.output` in `global.toml` with that section. This section keeps the rule of `auto` for a composite connector, which that spec uses.
 
-The definition: "a Pi uses HDMI when a display is detected there and composite otherwise" (`05-crt-safety-model.md`). `choose` in `neptron-kms` never takes an analog connector without EDID unless it is named, and composite reports nothing (`crates/neptron-kms/src/connector.rs`). So the app holds the Pi rule (`apps/neptron/src/display_wait.rs` and `boot_output.rs`, where the platform and the matrix are known), with `choose` unchanged:
+The rule: a Pi uses HDMI when a display is detected there and composite otherwise (`docs/safety.md`). `choose` in `neptron-kms` never takes an analog connector without EDID unless it is named, and composite reports nothing (`crates/neptron-kms/src/connector.rs`). So the app holds the Pi rule (`apps/neptron/src/display_wait.rs` and `boot_output.rs`, where the platform and the matrix are known), with `choose` unchanged:
 
 1. `display.output` names a connector (in `global.toml`, or in `neptron.toml` through its import): that connector. `Composite-1` gives composite also with an HDMI display connected.
 2. `auto`: `choose`. An HDMI display that reports its EDID is a candidate, so HDMI wins, through the flat-panel path.
 3. `auto` and `choose` finds no candidate, and a `Composite` connector exists whose GPU entry has the `tv_encoder` quirk: the app opens that connector by name.
 4. The display wait: with `auto`, the app waits for an HDMI display at most `COMPOSITE_FALLBACK_WAIT_NS` (3 s as a first value), not the full `DISPLAY_WAIT_MAX_NS` (15 s), before it takes composite. The value is UNVERIFIED: the time `vc4` needs to report a connected HDMI display after the driver loads is a hardware check.
 5. The output is chosen once per boot. The first run of a boot removes `run/output`, runs the rule, and writes the connector it drives to `run/output` (a RAM folder). Each relaunch of that boot (a game launch, the return to the game list) opens that connector by name, with no wait. So a composite-only Pi waits once per boot, and an HDMI display that answers late cannot take a game away from the TV.
-6. When a display is unplugged, the mode stays (the definition's rule). Nothing switches between HDMI and composite while the frontend runs.
+6. When a display is unplugged, the mode stays. Nothing switches between HDMI and composite while the frontend runs.
 
 This rule is safe: the composite fallback can only produce the four broadcast modes. It applies only to a GPU that the matrix marks as a TV encoder.
 
@@ -399,7 +399,7 @@ The master clocks are VERIFIED for the NES ([nesdev](https://www.nesdev.org/wiki
 
 - A TV hides part of the 720 samples and a few lines at the top and the bottom. Console games kept their content inside that area. The default does nothing for overscan: the picture is placed as a console placed it. The menu is 640 of the 720 samples wide by design (`ui_dest` in `policy/tv.rs`: the largest whole factor inside 704 samples), so a TV shows a black band at each side of it (OP-097, OP-102).
 - The kernel margin properties stay 0 (see section 2).
-- Picture position (a shift in samples and in lines, in software, with no modeset) is the definition's "image position". It is a later setting (OP-097); the first image has none.
+- Picture position (a shift in samples and in lines, in software, with no modeset) is a later setting (OP-097); the first image has none.
 
 ### Black level and setup
 
@@ -460,10 +460,10 @@ enable_tvout=1
 - `dtoverlay=vc4-kms-v3d,composite` turns on the KMS driver and the VEC (VERIFIED: fragment 11 of `vc4-kms-v3d-overlay.dts` is enabled by `composite`, Pi fork 6.12). It does not turn HDMI off on a Pi 3: only `nohdmi` does (VERIFIED: the same overrides).
 - `disable_fw_kms_setup=1` stops the firmware passing a `video=` mode on the command line (VERIFIED: `config_txt/video.adoc`). With no fbdev the kernel would set no mode anyway; this keeps the command line plain.
 - `dtparam=audio=on` turns on the analog audio driver of the jack (VERIFIED: overlay README, base parameter `audio`, default off). It comes before every `dtoverlay` line: after an overlay it sets the `audio` parameter of `vc4-kms-v3d`, and the jack gets no sound card (seen on a Pi 3 B, 2026-11-14).
-- `core_freq_fixed=1` is the definition's choice (`07-hardware-support-matrix.md`) and keeps the core clock constant (VERIFIED: [`config_txt/overclocking.adoc`](https://github.com/raspberrypi/documentation/blob/master/documentation/asciidoc/computers/config_txt/overclocking.adoc)).
+- `core_freq_fixed=1` keeps the core clock constant (VERIFIED: [`config_txt/overclocking.adoc`](https://github.com/raspberrypi/documentation/blob/master/documentation/asciidoc/computers/config_txt/overclocking.adoc)).
 - `[pi02]` with `enable_tvout=1` is the Zero 2 W cost: composite on, HDMI off (VERIFIED: model filters in `config_txt/conditional.adoc`, and `enable_tvout`).
 - The GPIO boards use the include `neptron-output.txt` in every model section (`docs/spec/video-output.md`, section 3). Before that design, a later `include neptron-display.txt` line was planned to carry a GPIO DAC overlay (VERIFIED: `include` exists in `config.txt`; settings that the bootloader handles must stay in `config.txt` itself, per `what_is_config_txt.adoc`). Not in the first image.
-- The definition says that `config.txt` is generated from the settings (`10-os-layer.md`). In the first image it is a fixed file: no setting needs it yet.
+- `config.txt` is a fixed file in the first image: no setting needs it yet. A file made from the settings is planned (`docs/product.md`).
 - The values of `gpu_mem` and the CMA size stay at their defaults until the bench measures them (UNVERIFIED).
 
 ### Kernel
@@ -548,15 +548,15 @@ Measured on a Pi 3 B on composite, NTSC 240p, with the development build of `os 
 ### Network
 
 - Pi 3 B: 100 Mbit/s Ethernet on USB; Pi 3 B+: gigabit Ethernet on USB 2.0. The kernel drivers need no firmware file (UNVERIFIED for the B+ chip). The network share and DHCP work as on the PC.
-- Zero 2 W: no Ethernet. With no USB adapter there is no network, so no SMB share, no SSH and no network time. Wi-Fi needs the `brcmfmac` firmware files and `iwd`, which the first image does not have. The definition's Wi-Fi keys in `neptron.toml` do nothing yet.
+- Zero 2 W: no Ethernet. With no USB adapter there is no network, so no SMB share, no SSH and no network time. Wi-Fi needs the `brcmfmac` firmware files and `iwd`, which the first image does not have. `neptron.toml` has no Wi-Fi key yet.
 
 ### Input
 
-USB, as on the PC: SDL3 for gamepads, evdev for keyboards. The Pi 3 has four USB 2.0 ports. GPIO input modules are later (`09-input.md`).
+USB, as on the PC: SDL3 for gamepads, evdev for keyboards. The Pi 3 has four USB 2.0 ports. GPIO input modules are later (`docs/product.md`).
 
 ### Boot time
 
-The definition gives 3 s from kernel start to the first UI frame for the Pi 4 and 5 (`10-os-layer.md`). For the Pi 3 the spec proposes 3.5 s for the part NEPTRON owns (1.5 s kernel to PID 1, 2 s PID 1 to the first frame), because the Cortex-A53 at 1.4 GHz is slower. The firmware stage before the kernel (`bootcode.bin`, `start.elf`) is outside our control. All of it is UNVERIFIED until measured on the bench.
+The target is 3 s from kernel start to the first UI frame for the Pi 4 and 5 (`docs/product.md`). For the Pi 3 the spec proposes 3.5 s for the part NEPTRON owns (1.5 s kernel to PID 1, 2 s PID 1 to the first frame), because the Cortex-A53 at 1.4 GHz is slower. The firmware stage before the kernel (`bootcode.bin`, `start.elf`) is outside our control. All of it is UNVERIFIED until measured on the bench.
 
 ### The development variant
 
@@ -566,11 +566,11 @@ The definition gives 3 s from kernel start to the first UI frame for the Pi 4 an
 
 ### `neptron.toml` on the boot partition
 
-The definition describes the file and its keys (`05-crt-safety-model.md`, `10-os-layer.md`). It is how a user picks composite with an HDMI display connected, or PAL, before the first boot. `S07neptron-boot` mounts the partition, `apps/neptron/src/boot_file.rs` imports the file, and `apps/neptron/src/prestart.rs` runs the import before the backend reads a setting (`apps/neptron/README.md`, "Boot, before the first frame"). Both images ship the file (`os/board/rpi/neptron.toml`, `os/board/pc/neptron.toml`).
+`neptron.toml` on the boot partition is how a user picks composite with an HDMI display connected, or PAL, before the first boot. `S07neptron-boot` mounts the partition, `apps/neptron/src/boot_file.rs` imports the file, and `apps/neptron/src/prestart.rs` runs the import before the backend reads a setting (`apps/neptron/README.md`, "Boot, before the first frame"). Both images ship the file (`os/board/rpi/neptron.toml`, `os/board/pc/neptron.toml`).
 
 - **Place.** `/neptron.toml` at the root of the FAT32 boot partition. On the Pi the firmware's files are beside it.
-- **Mount.** `S07neptron-boot` mounts partition 1 of the boot disk read-only at `/boot` (`vfat`, `ro,noatime,nodev,nosuid,noexec`) before the launcher starts. A failed mount never stops the boot. A read-write remount is only for the later writes (the Wi-Fi blanking of the definition, not built).
-- **When it is read.** At each start of the frontend, before the backend reads a setting, so the first start after a change already opens the output that the file names. When its SHA-256 differs from the one stored on the state partition, its values are copied into `config/global.toml` once, through `Storage::apply` (`crates/neptron-settings/README.md`), and the new hash is stored. Otherwise the menus' settings stand. This is the definition's rule.
+- **Mount.** `S07neptron-boot` mounts partition 1 of the boot disk read-only at `/boot` (`vfat`, `ro,noatime,nodev,nosuid,noexec`) before the launcher starts. A failed mount never stops the boot. A read-write remount is only for the later writes (the blanking of a Wi-Fi password, not built).
+- **When it is read.** At each start of the frontend, before the backend reads a setting, so the first start after a change already opens the output that the file names. When its SHA-256 differs from the one stored on the state partition, its values are copied into `config/global.toml` once, through `Storage::apply` (`crates/neptron-settings/README.md`), and the new hash is stored. Otherwise the menus' settings stand.
 - **Format.** The keys of `global.toml`. For the Pi: `display.output`, `display.tv`, `display.tv_width`, `display.pi_dac`. A key the schema does not know is ignored and listed with its line, as is a value the schema refuses. There is no diagnostics page yet, so the list is notices at a new boot and log lines. A file that cannot be read or parsed changes nothing, keeps the stored hash, and is listed at each new boot until it is fixed. The hash is in `/state/neptron.toml.sha256`. The image ships a file with every key commented out, so a new image copies nothing: only a line that the user uncomments is copied. The Pi file:
 
 ```toml
@@ -586,7 +586,7 @@ The definition describes the file and its keys (`05-crt-safety-model.md`, `10-os
 ```
 
 - **The video output** moves to the `[video]` section of the file, which NEPTRON reads at every start and the menu writes (`docs/spec/video-output.md`, section 2). The text below describes the image before that change.
-- **The GPIO DAC stays off.** The image has no DAC overlay in `config.txt` and installs none of the DPI overlays (`os/board/rpi/post-image.sh` copies `vc4-kms-v3d`, and `disable-bt` in the development variant, nothing for DPI). So GPIO pins are never driven as a video bus, whatever the file says. A `pi_dac` value other than `none` gives a notice: "GPIO DACs are not supported by this image; the value is ignored". When DACs come, the rule of the definition holds: a DAC is used only when the file or a setting names it, NEPTRON then writes its overlay line into an included file and reboots once, and it is never tried automatically.
+- **The GPIO DAC stays off.** The image has no DAC overlay in `config.txt` and installs none of the DPI overlays (`os/board/rpi/post-image.sh` copies `vc4-kms-v3d`, and `disable-bt` in the development variant, nothing for DPI). So GPIO pins are never driven as a video bus, whatever the file says. A `pi_dac` value other than `none` gives a notice: "GPIO DACs are not supported by this image; the value is ignored". When DACs come, this rule holds: a DAC is used only when the file or a setting names it, NEPTRON then writes its overlay line into an included file and reboots once, and it is never tried automatically.
 
 ## 6. Verification
 
@@ -674,17 +674,17 @@ Later steps, not in this plan: the pre-filter shader; picture position; a second
 Each has a default that the build tasks took. The owner decided 1 (the default), 4 (`aspect`), 5 (later, OP-098) and 7 (the ten standards) on 2026-11-13 (OP-096, OP-098).
 
 1. **The Zero 2 W in the first image.** Default: its device tree and the `[pi02]` lines are in the image at no extra cost, it is not tested, and the documentation calls it untested (no network share without an adapter, no analog audio).
-2. **What a PAL-only TV shows on the default NTSC.** A set with no NTSC decoder shows black and white if it locks to 60 Hz, or a rolling picture if it does not (UNVERIFIED per set). The ways out: `tv = "pal"` (or `pal_60`) in `neptron.toml` on any PC before the boot, or the Display panel when the picture locks. The owner's bench TV is a European SCART set (`15-decisions-and-open-points.md`), so check 6 tells which standards it decodes. Default: NTSC, as decided. Option for later: a first-boot standard probe that shows NTSC, PAL-60 and PAL for 15 s each with a sound cue, until a button press, like the blind probe.
+2. **What a PAL-only TV shows on the default NTSC.** A set with no NTSC decoder shows black and white if it locks to 60 Hz, or a rolling picture if it does not (UNVERIFIED per set). The ways out: `tv = "pal"` (or `pal_60`) in `neptron.toml` on any PC before the boot, or the Display panel when the picture locks. The owner's bench TV is a European SCART set (`docs/product.md`), so check 6 tells which standards it decodes. Default: NTSC, as decided. Option for later: a first-boot standard probe that shows NTSC, PAL-60 and PAL for 15 s each with a sound cue, until a button press, like the blind probe.
 3. **The speed notice on composite.** Default: silent up to 5000 ppm (the audio bound), as on a flat panel. OP-128 moves the bound to 10000 ppm (1 %). The alternative, the CRT rule (5 mHz), would show the alert for every console game, because no game matches 60.054 Hz.
 4. **The width default.** Default: `aspect`, with the whole factor when it is within 3 %. Alternative: `integer` (exact pixels, but a 256-wide game is narrow).
 5. **A second standard for 50 Hz games** (`display.tv_50`, for TVs that show both NTSC and PAL). Default: later. It needs a guard rule, because a game run never changes the monitor.
-6. **The GPIO DAC configuration file.** Default: later, with the definition's `pi_dac` key and an `include` file in `config.txt`; the first image ignores the key with a notice.
-7. **The key name and values.** Default: `display.tv`, as in the definition's `neptron.toml` sample, with the ten standards plus `auto`. The definition lists only `auto | pal | ntsc`.
-8. **The Pi kernel.** Default: `rpi-6.18.y` at a pinned commit, not the 6.12.61 that Buildroot pins. The definition already decides 6.18.
+6. **The GPIO DAC configuration file.** Default: later, with a `pi_dac` key and an `include` file in `config.txt`; the first image ignores the key with a notice.
+7. **The key name and values.** Default: `display.tv`, with the ten standards plus `auto`.
+8. **The Pi kernel.** Default: `rpi-6.18.y` at a pinned commit, not the 6.12.61 that Buildroot pins. The owner decided 6.18.
 
 ## 9. Gaps against other documents
 
-- The definition's output rule for a Pi needs the app: `choose` in `neptron-kms` never takes composite under `auto`, so the app falls back to the composite connector of a TV encoder (section 3, "The output rule").
+- The output rule for a Pi needs the app: `choose` in `neptron-kms` never takes composite under `auto`, so the app falls back to the composite connector of a TV encoder (section 3, "The output rule").
 - `data/hardware/matrix.toml` gives `pi_vc4_composite` `flip_per_field = false`, which the session reads to count missed fields; the flip cadence of 480i on `vc4` is unknown (OP-030).
 - Buildroot 2026.08.1 labels `rpi-firmware` as `BSD-3-Clause`. `LICENCE.broadcom` limits use to Raspberry Pi devices and forbids modification. `os/board/rpi/LICENCES.txt` gives the real terms.
 
@@ -922,7 +922,7 @@ The forms, as built:
 
 - The launcher with several cards (10.8): the Pi 5 DPI is on the `drm-rp1-dpi` card.
 - The model sections of `config.txt` and the remount-write-reboot path of `neptron-output.txt`: T117 adds its DPI overlay line in a file of the same kind.
-- On a Pi 5, DPI and the VEC share clock resources (definition, `07-hardware-support-matrix.md`). The DPI file of T117 must turn the VEC off (`dtparam=composite=off` or no `composite`), and the output rule must not offer `Composite-1` then.
+- On a Pi 5, DPI and the VEC share clock resources (`data/hardware/README.md`). The DPI file of T117 must turn the VEC off (`dtparam=composite=off` or no `composite`), and the output rule must not offer `Composite-1` then.
 - The audio of an RGB board: `audremap` and `audremap-pi5` are T117's.
 - The matrix entries of the Pi 4 and 5, and `pi5_rp1_dpi`, which exists.
 
@@ -1019,7 +1019,7 @@ The orchestrator's, recorded here and in the commit bodies:
 
 ### 10.16 Errors and gaps in other documents
 
-- `docs/definition/07-hardware-support-matrix.md`: "the Pi 5 composite output is the RP1 encoder: it takes pixel clocks from 6.75 to 21.6 MHz". True, but the line and field timing come from fixed tables, and the clock selects only the sample rate (10.4). Section 1 of this spec had the same reading and is corrected.
+- The first hardware matrix: "the Pi 5 composite output is the RP1 encoder: it takes pixel clocks from 6.75 to 21.6 MHz". True, but the line and field timing come from fixed tables, and the clock selects only the sample rate (10.4). Section 1 of this spec had the same reading and is corrected.
 - `docs/spec/audio-settings.md` names one HDMI card id, `vc4hdmi`, which is the Pi 3 case. A Pi 4 or 5 has two cards, `vc4-hdmi-0` and `vc4-hdmi-1` (VERIFIED: the names; the ids are UNVERIFIED).
 - The task brief names `~/.cache/neptron/buildroot` as the Buildroot tree. It holds only the images; the Buildroot tree is in `/opt/buildroot` of the `neptron-dev` container, and the kernel and Mesa sources are in the output volume.
 - `data/hardware/matrix.toml` has no Pi HDMI entry (OP-114); 10.3 adds the Pi 4 and 5 ones.
@@ -1050,4 +1050,4 @@ All fetched on 2026-11-13.
 - [QEMU Raspberry Pi boards](https://www.qemu.org/docs/master/system/arm/raspi.html).
 - [nesdev cycle reference chart](https://www.nesdev.org/wiki/Cycle_reference_chart).
 - Community, UNVERIFIED: [pinouts.ru, Pi AV jack](https://pinouts.ru/HeadsetsHeadphones/Raspberry_pi_composite_vi.shtml), [The Pi Hut AV cable](https://thepihut.com/products/adafruit-a-v-and-rca-composite-video-audio-cable-for-raspberry-pi), RetroPie forum threads [91393](https://retropie.org.uk/forum/post/91393) and [165865](https://retropie.org.uk/forum/post/165865).
-- This repository: `docs/definition/`, ADRs 0007, 0009, 0010, 0011, OP-030, OP-047, OP-054, OP-070, OP-096, `os/README.md` and `os/`, `crates/neptron-modeline`, `crates/neptron-safety`, `crates/neptron-kms`, `crates/neptron-video`, `crates/neptron-audio`, `apps/neptron`, `data/hardware/matrix.toml`, `docs/hardware-checklist.md`, and `.github/image-targets.json` and `docs/ci.md` on the branch `ci/setup`.
+- This repository: ADRs 0007, 0009, 0010, 0011, OP-030, OP-047, OP-054, OP-070, OP-096, `os/README.md` and `os/`, `crates/neptron-modeline`, `crates/neptron-safety`, `crates/neptron-kms`, `crates/neptron-video`, `crates/neptron-audio`, `apps/neptron`, `data/hardware/matrix.toml`, `docs/hardware-checklist.md`, and `.github/image-targets.json` and `docs/ci.md` on the branch `ci/setup`.

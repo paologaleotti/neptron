@@ -1,6 +1,6 @@
 [package]
 name = "kms-spike"
-description = "Standalone hardware spike (WP 1.1)"
+description = "Standalone hardware spike"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

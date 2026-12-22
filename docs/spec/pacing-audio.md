@@ -45,7 +45,7 @@ This is RetroArch's `audio_driver_monitor_adjust_system_rates`. The session deci
 
 | Output | `f_run` |
 | --- | --- |
-| KMS, normal | The field rate of the mode read back from `set_mode` (`Modeline::field_rate_mhz`): the solver's achieved refresh, as the Definition asks |
+| KMS, normal | The field rate of the mode read back from `set_mode` (`Modeline::field_rate_mhz`): the solver's achieved refresh |
 | KMS, double refresh (`exact_x2`) | That field rate divided by 2: the core runs one frame per two flips |
 | KMS, forced 50 or 60 Hz | The field rate of the forced mode |
 | Desktop window | Measured from the flip times with `FlipRateMeter`, because the window flips at the desktop rate, which is not the mode rate (`crates/neptron-window/README.md`, Pacing) |
@@ -361,7 +361,7 @@ Only the SDL audio subsystem is initialised. `Sdl3Sink::open` must run on the th
 
 **Late flip without mute.** A missed vblank means one core frame of audio less in that time. The queue drops by one frame of audio (16.7 ms), and the law brings it back with the time constant `tau` (6.4 s). If the queue runs dry, this is an underrun (above).
 
-**Forced 50 or 60 Hz.** The Definition says that without a region option the game runs at the forced rate and its speed changes by the ratio. The session gives the forced rate as `f_run`, so `r0` follows: the audio keeps in step with the game, and its pitch changes by the same ratio. A 50 Hz game forced to 60 Hz plays 20% faster and 20% higher (3.2 semitones); a 60 Hz game forced to 50 Hz plays 16.7% slower and lower. The resampler does not correct the pitch: that needs time stretching, which is not in the MVP. The video status shows a `speed` alert for the change. It does not mention the pitch.
+**Forced 50 or 60 Hz.** Without a region option the game runs at the forced rate and its speed changes by the ratio. The session gives the forced rate as `f_run`, so `r0` follows: the audio keeps in step with the game, and its pitch changes by the same ratio. A 50 Hz game forced to 60 Hz plays 20% faster and 20% higher (3.2 semitones); a 60 Hz game forced to 50 Hz plays 16.7% slower and lower. The resampler does not correct the pitch: that needs time stretching, which is not in the MVP. The video status shows a `speed` alert for the change. It does not mention the pitch.
 
 **Double refresh.** The session gives half the flip rate as `f_run`. Nothing else changes.
 

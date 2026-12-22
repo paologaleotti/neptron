@@ -6,7 +6,7 @@
 
 ## Context
 
-`docs/definition/05-crt-safety-model.md` and ADR 0013 start a display with no EDID and no named preset at 15 kHz (`generic_15`): "a 31 kHz monitor shows out of range harmlessly". ADR 0027 found no source for that claim for a fixed-frequency chassis, and some evidence against it (facts F1 to F7: a line that is too long stresses the horizontal output transistor, and one such line can be enough). ADR 0027 changed the rule only for a named preset with no range under 19 kHz.
+The CRT safety model of the first definition (`05-crt-safety-model.md`, in the git history before 2026-12-22) and ADR 0013 start a display with no EDID and no named preset at 15 kHz (`generic_15`): "a 31 kHz monitor shows out of range harmlessly". ADR 0027 found no source for that claim for a fixed-frequency chassis, and some evidence against it (facts F1 to F7: a line that is too long stresses the horizontal output transistor, and one such line can be enough). ADR 0027 changed the rule only for a named preset with no range under 19 kHz.
 
 With `display.monitor = auto`, a 31 kHz PC monitor behind a bad cable, a KVM switch or a converter gives no EDID, and it got 15 kHz with no prompt. A timed revert cannot protect it: the harm can come in one frame.
 
@@ -24,7 +24,7 @@ The owner decided on 2026-12-15:
 
 The design is in `docs/spec/tube-choice.md`. No signal is the profile with no range of ADR 0027, with the id `<setting>@no_screen_type`: one display path, a blank, no new backend code. The validator and the hard rails do not change.
 
-This amends ADR 0013 (the safe default of a display with no EDID is no longer `generic_15`) and extends ADR 0027 (no signal is also the safe default of a display that nobody named). `docs/definition/05-crt-safety-model.md` still says that an unknown display starts at 15 kHz; the task report asks the owner to change it.
+This amends ADR 0013 (the safe default of a display with no EDID is no longer `generic_15`) and extends ADR 0027 (no signal is also the safe default of a display that nobody named). `05-crt-safety-model.md` still says that an unknown display starts at 15 kHz; the task report asks the owner to change it.
 
 ## Consequences
 

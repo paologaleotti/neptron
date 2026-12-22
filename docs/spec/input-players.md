@@ -4,7 +4,7 @@ How a gamepad gets its port, what happens when a gamepad goes away and comes bac
 
 ## Facts that drive the design
 
-- `docs/definition/09-input.md` names SDL3 for gamepads, evdev for keyboards, hotplug with no udev daemon, and "per-player assignment" for arcade encoders. It says nothing about the order of gamepads, a gamepad that goes away in a game, more pads than players, or a settings panel. Those answers are defaults of this spec (see "Open questions").
+- The first design named SDL3 for gamepads, evdev for keyboards, hotplug with no udev daemon, and "per-player assignment" for arcade encoders. It said nothing about the order of gamepads, a gamepad that goes away in a game, more pads than players, or a settings panel. Those answers are defaults of this spec (see "Open questions").
 - **One run of the frontend is one process: the menus, or one game.** A launch writes the relaunch file (`/run`, RAM) and exits; the launcher starts the next run, which opens the gamepads again. A return to the menus does the same. So the order of the pads must cross the relaunch file, or each run gets the order in which SDL3 lists the devices.
 - The libretro host answers `input_state` for 4 ports (`neptron_libretro::MAX_PORTS`). The session gives the core ports 0 to 3 each frame.
 - The mapper of `neptron-input` has 8 gamepad slots (`MAX_PORTS` = 8). A gamepad device id holds its port (`0x100 + port`). The port state (`PortStates`) and the hotkeys follow all 8 ports. Every keyboard plays on port 0.
@@ -69,7 +69,7 @@ Why not a fixed rule (for example by USB socket): the USB topology is not known 
 - **The menus**: every device, on every port: each pad, extra pads too, every keyboard, the window keyboard, the control API. A couch with four pads needs no "pad 1 only" rule, and an arcade panel can wire its player 2 controls to any port.
 - **The quick menu**: the quick menu hotkey on any port opens it, and every device then drives it. The rule "the menu is never a toggle" stays.
 - **The blind recovery**: any port.
-- **The keyboard**: every keyboard plays as player 1 (port 0), together with the pad on port 0. A button of the port is down while any device holds it. A keyboard never takes a pad port and never moves a pad. Per-player keyboard encoders (`09-input.md`, "Keyboard-as-joystick profiles, per-player assignment") come later.
+- **The keyboard**: every keyboard plays as player 1 (port 0), together with the pad on port 0. A button of the port is down while any device holds it. A keyboard never takes a pad port and never moves a pad. Per-player keyboard encoders come later (`docs/product.md`).
 
 ## The core
 

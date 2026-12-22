@@ -238,11 +238,7 @@ A machine that fails 1 or 2 gets a task with the GPU times of the stats, which n
 
 ## 6. The stale texts (for the orchestrator)
 
-A task does not edit `docs/definition`. The orchestrator changes:
-
-- `docs/definition/07-hardware-support-matrix.md`, line 21, the last two sentences of "Intel interlace". New text: "NEPTRON asks for a buffer layout that the plane offers, and a mode that the kernel refuses with that layout gets X-tiled or linear buffers (`docs/spec/gpu-frame.md`), so 480i should work with no patch. It is the first thing to prove on your machine."
-- `docs/definition/15-decisions-and-open-points.md`, line 55: "and does 480i work with linear buffers?" becomes "and does 480i work with the buffers that the layout walk adopts (X-tiled or linear)?".
-- `data/hardware/matrix.toml`, the entry `intel_gen9`: the quirk `interlace_needs_linear_scanout` is false (i915 takes X-tiled in interlace) and no code reads it (only `crates/neptron-platform/tests/integration/matrix.rs` asserts it). The generic rule needs no quirk. Remove it from the entry, keep the enum value `Quirk::InterlaceNeedsLinearScanout` readable with a doc comment "no effect; the kernel's test-only commit decides the layout", and change the test. The matrix file is in the repository, not a user's file, so removing the name from the entry is allowed; the enum value stays so an older matrix still parses. `data/` and `crates/neptron-platform` are not in the paths of T146, so it is a line of the orchestrator's push or of W6.
+The definition that held them is gone. The interlace of Intel graphics is in `data/hardware/README.md`.
 
 ADR: one new ADR, "The GPU time of a frame in the display contract" (section 4.3, and the IPC protocol version 6). The layout rule changes no contract and no safety rule (every mode still goes through `ValidatedMode` and a test-only commit, and the commit path keeps one plane), so it needs no ADR; `docs/spec/kms.md` records it.
 

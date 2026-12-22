@@ -13,7 +13,7 @@ Dependencies: `neptron-backend`, `neptron-safety`, `neptron-types` (the contract
 
 On every host (pure, no I/O):
 
-- `choose(&[ConnectorFacts], named, crt) -> Result<usize, ChoiceError>`: the output rule of the Definition ([spec, "Device and connector"](../../docs/spec/kms.md#device-and-connector)).
+- `choose(&[ConnectorFacts], named, crt) -> Result<usize, ChoiceError>`: the output rule ([spec, "Device and connector"](../../docs/spec/kms.md#device-and-connector)).
 - `ConnectorClass::of_type` maps a DRM connector type. `ConnectorClass::of_connector` adds the subconnector and the EDID: DVI-I is digital only when the subconnector is not `DVI-A` and the EDID passes the structural checks before the descriptors (length, header, every checksum, version 1.0 to 1.4, manufacturer id, a detailed timing first) and has the digital input bit (byte 0x14, bit 7). Else it is analog: analog wins when in doubt. A digital type that ends in a converter is analog (`docs/spec/tube-choice.md`, section 6): a DisplayPort connector whose subconnector is `VGA` or `DVI-A`, and any digital connector whose display gives a valid analog EDID. The open reads the subconnector of DVI-I and DisplayPort connectors and the EDID of every connector. It follows `display_class` in `neptron-platform`, which this crate does not depend on; the tests of both crates hold the same table of rows. Two cases can still differ, both toward analog here: an EDID that fails only a check of the display descriptors (the app also takes it as analog), and an EDID blob that the device cannot read (the app reads the EDID from sysfs and can find a panel). The app's own class decides the caps and the profile.
 - `ModeRecord::from_validated(&ValidatedMode)`: the only way to make a kernel mode record. `ModeRecord::to_modeline` reads a kernel mode back.
 - `PlaneRect::for_mode`: the part of the scanout buffers a mode shows.
@@ -46,7 +46,7 @@ On Linux with the `kms` feature:
 ```rust
 let config = KmsConfig {
     caps,                         // from neptron-platform
-    output: settings.output,      // None for the rule of the Definition
+    output: settings.output,      // None for the output rule
     crt: profile.is_crt(),
     buffer_width: 3840,
     buffer_height: 576,

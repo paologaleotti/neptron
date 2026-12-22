@@ -1257,8 +1257,7 @@ if ! { mkdir -p "$STATUS_DIR" && status > "$STATUS"; }; then
 	log "$STATUS cannot be written, so the frontend shows no storage notice"
 fi
 
-# One ROM folder for each system of the image, as the definition asks for
-# the first boot. The names are the file names of data/systems.
+# One ROM folder for each system of the image. The names are the file names of data/systems.
 # A read-only share gets no new folder.
 if [ "$mounted" != ro ]; then
 	for system in "$SYSTEMS"/*.toml; do

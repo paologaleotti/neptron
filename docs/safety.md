@@ -1,6 +1,6 @@
 # Monitor safety
 
-A wrong signal can damage a CRT. This page gives every layer that protects the monitor, as it is built, and says what no layer covers. The detail is in the specs that it names. Where this page and `docs/spec/tube-choice.md` or `docs/spec/display-guard.md` differ, the spec is right.
+A wrong signal can damage a CRT. This page is the CRT safety model: it gives every layer that protects the monitor, as it is built, and says what no layer covers. The detail is in the specs that it names. Where this page and `docs/spec/tube-choice.md` or `docs/spec/display-guard.md` differ, the spec is right.
 
 A change to a limit, a layer or the commit path is sensitive work: it needs two reviews (rule 7) and an ADR (rule 18). It is never weakened to get a green run (rule 11).
 

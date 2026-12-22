@@ -63,12 +63,12 @@ Each line is wanted and not built. No line has a task on the board; a line that 
 ### System
 
 - **Install to an internal disk** from the USB stick, on a PC.
-- **Updates with a way back.** Two root partitions (A and B) and signed bundles through RAUC. A new system stays only when the frontend reaches a confirmed picture; else the old one starts again. On a PC the GRUB backend of RAUC does this with a flag for one boot. RAUC had no backend for the Pi firmware on 2026-11-10, so a Pi needs a script around `autoboot.txt` and `tryboot`, tested on a Pi 3 first, with U-Boot as the fallback. Defaults: the owner holds one offline release key and CI signs development builds with another key; an update comes as a signed download or as a file on a USB stick. `apps/neptron-update` is the reserved place.
+- **Updates with a way back.** Two root partitions (A and B) and signed bundles through RAUC. A new system stays only when the frontend reaches a confirmed picture; else the old one starts again. On a PC the GRUB backend of RAUC does this with a flag for one boot. RAUC had no backend for the Pi firmware on 2026-11-10, so a Pi needs a script around `autoboot.txt` and `tryboot`, tested on a Pi 3 first, with U-Boot as the fallback. Defaults: the owner holds one offline release key and CI signs development builds with another key; an update comes as a signed download or as a file on a USB stick. The tests: a good update boots and stays, a damaged one is refused, and a power cut or a bad new system ends in the old one. `apps/neptron-update` is the reserved place.
 - **Boot files from the settings.** `grub.cfg` and `config.txt` are fixed files today. Only the video output of a Pi goes into a generated include (ADR 0032).
 - **Wi-Fi** through `iwd` and its network files, with the keys `wifi_ssid` and `wifi_password` in `[network]` of `neptron.toml`. The password moves to the state partition at the first use and is blanked in the file.
 - **Network setup, the language and the clock in the menu.** The clock is set from network time once at the start when a network is there, and by hand otherwise.
 - **Bluetooth pads**, with a pairing page over BlueZ.
-- **A first-boot wizard**: the output and the Screen type under keep or revert, the picture position, the controller, the network. It says that the firmware sends 31 kHz before NEPTRON starts, and that the network services are for a home network only.
+- **A first-boot wizard**: the output and the Screen type under keep or revert, the picture position, the controller, the network. For a TV it offers `arcade_15`, `generic_15`, `ntsc` and `pal` in this order. It says that the firmware sends 31 kHz before NEPTRON starts, and that the network services are for a home network only.
 - **A diagnostics page** with the ignored keys of the settings files and their lines, the unknown ROM folders, and an export of the log with one button. The log then goes to a ring buffer in memory, not to the disk.
 - **A settings reload** from the menu or from `neptronctl`. Today a hand edit counts at the next start of the frontend.
 - **A reference file** in the settings folder: each key, its default and its allowed values.
@@ -80,11 +80,12 @@ Each line is wanted and not built. No line has a task on the board; a line that 
 - **A web page of the machine** for a phone: control and upload of ROMs.
 - **Two screens**, a CRT and an LCD.
 - **An About page** with the licences.
+- **A user guide**, and a table of the hardware that users have tested.
 
 ### Video
 
 - **The launcher blanks a 15 kHz output at power-on.** On a PC the firmware signal stays on the wire until the first mode of the frontend (OP-077, `docs/safety.md`).
-- **Built-in shaders** in OpenGL ES 2: aperture grille, shadow mask, a CRT preset with light curvature and bloom, an LCD grid for handhelds, an analog filter that blends dither patterns, and scanlines for a scale that is not whole. Aim: full speed at 1080p on a Pi 4. Only scanlines and the flicker filter exist.
+- **Built-in shaders** in OpenGL ES 2: aperture grille, shadow mask, a CRT preset with light curvature and bloom, an LCD grid for handhelds, an analog filter that blends dither patterns, and scanlines for a scale that is not whole. Aim: full speed at 1080p on a Pi 4. Only scanlines and the flicker filter exist. The choice is for one game, one system or everything.
 - **RetroArch slang presets** through librashader, on a PC first. A Pi 4 or 5 needs Vulkan or the OpenGL ES 3 path of librashader, which nobody has tested here. Never on a Pi 3 or a Zero 2 W. `crates/neptron-shader` is the reserved place.
 - **Upscaling of 2D games** on a flat panel, with xBR or ScaleFX presets.
 - **More for a flat panel**: variable refresh (OP-080), stretch, a scale that crops the overscan, square pixels, a forced 4:3, the choice of one listed mode.
@@ -98,7 +99,7 @@ Each line is wanted and not built. No line has a task on the board; a line that 
 
 ### Games and cores
 
-- **Fast-forward.**
+- **Fast-forward**, and a **reset** of the running game in the quick menu.
 - **`.7z` ROMs**, and a `.zip` unpacked to a file for a core that needs a path.
 - **More systems.** The board has MAME, Model 3 and the Vulkan cores (R01 to R04).
 - **More of the libretro interface**: rumble, VFS, the frame-time callback, the audio buffer status, the software framebuffer, memory maps. Later: MIDI, netpacket, camera, location.
@@ -111,18 +112,21 @@ Each line is wanted and not built. No line has a task on the board; a line that 
 - **An on-screen keyboard**, a grid widget, for a search and a Wi-Fi password.
 - **Box art** on request, from the libretro thumbnails set, by file name, with no account and nothing in the background.
 - **Import of `gamelist.xml`** from RetroPie, Batocera or Recalbox: names, favourites and pictures (OP-023).
-- **More skins**, with a stable skin format, and a folder `skins/` on the share. A folder `screenshots/` for pictures of games.
+- **More skins**, with a stable skin format and sharper art for a flat panel, and a folder `skins/` on the share. A folder `screenshots/` for pictures of games.
 
 ### Input
 
 - **Light guns.** GunCon 2 and GunCon 3 with their kernel modules (both have no maintainer) or a driver of our own, and HID guns (Gun4IR, OpenFIRE, AimTrak, Blamcon). They need a calibration page for each mode family and a white flash at the trigger. GunCon 2 works only on a 15 kHz CRT. A Sinden gun needs a border on the screen and a closed driver; default: left out. Task T107 holds the light gun of the PlayStation core.
-- **Steering wheels and pedals**: an axis with range, dead zone and sensitivity for each game, and rumble to the motor. libretro has no steering force feedback.
+- **Steering wheels and pedals**: an axis with range, dead zone and sensitivity for each game, and rumble to the motor. libretro has no steering force feedback. Some wheels need kernel modules from outside (`new-lg4ff`, `hid-tmff2`, `hid-fanatecff`).
 - **Mice, spinners and trackballs**, each device read alone, so two players can have two. Task T107 holds the PlayStation mouse.
+- **A keyboard encoder for each player.** Today every keyboard plays as player 1.
 - **Turbo buttons.**
 - **GPIO and JAMMA joystick modules** on a Pi.
 
 ### Tools for development
 
+- **`neptronctl` prints the mode of a game and tests one mode**, with no game running.
+- **A fuzz test** of the parser of the monitor presets.
 - **A sync probe**: a small board on HSYNC and VSYNC that measures the line rate, the field rate, the pulse widths and the polarity.
 - **CI runners with real hardware**: the PC and a Pi, each with a sync probe, and an HDMI capture dongle for the panel path.
 - **A fast QEMU loop** that puts new binaries on a cached image, and the control socket of a guest on the host.

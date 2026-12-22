@@ -7,7 +7,7 @@
 
 ## Context
 
-The keep or revert dialog of the display showed in too many places, came back after the settings were kept, and sometimes said that a kept change went back (OP-105, OP-076). The causes are in `docs/spec/display-guard.md`, section "Facts that drive the design". Four of the fixes change a safety rule of `docs/definition/05-crt-safety-model.md` or of `docs/flows/03-guard.md`:
+The keep or revert dialog of the display showed in too many places, came back after the settings were kept, and sometimes said that a kept change went back (OP-105, OP-076). The causes are in `docs/spec/display-guard.md`, section "Facts that drive the design". Four of the fixes change a safety rule of `05-crt-safety-model.md` (the first definition, in the git history before 2026-12-22) or of `docs/flows/03-guard.md`:
 
 - Row 4, "Confirm or revert": "Any user-initiated change to output, profile or geometry applies for 10 seconds. No button press means automatic revert."
 - Row 5, "Last known good": "Two boots that never reach a confirmed picture trigger safe mode." The code counted every start until the confirmed configuration showed a picture for 10 s, and no safe state ever made a boot good.

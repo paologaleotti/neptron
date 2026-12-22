@@ -1,4 +1,4 @@
-//! Standalone hardware spike (WP 1.1). It shows 240p, 480i and 480p test
+//! Standalone hardware spike. It shows 240p, 480i and 480p test
 //! modes for a named preset and prints what the driver programmed.
 //!
 //! Every mode passes `neptron_safety::validate` before it reaches the
