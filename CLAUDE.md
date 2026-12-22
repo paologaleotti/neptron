@@ -4,14 +4,16 @@ A Rust, Buildroot-based retro-gaming OS for CRTs. `docs/taskboard.toml` is the t
 
 ## Where to read
 
-- `docs/definition/`: what NEPTRON is. `11-monorepo-layout.md` has the crate list, the dependency rules and the build profiles.
-- `docs/plan/`: how we build it. `01-verification-ladder.md` defines the tiers. `07-...` has the contracts and the briefs of the first tasks. `09-...` has CI. `10-code-standards.md` has the code standards in full.
+- `docs/README.md`: the map of the documents.
+- `docs/product.md`: what NEPTRON is, what is built, and what is planned with no task.
+- `docs/architecture.md`: the crates, the dependency rules, the contracts and the build profiles.
+- `docs/safety.md`: how a monitor stays safe. Read it before a change to `neptron-safety`, the guard, `neptron-kms` or the launcher.
+- `docs/testing.md`: the tiers, the timing checks and what only hardware shows. `docs/ci.md` has the CI.
+- `docs/spec/` and `docs/flows/`: the rules of one feature, and the behaviour from the start to the end of an action.
 - `docs/adr/`: decisions that change the design, numbered. See `docs/adr/README.md`.
 - `docs/open-points.md`: questions with a default, and their ids.
 - Each crate's `README.md`: purpose, public API sketch, what it must never depend on.
 - `docs/orchestrator.md`: how the orchestrator runs a task, the board rules and the checks around a merge. A task agent does not need it.
-
-Do not edit `docs/definition/`, `docs/plan/` or `docs/review-notes.md` in a task. Report an error in them instead.
 
 ## Commands
 
@@ -35,7 +37,7 @@ On macOS, xtask runs every command under `taskpolicy -c utility` and holds one o
 
 ## Rules for the run
 
-The numbers are fixed: commits and documents name them. Where this file and `docs/plan/07-...` differ, this file is right: the plan is the record of the first run.
+The numbers are fixed: commits and documents name them.
 
 1. One task is one local branch `mvp/<task>` in its own worktree `.worktrees/<task>`. A task branch is never pushed. Only the orchestrator pushes `main` to `origin`, after a merge with a green gate. No pull requests.
 2. A task starts from current `main` when all its needs are merged.
@@ -83,7 +85,7 @@ The repository must stay clean and correct at all times.
 
 ## Code standards
 
-The short form of `docs/plan/10-code-standards.md`. The full text is binding.
+These standards are binding for every task, and this is their only copy. T0 enforces what a lint can enforce; the reviewer checks the rest.
 
 **Errors**
 - Each crate or module owns its error enum, made with `thiserror`. No global error type.
@@ -95,18 +97,18 @@ The short form of `docs/plan/10-code-standards.md`. The full text is binding.
 
 **Structure and idiom**
 - Decide in pure code, execute in the backend. Policy, validator and UI decide and do no I/O. A backend decides nothing.
-- One code path for preview and for run.
+- One code path for preview and for run: the menu shows a mode from the same policy function that the engine uses.
 - Types of external libraries (`drm`, `gbm`, `glow`, `sdl3`, `libloading`, `evdev`) stay in their backend crate, behind the traits.
-- Public items first in each file. Every public item has a `///` comment (`missing_docs` is denied).
+- Public items first in each file. Every public item has a `///` comment: what it does, its units, its errors, when it can panic (`missing_docs` is denied).
 - No `mod.rs`. A module root re-exports the public types of its private files.
 - Split a large module by concern, as `impl` blocks in child files. No file for two methods.
 - Signatures that only read take `&[T]` and `&str`.
 - A function has one responsibility.
 - Every external dependency is in the root `[workspace.dependencies]`, one version each.
-- Formats on disk or on the wire are append-only: add a version, never rename or remove a field.
+- Formats on disk or on the wire (settings keys, control messages, cache headers) are append-only: add a version, never rename or remove a field.
 
 **Comments**
-- The default is no comment. A comment gives a reason the code cannot show: a constraint, an order dependency, an external problem.
+- The default is no comment. A comment gives a reason the code cannot show: a constraint (a limit and where its number comes from), an invariant, an order dependency, an external problem. It never restates the code.
 - A comment describes the code as it is now, not its history.
 - No comment that only points to a document section or a task number. No banners.
 - No `TODO` without an open-point id: `TODO(OP-NNN)`.
@@ -122,12 +124,12 @@ The short form of `docs/plan/10-code-standards.md`. The full text is binding.
 
 **Unsafe**
 - `unsafe` only in every `-sys` crate and in `neptron-libretro`, `neptron-kms`, `neptron-gfx`, `neptron-audio`, `neptron-input` and `neptron-testcore` (only on its exported libretro functions). There it sits in one module (`ffi.rs` or equivalent) with a safe wrapper. Every other crate carries `#![forbid(unsafe_code)]` in every target root.
-- Every `unsafe` block has a `// SAFETY:` comment that states the invariant. `unsafe_op_in_unsafe_fn` is denied.
+- Every `unsafe` block has a `// SAFETY:` comment that states the invariant. `unsafe_op_in_unsafe_fn` and `undocumented_unsafe_blocks` are denied.
 - Check a pointer or a length from a core (null, size, alignment) before use. A file descriptor has one owner (`OwnedFd`).
 
 **User data**
 - Never change or delete a ROM or a BIOS file.
-- Settings, save RAM and save states are written as temp file, fsync, rename. Save RAM keeps one `.bak`.
+- Settings, save RAM and save states are written as temp file, fsync, rename, so a crash leaves the old file or the new file. Save RAM keeps one `.bak`.
 - A cache can be deleted at any time with no loss of user data. A damaged cache is rebuilt and never stops the boot.
 
 **Tests and reports**
@@ -136,7 +138,7 @@ The short form of `docs/plan/10-code-standards.md`. The full text is binding.
 
 ## Other rules
 
-- Safety-critical code stays small and plain: `neptron-safety`, the hard rails, the commit path in `neptron-kms`. Every limit is a named constant with its unit in the name.
+- Safety-critical code stays small and plain: `neptron-safety`, the hard rails, the commit path in `neptron-kms`. No macros, no clever generics, no hidden defaults. Every limit is a named constant with its unit in the name.
 - Integers for every contract value: frequencies in millihertz, times in nanoseconds.
 - Hardware backends are Cargo features and stay off by default. `xtask/README.md` lists the feature names.
 - No em dashes. Prose is simple technical English: short sentences, active voice, present tense.
